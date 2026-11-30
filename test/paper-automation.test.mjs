@@ -421,7 +421,8 @@ test('复盘：没有卖出时胜率为空，不编造 0%', () => {
   const r = A.reviewMetrics({ account: acc, totalNow: 100000, todayKey: TODAY, positions: [] });
   assert.equal(r.winRate, null);
   assert.equal(r.realizedTotal, 0);
-  assert.equal(r.mdd, null);
+  // v2.16.0：纯现金没有回撤，给 0 而不是 --（排行榜 / 复盘都不再整列缺数）
+  assert.equal(r.mdd, 0);
 });
 
 /* ---------------- 跟单 ---------------- */
