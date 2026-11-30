@@ -456,3 +456,34 @@ test('日期工具：加减日 / 工作日 / 到期时间', () => {
   assert.equal(A.nextWorkday('2026-11-28'), '2026-11-30');
   assert.equal(L.shanghaiDateKey(Date.parse('2026-11-24T15:00:00+08:00')), '2026-11-24');
 });
+
+/* ---------------- v2.16.0：只有现金 / 只入金未成交的账户 ---------------- */
+
+test('v2.16.0：没有成交与持仓、只有现金时周期收益显示 0.00%（不再整列 --）', () => {
+  const acc = emptyAcc(1000000);
+  acc.capital = { injected: 2000000, events: [{ at: Date.parse('2026-11-23T21:00:00+08:00'), amount: 2000000 }] };
+  const s = A.periodStats({ account: acc, totalNow: 3000000, todayKey: '2026-11-30' });
+  assert.equal(s.todayPct, 0);
+  assert.equal(s.weekPct, 0);
+  assert.equal(s.monthPct, 0);
+  assert.equal(s.yearPct, 0);
+  assert.equal(s.totalPct, 0, '本金 300 万、总资产 300 万，累计 0%');
+  assert.equal(s.mdd, null, '只有一天的快照时回撤仍为 --');
+  assert.equal(s.equityDays, 1);
+});
+
+test('v2.16.0：已有权益历史的账户即使没有成交，仍按快照算周期收益（不能被 0.00% 兜底覆盖）', () => {
+  const acc = {
+    initial: 1000000, cash: 1000000, positions: {}, trades: [], realized: {},
+    capital: { injected: 2000000, events: [{ at: Date.parse('2026-11-23T23:18:00+08:00'), amount: 2000000 }] },
+    equity: {
+      '2026-11-20': 993935.9,
+      '2026-11-23': 3031649.27,
+      '2026-11-27': 2971737.65,
+      '2026-11-28': 3396721.65,
+    },
+  };
+  const s = A.periodStats({ account: acc, totalNow: 3396721.65, todayKey: '2026-11-28' });
+  assert.equal(s.weekPct, 13.45);
+  assert.ok(s.mdd > 0, '有历史快照时回撤按快照算，不能走现金兜底');
+});

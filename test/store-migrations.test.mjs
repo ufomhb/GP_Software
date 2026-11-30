@@ -226,3 +226,39 @@ test('状态查询：库文件不存在时 hasDb 为 false', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('迁移：v7 会给老库补上 portfolio_holdings.ops_json（加减仓流水）', () => {
+  withDb('v7', (db) => {
+    db.exec('ALTER TABLE portfolio_holdings DROP COLUMN ops_json');
+    db.exec('PRAGMA user_version = 6');
+  }, (db) => {
+    assert.equal(hasColumn(db, 'portfolio_holdings', 'ops_json'), false, '构造的 v6 库不应有 ops_json');
+    const report = store.runMigrations(db);
+    assert.equal(version(db), store.SCHEMA_VERSION);
+    assert.ok(report.applied.some((a) => a.version === 7), '应执行 v7 迁移');
+    assert.equal(hasColumn(db, 'portfolio_holdings', 'ops_json'), true);
+  });
+});
+
+test('持仓归一：保留合法的加仓 / 减仓流水，丢弃脏数据', () => {
+  const now = Date.parse('2026-11-30T12:00:00+08:00');
+  const entry = store.normalizeHoldingEntry({
+    shares: 150,
+    cost: 1.05,
+    addedAt: Date.parse('2026-11-01T12:00:00+08:00'),
+    updatedAt: now,
+    ops: [
+      { id: 'a', at: Date.parse('2026-11-04T12:00:00+08:00'), type: 'add', shares: 50, nav: 1.2, beforeShares: 100, afterShares: 150 },
+      { id: 'bad1', at: 0, type: 'add', shares: 10 },
+      { id: 'bad2', at: now, type: 'weird', shares: 10 },
+      { id: 'bad3', at: now, type: 'reduce', shares: -5 },
+      { id: 'b', at: Date.parse('2026-11-06T12:00:00+08:00'), type: 'reduce', shares: 20, nav: 1.3, beforeShares: 150, afterShares: 130, note: '止盈' },
+    ],
+  }, { now });
+  assert.equal(entry.ops.length, 2);
+  assert.deepEqual(entry.ops.map((o) => o.id), ['a', 'b']);
+  assert.equal(entry.ops[1].type, 'reduce');
+  assert.equal(entry.ops[1].note, '止盈');
+  assert.equal(entry.ops[0].beforeShares, 100);
+  assert.equal(entry.ops[0].afterShares, 150);
+});

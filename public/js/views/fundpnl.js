@@ -7,8 +7,8 @@
    - portfolioVsIndex：组合 vs 上证（本周 / 本月 / 今年 / 全部）
    - fundTopMovers：今日盈亏 TOP5 / 亏损 TOP5
    口径：份额按当前录入值静态加权；不含申赎费；今日盈亏用「我的持仓」同一份实时/估值价。 */
-import { state, LEGACY_ADDED_DATE } from '../core.js?v=2.15.5';
-import { fundHoldingRow } from './funds.js?v=2.15.5';
+import { state, LEGACY_ADDED_DATE } from '../core.js?v=2.16.0';
+import { fundHoldingRow } from './funds.js?v=2.16.0';
 
 function round2(v) {
   const n = Number(v);
@@ -74,11 +74,12 @@ function holdingSharesTimeline(h) {
       afterShares: Number(op.afterShares),
     }))
     .sort((a, b) => a.at - b.at);
-  if (!ops.length) return { sharesOn: () => current, hasOps: false };
+  if (!ops.length) return { sharesOn: () => current, sharesAfterOn: () => current, hasOps: false };
   const firstBefore = Number(ops[0].beforeShares);
   const baseShares = Number.isFinite(firstBefore) && firstBefore >= 0 ? firstBefore : current;
   return {
     hasOps: true,
+    // 当日盈亏用「操作前份额」：操作当天新加的份额不赚不亏，减掉的份额仍参与当天涨跌
     sharesOn(dstr) {
       let shares = baseShares;
       for (const op of ops) {
@@ -87,6 +88,19 @@ function holdingSharesTimeline(h) {
           if (Number.isFinite(op.afterShares) && op.afterShares >= 0) shares = op.afterShares;
         } else if (key === dstr) {
           return Number.isFinite(op.beforeShares) && op.beforeShares >= 0 ? op.beforeShares : shares;
+        } else {
+          break;
+        }
+      }
+      return shares;
+    },
+    // 市值曲线用「操作后份额」：加仓当天市值就应该体现新增份额（那笔钱是投入，不是收益）
+    sharesAfterOn(dstr) {
+      let shares = baseShares;
+      for (const op of ops) {
+        const key = shanghaiDateKey(op.at);
+        if (key <= dstr) {
+          if (Number.isFinite(op.afterShares) && op.afterShares >= 0) shares = op.afterShares;
         } else {
           break;
         }
@@ -137,6 +151,7 @@ function computeFundDailyPnl(seriesList, holdings) {
       const c = maps[i].get(d);
       const prev = lastClose[i];
       const shares = f.timeline.sharesOn(d);
+      const mvShares = f.timeline.sharesAfterOn ? f.timeline.sharesAfterOn(d) : shares;
       if (Number.isFinite(c)) {
         if (inRange && Number.isFinite(prev)) {
           pnl += shares * (c - prev);
@@ -145,7 +160,7 @@ function computeFundDailyPnl(seriesList, holdings) {
         lastClose[i] = c;
       }
       if (inRange && Number.isFinite(lastClose[i])) {
-        mv += shares * lastClose[i];
+        mv += mvShares * lastClose[i];
         active += 1;
       }
     });
@@ -538,7 +553,7 @@ function intradayVsIndex(intradayData, holdings) {
     }
     const w = Number(h.shares);
     if (!(w > 0)) continue;
-    weightMap.push({ code: String(code), w, points: new Map(points.map((p) => [String(p.t).slice(0, 5), Number(p.v)]) });
+    weightMap.push({ code: String(code), w, points: new Map(points.map((p) => [String(p.t).slice(0, 5), Number(p.v)])) });
     totalWeight += w;
   }
   if (!weightMap.length) return null;

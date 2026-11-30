@@ -309,3 +309,50 @@ test('逐日盈亏：已清仓标的取不到日线时按成交成本估值，�
   equalNear(out.rows[0].pnl, 0, 0.01, '成本估值下买入日只体现现金与成本对齐');
   equalNear(out.rows[1].pnl, 189.4, 0.02, '卖出日盈亏不能被 0 市值污染');
 });
+/* ---------------- v2.16.0：扩展字段保留 / 入金日收益率分母 ---------------- */
+
+test('v2.16.0：成交与增量资金必须保留权益快照 / 委托 / 条件单等扩展字段', () => {
+  const base = {
+    ...acc(),
+    equity: { '2026-11-20': 10000, '2026-11-23': 12000 },
+    orders: [{ id: 'o1', status: 'pending' }],
+    conditions: [{ id: 'c1', status: 'active' }],
+    plans: [{ id: 'p1', status: 'active' }],
+    corporate: { 'ev1:1.600519': { cash: 1 } },
+    following: [{ target: 'someone', ratio: 0.5 }],
+    followers: [],
+    allowFollow: true,
+  };
+  const buy = L.applyBuy(base, { quote: QUOTE('1.600519', 10), shares: 100 });
+  assert.equal(buy.error, undefined);
+  assert.deepEqual(buy.account.equity, base.equity, '成交不能清空日终权益快照');
+  assert.equal(buy.account.orders.length, 1, '成交不能清空委托');
+  assert.equal(buy.account.conditions.length, 1);
+  assert.equal(buy.account.plans.length, 1);
+  assert.deepEqual(buy.account.corporate, base.corporate);
+  assert.equal(buy.account.following.length, 1);
+
+  const inj = L.applyCapitalInjection(base, { amount: 2000000, at: TS('2026-11-23') });
+  assert.deepEqual(inj.account.equity, base.equity, '加钱不能清空日终权益快照');
+  assert.equal(inj.account.orders.length, 1, '加钱不能清空委托');
+  assert.equal(inj.account.plans.length, 1);
+});
+
+test('v2.16.0：入金当日收益率分母 = 期初权益 + 入金（不再按入金前本金放大）', () => {
+  const a = L.normalizeAccount({
+    initial: 10000,
+    cash: 10539.725,
+    positions: { '1.600519': { code: '600519', name: '茅台', shares: 50, cost: 10.05 } },
+    trades: [
+      { ts: TS('2026-11-19'), secid: '1.600519', side: 'buy', price: 10, shares: 100, amount: 1000, fee: 5 },
+      { ts: TS('2026-11-20'), secid: '1.600519', side: 'sell', price: 11, shares: 50, amount: 550, fee: 5, tax: 0.275 },
+    ],
+    capital: { injected: 1000, events: [{ at: TS('2026-11-20'), amount: 1000 }] },
+  }, { globalInitial: 10000 });
+  const bars = { '1.600519': [{ d: '2026-11-19', c: 10 }, { d: '2026-11-20', c: 11 }, { d: '2026-11-23', c: 12 }] };
+  const out = L.reconstructDailyPnl({ account: a, barsBySecid: bars, today: '2026-11-23' });
+  // 入金当天：pnl 94.725，期初 9995 + 入金 1000 = 10995 → 0.86%；旧口径 94.725 / 9995 = 0.95%
+  equalNear(out.rows[1].pct, 0.86, 0.02, '入金当日按 10000+1000 本金算');
+  equalNear(out.rows[0].pct, -0.05, 0.01, '没有入金的历史日不变');
+  equalNear(out.rows[2].pct, 0.45, 0.01, '入金之后的日子不变');
+});

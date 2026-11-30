@@ -1245,7 +1245,7 @@ test('DOM：模拟账户排行榜按总资产排序、标出自己并转义用�
    v2.9.0：排行榜默认收起 / 比例下单 / 两处盈亏同口径
    --------------------------------------------------------- */
 
-test('DOM：模拟账户排行榜默认收起，点按钮才展开并请求', () => {
+test('DOM：模拟账户排行榜默认展开（可收起），默认本周排序', () => {
   const prevRank = app.state.paperRank;
   const prevOpen = app.state.paperRankOpen;
   app.state.paper = {
@@ -1259,9 +1259,9 @@ test('DOM：模拟账户排行榜默认收起，点按钮才展开并请求', ()
   const box = document.querySelector('#paperRankBody');
   const toggle = document.querySelector('#paperRankToggle');
   assert.ok(box, '排行榜容器应存在');
-  assert.equal(box.hidden, true, '默认必须收起（用户要求默认不显示）');
+  assert.equal(box.hidden, true, '手动收起时必须隐藏');
   assert.match(toggle.textContent, /展开排行榜/);
-  assert.match(document.querySelector('#paperPanel').textContent, /默认收起/);
+  assert.match(document.querySelector('#paperPanel').textContent, /默认展开/);
 
   // 点开：容器显示、按钮变成收起（数据由 loadPaperRanking 负责，这里只验交互）
   app.state.paperRank = { items: [] };
@@ -1919,8 +1919,9 @@ test('DOM：v2.10.3 我的持仓表用「当日涨跌 / 当日估值」两列，
   assert.match(bodyText, /今日净值|最新净值/, '当日涨跌要标明净值日口径');
   assert.match(bodyText, /15:00 估值|盘中估值/, '当日估值要标明口径');
   const btns = [...table.querySelectorAll('[data-hold-action]')];
-  assert.deepEqual(btns.map((b) => b.getAttribute('data-hold-action')), ['edit', 'delete'], '每行要有改 / 删两个动作');
-  assert.match(btns[1].getAttribute('title'), /回收站|后台/, '删除按钮要说明后台可恢复');
+  assert.deepEqual(btns.map((b) => b.getAttribute('data-hold-action')), ['add', 'reduce', 'edit', 'delete'], '每行要有加 / 减 / 改 / 删四个动作');
+  assert.match(btns[1].getAttribute('title'), /历史收益/, '减仓按钮要说明不改历史');
+  assert.match(btns[3].getAttribute('title'), /回收站|后台/, '删除按钮要说明后台可恢复');
   app.state.fundWatchlist = prevWatch;
   app.state.fundHoldings = prevHold;
   app.state.fundWatchData = prevLive;
@@ -2603,7 +2604,7 @@ test('DOM：v2.15.0 持仓详情「五日」默认铺满 5 天、只标日期并
   }
 });
 
-test('DOM：v2.15.0 手机排行榜保留周期列，整表横向滑动、前三列固定', () => {
+test('DOM：手机排行榜保留周期列，整表横向滑动、不再固定前三列', () => {
   const prevRank = app.state.paperRank;
   const prevOpen = app.state.paperRankOpen;
   const prevSort = app.state.paperRankSort;
@@ -2619,14 +2620,17 @@ test('DOM：v2.15.0 手机排行榜保留周期列，整表横向滑动、前三
   assert.ok(wrap, '排行榜要包在可横向滚动的容器里');
   assert.equal(document.querySelectorAll('#paperRankBody .paper-rank-periods').length, 0, '不再用用户名下的小标签代替列');
   const headers = [...wrap.querySelectorAll('thead th')].map((th) => th.textContent.trim());
-  assert.equal(headers.length, 13, '13 列表头都要在（不能被 CSS 隐藏）');
+  assert.equal(headers.length, 12, '12 列表头都要在（不能被 CSS 隐藏）');
   assert.deepEqual(headers.slice(0, 3), ['排名', '用户', '总资产']);
+  assert.ok(!headers.includes('最近操作'), '不显示「最近操作」列');
   ['今日', '本周', '本月', '今年'].forEach((label) => assert.ok(headers.includes(label), `缺少 ${label} 列头`));
   const cells = wrap.querySelectorAll('tbody tr:first-child td');
-  assert.equal(cells.length, 13, '每行 13 个单元格');
+  assert.equal(cells.length, 12, '每行 12 个单元格');
   assert.match(cells[5].textContent, /1\.20%/);
   assert.match(cells[8].textContent, /4\.50%/);
-  assert.ok(document.querySelector('#paperRankBody .paper-rank-scroll-hint'), '手机上要有「左右滑动」提示');
+  const hint = document.querySelector('#paperRankBody .paper-rank-scroll-hint');
+  assert.ok(hint, '手机上要有「左右滑动」提示');
+  assert.match(hint.textContent, /不再固定/, '提示要说明前三列不再固定');
   app.state.paperRank = prevRank;
   app.state.paperRankOpen = prevOpen;
   app.state.paperRankSort = prevSort;

@@ -836,7 +836,7 @@ function periodStats({ account, totalNow, todayKey } = {}) {
   // 与「全部现金」的事实一致，也不影响有成交账户的日终快照口径。
   const hasTrades = Boolean(((account && account.trades) || []).length);
   const hasPositions = Object.keys((account && account.positions) || {}).length > 0;
-  if (!hasTrades && !hasPositions) {
+  if (!hasTrades && !hasPositions && series.length <= 1) {
     const flat = total > 0 && principal > 0 ? 0 : null;
     return {
       todayPct: flat,
