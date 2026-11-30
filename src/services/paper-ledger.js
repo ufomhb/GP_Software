@@ -877,10 +877,14 @@ function reconstructDailyPnl({ account, barsBySecid, days = 800, today, dividend
     lastCostBasis = costBasis;
     const pnl = equity - prevEquity - flow;
     const base = prevEquity;
+    // v2.16.0：收益率分母改为「当日期初权益 + 当日增量资金」。
+    // 只把入金从分子剔掉、分母仍用入金前的 100 万，会把 WEEK/MONTH 收益率放大 3 倍
+    // （用户反馈「还是按之前的 100 万在算」）。没有入金的交易日 flow=0，历史日百分比完全不变。
+    const invested = base + flow;
     rows.push({
       d,
       pnl: round2(pnl),
-      pct: base > 0 ? roundPct((pnl / base) * 100) : null,
+      pct: invested > 0 ? roundPct((pnl / invested) * 100) : null,
       mv: round2(equity),
       base: round2(base),
       flow: round2(flow),

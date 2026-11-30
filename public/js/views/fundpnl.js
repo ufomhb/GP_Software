@@ -56,6 +56,47 @@ function holdingStartDate(h) {
 }
 
 /**
+ * 份额时间线（v2.16.0）
+ * ---------------------------------------------------------------
+ * 加仓 / 减仓只影响操作日之后的份额：某一天的盈亏用「当天开盘时点持有份额」计算。
+ * 操作当天用 beforeShares（新买入的份额当天不赚不亏、减掉的份额当天仍参与涨跌），
+ * 因此操作之前的历史日盈亏与操作前完全相同，不会被改写。
+ */
+function holdingSharesTimeline(h) {
+  const current = Number(h && h.shares) > 0 ? Number(h.shares) : 0;
+  const ops = (Array.isArray(h && h.ops) ? h.ops : [])
+    .filter((op) => op && Number(op.at) > 0 && Number(op.shares) > 0)
+    .map((op) => ({
+      at: Number(op.at),
+      type: op.type === 'reduce' ? 'reduce' : 'add',
+      shares: Number(op.shares),
+      beforeShares: Number(op.beforeShares),
+      afterShares: Number(op.afterShares),
+    }))
+    .sort((a, b) => a.at - b.at);
+  if (!ops.length) return { sharesOn: () => current, hasOps: false };
+  const firstBefore = Number(ops[0].beforeShares);
+  const baseShares = Number.isFinite(firstBefore) && firstBefore >= 0 ? firstBefore : current;
+  return {
+    hasOps: true,
+    sharesOn(dstr) {
+      let shares = baseShares;
+      for (const op of ops) {
+        const key = shanghaiDateKey(op.at);
+        if (key < dstr) {
+          if (Number.isFinite(op.afterShares) && op.afterShares >= 0) shares = op.afterShares;
+        } else if (key === dstr) {
+          return Number.isFinite(op.beforeShares) && op.beforeShares >= 0 ? op.beforeShares : shares;
+        } else {
+          break;
+        }
+      }
+      return shares;
+    },
+  };
+}
+
+/**
  * 逐日盈亏（金额）。
  * 对每只基金：当日盈亏 = 份额 ×（当日净值 − 上一可用净值），只统计建仓日之后的日期；
  * 组合当日基准 = 上一日「已持有部分」的市值，所以新加一只基金不会把它整笔本金算成收益。
@@ -74,6 +115,8 @@ function computeFundDailyPnl(seriesList, holdings) {
       shares: Number(h.shares),
       cost: Number(h.cost) || 0,
       start: holdingStartDate(h),
+      // v2.16.0：有加减仓流水时，逐日按「当天份额」计算；没有流水时就是固定的当前份额
+      timeline: holdingSharesTimeline(h),
       points,
     });
     if (Number(h.cost) > 0) costValue += Number(h.cost) * Number(h.shares);
@@ -93,15 +136,16 @@ function computeFundDailyPnl(seriesList, holdings) {
       const inRange = !f.start || d >= f.start;
       const c = maps[i].get(d);
       const prev = lastClose[i];
+      const shares = f.timeline.sharesOn(d);
       if (Number.isFinite(c)) {
         if (inRange && Number.isFinite(prev)) {
-          pnl += f.shares * (c - prev);
-          base += f.shares * prev;
+          pnl += shares * (c - prev);
+          base += shares * prev;
         }
         lastClose[i] = c;
       }
       if (inRange && Number.isFinite(lastClose[i])) {
-        mv += f.shares * lastClose[i];
+        mv += shares * lastClose[i];
         active += 1;
       }
     });
@@ -168,16 +212,18 @@ function liveFundPoint(seriesList, holdings) {
   return { d: shanghaiDateKey(Date.now()), v: round2(total), covered };
 }
 
-/** 区间盈亏：从 startDate 之后（不含起点当天）累加逐日盈亏 */
+/** 区间盈亏：从 startDate 之后（不含起点当天）累加逐日盈亏；flow 是该区间内的增量资金 */
 function sumPnlAfter(rows, startDate) {
   let pnl = 0;
   let base = 0;
+  let flow = 0;
   for (const r of rows) {
     if (r.d <= startDate) continue;
     pnl += Number(r.pnl) || 0;
+    flow += Number(r.flow) || 0;
     if (!base && Number(r.base) > 0) base = Number(r.base);
   }
-  return { pnl: round2(pnl), base };
+  return { pnl: round2(pnl), base, flow: round2(flow) };
 }
 
 /**
@@ -284,9 +330,13 @@ function monthKeyOf(dstr) {
  */
 function fundCalendarBuckets(dailyRows, { unit = 'day', yearMonth = '', year = '', metric = 'amount' } = {}) {
   const rows = (Array.isArray(dailyRows) ? dailyRows : []).filter((r) => r && /^\d{4}-\d{2}-\d{2}$/.test(String(r.d)));
-  const pickValue = (pnl, base) => (metric === 'rate'
-    ? (Number(base) > 0 ? round2((Number(pnl) / Number(base)) * 100) : null)
-    : round2(pnl));
+  // v2.16.0：收益率分母 = 区间起点市值 + 区间内增量资金（模拟盘加钱后不再按旧本金放大收益率）。
+  // 自选基金的行没有 flow 字段，行为与以前完全一致；模拟盘只有入金当天 / 含入金的月年区间才会变。
+  const pickValue = (pnl, base, flow = 0) => {
+    if (metric !== 'rate') return round2(pnl);
+    const invested = Number(base) + Number(flow);
+    return invested > 0 ? round2((Number(pnl) / invested) * 100) : null;
+  };
   if (unit === 'month') {
     const y = String(year || (rows.length ? rows[rows.length - 1].d.slice(0, 4) : ''));
     const tiles = Array.from({ length: 12 }, (_, i) => {
@@ -294,11 +344,12 @@ function fundCalendarBuckets(dailyRows, { unit = 'day', yearMonth = '', year = '
       const inMonth = rows.filter((r) => r.d.startsWith(key));
       const pnl = inMonth.reduce((s, r) => s + (Number(r.pnl) || 0), 0);
       const base = inMonth.length ? Number(inMonth[0].base) || 0 : 0;
+      const flow = inMonth.reduce((s, r) => s + (Number(r.flow) || 0), 0);
       return {
         label: `${i + 1} 月`,
         month: key,
         pnl: round2(pnl),
-        value: inMonth.length ? pickValue(pnl, base) : null,
+        value: inMonth.length ? pickValue(pnl, base, flow) : null,
         hasData: inMonth.length > 0,
       };
     });
@@ -310,7 +361,8 @@ function fundCalendarBuckets(dailyRows, { unit = 'day', yearMonth = '', year = '
       const inYear = rows.filter((r) => r.d.startsWith(y));
       const pnl = inYear.reduce((s, r) => s + (Number(r.pnl) || 0), 0);
       const base = inYear.length ? Number(inYear[0].base) || 0 : 0;
-      return { label: `${y} 年`, year: y, pnl: round2(pnl), value: inYear.length ? pickValue(pnl, base) : null, hasData: inYear.length > 0 };
+      const flow = inYear.reduce((s, r) => s + (Number(r.flow) || 0), 0);
+      return { label: `${y} 年`, year: y, pnl: round2(pnl), value: inYear.length ? pickValue(pnl, base, flow) : null, hasData: inYear.length > 0 };
     });
     return { unit, tiles, years };
   }
@@ -334,7 +386,7 @@ function fundCalendarBuckets(dailyRows, { unit = 'day', yearMonth = '', year = '
       isRest: false,
       hasData: Boolean(row),
       pnl: row ? round2(row.pnl) : null,
-      value: row ? pickValue(row.pnl, row.base) : null,
+      value: row ? pickValue(row.pnl, row.base, row.flow) : null,
     };
     week[col] = cell;
     if (col === 4) {
@@ -346,12 +398,13 @@ function fundCalendarBuckets(dailyRows, { unit = 'day', yearMonth = '', year = '
   const monthRows = rows.filter((r) => r.d.startsWith(ym));
   const pnl = monthRows.reduce((s, r) => s + (Number(r.pnl) || 0), 0);
   const base = monthRows.length ? Number(monthRows[0].base) || 0 : 0;
+  const flow = monthRows.reduce((s, r) => s + (Number(r.flow) || 0), 0);
   return {
     unit,
     yearMonth: ym,
     weeks,
     totalPnl: round2(pnl),
-    totalValue: monthRows.length ? pickValue(pnl, base) : null,
+    totalValue: monthRows.length ? pickValue(pnl, base, flow) : null,
     years: availableYears(rows),
     months: availableMonths(rows),
   };
@@ -460,6 +513,12 @@ function portfolioVsIndex(data, range = 'all') {
   };
 }
 
+/** 交易时段判定（v2.16.0）：当日盘中曲线只保留 09:30～15:00，集合竞价 / 盘后点不画 */
+function isSessionTime(t) {
+  const mm = String(t || '').slice(0, 5);
+  return /^\d{2}:\d{2}$/.test(mm) && mm >= '09:30' && mm <= '15:00';
+}
+
 /** 当日组合 vs 上证：用盘中估算序列（/api/funds/intraday-series）按份额加权 */
 function intradayVsIndex(intradayData, holdings) {
   if (!intradayData || !Array.isArray(intradayData.funds)) return null;
@@ -471,13 +530,15 @@ function intradayVsIndex(intradayData, holdings) {
   let uncovered = 0;
   for (const [code, h] of held) {
     const f = byCode.get(String(code));
-    if (!f || !Array.isArray(f.points) || !f.points.length) {
+    // v2.16.0：只取 09:30～15:00 的交易时段点；集合竞价 / 盘后点不参与加权
+    const points = (f && Array.isArray(f.points) ? f.points : []).filter((p) => p && isSessionTime(p.t) && Number.isFinite(Number(p.v)));
+    if (!points.length) {
       uncovered += 1;
       continue;
     }
     const w = Number(h.shares);
     if (!(w > 0)) continue;
-    weightMap.push({ code: String(code), w, points: new Map(f.points.map((p) => [String(p.t), Number(p.v)])) });
+    weightMap.push({ code: String(code), w, points: new Map(points.map((p) => [String(p.t).slice(0, 5), Number(p.v)]) });
     totalWeight += w;
   }
   if (!weightMap.length) return null;
@@ -492,7 +553,9 @@ function intradayVsIndex(intradayData, holdings) {
     points.push({ t, v: round2(acc / totalWeight) });
   }
   const index = intradayData.index && Array.isArray(intradayData.index.points)
-    ? intradayData.index.points.map((p) => ({ t: String(p.t), v: Number(p.v) })).filter((p) => Number.isFinite(p.v))
+    ? intradayData.index.points
+      .map((p) => ({ t: String(p.t).slice(0, 5), v: Number(p.v) }))
+      .filter((p) => isSessionTime(p.t) && Number.isFinite(p.v))
     : [];
   const lastMe = points.length ? points[points.length - 1].v : null;
   const lastIdx = index.length ? index[index.length - 1].v : null;
@@ -506,6 +569,49 @@ function intradayVsIndex(intradayData, holdings) {
     uncovered,
     endTime: points.length ? points[points.length - 1].t : '',
     indexName: (intradayData.index && intradayData.index.name) || '上证指数',
+  };
+}
+
+/**
+ * 本周「组合 vs 上证」补点（v2.16.0）
+ * ---------------------------------------------------------------
+ * 日线档在周一 / 周二只有「上周五 + 今天」两个点，两条线看起来就是两段直线，
+ * 用户会以为图坏了。这里把今天的盘中估算序列接在「昨天累计收益」后面：
+ * 已完成的交易日仍用日线累计，今天用 09:30～15:00 的盘中曲线，图上就有连续的形状。
+ */
+function rangeVsIndexWithIntraday(dailyCalc, intradayData, holdings) {
+  if (!dailyCalc || !Array.isArray(dailyCalc.points) || dailyCalc.points.length < 2) return null;
+  const intra = intradayVsIndex(intradayData, holdings);
+  if (!intra || !intra.points.length) return null;
+  const today = shanghaiDateKey(Date.now());
+  const before = dailyCalc.points.filter((p) => String(p.d) < today);
+  if (!before.length) return null;
+  const last = before[before.length - 1];
+  const baseMe = Number(last.me) || 0;
+  const baseIdx = Number.isFinite(Number(last.index)) ? Number(last.index) : null;
+  const idxMap = new Map(intra.indexPoints.map((p) => [String(p.t).slice(0, 5), Number(p.v)]));
+  const points = before.map((p) => ({
+    d: p.d, me: p.me, index: p.index, excess: p.excess,
+  }));
+  for (const p of intra.points) {
+    const me = round2(baseMe + Number(p.v));
+    const idxPct = baseIdx === null ? null : round2(baseIdx + (Number.isFinite(idxMap.get(p.t)) ? Number(idxMap.get(p.t)) : 0));
+    points.push({
+      d: `${today} ${p.t}`,
+      me,
+      index: idxPct,
+      excess: idxPct === null ? null : round2(me - idxPct),
+    });
+  }
+  const tail = points[points.length - 1];
+  return {
+    ...dailyCalc,
+    points,
+    myPct: tail ? tail.me : dailyCalc.myPct,
+    indexPct: tail ? tail.index : dailyCalc.indexPct,
+    excess: tail ? tail.excess : dailyCalc.excess,
+    endTime: intra.endTime,
+    intraday: true,
   };
 }
 
@@ -563,6 +669,7 @@ export {
   liveFundPoint,
   fundCalendarBuckets,
   portfolioVsIndex,
+  rangeVsIndexWithIntraday,
   intradayVsIndex,
   fundTopMovers,
   holdingStartDate,

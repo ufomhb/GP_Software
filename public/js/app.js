@@ -5745,7 +5745,7 @@ async function loadFundPnl(force = false) {
     renderFundPnl();
     renderFundPnlCalendar();
     renderFundVsIndex();
-    if (state.fundRange === 'today') loadFundIntradayCompare();
+    if (['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare();
   } catch (err) {
     if (note) note.textContent = `盈亏曲线加载失败：${err.message}`;
     renderFundPnlCalendar();
@@ -6750,7 +6750,7 @@ function commitPortfolioHoldings(mutate) {
   loadFundPnl(true);
 }
 
-function saveFundHolding(code, shares, cost, addedAt) {
+function saveFundHolding(code, shares, cost, addedAt, ops) {
   const key = String(code);
   const group = currentPortfolio();
   const prev = group && group.holdings ? group.holdings[key] : null;
@@ -6767,6 +6767,8 @@ function saveFundHolding(code, shares, cost, addedAt) {
     const kept = Number(prev && prev.addedAt);
     entry.addedAt = Number.isFinite(wanted) && wanted > 0 ? wanted : (Number.isFinite(kept) && kept > 0 ? kept : now);
   }
+  // v2.16.0：只有「加仓 / 减仓」会带 ops；手动「改仓」不带 = 清掉旧流水，按新份额重新当基准
+  if (Array.isArray(ops) && ops.length) entry.ops = ops.slice(-100);
   commitPortfolioHoldings((map) => { map[key] = entry; });
 }
 
@@ -6808,6 +6810,127 @@ function deleteFundHolding(code, name) {
   saveFundHolding(code, 0, 0);
   toast('已删除，后台「持仓回收站」可恢复', 'ok', 2600);
   return true;
+}
+
+/* ---------------------------------------------------------
+   加仓 / 减仓（v2.16.0）
+   ---------------------------------------------------------
+   用户要求：除了「改仓」，还要能记录加仓 / 减仓，并且操作之后的收益统计
+   不能改写操作之前的历史。实现方式：
+   - 当前 shares / cost 照常更新（供持有市值、持有收益使用）；
+   - 同时在持仓上追加一条 ops 流水（at / type / shares / nav / beforeShares / afterShares）；
+   - 逐日盈亏按「当天开盘时点份额」计算：操作当天仍用操作前份额，
+     所以操作之前的历史日盈亏与操作前完全相同，只影响操作日之后。
+   --------------------------------------------------------- */
+function fundOpId() {
+  return `fo-${Date.now().toString(36)}${Math.floor(Math.random() * 999).toString(36)}`;
+}
+
+function adjustFundHolding(code, name, type, shares, nav, at, note = '') {
+  const key = String(code);
+  const group = currentPortfolio();
+  const cur = group && group.holdings ? group.holdings[key] : null;
+  if (!cur || !(Number(cur.shares) > 0)) {
+    toast('这条持仓已经不存在了', 'warn');
+    return false;
+  }
+  const delta = Number(shares);
+  if (!Number.isFinite(delta) || delta <= 0) {
+    toast('份额必须是正数', 'warn');
+    return false;
+  }
+  const before = Number(cur.shares);
+  if (type === 'reduce' && delta > before + 1e-6) {
+    toast(`减仓份额不能超过当前持有 ${nf(before, 2)} 份`, 'warn');
+    return false;
+  }
+  const after = Math.max(0, roundHoldShares(type === 'add' ? before + delta : before - delta));
+  const price = Number(nav);
+  const oldCost = Number(cur.cost) || 0;
+  let newCost = oldCost;
+  if (type === 'add' && Number.isFinite(price) && price > 0 && after > 0) {
+    newCost = (oldCost * before + price * delta) / after;
+  }
+  const stamp = Number(at) > 0 ? Number(at) : Date.now();
+  const beforeShares = before;
+  const ops = [...(Array.isArray(cur.ops) ? cur.ops : []), {
+    id: fundOpId(),
+    at: stamp,
+    type: type === 'reduce' ? 'reduce' : 'add',
+    shares: delta,
+    nav: Number.isFinite(price) && price > 0 ? price : 0,
+    beforeShares,
+    afterShares: after,
+    note: String(note || '').slice(0, 60),
+  }].slice(-100);
+  const addedAt = Number(cur.addedAt) > 0 ? Number(cur.addedAt) : (Number(cur.updatedAt) || Date.now());
+  commitPortfolioHoldings((map) => {
+    map[key] = {
+      shares: after,
+      cost: after > 0 ? newCost : 0,
+      addedAt,
+      updatedAt: Date.now(),
+      ops,
+    };
+  });
+  return true;
+}
+
+/** 小数份额保留 4 位，避免 0.1 + 0.2 之类的浮点尾巴 */
+function roundHoldShares(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 10000) / 10000 : 0;
+}
+
+function openFundAdjustModal(code, name, type = 'add') {
+  const key = String(code);
+  const cur = state.fundHoldings && state.fundHoldings[key] ? state.fundHoldings[key] : null;
+  const isReduce = type === 'reduce';
+  if (!cur || !(Number(cur.shares) > 0)) {
+    toast('先录入这只基金的持仓，再加仓 / 减仓', 'warn');
+    return;
+  }
+  const items = (state.fundWatchData && state.fundWatchData.items) || [];
+  const quote = items.find((x) => String(x.code) === key) || null;
+  const price = Number(quote && quote.price);
+  const defaultNav = Number.isFinite(price) && price > 0 ? price : (Number(cur.cost) || 0);
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+  const shares = Number(cur.shares);
+  mountOverlay(`<div class="modal modal-sm">
+    <div class="modal-head"><div class="modal-title"><h2>${isReduce ? '减仓' : '加仓'} · ${esc(cleanName(name) || key)}</h2><span class="code">${esc(key)}</span></div><button class="modal-close" data-close>×</button></div>
+    <div class="hold-form">
+      <p class="muted small">当前持有 <b>${nf(shares, 2)}</b> 份 · 成本净值 <b>${Number(cur.cost) > 0 ? nf(cur.cost, 4) : '未录入'}</b>。${isReduce ? '减掉的份额按当前净值兑现，剩余份额继续统计。' : '新增份额从操作日之后开始参与涨跌。'}</p>
+      <label class="field-label" for="fundAdjShares">本次${isReduce ? '减仓' : '加仓'}份额</label>
+      <div class="input-wrap"><input id="fundAdjShares" type="number" step="0.01" min="0" ${isReduce ? `max="${shares}"` : ''} placeholder="例如 1000" value="${isReduce ? '' : ''}"><span>份</span></div>
+      <label class="field-label" for="fundAdjNav">成交净值（元）</label>
+      <div class="input-wrap"><input id="fundAdjNav" type="number" step="0.0001" min="0" value="${defaultNav > 0 ? defaultNav : ''}" placeholder="例如 1.2345"><span>元</span></div>
+      <label class="field-label" for="fundAdjDate">操作日期</label>
+      <div class="input-wrap"><input id="fundAdjDate" type="date" value="${today}" max="${today}"><span>日</span></div>
+      <label class="field-label" for="fundAdjNote">备注</label>
+      <div class="input-wrap"><input id="fundAdjNote" type="text" maxlength="60" placeholder="可选，如：回踩加仓 / 止盈减仓"></div>
+      <p class="note-tip muted small mt8">${hintIcon('加仓 / 减仓只影响操作日之后的收益统计：操作当天仍按操作前份额计算，历史日盈亏不会被改写。手动「改仓」仍会按新份额重算，仅用于修正录入错误。', '加减仓说明')}<span class="hint-label">加减仓说明</span></p>
+    </div>
+    <div class="modal-actions">
+      <button class="btn primary" id="fundAdjSave">确认${isReduce ? '减仓' : '加仓'}</button>
+      <button class="btn" data-close>取消</button>
+    </div>
+  </div>`);
+  const save = $('#fundAdjSave');
+  if (save) save.addEventListener('click', () => {
+    const shareVal = Number($('#fundAdjShares') && $('#fundAdjShares').value);
+    const navVal = Number($('#fundAdjNav') && $('#fundAdjNav').value);
+    const dateText = String(($('#fundAdjDate') && $('#fundAdjDate').value) || '').trim();
+    const note = String(($('#fundAdjNote') && $('#fundAdjNote').value) || '').trim();
+    const at = /^\d{4}-\d{2}-\d{2}$/.test(dateText)
+      ? new Date(`${dateText}T12:00:00+08:00`).getTime()
+      : Date.now();
+    if (!(shareVal > 0)) { toast('份额必须大于 0', 'warn'); return; }
+    if (!(navVal > 0)) { toast('成交净值必须大于 0', 'warn'); return; }
+    if (adjustFundHolding(key, name, isReduce ? 'reduce' : 'add', shareVal, navVal, at, note)) {
+      closeOverlay();
+      toast(isReduce ? `已减仓 ${nf(shareVal, 2)} 份` : `已加仓 ${nf(shareVal, 2)} 份`, 'ok', 2400);
+    }
+  });
 }
 
 
@@ -6885,6 +7008,8 @@ function normalizePortfolioHoldings(holdings, { keepTombstones = false } = {}) {
     const entry = { shares: shares > 0 ? shares : 0, cost: Number(v && v.cost) || 0 };
     const stamp = Number(v && v.updatedAt);
     if (Number.isFinite(stamp) && stamp > 0) entry.updatedAt = stamp;
+    // v2.16.0：加减仓流水要跟持仓一起同步，否则换设备后历史收益会被当前份额重算
+    if (Array.isArray(v && v.ops) && v.ops.length) entry.ops = v.ops.map((o) => ({ ...o }));
     if (shares <= 0) entry.removedAt = Number(v && v.removedAt) || entry.updatedAt || Date.now();
     out[String(code)] = entry;
   }
@@ -6923,6 +7048,8 @@ function publicGroupHoldings(map, { keepTombstones = false } = {}) {
     if (Number.isFinite(stamp) && stamp > 0) entry.updatedAt = stamp;
     const added = Number(v && v.addedAt);
     if (Number.isFinite(added) && added > 0) entry.addedAt = added;
+    // v2.16.0：加减仓流水随组合一起往返服务端
+    if (Array.isArray(v && v.ops) && v.ops.length) entry.ops = v.ops.map((o) => ({ ...o }));
     if (shares <= 0) entry.removedAt = Number(v && v.removedAt) || entry.updatedAt || Date.now();
     out[String(code)] = entry;
   }
@@ -6984,6 +7111,8 @@ function currentPortfolio() {
 function switchPortfolio(id) {
   const picked = settleActivePortfolio(id);
   if (!picked) return;
+  // 切组合后 TOP5 按新组合的数据重新决定默认页签
+  state.topMoversPinned = false;
   refreshFundPanelsAfterPortfolioChange();
   toast(`已切换到「${picked.name}」`, 'ok', 1400);
 }
@@ -9377,7 +9506,7 @@ function loadView(view) {
     renderFundwatchPanels();
     loadFundWatch();
     loadFundPnl();
-    if (state.fundRange === 'today') loadFundIntradayCompare();
+    if (['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare();
   }
   if (view === 'stockwatch') {
     renderWatchTable();
@@ -9489,7 +9618,7 @@ async function refreshAll(manual = false) {
   if (state.view === 'china') { await loadChinaRanks(true); await loadChinaStock(true); await loadChinaChart(); await loadChinaDistribution(true); await loadCsi300Ratio(true); await loadIndexCompare(true); await loadChinaPeriods(true); }
   if (state.view === 'global') await loadGlobalChart(true);
   if (state.view === 'us') { await loadUS(true); await loadUSChart(true); await loadUSMinutes(true); }
-  if (state.view === 'fundwatch') { await loadFundWatch(true); await loadFundPnl(true); if (state.fundRange === 'today') loadFundIntradayCompare(true); }
+  if (state.view === 'fundwatch') { await loadFundWatch(true); await loadFundPnl(true); if (['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare(true); }
   if (state.view === 'paper') {
     await loadPaper(true);
     if (state.paperRankOpen) await loadPaperRanking(true);
@@ -10000,6 +10129,8 @@ function bindEvents() {
     const code = action.dataset.code;
     const name = action.dataset.name || code;
     if (action.dataset.holdAction === 'edit') openFundHoldEditor(code, name);
+    if (action.dataset.holdAction === 'add') openFundAdjustModal(code, name, 'add');
+    if (action.dataset.holdAction === 'reduce') openFundAdjustModal(code, name, 'reduce');
     if (action.dataset.holdAction === 'delete') deleteFundHolding(code, name);
   });
   $('#fundExport') && $('#fundExport').addEventListener('click', () => {
@@ -10140,7 +10271,7 @@ function bindEvents() {
     if (!btn) return;
     state.fundRange = ['today', 'week', 'month', 'year', 'all'].includes(btn.dataset.fundRange) ? btn.dataset.fundRange : 'today';
     renderFundVsIndex();
-    if (state.fundRange === 'today') loadFundIntradayCompare();
+    if (['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare();
   });
 
   $('#cnIndexSeg') && $('#cnIndexSeg').addEventListener('click', (e) => {

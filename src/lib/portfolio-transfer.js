@@ -29,6 +29,8 @@ function exportHoldings(map) {
     if (!shares) continue;
     const entry = { shares, cost: Number(h.cost) || 0 };
     if (Number(h.addedAt) > 0) entry.addedAt = Number(h.addedAt);
+    // v2.16.0：加减仓流水随导出 / 导入一起走，否则换设备后历史收益会被当前份额重算
+    if (Array.isArray(h.ops) && h.ops.length) entry.ops = h.ops.slice(-100);
     out[String(code)] = entry;
   }
   return out;
@@ -80,6 +82,7 @@ function validatePortfolioDoc(raw) {
     if (!shares) continue;
     const entry = { shares, cost: Number(v.cost) || 0 };
     if (Number(v.addedAt) > 0) entry.addedAt = Number(v.addedAt);
+    if (Array.isArray(v.ops) && v.ops.length) entry.ops = v.ops.slice(-100);
     holdings[String(code)] = entry;
   }
   // v2.10.0：额外组合（缺字段 = 旧文件，视为没有额外组合）
@@ -96,6 +99,7 @@ function validatePortfolioDoc(raw) {
       if (!shares) continue;
       const entry = { shares, cost: Number(v.cost) || 0 };
       if (Number(v.addedAt) > 0) entry.addedAt = Number(v.addedAt);
+      if (Array.isArray(v.ops) && v.ops.length) entry.ops = v.ops.slice(-100);
       groupHoldings[String(code)] = entry;
     }
     portfolios.push({
@@ -167,6 +171,7 @@ function applyPortfolioImport(doc, current, { mode = 'merge', now = Date.now() }
       if (!shares) continue;
       const entry = { shares, cost: Number(h.cost) || 0, updatedAt: stamp };
       if (Number(h.addedAt) > 0) entry.addedAt = Number(h.addedAt);
+      if (Array.isArray(h.ops) && h.ops.length) entry.ops = h.ops.slice(-100);
       holdings[String(code)] = entry;
     }
   };
@@ -183,6 +188,7 @@ function applyPortfolioImport(doc, current, { mode = 'merge', now = Date.now() }
         if (!code || !shares) continue;
         const entry = { shares, cost: Number(h.cost) || 0, updatedAt: stamp };
         if (Number(h.addedAt) > 0) entry.addedAt = Number(h.addedAt);
+        if (Array.isArray(h.ops) && h.ops.length) entry.ops = h.ops.slice(-100);
         groupHoldings[String(code)] = entry;
       }
       groupMap.set(String(g.id), {

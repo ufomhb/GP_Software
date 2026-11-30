@@ -54,9 +54,11 @@ export function paperDailyRows(pnlData, paper) {
     const prev = rows[rows.length - 2] || null;
     const base = prev ? prev.mv : last.base;
     const pnl = base > 0 ? total - base - flow : last.pnl;
+    // v2.16.0：收益率分母把今天的增量资金算进本金（100 万 + 追加 200 万 = 300 万）
+    const invested = base + flow;
     last.mv = round2(total);
     last.pnl = round2(pnl);
-    last.pct = base > 0 ? round2((pnl / base) * 100) : null;
+    last.pct = invested > 0 ? round2((pnl / invested) * 100) : null;
     last.flow = flow;
     last.live = true;
     return { rows, liveAppended: false, empty: false };
@@ -64,10 +66,11 @@ export function paperDailyRows(pnlData, paper) {
   if (today > last.d && isWorkday(today)) {
     const base = last.mv;
     const pnl = total - base - flow;
+    const invested = base + flow;
     rows.push({
       d: today,
       pnl: round2(pnl),
-      pct: base > 0 ? round2((pnl / base) * 100) : null,
+      pct: invested > 0 ? round2((pnl / invested) * 100) : null,
       mv: round2(total),
       base: round2(base),
       flow,
@@ -95,9 +98,12 @@ export function paperPnlSummary(rows, pnlData, paper) {
   const rangeOf = (key) => {
     const base = rangeBaseDate(list, last.d, key);
     const sum = sumPnlAfter(list, base);
+    // v2.16.0：本周 / 本月 / 今年收益率的分母 = 区间起点权益 + 区间内增量资金，
+    // 用户加了 200 万后不再按旧本金 100 万放大；没有入金的区间与历史完全一致。
+    const invested = Number(sum.base) + Number(sum.flow);
     return {
       pnl: sum.pnl,
-      pct: sum.base > 0 ? round2((sum.pnl / sum.base) * 100) : null,
+      pct: invested > 0 ? round2((sum.pnl / invested) * 100) : null,
     };
   };
   const week = rangeOf('week');

@@ -8671,6 +8671,24 @@ function sanitizeHoldingMap(raw, now = Date.now()) {
     if (shares > 0 && Number.isFinite(rawAdded) && rawAdded >= MIN_ADDED_AT) {
       entry.addedAt = Math.min(now + 5 * 60 * 1000, rawAdded);
     }
+    // v2.16.0：自选基金加仓 / 减仓流水（只影响之后，不改历史收益）；store 落盘前还会再清洗一次
+    if (Array.isArray(v && v.ops) && v.ops.length) {
+      entry.ops = v.ops.slice(-100).map((o) => {
+        const row = {
+          id: String((o && o.id) || '').slice(0, 40),
+          at: Number(o && o.at) || 0,
+          type: o && o.type === 'reduce' ? 'reduce' : 'add',
+          shares: Number(o && o.shares) || 0,
+          nav: Number(o && o.nav) || 0,
+          beforeShares: Number(o && o.beforeShares) || 0,
+          afterShares: Number(o && o.afterShares) || 0,
+        };
+        const note = String((o && o.note) || '').slice(0, 60);
+        if (note) row.note = note;
+        return row;
+      }).filter((o) => o.at > 0 && o.shares > 0);
+      if (!entry.ops.length) delete entry.ops;
+    }
     // shares === 0 是「删除墓碑」：让另一台设备也能把这一只删掉
     if (shares === 0) entry.removedAt = Number(v && v.removedAt) || ts;
     out[String(code)] = entry;

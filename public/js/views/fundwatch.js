@@ -11,6 +11,7 @@ import {
   computeFundDailyPnl,
   fundCalendarBuckets,
   portfolioVsIndex,
+  rangeVsIndexWithIntraday,
   intradayVsIndex,
   fundTopMovers,
 } from './fundpnl.js?v=2.15.5';
@@ -65,8 +66,9 @@ export function renderFundTopMovers() {
   }
   const items = (state.fundWatchData && state.fundWatchData.items) || [];
   const calc = fundTopMovers(items, holdings, 5);
-  // 没有盈利时默认落到「亏损 TOP5」（用户要求）
-  if (!calc.hasWinners) state.topMoversTab = 'loss';
+  // v2.16.0：默认按数据自动选——有盈利就显示盈利 TOP5，没有盈利才显示亏损 TOP5；
+  // 只有用户手动点过页签（topMoversPinned）时才保持用户的选择。
+  if (!state.topMoversPinned) state.topMoversTab = calc.hasWinners ? 'profit' : 'loss';
   else if (!['profit', 'loss'].includes(state.topMoversTab)) state.topMoversTab = 'profit';
   const tab = state.topMoversTab;
   const rows = tab === 'profit' ? calc.winners : calc.losers;
@@ -230,7 +232,13 @@ export function renderFundVsIndex() {
     if (meta) meta.textContent = '加载中';
     return;
   }
-  const calc = portfolioVsIndex(data, range);
+  let calc = portfolioVsIndex(data, range);
+  // v2.16.0：本周只有「上周五 + 今天」两个日线点时，两段直线看起来像坏图；
+  // 有今日盘中估算就把 09:30～15:00 的曲线接到昨天累计收益后面，形成连续走势。
+  if (range === 'week' && calc) {
+    const merged = rangeVsIndexWithIntraday(calc, state.fundIntraday, holdings);
+    if (merged) calc = merged;
+  }
   if (!calc || !calc.points.length) {
     kpis.innerHTML = '';
     chart.innerHTML = '<div class="empty">区间内没有可对比的数据（可能是还没跨过建仓日）。</div>';
@@ -244,9 +252,10 @@ export function renderFundVsIndex() {
     primaryName: '我的组合',
     secondaryName: calc.indexName,
   });
-  if (meta) meta.textContent = `${calc.rangeLabel} · 基准日 ${calc.baseDate}`;
+  const intradayNote = calc.intraday ? ` · 今日盘中 ${calc.endTime || ''}（09:30～15:00）` : '';
+  if (meta) meta.textContent = `${calc.rangeLabel} · 基准日 ${calc.baseDate}${intradayNote}`;
   if (note) {
-    setNoteTip(note, '组合收益率按「逐日盈亏率」链式复合（中途加仓不会把本金算成收益）；上证取同区间首尾收盘；不含申赎费，份额按当前录入值静态加权。');
+    setNoteTip(note, `组合收益率按「逐日盈亏率」链式复合（中途加仓不会把本金算成收益）；上证取同区间首尾收盘；本周走势含今日 09:30～15:00 盘中估算（如有），不含申赎费，份额按当前录入值静态加权。`);
   }
 }
 

@@ -31,6 +31,8 @@ function getFundHolding(code) {
     cost: Number.isFinite(cost) && cost > 0 ? cost : null,
     addedAt: Number.isFinite(addedAt) && addedAt > 0 ? addedAt : null,
     updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : null,
+    // v2.16.0：加减仓流水（逐日盈亏按「当天的实际份额」算，历史日不会被之后的加减仓改写）
+    ops: Array.isArray(h.ops) ? h.ops : [],
   };
 }
 
@@ -400,7 +402,9 @@ function renderFundHoldTable() {
         <td class="t-dim">${addedText(x.code)}</td>
         <td data-col="weight" class="t-dim">${isNum(share) ? `${share.toFixed(1)}%` : '--'}</td>
         <td><div class="fund-watch-actions fund-hold-ops">
-          <button data-hold-action="edit" data-code="${esc(x.code)}" data-name="${esc(cleanName(x.name) || x.code)}" title="修改份额 / 成本 / 建仓日">改</button>
+          <button data-hold-action="add" data-code="${esc(x.code)}" data-name="${esc(cleanName(x.name) || x.code)}" title="加仓：新增份额，只影响操作日之后，不改历史收益">加</button>
+          <button data-hold-action="reduce" data-code="${esc(x.code)}" data-name="${esc(cleanName(x.name) || x.code)}" title="减仓：减少份额，只影响操作日之后，不改历史收益">减</button>
+          <button data-hold-action="edit" data-code="${esc(x.code)}" data-name="${esc(cleanName(x.name) || x.code)}" title="修改份额 / 成本 / 建仓日（会按新份额重算历史，只用于修正录入）">改</button>
           <button class="del" data-hold-action="delete" data-code="${esc(x.code)}" data-name="${esc(cleanName(x.name) || x.code)}" title="删除这条持仓（服务端会留档，可在后台「持仓数据 → 持仓回收站」恢复）">删</button>
         </div></td>
       </tr>`;
