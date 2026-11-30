@@ -337,19 +337,29 @@ function normalizeAccount(raw, { globalInitial = 1000000 } = {}) {
 }
 
 function cloneAccount(account) {
-  return {
-    initial: account.initial,
-    cash: account.cash,
-    positions: { ...(account.positions || {}) },
-    trades: [...(account.trades || [])],
-    realized: { ...(account.realized || {}) },
-    capital: {
-      injected: num((account.capital || {}).injected),
-      events: [...(((account.capital || {}).events) || [])],
-    },
-    updatedAt: account.updatedAt || null,
-    realizedIncomplete: [...(account.realizedIncomplete || [])],
+  const src = account || {};
+  // v2.16.0：成交 / 增量资金都会先 clone 再改，旧实现只保留账本核心字段，
+  // 把 equity（日终权益快照）、orders / conditions / plans / corporate / following
+  // 等扩展字段一起丢掉。savePaperAccount 随后按 account.equity 落盘，
+  // 于是「一成交 / 一加钱，权益快照就被清空成 1 天」，排行榜周期收益与复盘曲线全部消失。
+  // 这里先按字段类型做一层浅拷贝，再单独深拷账本核心字段，任何后续新增的账户扩展字段都不会被误删。
+  const out = { ...src };
+  for (const [key, value] of Object.entries(src)) {
+    if (Array.isArray(value)) out[key] = value.slice();
+    else if (value && typeof value === 'object') out[key] = { ...value };
+  }
+  out.initial = src.initial;
+  out.cash = src.cash;
+  out.positions = { ...(src.positions || {}) };
+  out.trades = [...(src.trades || [])];
+  out.realized = { ...(src.realized || {}) };
+  out.capital = {
+    injected: num((src.capital || {}).injected),
+    events: [...(((src.capital || {}).events) || [])],
   };
+  out.updatedAt = src.updatedAt || null;
+  out.realizedIncomplete = [...(src.realizedIncomplete || [])];
+  return out;
 }
 
 /* ---------------- 成交 ---------------- */

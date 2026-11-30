@@ -3966,7 +3966,7 @@ function renderPaper() {
     ${d.injected ? `<p class="muted small mt8">增量资金：累计追加 ${nf(d.injected, 0)} 元（本金 ${nf(d.principal, 0)} 元，收益率按本金计算）${(d.capital && d.capital.events && d.capital.events[0]) ? ` · 最近一次 ${esc(timeText(d.capital.events[0].at))} +${nf(d.capital.events[0].amount, 0)} 元` : ''} ${hintIcon('追加资金会同步增加本金与现金，累计盈亏不会被抬高；收益率分母是「初始资金 + 累计追加资金」。', '增量资金说明')}</p>` : ''}
     <div class="modal-section-title paper-rank-head">
       <span>模拟账户排行榜 · 全体用户</span>
-      <span class="paper-rank-head-tools">${hintIcon('所有登录用户都能看到彼此的模拟持仓、总资产与今日 / 本周 / 本月 / 今年收益；仅模拟盘，不含真实资金。默认收起，点右侧按钮再显示。', '排行榜说明')}<button class="btn small" id="paperRankToggle" aria-expanded="${state.paperRankOpen ? 'true' : 'false'}">${state.paperRankOpen ? '收起排行榜' : '展开排行榜'}</button></span>
+      <span class="paper-rank-head-tools">${hintIcon('所有登录用户都能看到彼此的模拟持仓、总资产与今日 / 本周 / 本月 / 今年收益；仅模拟盘，不含真实资金。默认展开并按本周收益排序，点右侧按钮可收起。', '排行榜说明')}<button class="btn small" id="paperRankToggle" aria-expanded="${state.paperRankOpen ? 'true' : 'false'}">${state.paperRankOpen ? '收起排行榜' : '展开排行榜'}</button></span>
     </div>
     <div id="paperRankBody" ${state.paperRankOpen ? '' : 'hidden'}><div class="empty small">展开后加载排行榜…</div></div>`;
 
@@ -4117,7 +4117,7 @@ function renderPaperRanking() {
   if (!d) { el.innerHTML = '<div class="empty small">加载排行榜…</div>'; return; }
   if (d.error) { el.innerHTML = `<div class="empty small">排行榜加载失败：${esc(d.error)}</div>`; return; }
   const items = (d.items || []).slice();
-  const sort = state.paperRankSort || 'total';
+  const sort = state.paperRankSort || 'week';
   const numOf = (v) => (isNum(v) ? Number(v) : null);
   const sorters = {
     total: (a, b) => (Number(b.total) || 0) - (Number(a.total) || 0),
@@ -4158,7 +4158,6 @@ function renderPaperRanking() {
       <td>${pctCellHtml(item.yearPct)}</td>
       <td>${item.mdd === null || item.mdd === undefined ? '<span class="muted">--</span>' : `<span class="tone-down">-${nf(item.mdd, 2)}%</span>`}</td>
       <td title="${esc(heldTitle)}">${held}${more}</td>
-      <td class="t-dim">${item.updatedAt ? esc(timeText(item.updatedAt)) : '<span class="muted">未交易</span>'}</td>
       <td><button class="text-link paper-detail-btn" data-paper-detail="${esc(item.username)}">看持仓</button></td>
     </tr>`;
   }).join('');
@@ -4178,10 +4177,10 @@ function renderPaperRanking() {
       </div>
       <span class="muted small">${items.length} 个账号${d.estimated ? ' · 部分持仓按成本价估算' : ''}${d.truncated ? ' · 仅显示前 200 个账号' : ''}${d.updatedAt ? ` · 截至 ${esc(timeText(d.updatedAt))}` : ''}${items.some((x) => !x.equityDays || x.equityDays < 2) ? ' · 周期收益 / 回撤按日终快照累积，不足两天显示 --' : ''}</span>
     </div>
-    <div class="paper-rank-scroll-hint only-mobile muted small">表格可左右滑动查看全部列；排名 / 用户 / 总资产 固定在最左侧。</div>
+    <div class="paper-rank-scroll-hint only-mobile muted small">表格可左右滑动查看全部列；「排名 / 用户 / 总资产」不再固定，滑动时整表一起移动。</div>
     <div class="table-scroll tall-table paper-rank-scroll mt8"><table class="table paper-rank-table">
-      <thead><tr><th>排名</th><th>用户</th><th>总资产</th><th>累计盈亏</th><th>累计收益率</th><th>今日</th><th>本周</th><th>本月</th><th>今年</th><th>回撤</th><th>持仓（前 3）</th><th>最近操作</th><th>详情</th></tr></thead>
-      <tbody>${rankRows || '<tr><td colspan="13"><div class="empty">还没有账号</div></td></tr>'}</tbody>
+      <thead><tr><th>排名</th><th>用户</th><th>总资产</th><th>累计盈亏</th><th>累计收益率</th><th>今日</th><th>本周</th><th>本月</th><th>今年</th><th>回撤</th><th>持仓（前 3）</th><th>详情</th></tr></thead>
+      <tbody>${rankRows || '<tr><td colspan="12"><div class="empty">还没有账号</div></td></tr>'}</tbody>
     </table></div>`;
   const seg = $('#paperRankSortSeg');
   if (seg) {
@@ -4655,6 +4654,19 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
   const ov = opts.stack ? pushOverlay(overlayHtml) : mountOverlay(overlayHtml);
   const form = ov ? $('#paperForm') : null;
   if (!form) return;
+  // v2.16.0：从持仓行旁边的「买入 / 卖出」按钮进来时，标的已经带好，
+  // 用户希望光标直接落在「股数」输入框里（以前总是聚焦标的搜索框）。
+  const preferSharesFocus = Boolean(preset.secid);
+  const focusSharesInput = () => {
+    const input = $('#paperShares');
+    if (!input) return;
+    try {
+      input.focus({ preventScroll: true });
+      input.select();
+    } catch {
+      input.focus();
+    }
+  };
 
   // 快捷标的
   $$('[data-paper-pick]', ov).forEach((btn) => btn.addEventListener('click', () => {
@@ -4663,6 +4675,7 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
       code: btn.dataset.paperCode,
       name: btn.dataset.paperName,
     }, { presetShares: isSell ? paperHeldShares(btn.dataset.paperPick) : 0 });
+    focusSharesInput();
   }));
 
   // 搜索（代码或名称）
@@ -4706,7 +4719,8 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
         runPaperSearch(symbolInput.value);
       }
     });
-    symbolInput.focus();
+    // 只有手动打开（没带标的）时才聚焦标的；从持仓买入/卖出进来的交给上面的 focusSharesInput
+    if (!preferSharesFocus) symbolInput.focus();
   }
 
   // 股数 / 比例
@@ -4740,11 +4754,13 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
     renderPaperPreview();
   }));
 
-  // 从持仓表点「卖出」进来：直接定位标的与全仓股数
+  // 从持仓表点「卖出」进来：直接定位标的与全仓股数，并聚焦股数
   if (preset.secid) {
     pickPaperSymbol({ secid: preset.secid, code: preset.code || '', name: preset.name || '' }, { presetShares: isSell ? Number(preset.shares) || 0 : 0 });
+    focusSharesInput();
   } else if (isSell && picks.length === 1) {
     pickPaperSymbol(picks[0], { presetShares: paperHeldShares(picks[0].secid) });
+    focusSharesInput();
   }
 
   // v2.12.0：市价 / 限价切换（限价单选默认带出当前价，可改）
@@ -10050,6 +10066,7 @@ function bindEvents() {
     const btn = e.target.closest('[data-top-movers]');
     if (!btn) return;
     state.topMoversTab = btn.dataset.topMovers === 'loss' ? 'loss' : 'profit';
+    state.topMoversPinned = true;
     renderFundTopMovers();
   });
 

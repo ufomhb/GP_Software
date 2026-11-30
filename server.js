@@ -10043,7 +10043,8 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
   // v2.15.5：日终快照只在收盘后写。旧逻辑在 00:00 就给「当天」写一笔（当时拿到的还是
   // 昨天的收盘价），而收盘后的更新又被 needEquity=false 提前 return 掉，导致整条权益曲线
   // 比真实收盘晚一天——「今日收益率」会把一整个交易日的涨幅算到休市日上（如 +14.3%）。
-  const afterClose = now >= Date.parse(`${today}T15:00:00+08:00`);
+  // v2.16.0：周末（以及非工作日）不再写快照，避免周五收盘值被复制成周六 / 周日的一格。
+  const afterClose = paperAuto.isWorkday(today) && now >= Date.parse(`${today}T15:00:00+08:00`);
   const needEquity = hasHistory0 && afterClose && !(snapshot.equity && snapshot.equity[today]);
   if (!work.any && !corporateDue && !needEquity) {
     paperSweepAt.set(user.id, now);
@@ -10298,14 +10299,21 @@ async function paperSweepTick() {
 
 const PAPER_EQUITY_SEED_PER_TICK = 2;
 const PAPER_EQUITY_SEED_MIN_DAYS = 20;
-const paperSeedTried = new Map(); // userId → 尝试日期（同一天只试一次，失败的账户不会每分钟重试）
+// v2.16.0：补齐失败（上游日线暂时拿不到 / 账户当天刚被旧逻辑清空）时每 10 分钟重试一次，
+// 而不是整天只试一次；成功补齐后当天不再重复请求。
+const PAPER_EQUITY_SEED_RETRY_MS = 10 * 60 * 1000;
+const paperSeedTried = new Map(); // userId → { day, at, ok }（控制补齐频率，避免每分钟打爆上游）
 
 /** 把某个账户的逐日盈亏重建结果写成日终权益快照（不含今天，今天由实时总资产覆盖） */
 async function paperSeedEquityFor(user) {
   if (!user) return 0;
   const id = String(user.id);
   const today = shanghaiToday();
-  if (paperSeedTried.get(id) === today) return 0;
+  const tried = paperSeedTried.get(id);
+  if (tried && tried.day === today) {
+    if (tried.ok) return 0;
+    if (Date.now() - (Number(tried.at) || 0) < PAPER_EQUITY_SEED_RETRY_MS) return 0;
+  }
   const account = getPaperAccount(user);
   const hasTrades = (account.trades || []).length > 0 || Object.keys(account.positions || {}).length > 0;
   if (!hasTrades) return 0;
@@ -10315,7 +10323,7 @@ async function paperSeedEquityFor(user) {
   // （例如 15:00 收盘那一刻服务正好没跑，第二天用逐日盈亏重建把缺的那天写回来）。
   const staleGap = Boolean(lastSnap) && lastSnap < paperAuto.dateAddDays(today, -1);
   if (series.length >= PAPER_EQUITY_SEED_MIN_DAYS && !staleGap) return 0;
-  paperSeedTried.set(id, today);
+  paperSeedTried.set(id, { day: today, at: Date.now(), ok: false });
   try {
     const pnl = await getPaperPnl(user, 400);
     const rows = (pnl && pnl.rows) || [];
@@ -10332,6 +10340,7 @@ async function paperSeedEquityFor(user) {
     }
     if (!wrote) return 0;
     savePaperAccount(user, { ...fresh, equity }, { touch: false });
+    paperSeedTried.set(id, { day: today, at: Date.now(), ok: true });
     return wrote;
   } catch {
     return 0;
@@ -10362,7 +10371,7 @@ async function rebuildPaperEquity(user, { days = 800 } = {}) {
   const account = getPaperAccount(user);
   if (!(account.trades || []).length) return 0;
   const today = shanghaiToday();
-  const afterClose = Date.now() >= Date.parse(`${today}T15:00:00+08:00`);
+  const afterClose = paperAuto.isWorkday(today) && Date.now() >= Date.parse(`${today}T15:00:00+08:00`);
   const pnl = await getPaperPnl(user, days);
   const rows = (pnl && pnl.rows) || [];
   if (!rows.length) return 0;
@@ -10623,10 +10632,33 @@ async function getPaperReview(user) {
   const qmap = new Map((quotes || []).map((q) => [q.secid, q]));
   const totals = paperLedger.accountTotals(account, qmap);
   const today = shanghaiToday();
-  const metrics = paperAuto.reviewMetrics({
+  let metrics = paperAuto.reviewMetrics({
     account, totalNow: totals.total, positions: totals.positions, todayKey: today,
   });
-  const curve = paperAuto.equitySeries(account).slice(-800);
+  let curve = paperAuto.equitySeries(account).slice(-800);
+  // v2.16.0：旧逻辑成交 / 入金会把权益快照清空成一天，复盘曲线就只剩一个点。
+  // 这里在快照不足两天时用「逐日盈亏重建」当场补出曲线（并异步写回快照，下次直接命中）；
+  // 这样即使清理还没跑完，用户也能立刻看到曲线与周期收益。
+  if (curve.length < 2 && (account.trades || []).length) {
+    try {
+      const pnl = await getPaperPnl(user, 400);
+      const rows = (pnl && pnl.rows) || [];
+      const rebuilt = rows.filter((r) => r && /^\d{4}-\d{2}-\d{2}$/.test(String(r.d)) && paperLedger.num(r.mv) > 0);
+      if (rebuilt.length >= 2) {
+        const equity = {};
+        for (const row of rebuilt) equity[String(row.d).slice(0, 10)] = paperLedger.round2(row.mv);
+        curve = rebuilt.map((row) => ({ d: String(row.d).slice(0, 10), v: paperLedger.round2(row.mv) })).slice(-800);
+        metrics = paperAuto.reviewMetrics({
+          account: { ...account, equity },
+          totalNow: totals.total,
+          positions: totals.positions,
+          todayKey: today,
+        });
+        // 写回是锦上添花：失败 / 并发下单都不影响本次响应，后台 tick 与补齐任务还会再修一次。
+        rebuildPaperEquity(user).catch(() => {});
+      }
+    } catch { /* 重建失败时仍然返回原快照，页面会提示快照不足 */ }
+  }
   return {
     ok: true,
     ...metrics,

@@ -128,6 +128,9 @@ const state = {
   pnlYearMonth: '',
   pnlCalendarYear: '',
   topMoversTab: 'profit',
+  // v2.16.0：只有用户手动点过「亏损 TOP5」才保持该页签；否则每次渲染都按数据默认
+  // （有盈利 → 盈利 TOP5，没有盈利 → 亏损 TOP5）
+  topMoversPinned: false,
   fundRange: 'today',
   fundIntraday: null,
   fundIntradayLoading: false,
@@ -247,9 +250,9 @@ const state = {
   fundPnl: null,
   fundPnlRange: 'year',
   paperRank: null,
-  paperRankSort: 'total',
-  // v2.9.0：排行榜默认收起（用户要求「默认不显示，点按钮再展开」）
-  paperRankOpen: false,
+  paperRankSort: 'week',
+  // v2.16.0：用户要求排行榜默认展开、默认按本周收益排序（v2.9.0 的默认收起已取消）
+  paperRankOpen: true,
   // v2.11.0：模拟盘盈亏日历 / 资产曲线 / 个股累计收益 / 排行榜持仓详情
   paperPnl: null,
   paperPnlAt: 0,

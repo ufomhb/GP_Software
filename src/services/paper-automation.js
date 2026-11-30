@@ -831,6 +831,26 @@ function periodStats({ account, totalNow, todayKey } = {}) {
     else series.push({ d: tk, v: total });
   }
   const principal = round2(num(account && account.initial) + num(account && account.capital && account.capital.injected));
+  // v2.16.0：从没成交过、也没有持仓的账户（只充了增量资金 / 全新账户）现金不会产生盈亏，
+  // 盘中排行榜以前整列显示 --（因为权益快照还没累积两天）。这类账户直接给 0.00%，
+  // 与「全部现金」的事实一致，也不影响有成交账户的日终快照口径。
+  const hasTrades = Boolean(((account && account.trades) || []).length);
+  const hasPositions = Object.keys((account && account.positions) || {}).length > 0;
+  if (!hasTrades && !hasPositions) {
+    const flat = total > 0 && principal > 0 ? 0 : null;
+    return {
+      todayPct: flat,
+      weekPct: flat,
+      monthPct: flat,
+      yearPct: flat,
+      totalPct: principal > 0 && total > 0 ? roundPct(((total - principal) / principal) * 100) : null,
+      mdd: series.length > 1 ? 0 : null,
+      mddFrom: '',
+      mddTo: '',
+      equityDays: series.length,
+      firstDate: series.length ? series[0].d : '',
+    };
+  }
   const valueAt = (key) => {
     let pick = null;
     for (const row of series) {
