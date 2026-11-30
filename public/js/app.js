@@ -3770,8 +3770,19 @@ async function loadPaper(force = false) {
     await apiPost('/api/paper/sweep', {}, 20000);
   } catch { /* 撮合失败就用当前快照展示 */ }
   try {
-    state.paper = await api('/api/paper', 20000);
+    const prevInjected = Number((((state.paper || {}).capital) || {}).injected) || 0;
+    const nextPaper = await api('/api/paper', 20000);
+    state.paper = nextPaper;
     state.paperAt = Date.now();
+    // v2.16.0：后台又加了增量资金时，盈亏日历的逐日行 / 收益率必须重新拉（行里带当日入金），
+    // 否则本周 / 本月 / 今年仍按旧本金算。账户未变时继续用缓存，避免每 10 秒重复请求日线。
+    const nextInjected = Number((((nextPaper || {}).capital) || {}).injected) || 0;
+    if (nextInjected !== prevInjected) {
+      state.paperPnl = null;
+      state.paperPnlAt = 0;
+      state.paperReview = null;
+      state.paperReviewAt = 0;
+    }
     // 视图模块里的撤单等小操作要能把账户刷新回来
     state.paperReload = () => loadPaper(true);
   } catch (err) {
@@ -4008,11 +4019,11 @@ function renderPaper() {
   renderPaperOrders();
   renderPaperAuto({ reload: () => loadPaper(true) });
   renderPaperReview();
-  if (d.trades && d.trades.length && !state.paperPnl && !state.loading.has('paperpnl')) loadPaperPnl();
+  if (d.trades && d.trades.length && !state.loading.has('paperpnl')) loadPaperPnl();
   if (d.trades && d.trades.length && !state.paperReview && !state.loading.has('paperreview')) loadPaperReview();
   // v2.15.5：自动交易面板只存在于「自动交易」子窗口里，主界面不再常驻；
   // 子窗口里的 tab 切换监听由 openPaperAutoModal 里的 bindPaperAutoSeg() 负责。
-  // v2.9.0：排行榜默认收起，点按钮才请求并显示（用户要求）
+  // v2.16.0：排行榜默认展开（默认按本周收益排序），收起后点按钮再展开
   const rankBtn = $('#paperRankToggle');
   if (rankBtn) {
     rankBtn.addEventListener('click', () => {
@@ -4175,7 +4186,7 @@ function renderPaperRanking() {
       <div class="seg paper-rank-sort" id="paperRankSortSeg">
         ${sortOptions.map(([k, label]) => `<button class="${sort === k ? 'is-active' : ''}" data-rank-sort="${k}">${label}</button>`).join('')}
       </div>
-      <span class="muted small">${items.length} 个账号${d.estimated ? ' · 部分持仓按成本价估算' : ''}${d.truncated ? ' · 仅显示前 200 个账号' : ''}${d.updatedAt ? ` · 截至 ${esc(timeText(d.updatedAt))}` : ''}${items.some((x) => !x.equityDays || x.equityDays < 2) ? ' · 周期收益 / 回撤按日终快照累积，不足两天显示 --' : ''}</span>
+      <span class="muted small">${items.length} 个账号${d.estimated ? ' · 部分持仓按成本价估算' : ''}${d.truncated ? ' · 仅显示前 200 个账号' : ''}${d.updatedAt ? ` · 截至 ${esc(timeText(d.updatedAt))}` : ''}${items.some((x) => [x.todayPct, x.weekPct, x.monthPct, x.yearPct].some((v) => !isNum(v))) ? ' · 周期收益按日终快照累积，快照不足两天的账户显示 --；从未成交的现金账户按 0.00%' : ''}</span>
     </div>
     <div class="paper-rank-scroll-hint only-mobile muted small">表格可左右滑动查看全部列；「排名 / 用户 / 总资产」不再固定，滑动时整表一起移动。</div>
     <div class="table-scroll tall-table paper-rank-scroll mt8"><table class="table paper-rank-table">
@@ -9519,7 +9530,7 @@ function loadView(view) {
     // v2.13.0：模拟交易从「自选股票」独立成板块，只有进这个板块才拉账户与排行榜
     renderPaper();
     loadPaper();
-    // 排行榜默认收起：只有用户点开过才请求（v2.9.0）
+    // v2.16.0：排行榜默认展开（未手动收起时进入模拟盘就请求）
     if (state.paperRankOpen) loadPaperRanking();
   }
 }
@@ -10781,6 +10792,8 @@ export {
   refreshPaperHoldingHeader, openPaperBuyFromWatch,
   // v2.15.5：模拟买入旁边的「自动交易」子窗口
   openPaperAutoModal,
+  // v2.16.0：自选基金加仓 / 减仓（流水只影响操作日之后，供 dom-smoke 直接渲染）
+  openFundAdjustModal, adjustFundHolding,
   // v2.7.0：叠层（个股详情之上再开 F10 / 资讯）与席位明细区块
   mountOverlay, pushOverlay, topLayer, closeOverlay, renderSeatsBlock, openStrategyInNewTab,
   // v2.10.0：基金页新增子页 + 自选基金多组合 / 盈亏日历 / 组合对比（供 dom-smoke 直接渲染与断言）

@@ -293,3 +293,58 @@ test('持仓：v2.10.7 老数据没有建仓日时，读取统一按 2026-11-01 
   assert.equal(after.body.holdings['021277'].shares, 1200);
   assert.equal(after.body.portfolios[0].holdings['021277'].addedAt, legacy, '后续保存保留 2026-11-01');
 });
+
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const store = require('../lib/store.js');
+
+test('v2.16.0 持仓：加仓 / 减仓流水写入后能从 portfolios 原样读回', async (t) => {
+  const app = await startApp();
+  t.after(() => app.stop());
+  const c = await bootstrapAdmin(app, 'alice', 'alice12345');
+  const addedAt = Date.parse('2026-11-01T12:00:00+08:00');
+  const opAt = Date.parse('2026-11-04T12:00:00+08:00');
+  const holdings = {
+    '021277': {
+      shares: 150,
+      cost: 1.05,
+      addedAt,
+      ops: [{ id: 'op1', at: opAt, type: 'add', shares: 50, nav: 1.2, beforeShares: 100, afterShares: 150, note: '回踩加仓' }],
+    },
+  };
+  const saved = await c.post('/api/portfolio', { funds: [{ code: '021277', name: '基金A', type: 'open' }], holdings });
+  assert.equal(saved.status, 200);
+  const got = await c.get('/api/portfolio');
+  assert.equal(got.status, 200);
+  const entry = got.body.portfolios.find((g) => g.id === 'default').holdings['021277'];
+  assert.equal(entry.shares, 150);
+  assert.equal(entry.addedAt, addedAt, '建仓日保留');
+  assert.equal(entry.ops.length, 1, '加减仓流水要能读回');
+  assert.equal(entry.ops[0].type, 'add');
+  assert.equal(entry.ops[0].beforeShares, 100);
+  assert.equal(entry.ops[0].afterShares, 150);
+  assert.equal(entry.ops[0].note, '回踩加仓');
+});
+
+test('v2.16.0 持仓合并：旧客户端只改成本（份额不变）时保留既有加减仓流水', () => {
+  const now = Date.parse('2026-11-30T12:00:00+08:00');
+  const at = Date.parse('2026-11-04T12:00:00+08:00');
+  const current = {
+    '021277': {
+      shares: 150, cost: 1.05, addedAt: now - 86400000, updatedAt: now,
+      ops: [{ id: 'op1', at, type: 'add', shares: 50, nav: 1.2, beforeShares: 100, afterShares: 150 }],
+    },
+  };
+  // 旧客户端：没带 ops，份额不变、只改成本
+  const merged = store.mergePortfolioHoldings(current, {
+    '021277': { shares: 150, cost: 1.2, updatedAt: now + 1000 },
+  }, { now: now + 1000, stampMissing: true });
+  assert.equal(merged['021277'].ops.length, 1, '份额没变时要保留流水');
+  assert.equal(merged['021277'].cost, 1.2, '成本按新值更新');
+
+  // 旧客户端改了份额：流水与当前份额不一致，按新份额重新当基准
+  const merged2 = store.mergePortfolioHoldings(current, {
+    '021277': { shares: 300, cost: 1.2, updatedAt: now + 2000 },
+  }, { now: now + 2000, stampMissing: true });
+  assert.equal(merged2['021277'].ops, undefined, '份额被改仓后旧流水不再可信');
+});

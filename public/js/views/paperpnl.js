@@ -254,6 +254,7 @@ export function renderPaperPnlCalendar() {
   if (note) {
     const parts = [
       '口径：当日盈亏 = 当日收盘总资产 − 上一可用日总资产 − 当日入金（增量资金不算收益）。',
+      '收益率分母 = 期初权益 + 当期增量资金（初始 100 万 + 追加 200 万按 300 万计）；没有入金的历史日 / 历史月不受之后加钱影响。',
       data.truncated ? `日线最长回看 ${data.days} 个交易日，更早的成交只影响累计、不进日历。` : '',
       'v2.12.0 起除权日按后台录入的分红除权事件入账（现金分红进现金、送转股增加股数），不再凭空出现单日浮亏。',
       data.estimated || (data.missing && data.missing.length) ? '有标的取不到日线，已按成本价估值。' : '',

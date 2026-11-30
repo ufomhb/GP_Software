@@ -2759,3 +2759,99 @@ test('DOM：v2.14.1 只有叠加层、没有基座弹窗时，关闭最后一层
   assert.equal(document.querySelector('#soloLayer'), null);
   assert.equal(document.body.style.overflow, '', '最后一层关闭后滚动锁必须释放');
 });
+
+/* ---------------------------------------------------------
+   v2.16.0：加仓 / 减仓、TOP5 默认页签、持仓按钮进下单聚焦股数
+   --------------------------------------------------------- */
+
+test('DOM：v2.16.0 我的持仓有加 / 减按钮，加仓弹窗按当前净值记录流水', () => {
+  const prevPortfolios = app.state.portfolios;
+  const prevActive = app.state.activePortfolioId;
+  const prevHold = app.state.fundHoldings;
+  const prevWatch = app.state.fundWatchlist;
+  const prevLive = app.state.fundWatchData;
+  app.state.portfolios = [{ id: 'default', name: '主持仓', isDefault: true, holdings: { A1: { shares: 100, cost: 1, addedAt: Date.UTC(2026, 10, 1) } } }];
+  app.state.activePortfolioId = 'default';
+  app.state.fundHoldings = app.state.portfolios[0].holdings;
+  app.state.fundWatchlist = [{ code: 'A1', name: '基金A', type: 'open' }];
+  app.state.fundWatchData = { items: [{ code: 'A1', name: '基金A', type: 'open', price: 1.2, pct: 0.5, pctKind: 'holdings' }] };
+  app.renderFundHoldTable();
+  const actions = [...document.querySelectorAll('#fundHoldTable [data-hold-action]')].map((b) => b.dataset.holdAction);
+  assert.ok(actions.includes('add') && actions.includes('reduce'), '持仓表要有加 / 减按钮');
+
+  app.openFundAdjustModal('A1', '基金A', 'add');
+  const navInput = document.querySelector('#fundAdjNav');
+  assert.ok(navInput, '加仓弹窗要有成交净值输入框');
+  assert.equal(Number(navInput.value), 1.2, '默认带出当前净值');
+  document.querySelector('#fundAdjShares').value = '50';
+  document.querySelector('#fundAdjSave').click();
+  const entry = app.state.fundHoldings.A1;
+  assert.equal(entry.shares, 150, '份额按加仓后更新');
+  assert.equal(entry.ops.length, 1, '要记录一条加仓流水');
+  assert.equal(entry.ops[0].type, 'add');
+  assert.equal(entry.ops[0].beforeShares, 100);
+  assert.equal(entry.ops[0].afterShares, 150);
+  assert.ok(Math.abs(Number(entry.cost) - (100 * 1 + 50 * 1.2) / 150) < 0.0001, '成本按加权平均更新');
+
+  try { app.closeOverlay(); } catch { /* 弹层可能已关闭 */ }
+  app.state.portfolios = prevPortfolios;
+  app.state.activePortfolioId = prevActive;
+  app.state.fundHoldings = prevHold;
+  app.state.fundWatchlist = prevWatch;
+  app.state.fundWatchData = prevLive;
+});
+
+test('DOM：v2.16.0 有盈利时默认回到盈利 TOP5；手动点过才保持亏损页签', () => {
+  const prevHold = app.state.fundHoldings;
+  const prevData = app.state.fundWatchData;
+  const prevTab = app.state.topMoversTab;
+  const prevPinned = app.state.topMoversPinned;
+  const prevPortfolios = app.state.portfolios;
+  const prevActive = app.state.activePortfolioId;
+  app.state.portfolios = [{ id: 'default', name: '主持仓', isDefault: true, holdings: { A1: { shares: 100, cost: 1 }, B1: { shares: 100, cost: 1 } } }];
+  app.state.activePortfolioId = 'default';
+  app.state.fundHoldings = app.state.portfolios[0].holdings;
+  app.state.fundWatchData = {
+    items: [
+      { code: 'A1', name: '基金A', type: 'open', price: 1.2, pct: 2, pctKind: 'navbar' },
+      { code: 'B1', name: '基金B', type: 'open', price: 1, pct: -3, pctKind: 'navbar' },
+    ],
+  };
+  // 上一次是亏损页签，但只要用户没手动固定，有盈利时应回到盈利
+  app.state.topMoversTab = 'loss';
+  app.state.topMoversPinned = false;
+  app.renderFundTopMovers();
+  assert.equal(app.state.topMoversTab, 'profit', '有盈利时默认显示盈利 TOP5');
+  assert.match(document.querySelector('#fundTopMovers').textContent, /基金A/);
+
+  // 用户手动点过亏损页签：保持手动选择
+  app.state.topMoversTab = 'loss';
+  app.state.topMoversPinned = true;
+  app.renderFundTopMovers();
+  assert.equal(app.state.topMoversTab, 'loss');
+  assert.match(document.querySelector('#fundTopMovers').textContent, /基金B/);
+
+  app.state.fundHoldings = prevHold;
+  app.state.fundWatchData = prevData;
+  app.state.topMoversTab = prevTab;
+  app.state.topMoversPinned = prevPinned;
+  app.state.portfolios = prevPortfolios;
+  app.state.activePortfolioId = prevActive;
+});
+
+test('DOM：v2.16.0 从持仓买入 / 卖出进入时默认聚焦股数输入框', () => {
+  const prevPaper = app.state.paper;
+  const prevWatch = app.state.watchlist;
+  app.state.paper = {
+    initial: 1000000, cash: 1000000, marketValue: 0, total: 1000000,
+    profit: 0, profitPct: 0, positions: [], trades: [], rules: {},
+  };
+  app.state.watchlist = [];
+  app.openPaperTrade('buy', { secid: '0.000001', code: '000001', name: '平安银行' });
+  const shares = document.querySelector('#paperShares');
+  assert.ok(shares, '下单弹窗要有股数输入框');
+  assert.equal(document.activeElement && document.activeElement.id, 'paperShares', '光标应落在股数框');
+  try { app.closeOverlay(); } catch { /* 忽略 */ }
+  app.state.paper = prevPaper;
+  app.state.watchlist = prevWatch;
+});
