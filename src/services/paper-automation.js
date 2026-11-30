@@ -844,7 +844,7 @@ function periodStats({ account, totalNow, todayKey } = {}) {
       monthPct: flat,
       yearPct: flat,
       totalPct: principal > 0 && total > 0 ? roundPct(((total - principal) / principal) * 100) : null,
-      mdd: series.length > 1 ? 0 : null,
+      mdd: flat === null ? null : 0,
       mddFrom: '',
       mddTo: '',
       equityDays: series.length,

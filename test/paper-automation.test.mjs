@@ -468,7 +468,7 @@ test('v2.16.0：没有成交与持仓、只有现金时周期收益显示 0.00%�
   assert.equal(s.monthPct, 0);
   assert.equal(s.yearPct, 0);
   assert.equal(s.totalPct, 0, '本金 300 万、总资产 300 万，累计 0%');
-  assert.equal(s.mdd, null, '只有一天的快照时回撤仍为 --');
+  assert.equal(s.mdd, 0, '纯现金账户没有回撤，显示 0.00% 而不是 --');
   assert.equal(s.equityDays, 1);
 });
 

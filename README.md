@@ -202,7 +202,7 @@ npm test                                  # 单元 + 集成 + DOM + 路由表 + 
 npm run selfcheck                         # 安全基线 39 项 + 存储层 23 项
 ```
 
-- 测试在 `test/`：`paper-ledger`（模拟盘费用/整手/最大可买/买卖记账/已实现累计/增量资金/逐日盈亏）、`fund-analytics`（基金分档/连涨天数/主题等权指数/榜单排序）、`portfolio-groups`（多份持仓组合 CRUD、隔离、建仓日、快照恢复）、`holding-trash`（删除留档 / 按原值恢复 / 已重新持有跳过 / 删组合留档，JSON 与 SQLite 双跑）、`auth`（注册/登录/改密/会话失效）、`portfolio`（清洗、跨账号隔离、sqlite 模式）、`security`（安全头、同源校验、穿越、SSRF、后台权限、日志脱敏）、`logs`（轮转、末尾读取、关键词过滤、`/api/admin/logs` 鉴权与路径白名单）、`unit-security`（`src/lib/*` 纯函数）、`unit-push`（时段判断/幂等/配置归一）、`indicators`（KDJ/BOLL 公式与边界）、`datacenter`（席位归一化、上海时区日期、新股/转债申购与席位明细字段口径）、`routes`（解析源码里所有 /api 端点，逐个确认分发器认得）、`dom-smoke`（jsdom 载入真实 index.html，驱动快讯/榜单/基金页/策略页/预警/K 线控件/模拟盘盈亏日历与排行详情/叠层弹窗的渲染函数）。
+- 测试在 `test/`：`paper-ledger`（模拟盘费用/整手/最大可买/买卖记账/已实现累计/增量资金/逐日盈亏/扩展字段保留）、`paper-automation`（撮合/条件单/网格/周期收益/回撤/现金账户 0.00%）、`paper-calendar-rates`（盈亏日历按本金 + 增量资金）、`fund-holdings-ops`（自选基金加仓/减仓不改历史、盘中 9:30～15:00、本周盘中补点）、`fund-analytics`（基金分档/连涨天数/主题等权指数/榜单排序）、`portfolio-groups`（多份持仓组合 CRUD、隔离、建仓日、快照恢复、加减仓流水往返）、`holding-trash`（删除留档 / 按原值恢复 / 已重新持有跳过 / 删组合留档，JSON 与 SQLite 双跑）、`auth`（注册/登录/改密/会话失效）、`portfolio`（清洗、跨账号隔离、sqlite 模式）、`security`（安全头、同源校验、穿越、SSRF、后台权限、日志脱敏）、`logs`（轮转、末尾读取、关键词过滤、`/api/admin/logs` 鉴权与路径白名单）、`unit-security`（`src/lib/*` 纯函数）、`unit-push`（时段判断/幂等/配置归一）、`indicators`（KDJ/BOLL 公式与边界）、`datacenter`（席位归一化、上海时区日期、新股/转债申购与席位明细字段口径）、`routes`（解析源码里所有 /api 端点，逐个确认分发器认得）、`dom-smoke`（jsdom 载入真实 index.html，驱动快讯/榜单/基金页/策略页/预警/K 线控件/模拟盘盈亏日历与排行详情/叠层弹窗/加仓减仓弹窗的渲染函数）。
 - 测试脚手架 `test/helpers/app.mjs` 会把代码复制到临时目录、用随机端口起一个实例，所以**不会改动仓库里的 `data/`**。
 - 服务端纯逻辑在 `src/lib/`（`security.js` / `net-safety.js` / `log-files.js`），推送子系统在 `src/services/push.js`，HTTP 路由分发在 `src/http/routes.js`（三组：`handleAuth` / `handleAdmin` / `handleApi`，依赖由 `createHttpRoutes(deps)` 注入）。
 - 前端已拆出 `public/js/util.js`（格式化/转义）、`public/js/dom.js`（选择器 `$` / `$$`、`toast`、`debounce`）、`public/js/api.js`（`api` / `apiPost` / 401 跳登录）、`public/js/core.js`（版本号、存储键、账号命名空间、预警 v2 结构、本地存储、全局 `state`），以及两个视图模块 `public/js/views/funds.js`（基金页渲染）与 `public/js/views/market.js`（全景页行情渲染 + 只读行情索引）；v2.11.0 又加了 `views/paperpnl.js`（模拟盘盈亏日历 / 累计收益）与 `views/pnlcalendar.js`（基金与模拟盘共用的日历网格 DOM）。`app.js` 从 7,285 行降到 **6,828 行**，剩余视图（策略 / 自选 / 板块 / 美股等）按同一模式继续拆。视图模块的边界约定：**只做 state → DOM 的纯渲染**，取数（`load*`）与交互仍留在 `app.js`。
@@ -221,7 +221,8 @@ npm run selfcheck                         # 安全基线 39 项 + 存储层 23 �
 - **TOP5（用户 9）**：默认按数据自动选「盈利 TOP5」，没有盈利时落到「亏损 TOP5」；只有用户手动点过页签才保持手动选择（切组合后重新按数据决定）。
 - **组合 vs 上证（用户 10）**：盘中估算序列过滤为 09:30～15:00（集合竞价 / 盘后点不画）；「本周」在只有上周五 + 今天两个日线点时，把今天 09:30～15:00 的盘中曲线接在昨天累计收益后面，不再显示两段直线。
 - **模拟买卖弹窗（用户 6）**：从持仓行旁的「买入 / 卖出」进入时，标的已经带好，光标默认聚焦「股数」输入框并全选；手动打开（无预设标的）仍聚焦标的搜索框。
-- **测试**：新增 `fund-holdings-ops`（加仓 / 减仓不改历史、盘中时段过滤、本周盘中补点）、`store-migrations` v7 与流水清洗、`paper-ledger` 扩展字段保留与入金日分母回归；全量测试见 `npm test`。
+- **测试**：新增 `fund-holdings-ops`（加仓 / 减仓不改历史、盘中时段过滤、本周盘中补点）、`paper-calendar-rates`（入金日 / 周 / 月 / 年分母）、`store-migrations` v7 与流水清洗、`paper-ledger` 扩展字段保留与入金日分母、`portfolio` 流水往返 / 多端合并回归；全量测试见 `npm test`。
+- **验收**：手机端 390×844 截图见 `docs/screenshots/v2.16.0-mobile/01-rank-default-open-week.png`（默认展开、本周排序、12 列、前三列随表滑动不固定）。
 
 ### v2.15.5 更新（2026-11-28）
 

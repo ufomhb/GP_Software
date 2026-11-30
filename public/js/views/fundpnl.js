@@ -349,7 +349,8 @@ function fundCalendarBuckets(dailyRows, { unit = 'day', yearMonth = '', year = '
   // 自选基金的行没有 flow 字段，行为与以前完全一致；模拟盘只有入金当天 / 含入金的月年区间才会变。
   const pickValue = (pnl, base, flow = 0) => {
     if (metric !== 'rate') return round2(pnl);
-    const invested = Number(base) + Number(flow);
+    // 自选基金的行没有 flow 字段（自选基金没有增量资金），按 0 处理，行为与旧版完全一致
+    const invested = (Number(base) || 0) + (Number(flow) || 0);
     return invested > 0 ? round2((Number(pnl) / invested) * 100) : null;
   };
   if (unit === 'month') {
