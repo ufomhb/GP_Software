@@ -34,12 +34,13 @@
 | 场景 | 地址 |
 |---|---|
 | 外网 | `https://gp.ufomhb.xyz` |
-| NAS 局域网 | `http://192.168.31.175:8090` |
+| iMac 局域网（线上，2026-12-01 起） | `http://192.168.31.59:8090` |
+| NAS 局域网（旧线上，代码已冻结） | `http://192.168.31.175:8090` |
 | 本机开发 | `http://127.0.0.1:8090` |
 
 首次打开会跳转登录页。**第一个注册的账号是主账号**，自动继承推送配置里的持仓，并继续使用微信推送；后续账号的自选与持仓互相隔离。
 
-后台管理入口：`/admin.html`（管理员 / 超级管理员登录）。系统状态、用户权限、登录记录、每日流量与使用统计、微信推送、数据源、手机访问都已从终端设置移到后台；2026-11-17 起又新增两个板块：**部署到 NAS**（本机验证通过后一键推送代码，带 10 步进度）与**持仓策略**（按天记录加减仓建议、次日用净值验对错、按命中率自动调参）；2026-11-20 起再把持仓删除历史与两端互通独立成**持仓数据**板块。
+后台管理入口：`/admin.html`（管理员 / 超级管理员登录）。系统状态、用户权限、登录记录、每日流量与使用统计、微信推送、数据源、手机访问都已从终端设置移到后台；2026-11-17 起又新增两个板块：**部署到 NAS**（本机验证通过后一键推送代码，带 10 步进度）与**持仓策略**（按天记录加减仓建议、次日用净值验对错、按命中率自动调参）；2026-11-20 起再把持仓删除历史与两端互通独立成**持仓数据**板块；2026-12-01 线上迁到 iMac 后又加了一个**部署到 iMac**（同样的操作方式，11 步，多两步构建镜像 / 切换容器），**「部署到 NAS」原样保留**，等 NAS 能 root 后还能继续用。
 
 ### 运行方式
 
@@ -173,6 +174,21 @@ NAS 上的部署方式（**没有 git，靠 scp 同步代码**）：
 - 手工升级流程：备份 `/data/gp` → scp 覆盖代码 → `systemctl restart gp-terminal` → `curl -s localhost:8090/api/health` 验证。
 - 备份：`/data/backup/gp-code/`（代码，按次）、`/data/backup/gp-data/`（每日 03:30 快照，保留 7 天）与每次推送前的 `gp-before-<版本>-<时间>.sqlite` 库快照。
 
+#### iMac 上的部署方式（Docker，2026-12-01 起的线上）
+
+NAS 拿不到 root，2026-12-01 22:20 起线上整体迁到 iMac（`192.168.31.59`，macOS 13.7.8，`meng-haibo`）。应用跑在 Docker 里，**代码是打进镜像的**，`data/` 用 volume 挂载，所以部署比 NAS 多两步。
+
+- **推荐：后台 `/admin.html` → 「部署到 iMac」→ 点「推送到 iMac」**（仅超级管理员，需二次确认，同时只允许一个任务）。11 步：检查本机工具与 iMac 连通性 → 打包代码 → 备份 iMac 现有代码 → **备份数据库快照**（`VACUUM INTO`）→ 上传 → 解压覆盖 `~/gp` → **构建镜像** → **执行数据库迁移** → **切换容器** → **核对数据库结构** → 健康检查与版本核对。
+  - 顺序与 NAS 版同源：迁移排在切换容器**之前**，失败只回滚代码文件、容器不动，站点不受影响；镜像构建也在切换前完成，所以**真正停机的只有切容器那几秒**。
+  - 切换前会把「当前容器用的镜像 **ID**」记下来做回滚锚点（不用 tag：同版本号重复部署时 tag 会被覆盖），新版本健康检查不过就自动切回原镜像并再校验一次。
+  - 成功后额外给镜像打 `gp-terminal:current` 标签 —— 看护脚本（`com.gp.watchdog`）在容器丢失时用它重建，避免被硬编码的旧版本号悄悄回滚。
+  - 认证走专用私钥 `~/.ssh/id_ed25519_imac`（Windows 的 OpenSSH 无法用管道喂密码，必须用公钥 + `BatchMode`）；公钥安装脚本 `tools/_imac_key_setup.py`。
+  - 等价命令行：`node tools/deploy-imac.mjs`（与按钮共用同一套引擎 `src/lib/imac-deploy.js`）；`--dry` 只预检不推送。
+- 代码目录 `~/gp`（`server.js` / `lib` / `src` / `public` / `scripts` / `package.json` / `data` / `deploy`），容器 `gp-terminal`（镜像 `gp-terminal:<版本>`，`--restart unless-stopped`，`-p 8090:8090 -v ~/gp/data:/app/data`）。
+- 构建上下文是 `~/gp`，引擎每次会幂等写一份 `.dockerignore`（排除 `data` / `backup` / `logs` / `bin` / `cf` 等），不然每次都要把 60 MB 的运行时数据送进 Docker VM。经典构建器（`DOCKER_BUILDKIT=0`）是必须的：BuildKit 会去 `auth.docker.io` 校验基础镜像而超时。
+- 备份：`~/gp/backup/code/`（代码，按次推送前）、`~/gp/backup/deploy/`（推送前的库快照）、`~/gp/backup/gp-*.sqlite`（看护定时快照，每 10 分钟、保留 24 份，并由 `com.gp.nas-sync` 每 15 分钟同步一份到 NAS）。
+- 回滚到原生 Node（不经过 Docker）：`docker stop gp-terminal` → 把 `~/Library/LaunchAgents/com.gp.terminal.plist.disabled` 改回 `.plist` → `launchctl bootstrap gui/$(id -u) …`。
+
 > 仓库只保存代码与文档；账号、密钥、隧道凭证均在本地，不入库。
 
 ### 安全基线（P0，2026-11-15）
@@ -208,6 +224,17 @@ npm run selfcheck                         # 安全基线 39 项 + 存储层 23 �
 - 前端已拆出 `public/js/util.js`（格式化/转义）、`public/js/dom.js`（选择器 `$` / `$$`、`toast`、`debounce`）、`public/js/api.js`（`api` / `apiPost` / 401 跳登录）、`public/js/core.js`（版本号、存储键、账号命名空间、预警 v2 结构、本地存储、全局 `state`），以及两个视图模块 `public/js/views/funds.js`（基金页渲染）与 `public/js/views/market.js`（全景页行情渲染 + 只读行情索引）；v2.11.0 又加了 `views/paperpnl.js`（模拟盘盈亏日历 / 累计收益）与 `views/pnlcalendar.js`（基金与模拟盘共用的日历网格 DOM）。`app.js` 从 7,285 行降到 **6,828 行**，剩余视图（策略 / 自选 / 板块 / 美股等）按同一模式继续拆。视图模块的边界约定：**只做 state → DOM 的纯渲染**，取数（`load*`）与交互仍留在 `app.js`。
 - 前端渲染约定：**外部文本进 `innerHTML` 前必须 `esc()`；进 `href`/`src` 前必须再过 `safeUrl()`**（`esc` 挡不住 `javascript:` 协议）。2026-11-15 审计了 225 处模板插值，35 处文本型全部安全，并补了 `safeUrl` 覆盖快讯链接等 2 处 href。
 - CI：`.github/workflows/test.yml` 在 push / PR 时跑语法检查 + `npm test` + 两个 selfcheck。
+
+### v2.16.1 更新（2026-12-01）
+
+> 线上从 NAS 迁到 iMac 之后，后台的推送目标也要跟着换。这一版加一个与「部署到 NAS」同语义的**部署到 iMac**，NAS 那条原样保留（等 NAS 能 root 还能用）。**只在本地 8090 与 iMac 沙盒（`~/gp-staging` + 8091）验证，未推送线上。**
+
+- **后台新增「部署到 iMac」**：11 步进度（检查连通性 / 打包 / 备份代码 / **备份库快照** / 上传 / 解压 / **构建镜像** / **执行迁移** / **切换容器** / **核对结构** / 健康检查）。仅超级管理员、需二次确认、同时只允许一个任务；两个部署板块各维护自己的任务与轮询，互不干扰。
+- **一套渲染逻辑两个目标**：前端把「接口地址 / 远端字段名 / 文案 / 历史版本字段」收进 `DEP_TARGETS` 表，步骤面板、日志、轮询、启动共用一份代码，避免两套界面走样。
+- **引擎 `src/lib/imac-deploy.js`**：认证用专用私钥 `id_ed25519_imac`；scp 走默认 SFTP（macOS 有 sftp-server，不需要 `-O`）；迁移在切容器前执行（失败只回滚代码）；切换容器前记录**镜像 ID** 作回滚锚点，健康检查失败自动切回并复核；成功后打 `gp-terminal:current` 给看护脚本用；每次幂等写 `.dockerignore` 缩小构建上下文。
+- **回滚语义**：构建失败 / 迁移失败 → 代码自动 `tar` 回滚、容器不切换；切换后健康检查失败 → 自动切回原镜像；数据侧永远有推送前的 `VACUUM INTO` 快照。
+- **命令行**：`tools/deploy-imac.mjs`（`--dry` 只预检）。
+- **测试**：新增 `test/imac-deploy.test.mjs`（11 步表与权重、步骤顺序约束、快照结构、无任务状态、两个接口的 401/403/缺 confirm 闸门）；全套 `npm test` 417 项通过（1 项 skip）。**端到端在 iMac 沙盒实测**：`~/gp-staging` + 容器 `gp-terminal-staging` + 端口 8091，11 步全绿、构建 63 秒、切容器后 `/api/health` 正常，生产容器全程未受影响。
 
 ### v2.16.0 更新（2026-11-30）
 
@@ -916,6 +943,7 @@ node server.js --port=8091
 │  └─ screenshots/            # README 里的预览图（16 张现用 + archive/ 3 张过期版本）
 ├─ 启动.bat                    # Windows 一键启动
 ├─ tools/deploy-nas.mjs        # 命令行推送代码到 NAS（与后台按钮同一引擎；tools/ 在 .gitignore）
+├─ tools/deploy-imac.mjs       # 命令行推送代码到 iMac（Docker：构镜像 + 切容器，同 nas 那套语义）
 ├─ tools/deploy.bat            # 双击版包装（调用上面的 .mjs）
 ├─ package.json
 └─ README.md
