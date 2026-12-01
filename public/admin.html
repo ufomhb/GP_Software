@@ -56,6 +56,7 @@
         <button type="button" data-sec="system">系统状态</button>
         <button type="button" data-sec="logs">系统日志</button>
         <button type="button" data-sec="deploy">部署到 NAS</button>
+        <button type="button" data-sec="deployImac">部署到 iMac</button>
         <button type="button" data-sec="strategy">持仓策略</button>
         <button type="button" data-sec="dataops">持仓数据</button>
         <button type="button" data-sec="paper">模拟交易</button>
@@ -231,6 +232,41 @@
             </div>
             <ul id="depSteps" class="dep-steps"><li class="admin-empty">尚未推送</li></ul>
             <pre class="admin-log dep-log" id="depLog">等待推送…</pre>
+          </article>
+        </div>
+      </section>
+
+      <!-- 部署到 iMac：线上迁到 iMac 的 Docker 之后新增的推送目标（与上面的 NAS 版并存） -->
+      <section class="admin-section" id="sec-deployImac">
+        <div class="admin-deploy-grid">
+          <article class="admin-card">
+            <div class="admin-card-head">
+              <h2>推送最新代码到 iMac</h2>
+              <span class="muted small" id="depiTarget">—</span>
+            </div>
+            <div id="depiInfo" class="admin-kv-list"><div class="admin-empty">加载中…</div></div>
+            <div class="admin-actions">
+              <button type="button" class="admin-btn primary" id="depiStart">推送到 iMac</button>
+              <button type="button" class="admin-btn" id="depiRefresh">刷新状态</button>
+            </div>
+            <p class="admin-note" id="depiNote">—</p>
+            <p class="admin-note muted">
+              只推送代码（server.js / src / lib / public / scripts / package.json + 更新履历），不动 iMac 上的 data 运行时数据；
+              推送会先备份线上代码<b>与数据库快照</b>，再<b>自动执行数据库结构迁移</b>（失败则自动回滚代码、容器不切换），
+              然后用新代码<b>重建 Docker 镜像并切换容器</b>（这几秒站点会短暂不可用），最后核对结构、健康检查与版本，通常 20–60 秒。
+            </p>
+          </article>
+          <article class="admin-card">
+            <div class="admin-card-head">
+              <h2>推送进度</h2>
+              <span class="muted small" id="depiJobMeta">—</span>
+            </div>
+            <div class="dep-progress" id="depiProgressWrap" hidden>
+              <div class="dep-progress-track"><span id="depiProgressFill"></span></div>
+              <b class="dep-progress-num" id="depiProgressNum">0%</b>
+            </div>
+            <ul id="depiSteps" class="dep-steps"><li class="admin-empty">尚未推送</li></ul>
+            <pre class="admin-log dep-log" id="depiLog">等待推送…</pre>
           </article>
         </div>
       </section>

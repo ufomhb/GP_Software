@@ -33,6 +33,7 @@ function createHttpRoutes(deps) {
     dataStore,
     datacenter,
     deployToNas,
+    deployToImac,
     dropSession,
     estimateFundDayPctBatch,
     fetchFundMNFInfo,
@@ -871,6 +872,26 @@ async function handleAdmin(req, res, url) {
     if (body.confirm !== true) throw Object.assign(new Error('缺少确认参数 confirm=true'), { status: 400 });
     const started = deployToNas.start();
     recordLoginEvent(req, { user: actor, ok: true, action: 'deploy', reason: `推送到 NAS（任务 ${started.id}）` });
+    return { ok: true, jobId: started.id };
+  }
+
+  /* ---------------------------------------------------------
+     部署到 iMac（2026-12-01）：线上迁到 iMac 后新增的推送目标。
+     - 与「部署到 NAS」并存：NAS 那条留着，等它能 root 后还能用；
+     - 引擎在 src/lib/imac-deploy.js（构建镜像 + 切换容器），
+       status 只读、start 只允许 super 且必须带 confirm；
+     - 两个部署任务互不影响（各自维护自己的任务状态）。
+     --------------------------------------------------------- */
+  if (p === '/api/admin/deploy/imac/status' && req.method === 'GET') {
+    return deployToImac.snapshotWithImac();
+  }
+
+  if (p === '/api/admin/deploy/imac/start' && req.method === 'POST') {
+    requireSuper(req);
+    const body = req.body || {};
+    if (body.confirm !== true) throw Object.assign(new Error('缺少确认参数 confirm=true'), { status: 400 });
+    const started = deployToImac.start();
+    recordLoginEvent(req, { user: actor, ok: true, action: 'deploy', reason: `推送到 iMac（任务 ${started.id}）` });
     return { ok: true, jobId: started.id };
   }
 

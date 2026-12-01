@@ -8926,6 +8926,9 @@ const { createHttpRoutes } = require('./src/http/routes');
 // 部署引擎：后台「部署到 NAS」板块用。只在本机开发环境（win32）可用，
 // 在 NAS 上运行时 supported=false，接口会明确回「本机才有源文件」。
 const { createDeployToNas } = require('./src/lib/nas-deploy');
+// 部署引擎（2026-12-01）：后台「部署到 iMac」板块用。线上从 NAS 迁到 iMac 后，
+// 代码要打进 Docker 镜像再切容器，所以是并行引擎；语义与 NAS 版一致。
+const { createDeployToImac } = require('./src/lib/imac-deploy');
 /**
  * 可转债看板：数据中心的基本信息 + 腾讯实时报价拼在一起。
  * 报表本身没有行情字段，价格缺失时保留 null，由前端显示「--」，不拿发行价冒充现价。
@@ -11206,6 +11209,7 @@ async function getFundPnlSeries(codes, days = 400, options = {}) {
 }
 
 const deployToNas = createDeployToNas({ rootDir: __dirname, version: VERSION });
+const deployToImac = createDeployToImac({ rootDir: __dirname, version: VERSION });
 
 /* v2.10.0：基金页新增子页的取数服务（涨跌分布 / 板块总览 / 场外基金榜 / 当日组合分时） */
 const fundAnalytics = require('./src/services/fund-analytics').createFundAnalytics({
@@ -11255,6 +11259,7 @@ const httpRoutes = createHttpRoutes({
   dataStore,
   datacenter,
   deployToNas,
+  deployToImac,
   dropSession,
   estimateFundDayPctBatch,
   fetchFundMNFInfo,

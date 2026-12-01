@@ -28,6 +28,8 @@ const state = {
   chartSeries: [],
   deploy: null,
   deployTimer: null,
+  deployImac: null,
+  deployImacTimer: null,
   strategy: null,
   strategyTips: new Map(), // tooltip key -> HTML，每次渲染 strategy 时重建
   strategySource: 'all', // v2.9.0：历史记录来源过滤（实盘 / 回测 / 全部）
@@ -281,12 +283,14 @@ async function doLogin(ev) {
 
 function switchSection(section) {
   state.section = section;
+  // 两个部署板块各自的进度轮询：离开就停，避免后台空转
   if (section !== 'deploy') clearTimeout(state.deployTimer);
+  if (section !== 'deployImac') clearTimeout(state.deployImacTimer);
   $$('#adminNav button').forEach((btn) => btn.classList.toggle('is-active', btn.dataset.sec === section));
   $$('.admin-section').forEach((sec) => sec.classList.toggle('is-active', sec.id === `sec-${section}`));
   const titles = {
     overview: '概览', users: '用户管理', logins: '登录记录', stats: '使用统计',
-    system: '系统状态', logs: '系统日志', deploy: '部署到 NAS', strategy: '持仓策略',
+    system: '系统状态', logs: '系统日志', deploy: '部署到 NAS', deployImac: '部署到 iMac', strategy: '持仓策略',
     dataops: '持仓数据',
     paper: '模拟交易', push: '定时推送', source: '数据源', ui: '界面管理', net: '手机访问', changelog: '更新履历',
   };
@@ -303,7 +307,8 @@ function loadSection(section) {
     stats: loadStats,
     system: loadSystem,
     logs: loadLogs,
-    deploy: loadDeploy,
+    deploy: loadDeployNas,
+    deployImac: loadDeployImac,
     strategy: loadStrategy,
     dataops: loadDataOps,
     paper: loadPaper,
@@ -928,7 +933,7 @@ function bindLogs() {
   }, 5000);
 }
 
-/* ---------------- 部署到 NAS ---------------- */
+/* ---------------- 部署：一套渲染逻辑，两个推送目标（NAS / iMac） ---------------- */
 
 const DEP_ICON = { pending: '○', running: '◐', done: '●', failed: '✕' };
 
@@ -936,8 +941,59 @@ function depStatusClass(status) {
   return ['pending', 'running', 'done', 'failed'].includes(status) ? status : 'pending';
 }
 
-function renderDeploySteps(steps) {
-  const box = $('#depSteps');
+/**
+ * 两个推送目标的差异全部收在这张表里，渲染 / 轮询 / 启动共用一份逻辑。
+ * 之所以共用：两边步骤面板的交互必须完全一致，分开写两套迟早会走样。
+ * 差异只有四处 —— 接口地址、远端信息字段名、文案、历史记录里的版本字段名。
+ */
+const DEP_TARGETS = {
+  deploy: {
+    section: 'deploy',
+    prefix: 'dep',
+    url: '/api/admin/deploy',
+    remoteKey: 'nas',
+    remoteLabel: 'NAS',
+    buttonText: '推送到 NAS',
+    stateKey: 'deploy',
+    timerKey: 'deployTimer',
+    lastVersionKey: 'nasVersion',
+    // 二次确认：把不可逆的部分（停机、动数据库）说清楚
+    confirm(data) {
+      const version = data.localVersion ? `v${data.localVersion}` : '最新';
+      return `确认把本机 ${version} 的代码推送到 NAS 吗？\n\n`
+        + '推送流程：备份 NAS 现有代码 → 备份数据库快照 → 上传 → 覆盖 /data/gp → 执行数据库迁移 → 重启 gp-terminal → 核对结构 → 健康检查。\n'
+        + '期间线上站点会短暂不可用（约 10–30 秒）。';
+    },
+  },
+  deployImac: {
+    section: 'deployImac',
+    prefix: 'depi',
+    url: '/api/admin/deploy/imac',
+    remoteKey: 'imac',
+    remoteLabel: 'iMac',
+    buttonText: '推送到 iMac',
+    stateKey: 'deployImac',
+    timerKey: 'deployImacTimer',
+    lastVersionKey: 'imacVersion',
+    // iMac 上多两步（构建镜像 / 切换容器），停机窗口比 NAS 短但要等构建
+    confirm(data) {
+      const version = data.localVersion ? `v${data.localVersion}` : '最新';
+      return `确认把本机 ${version} 的代码推送到 iMac 吗？\n\n`
+        + '推送流程：备份 iMac 现有代码 → 备份数据库快照 → 上传 → 覆盖 ~/gp → 执行数据库迁移 → 构建 Docker 镜像 → 切换容器 → 核对结构 → 健康检查。\n'
+        + '镜像构建在切换前完成（不算停机），只有切换容器的那几秒站点不可用；新版本起不来会自动切回原镜像。';
+    },
+  },
+};
+
+const DEP_ALL = Object.values(DEP_TARGETS);
+
+/** 目标专属的 DOM 取用（两边 id 前缀不同：dep / depi） */
+function depEl(t, name) {
+  return document.querySelector(`#${t.prefix}${name}`);
+}
+
+function renderDeploySteps(t, steps) {
+  const box = depEl(t, 'Steps');
   if (!box) return;
   if (!steps || !steps.length) {
     box.innerHTML = '<li class="admin-empty">尚未推送</li>';
@@ -951,85 +1007,102 @@ function renderDeploySteps(steps) {
     </li>`).join('');
 }
 
-function renderDeployLog(log) {
-    const box = $('#depLog');
-    if (!box) return;
-    if (!log || !log.length) {
-      box.textContent = '等待推送…';
-      return;
-    }
-    const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
-    box.textContent = log.map((e) => {
-      const mark = e.level === 'error' ? '✗' : e.level === 'warn' ? '!' : '·';
-      const time = fmtClock(e.at);
-      return `${mark} ${time}  ${e.text}`;
-    }).join('\n');
-    if (atBottom) box.scrollTop = box.scrollHeight;
+function renderDeployLog(t, log) {
+  const box = depEl(t, 'Log');
+  if (!box) return;
+  if (!log || !log.length) {
+    box.textContent = '等待推送…';
+    return;
+  }
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+  box.textContent = log.map((e) => {
+    const mark = e.level === 'error' ? '✗' : e.level === 'warn' ? '!' : '·';
+    const time = fmtClock(e.at);
+    return `${mark} ${time}  ${e.text}`;
+  }).join('\n');
+  if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
-function renderDeploy(data) {
+function renderDeploy(t, data) {
   const isSuper = state.me && state.me.role === 'super';
   const supported = Boolean(data && data.supported);
   const job = data && data.job;
   const running = Boolean(job && job.status === 'running');
-  const nas = (data && data.nas) || {};
+  const remote = (data && data[t.remoteKey]) || {};
   const pending = (data && data.pending) || {};
   const last = (data && data.last) || null;
 
-  $('#depTarget').textContent = supported
-    ? `${data.host} · ${data.target}`
-    : `${data.platform} 上运行`;
+  const targetBox = depEl(t, 'Target');
+  if (targetBox) {
+    targetBox.textContent = supported
+      ? `${data.host} · ${data.target}`
+      : `${data.platform} 上运行`;
+  }
 
-  const nasVersion = nas.version
-    ? `v${esc(nas.version)}`
-    : nas.reachable === false
-      ? `<span class="muted">${esc(nas.message || '无法连接')}</span>`
+  const versionHtml = remote.version
+    ? `v${esc(remote.version)}`
+    : remote.reachable === false
+      ? `<span class="muted">${esc(remote.message || '无法连接')}</span>`
       : '-';
 
-  const infoRows = [
+  const rows = [
     ['本机版本', `v${esc((data && data.localVersion) || '-')}`],
-    ['NAS 线上版本', nasVersion],
-    ['NAS 服务状态', nas.service ? esc(nas.service) : '-'],
-    ['未推送改动', pending.changedCount
-      ? `<b>${n(pending.changedCount)}</b> 个文件比上次推送更新`
-      : '无（本地与 NAS 一致）'],
-    ['上次推送', last
-      ? `${esc(fmtDateTime(last.at))} · ${last.ok ? '成功' : '失败'}${last.nasVersion ? ` · 线上 v${esc(last.nasVersion)}` : ''}`
-      : '从未推送'],
+    [`${t.remoteLabel} 线上版本`, versionHtml],
+    [`${t.remoteLabel} 服务状态`, remote.service
+      ? esc(remote.service)
+      : remote.message
+        ? `<span class="muted">${esc(remote.message)}</span>`
+        : '-'],
   ];
-  $('#depInfo').innerHTML = infoRows.map(([label, value]) => `
-    <div class="admin-kv"><span>${label}</span><b>${value}</b></div>`).join('');
+  // iMac 上「线上跑的是哪个镜像」是关键信息（回滚依据），NAS 没有这个字段
+  if (remote.image) rows.push([`${t.remoteLabel} 当前镜像`, esc(remote.image)]);
+  rows.push(['未推送改动', pending.changedCount
+    ? `<b>${n(pending.changedCount)}</b> 个文件比上次推送更新`
+    : '无（本地与线上一致）']);
+  const lastVersion = last ? last[t.lastVersionKey] : '';
+  rows.push(['上次推送', last
+    ? `${esc(fmtDateTime(last.at))} · ${last.ok ? '成功' : '失败'}${lastVersion ? ` · 线上 v${esc(lastVersion)}` : ''}`
+    : '从未推送']);
+  const info = depEl(t, 'Info');
+  if (info) {
+    info.innerHTML = rows.map(([label, value]) => `
+      <div class="admin-kv"><span>${label}</span><b>${value}</b></div>`).join('');
+  }
 
   // 进度条
-  const wrap = $('#depProgressWrap');
-  if (job) {
-    wrap.hidden = false;
-    const pct = Math.max(2, Math.min(100, n(job.percent)));
-    const fill = $('#depProgressFill');
-    fill.style.width = `${pct}%`;
-    fill.classList.toggle('is-failed', job.status === 'failed');
-    fill.classList.toggle('is-done', job.status === 'success');
-    $('#depProgressNum').textContent = `${n(job.percent)}%`;
-    const statusText = job.status === 'running' ? '推送中…' : job.status === 'success' ? '已完成' : '推送失败';
-    const used = job.finishedAt || (job.status === 'running' ? Date.now() : job.startedAt);
-    $('#depJobMeta').textContent = `${statusText}${job.startedAt ? ` · 用时 ${fmtDuration(used - job.startedAt)}` : ''}`;
-    renderDeploySteps(job.steps);
-    renderDeployLog(job.log);
-  } else {
-    wrap.hidden = true;
-    $('#depJobMeta').textContent = '—';
-    renderDeploySteps(null);
-    renderDeployLog(null);
+  const wrap = depEl(t, 'ProgressWrap');
+  if (wrap) {
+    if (job) {
+      wrap.hidden = false;
+      const pct = Math.max(2, Math.min(100, n(job.percent)));
+      const fill = depEl(t, 'ProgressFill');
+      fill.style.width = `${pct}%`;
+      fill.classList.toggle('is-failed', job.status === 'failed');
+      fill.classList.toggle('is-done', job.status === 'success');
+      depEl(t, 'ProgressNum').textContent = `${n(job.percent)}%`;
+      const statusText = job.status === 'running' ? '推送中…' : job.status === 'success' ? '已完成' : '推送失败';
+      const used = job.finishedAt || (job.status === 'running' ? Date.now() : job.startedAt);
+      depEl(t, 'JobMeta').textContent = `${statusText}${job.startedAt ? ` · 用时 ${fmtDuration(used - job.startedAt)}` : ''}`;
+      renderDeploySteps(t, job.steps);
+      renderDeployLog(t, job.log);
+    } else {
+      wrap.hidden = true;
+      depEl(t, 'JobMeta').textContent = '—';
+      renderDeploySteps(t, null);
+      renderDeployLog(t, null);
+    }
   }
 
   // 按钮与提示
-  const btn = $('#depStart');
-  btn.disabled = running || !supported || !isSuper;
-  btn.textContent = running ? '推送中…' : '推送到 NAS';
+  const btn = depEl(t, 'Start');
+  if (btn) {
+    btn.disabled = running || !supported || !isSuper;
+    btn.textContent = running ? '推送中…' : t.buttonText;
+  }
 
   let hint = '';
   if (!supported) {
-    hint = '当前服务运行在 NAS 上，源文件只在本机开发机；请在本机后台点推送。';
+    hint = '当前服务跑在生产服务器上，源文件只在本机开发机；请在本机后台点推送。';
   } else if (!isSuper) {
     hint = '只有超级管理员能发起推送（当前账号可以查看进度）。';
   } else if (running) {
@@ -1038,63 +1111,68 @@ function renderDeploy(data) {
     const names = (pending.changedFiles || []).join('、');
     hint = `检测到 <b>${n(pending.changedCount)}</b> 个本地文件比上次推送更新：${esc(names)}${pending.changedCount > (pending.changedFiles || []).length ? ' 等' : ''}`;
   } else {
-    hint = '本地代码与 NAS 一致，没有需要推送的改动。';
+    hint = `本地代码与 ${t.remoteLabel} 一致，没有需要推送的改动。`;
   }
-  $('#depNote').innerHTML = hint;
+  const note = depEl(t, 'Note');
+  if (note) note.innerHTML = hint;
 
   // 正在跑就继续轮询
-  if (running && state.section === 'deploy') scheduleDeployPoll(900);
+  if (running && state.section === t.section) scheduleDeployPoll(t, 900);
 }
 
-function scheduleDeployPoll(delay = 900) {
-  clearTimeout(state.deployTimer);
-  state.deployTimer = setTimeout(() => {
-    if (state.section === 'deploy') loadDeploy();
+function scheduleDeployPoll(t, delay = 900) {
+  clearTimeout(state[t.timerKey]);
+  state[t.timerKey] = setTimeout(() => {
+    if (state.section === t.section) loadDeploy(t);
   }, delay);
 }
 
-async function loadDeploy() {
+async function loadDeploy(t) {
   try {
-    const data = await api('/api/admin/deploy/status', 30000);
-    state.deploy = data;
-    renderDeploy(data);
+    const data = await api(`${t.url}/status`, 30000);
+    state[t.stateKey] = data;
+    renderDeploy(t, data);
   } catch (err) {
-    $('#depInfo').innerHTML = `<div class="admin-empty">读取失败：${esc(err.message)}</div>`;
-    $('#depNote').textContent = err.message;
+    const info = depEl(t, 'Info');
+    if (info) info.innerHTML = `<div class="admin-empty">读取失败：${esc(err.message)}</div>`;
+    const note = depEl(t, 'Note');
+    if (note) note.textContent = err.message;
   }
 }
 
-async function startDeploy() {
-  const data = state.deploy || {};
+async function startDeploy(t) {
+  const data = state[t.stateKey] || {};
   if (!data.supported) {
-    toast('本机才能推送：当前运行在 NAS 上', 'err');
+    toast('本机才能推送：源文件只在开发机上', 'err');
     return;
   }
-  const version = data.localVersion ? `v${data.localVersion}` : '最新';
-  const ok = window.confirm(
-    `确认把本机 ${version} 的代码推送到 NAS 吗？\n\n`
-    + '推送流程：备份 NAS 现有代码 → 上传 → 覆盖 /data/gp → 重启 gp-terminal → 健康检查。\n'
-    + '期间线上站点会短暂不可用（约 10–30 秒）。',
-  );
-  if (!ok) return;
+  if (!window.confirm(t.confirm(data))) return;
 
-  const btn = $('#depStart');
-  btn.disabled = true;
+  const btn = depEl(t, 'Start');
+  if (btn) btn.disabled = true;
   try {
-    await apiPost('/api/admin/deploy/start', { confirm: true }, 30000);
-    toast('推送已开始，正在上传…', 'ok');
-    await loadDeploy();
+    await apiPost(`${t.url}/start`, { confirm: true }, 30000);
+    toast(`推送已开始，正在上传到 ${t.remoteLabel}…`, 'ok');
+    await loadDeploy(t);
   } catch (err) {
     toast(`推送启动失败：${err.message}`, 'err');
-    btn.disabled = false;
-    await loadDeploy();
+    if (btn) btn.disabled = false;
+    await loadDeploy(t);
   }
 }
 
 function bindDeploy() {
-  $('#depRefresh').addEventListener('click', () => loadDeploy());
-  $('#depStart').addEventListener('click', startDeploy);
+  for (const t of DEP_ALL) {
+    const refresh = depEl(t, 'Refresh');
+    if (refresh) refresh.addEventListener('click', () => loadDeploy(t));
+    const start = depEl(t, 'Start');
+    if (start) start.addEventListener('click', () => startDeploy(t));
+  }
 }
+
+// 板块切换是按名字取 loader 的，这里给出两个目标各自的入口
+function loadDeployNas() { return loadDeploy(DEP_TARGETS.deploy); }
+function loadDeployImac() { return loadDeploy(DEP_TARGETS.deployImac); }
 
 /* ---------------- 持仓策略 ---------------- */
 
