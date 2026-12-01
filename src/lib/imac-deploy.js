@@ -366,27 +366,24 @@ function createDeployToImac(options = {}) {
 
   /** 用指定镜像（tag 或 image id）重建容器；成功输出 RUN_OK */
   async function runContainer(imageRef, opts = {}) {
-    const cmd = [
-      `${DOCKER} rm -f ${service} >/dev/null 2>&1`,
-      `${DOCKER} run -d --name ${service} --restart unless-stopped`,
+    const spec = [
+      `--name ${service} --restart unless-stopped`,
       `-p ${port}:${APPS_PORT} -v ${gpDir}/data:/app/data -e TZ=Asia/Shanghai`,
       '--log-opt max-size=20m --log-opt max-file=5',
-      `${imageRef} && echo RUN_OK`,
+      imageRef,
     ].join(' ');
+    // 两条命令之间必须是 ";"：用空格拼会变成 `rm -f 容器名 ... /usr/local/bin/docker run ...`，
+    // rm 会把后面的路径当成要删的文件（2026-12-01 联调时踩过，靠 rm 的非法选项才没真删掉）。
+    const cmd = `${DOCKER} rm -f ${service} >/dev/null 2>&1; ${DOCKER} run -d ${spec} && echo RUN_OK`;
     return ssh(cmd, { timeoutMs: 120000, ...opts });
   }
 
-  /** 等 /api/health 有响应：输出 READY=<json> 或 NOT_READY */
+  /** 等 /api/health 有响应：输出 READY=<json> 或 NOT_READY（最多 45×2 秒） */
   async function waitReady(timeoutMs = 150000) {
-    const cmd = [
-      'n=0; ok=0',
-      'while [ $n -lt 45 ]; do',
-      `out=$(curl -s --max-time 2 http://127.0.0.1:${port}/api/health)`,
-      'if [ -n "$out" ]; then echo "READY=$out"; ok=1; break; fi',
-      'sleep 2; n=$((n+1))',
-      'done',
-      '[ "$ok" = "1" ] || echo NOT_READY',
-    ].join('; ');
+    // 写成单行 for 循环：多段拼接时 `do` 后面若跟分号会变成语法错误
+    const cmd = `ok=0; for n in $(seq 1 45); do out=$(curl -s --max-time 2 http://127.0.0.1:${port}/api/health); `
+      + `if [ -n "$out" ]; then echo "READY=$out"; ok=1; break; fi; sleep 2; done; `
+      + '[ "$ok" = "1" ] || echo NOT_READY';
     return ssh(cmd, { timeoutMs });
   }
 
