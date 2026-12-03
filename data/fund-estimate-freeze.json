@@ -580,5 +580,129 @@
       "nav": null,
       "kind": "etf"
     }
+  },
+  "2026-12-02": {
+    "000960": {
+      "pct": 0.06,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "025209": {
+      "pct": 1.22,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "017811": {
+      "pct": 2.48,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "016371": {
+      "pct": 2.3,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "016531": {
+      "pct": -0.12,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "012349": {
+      "pct": -0.96,
+      "at": "",
+      "nav": null,
+      "kind": "etf"
+    },
+    "012863": {
+      "pct": -0.31,
+      "at": "",
+      "nav": null,
+      "kind": "etf"
+    },
+    "015790": {
+      "pct": 4.44,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "002963": {
+      "pct": -0.85,
+      "at": "",
+      "nav": null,
+      "kind": "etf"
+    },
+    "024418": {
+      "pct": 3.09,
+      "at": "",
+      "nav": null,
+      "kind": "etf"
+    }
+  },
+  "2026-12-03": {
+    "000960": {
+      "pct": -0.4,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "025209": {
+      "pct": -0.83,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "017811": {
+      "pct": -1.52,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "016371": {
+      "pct": 0.36,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "016531": {
+      "pct": -3.36,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "012349": {
+      "pct": -0.39,
+      "at": "",
+      "nav": null,
+      "kind": "etf"
+    },
+    "012863": {
+      "pct": 0,
+      "at": "",
+      "nav": null,
+      "kind": "etf"
+    },
+    "015790": {
+      "pct": -0.53,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "002963": {
+      "pct": 2.06,
+      "at": "",
+      "nav": null,
+      "kind": "etf"
+    },
+    "024418": {
+      "pct": 0.75,
+      "at": "",
+      "nav": null,
+      "kind": "etf"
+    }
   }
 }
