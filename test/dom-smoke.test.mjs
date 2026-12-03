@@ -2855,3 +2855,92 @@ test('DOM：v2.16.0 从持仓买入 / 卖出进入时默认聚焦股数输入框
   app.state.paper = prevPaper;
   app.state.watchlist = prevWatch;
 });
+
+/* ---------------- v2.17.0：批量买卖 / 刷新保留 / 排序模式 ---------------- */
+
+test('DOM：v2.17 批量卖出计划按可卖股数取整，「全部」带零股', () => {
+  const positions = [
+    { secid: '1.600519', code: '600519', name: '茅台', shares: 1234, available: 1234, price: 1500 },
+    { secid: '0.000001', code: '000001', name: '平安', shares: 300, available: 300, price: 10 },
+  ];
+  const quarter = app.paperBatchPlan({ side: 'sell', ratio: 0.25, secids: ['1.600519', '0.000001'], positions, cash: 0 });
+  assert.deepEqual(quarter.map((r) => r.secid), ['1.600519'], '不足一手的标的不进计划');
+  assert.equal(quarter.find((r) => r.secid === '1.600519').shares, 300, '1234 的 1/4 整手取整 = 300');
+  assert.equal(quarter.find((r) => r.secid === '0.000001'), undefined, '300 的 1/4 不足一手，跳过');
+  const all = app.paperBatchPlan({ side: 'sell', ratio: 1, secids: ['1.600519'], positions, cash: 0 });
+  assert.equal(all[0].shares, 1234, '「全部」允许零股清仓');
+});
+
+test('DOM：v2.17 批量买入多选时总占用不超过「可用资金 × 比例」', () => {
+  const positions = [
+    { secid: '1.600519', code: '600519', name: '茅台', shares: 0, available: 0, price: 10 },
+    { secid: '0.000001', code: '000001', name: '平安', shares: 100, available: 100, price: 20 },
+  ];
+  const plan = app.paperBatchPlan({ side: 'buy', ratio: 0.5, secids: ['1.600519', '0.000001'], positions, cash: 100000 });
+  assert.equal(plan.length, 2, '两只都应分到预算');
+  const total = plan.reduce((s, r) => s + r.amount + r.fee, 0);
+  assert.ok(total <= 50000 + 0.01, `总占用 ${total} 不能超过预算 50000`);
+  plan.forEach((r) => {
+    assert.equal(r.shares % 100, 0, 'A 股按整手');
+    assert.ok(r.shares > 0);
+  });
+});
+
+test('DOM：v2.17 批量操作弹窗渲染持仓勾选与计划金额', () => {
+  const prev = app.state.paper;
+  app.state.paper = {
+    initial: 1000000, cash: 1000000, availableCash: 1000000, frozenCash: 0,
+    marketValue: 0, total: 1000000, profit: 0, profitPct: 0,
+    positions: [
+      { secid: '1.600519', code: '600519', name: '贵州茅台', shares: 1000, available: 1000, price: 10, marketValue: 10000 },
+    ],
+    trades: [], rules: {},
+  };
+  app.openPaperBatchModal();
+  const box = document.querySelector('#paperBatchBody');
+  assert.ok(box, '批量弹窗要有内容区');
+  assert.equal(box.querySelectorAll('[data-paper-batch-pick]').length, 1, '列出全部持仓');
+  assert.match(box.textContent, /贵州茅台/);
+  assert.match(document.querySelector('#paperBatchSummary').textContent, /预计卖出/);
+  try { app.closeOverlay(); } catch { /* 忽略 */ }
+  app.state.paper = prev;
+});
+
+test('DOM：v2.17 自动交易子窗口重绘保留正在输入的字段', () => {
+  const prev = app.state.paper;
+  app.state.paper = {
+    initial: 1000000, cash: 1000000, positions: [
+      { secid: '1.600519', code: '600519', name: '贵州茅台', shares: 100, available: 100, price: 10 },
+    ], trades: [], conditions: [], plans: [], orders: [],
+    following: [], followers: [], alerts: { enabled: true, items: [] },
+    allowFollow: true, rules: {}, capital: { injected: 0, events: [] },
+  };
+  app.openPaperAutoModal();
+  const value = document.querySelector('#paperCondValue');
+  assert.ok(value, '条件单表单存在');
+  value.value = '8';
+  app.renderPaperAuto({ reload: () => {} });
+  assert.equal(document.querySelector('#paperCondValue').value, '8', '重绘后输入值保留');
+  try { app.closeOverlay(); } catch { /* 忽略 */ }
+  app.state.paper = prev;
+});
+
+test('DOM：v2.17 自选股票排序模式只留大号 ↑↓', () => {
+  const prev = app.state.watchData;
+  const prevList = app.state.watchlist;
+  const prevMode = app.state.watchSortMode;
+  app.state.watchlist = [{ secid: '1.600519', code: '600519', name: '贵州茅台' }];
+  app.state.watchData = { items: [{ quote: { secid: '1.600519', code: '600519', name: '贵州茅台', price: 10, pct: 1 } }] };
+  app.state.watchSortMode = true;
+  app.renderWatchTable();
+  const table = document.querySelector('#watchTable .watch-stock-table');
+  assert.ok(table.classList.contains('is-sorting'));
+  assert.ok(document.querySelector('#watchTable .sort-mode-bar'));
+  assert.ok(document.querySelector('#watchTable [data-watch-sort-done]'));
+  app.state.watchSortMode = false;
+  app.renderWatchTable();
+  assert.ok(!document.querySelector('#watchTable .watch-stock-table').classList.contains('is-sorting'));
+  app.state.watchData = prev;
+  app.state.watchlist = prevList;
+  app.state.watchSortMode = prevMode;
+});

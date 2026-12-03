@@ -186,7 +186,9 @@ test('模拟交易：能拿到行情时买入会扣钱建仓，卖出后仓位�
     const sell = await c.req('/api/paper/trade', { method: 'POST', json: { secid: '1.600519', side: 'sell', shares: 100 } });
     assert.equal(sell.status, 200, '持仓足够应能卖出');
     const after = sell.body.account;
-    assert.equal(after.positions.length, 0, '清仓后没有持仓');
+    // v2.17.0：清仓当天保留 0 股记录
+    assert.equal(after.positions.length, 1);
+    assert.equal(after.positions[0].shares, 0, '清仓后股数为 0');
     assert.equal(after.trades.length, 2, '两笔成交');
     assert.ok(after.cash > 0);
   });
@@ -307,7 +309,10 @@ test('模拟交易：按比例买入成交在整手，按「全部」能一次�
 
     const sellAll = await c.req('/api/paper/trade', { method: 'POST', json: { secid: '1.600519', side: 'sell', ratio: 1 } });
     assert.equal(sellAll.status, 200, '「全部」卖出应成功');
-    assert.equal(sellAll.body.account.positions.length, 0, '清仓后没有持仓');
+    // v2.17.0：当天清仓保留 0 股记录（隔日自动移除），方便直接再买
+    assert.equal(sellAll.body.account.positions.length, 1, '清仓后当天保留持仓行');
+    assert.equal(sellAll.body.account.positions[0].shares, 0, '保留行股数为 0');
+    assert.equal(sellAll.body.account.positions[0].available, 0);
   });
 });
 

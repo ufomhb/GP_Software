@@ -855,7 +855,8 @@ async function handleAdmin(req, res, url) {
     const lines = Math.max(10, Math.min(2000, Number(q.get('lines') || 200)));
     const id = String(q.get('file') || 'app');
     const filter = q.get('q') || '';
-    if (process.platform === 'win32') {
+    const localOnly = process.env.GP_IMAC_DISABLE === '1' || Boolean(process.env.NODE_TEST_CONTEXT);
+    if (process.platform === 'win32' && !localOnly) {
       try {
         const view = await imacLogView({ id, lines, filter });
         return { ok: true, ...view };

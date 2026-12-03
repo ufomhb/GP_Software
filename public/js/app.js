@@ -11260,6 +11260,9 @@ export {
   refreshPaperHoldingHeader, openPaperBuyFromWatch,
   // v2.15.5：模拟买入旁边的「自动交易」子窗口
   openPaperAutoModal,
+  // v2.17.0：批量买卖 / 可用资金 / 刷新保留 UI / 委托价横线
+  openPaperBatchModal, renderPaperBatch, runPaperBatch, paperBatchPlan, paperBatchRows,
+  paperAvailableCash, paperCaptureUi, paperRestoreUi, paperHoldingOrderLines, renderPaperLimitPct,
   // v2.16.0：自选基金加仓 / 减仓（流水只影响操作日之后，供 dom-smoke 直接渲染）
   openFundAdjustModal, adjustFundHolding,
   // v2.7.0：叠层（个股详情之上再开 F10 / 资讯）与席位明细区块

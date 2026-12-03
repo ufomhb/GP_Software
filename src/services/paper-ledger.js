@@ -434,7 +434,7 @@ function applyBuy(account, { quote, shares: rawShares, note = '', signal = null,
   const name = String((quote && quote.name) || '');
   const todayKey = /^\d{4}-\d{2}-\d{2}$/.test(String(today || '')) ? String(today) : shanghaiDateKey(ts);
   const pos = acc.positions[secid];
-  if (pos) {
+  if (pos && num(pos.shares) > 0) {
     const newShares = pos.shares + shares;
     const newCost = (pos.cost * pos.shares + amount + commission) / newShares;
     // T+1：当日买入累加到 lockedShares；跨日买入则重新开始锁今天这笔
@@ -444,13 +444,17 @@ function applyBuy(account, { quote, shares: rawShares, note = '', signal = null,
     acc.positions[secid] = {
       ...pos, code: code || pos.code, name: name || pos.name, shares: newShares, cost: round4(newCost),
       lockedShares: Math.min(newShares, lockedShares), lockedDate: todayKey,
-      // 清仓后当天又买回来：从「0 股残留行」恢复成正常持仓
-      clearedDate: '',
     };
   } else {
+    // 新仓，或「当天清仓后 0 股残留行」重新建仓：都按一轮新仓记成本
     acc.positions[secid] = {
-      code, name, shares, cost: round4((amount + commission) / shares),
-      lockedShares: shares, lockedDate: todayKey,
+      code: code || (pos && pos.code) || '',
+      name: name || (pos && pos.name) || '',
+      shares,
+      cost: round4((amount + commission) / shares),
+      lockedShares: shares,
+      lockedDate: todayKey,
+      clearedDate: '',
     };
     // 重新建仓：保留历史已实现账本（累计收益跨轮次累计），只把轮次 +1
     const ledger = acc.realized[secid];

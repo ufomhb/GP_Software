@@ -9923,9 +9923,14 @@ async function paperTrade(user, payload = {}) {
         throw bad(`可用资金不足（需要 ${nf(need, 2)} 元，可用 ${nf(availCash, 2)} 元${frozenCashTip}），最多可买 ${nf(max.shares, 0)} 股`);
       }
     } else if (shares > held) {
-      throw bad(frozenSellShares > 0
-        ? `可卖股数不足：可卖 ${nf(heldAll, 0)} 股，其中 ${nf(frozenSellShares, 0)} 股已被未结卖出委托冻结`
-        : `持仓不足：当前可卖 ${nf(heldAll, 0)} 股，不能卖出 ${nf(shares, 0)} 股`);
+      const totalShares = Math.max(0, Math.floor(Number((account.positions[secid] || {}).shares) || 0));
+      if (frozenSellShares > 0) {
+        throw bad(`可卖股数不足：可卖 ${nf(heldAll, 0)} 股，其中 ${nf(frozenSellShares, 0)} 股已被未结卖出委托冻结`);
+      }
+      if (cfg.trading.t1 !== false && totalShares >= shares) {
+        throw bad(`T+1：当日买入的 ${nf(totalShares - heldAll, 0)} 股不能当日卖出，今天最多可卖 ${nf(heldAll, 0)} 股`);
+      }
+      throw bad(`持仓不足：当前 ${nf(totalShares, 0)} 股，不能卖出 ${nf(shares, 0)} 股`);
     }
     const pendingCount = paperAuto.activeOrderCount(account.orders);
     if (orderType === 'limit' && pendingCount >= paperAuto.PAPER_ORDER_ACTIVE_MAX) {
@@ -11605,7 +11610,9 @@ function localSystemStatus() {
 }
 
 async function getSystemStatus() {
-  if (process.platform === 'win32') {
+  // 测试 / 显式关闭时不连 iMac，避免测试机去 SSH 线上机器
+  const localOnly = process.env.GP_IMAC_DISABLE === '1' || Boolean(process.env.NODE_TEST_CONTEXT);
+  if (process.platform === 'win32' && !localOnly) {
     // 本机后台默认展示线上 iMac 的状态（NAS 暂不展示）
     try {
       const imac = await imacSystemStatus();
@@ -11661,7 +11668,7 @@ async function imacLogView({ id, lines = 200, filter = '' } = {}) {
   let raw;
   let size = 0;
   let mtime = 0;
-  if (hit && now - hit.at < 4000) {
+  if (hit && now - hit.at < 8000) {
     raw = hit.raw;
     size = hit.size;
     mtime = hit.mtime;

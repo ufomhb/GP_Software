@@ -159,7 +159,9 @@ test('T+1：默认开，当日买入当日卖出被拒；关掉后可以卖（�
     await c.post('/api/admin/paper/config', { trading: { t1: false } });
     const ok = await c.post('/api/paper/trade', { secid: '1.600519', side: 'sell', shares: 100 });
     assert.equal(ok.status, 200, '关掉 T+1 后可以当日卖出');
-    assert.equal(ok.body.account.positions.length, 0);
+    // v2.17.0：清仓当天保留 0 股记录
+    assert.equal(ok.body.account.positions.length, 1);
+    assert.equal(ok.body.account.positions[0].shares, 0);
   });
 });
 
