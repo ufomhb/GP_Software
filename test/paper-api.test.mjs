@@ -43,7 +43,7 @@ test('后台配置：费率、T+1/涨跌停/停牌开关、委托有效期都能
   await withUsers(async (admin) => {
     const set = await admin.post('/api/admin/paper/config', {
       fees: { rate: 0.0003, min: 6, taxRate: 0.0006, slippageBps: 8 },
-      trading: { t1: false, limitCheck: true, suspend: false },
+      trading: { t1: false, limitCheck: true, suspend: false, hoursCheck: false },
       order: { validDays: 3 },
     });
     assert.equal(set.status, 200);
@@ -52,6 +52,7 @@ test('后台配置：费率、T+1/涨跌停/停牌开关、委托有效期都能
     assert.equal(set.body.config.trading.t1, false);
     assert.equal(set.body.config.trading.suspend, false);
     assert.equal(set.body.config.trading.limitCheck, true);
+    assert.equal(set.body.config.trading.hoursCheck, false);
     assert.equal(set.body.config.order.validDays, 3);
 
     // 越界值夹取

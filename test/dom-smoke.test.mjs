@@ -3024,3 +3024,13 @@ test('DOM：v2.18 自选基金新增时强制回到手动顺序，保证出现�
   app.state.fundWatchlist = prev;
   app.state.watchFundSort = prevSort;
 });
+
+
+test('DOM：v2.18 从其它板块加入自选股票时置顶', () => {
+  const prev = app.state.watchlist;
+  app.state.watchlist = [{ secid: '1.600000', code: '600000', name: '浦发银行' }];
+  const ok = app.addWatch({ secid: '1.600519', code: '600519', name: '贵州茅台' });
+  assert.equal(ok, true);
+  assert.equal(app.state.watchlist[0].secid, '1.600519', '新加的自选股票应在第一位');
+  app.state.watchlist = prev;
+});
