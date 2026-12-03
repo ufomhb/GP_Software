@@ -577,12 +577,17 @@ async function loadStats() {
 async function loadSystem() {
   try {
     const sys = await api('/api/admin/system', 30000);
+    const sourceText = sys.source === 'imac'
+      ? `iMac（${sys.host || '192.168.31.59'}）${sys.reachable === false ? ' · 连不上' : ''}`
+      : sys.source === 'self' ? '当前容器' : '本机';
+    if ($('#sysSource')) $('#sysSource').textContent = `数据来源：${sourceText}`;
     const info = [
       ['服务版本', `v${sys.version || '-'}`, ''],
-      ['运行时长', fmtDuration(n(sys.uptime) * 1000), ''],
+      ['运行环境', sourceText, ''],
+      ['容器状态', sys.container && sys.container.status ? `${sys.container.status}${sys.container.image ? ` · ${sys.container.image}` : ''}` : '-', ''],
       ['最近部署', sys.deployedAt ? fmtDateTime(new Date(sys.deployedAt).getTime()) : '-', ''],
       ['系统平台', sys.platform || '-', ''],
-      ['磁盘', sys.disk || '本机非 Linux 部署，未读取', ''],
+      ['磁盘', sys.disk || '未读取', ''],
     ];
     $('#sysInfo').innerHTML = `<div class="admin-kv-list">${info.map(([k, v]) => `<div class="admin-kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>`;
     const statsInfo = [
@@ -596,10 +601,13 @@ async function loadSystem() {
     const services = Object.entries(sys.services || {});
     const timers = Object.entries(sys.timers || {});
     const backups = sys.backups || [];
-    const svcHtml = services.map(([k, v]) => `<div class="admin-kv"><span>${esc(k)}</span><b class="${v === 'active' ? 'ok' : 'bad'}">${esc(v)}</b></div>`).join('');
+    const detail = sys.serviceDetail || {};
+    const svcHtml = services.map(([k, v]) => `<div class="admin-kv"><span>${esc(k)}${detail[k] ? `<small class="muted"> · ${esc(detail[k])}</small>` : ''}</span><b class="${v === 'active' ? 'ok' : 'bad'}">${esc(v)}</b></div>`).join('');
     const timerHtml = timers.map(([k, v]) => `<div class="admin-kv"><span>${esc(k)}</span><b class="${v === 'active' ? 'ok' : 'bad'}">${esc(v)}</b></div>`).join('');
     const backupHtml = backups.length ? backups.map((b) => `<div class="admin-kv"><span>备份</span><b>${esc(b)}</b></div>`).join('') : '<div class="admin-empty">暂无备份记录</div>';
-    $('#sysServices').innerHTML = `${services.length ? `<div class="admin-sub">服务</div>${svcHtml}` : '<div class="admin-empty">本机非 Linux 部署（Windows），无 systemd 服务</div>'}
+    const noteHtml = sys.note ? `<div class="admin-empty">${esc(sys.note)}</div>` : '';
+    $('#sysServices').innerHTML = `${noteHtml}
+      ${services.length ? `<div class="admin-sub">服务</div>${svcHtml}` : '<div class="admin-empty">没有读到服务状态</div>'}
       ${timers.length ? `<div class="admin-sub">定时任务</div>${timerHtml}` : ''}
       <div class="admin-sub">最近备份</div>${backupHtml}`;
     $('#sysRepo').textContent = sys.repo || '';
@@ -835,11 +843,11 @@ async function loadChangelog() {
     $('#changelogList').innerHTML = versions.length
       ? `<p class="admin-note">客户端更新履历只显示「用户能感知的 UI / 功能点」，实现细节（接口、字段、测试、部署）只在后台这份明细里。下面每个版本都带一份「客户端展示」预览。</p>`
         + versions.map((v) => `<div class="admin-version">
-          <div class="admin-version-head"><b>v${esc(v.version)}</b><span>${esc(v.date || '')}</span><strong>${esc(v.title || '')}</strong></div>
+          <div class="admin-version-head"><b>v${esc(v.version)}</b><span>${esc(v.date || '')}</span><strong>${esc(v.title || '')}</strong>${v.adminOnly ? '<span class="admin-badge">后台专用 · 客户端不显示</span>' : ''}</div>
           <div class="admin-version-tag">完整明细（后台）</div>
           <ul>${(v.items || []).map((item) => `<li>${esc(item)}</li>`).join('')}</ul>
-          <div class="admin-version-tag">客户端展示（用户看到的版本）</div>
-          <ul class="admin-version-client">${(v.clientItems || []).map((item) => `<li>${esc(item)}</li>`).join('') || '<li class="muted">（这条版本没有可展示的功能点）</li>'}</ul>
+          ${v.adminOnly ? '<div class="admin-version-tag">客户端展示</div><ul class="admin-version-client"><li class="muted">这条是后台 / 部署类更新，客户端更新履历里不显示。</li></ul>' : `<div class="admin-version-tag">客户端展示（用户看到的版本）</div>
+          <ul class="admin-version-client">${(v.clientItems || []).map((item) => `<li>${esc(item)}</li>`).join('') || '<li class="muted">（这条版本没有可展示的功能点）</li>'}</ul>`}
         </div>`).join('')
       : '<div class="admin-empty">暂无记录</div>';
   } catch (err) {
@@ -866,7 +874,7 @@ function fillLogSelect(select, files) {
     return;
   }
   select.innerHTML = files
-    .map((f) => `<option value="${esc(f.id)}">${esc(f.label)} · ${esc(fmtBytes(f.size))}</option>`)
+    .map((f) => `<option value="${esc(f.id)}">${esc(f.label)}${f.size ? ` · ${esc(fmtBytes(f.size))}` : ''}</option>`)
     .join('');
   if (prev && files.some((f) => f.id === prev)) select.value = prev;
   else select.value = files[0].id;
@@ -905,6 +913,7 @@ async function loadLogs() {
       body.appendChild(frag);
     }
     $('#logsMeta').textContent = [
+      data.note || '',
       data.label || '',
       data.size ? fmtBytes(data.size) : '',
       data.mtime ? `更新于 ${ago(data.mtime)}` : '',
@@ -2655,17 +2664,20 @@ async function restoreDeletionEventEntry(userId, id, tabName, count) {
 async function transferPortfolioData(direction) {
   const sel = $('#ptUser');
   const result = $('#ptResult');
+  const targetSel = $('#ptTarget');
   try {
     const users = await loadPortfolioUsers();
     fillPortfolioUserSelect(sel, users);
     const uid = (sel && sel.value) || (users[0] && users[0].id);
     if (!uid) { toast('还没有账号', 'warn'); return; }
     const mode = ($('#ptMode') && $('#ptMode').value) || 'merge';
-    const label = direction === 'pull' ? 'NAS → 本机' : '本机 → NAS';
+    const target = (targetSel && targetSel.value) === 'nas' ? 'nas' : 'imac';
+    const destLabel = target === 'nas' ? 'NAS' : 'iMac';
+    const label = direction === 'pull' ? `${destLabel} → 本机` : `本机 → ${destLabel}`;
     const modeText = mode === 'replace' ? '整体覆盖（以来源为准）' : '合并（推荐）';
     if (!window.confirm(`${label}\n账号：${sel.options[sel.selectedIndex].textContent}\n模式：${modeText}\n\n操作前后都会留备份/快照，继续？`)) return;
-    if (result) result.textContent = '正在执行…（首次连接 NAS 可能需要 10~30 秒）';
-    const out = await apiPost('/api/admin/portfolio/transfer', { direction, userId: uid, mode }, 180000);
+    if (result) result.textContent = `正在执行…（${target === 'nas' ? '首次连接 NAS 可能要 10~30 秒' : '通过部署私钥连 iMac'}）`;
+    const out = await apiPost('/api/admin/portfolio/transfer', { direction, userId: uid, mode, target }, 180000);
     if (result) result.textContent = `${new Date().toLocaleTimeString('zh-CN', { hour12: false })} · ${out.message || '完成'}`;
     toast(out.message || '数据互通完成', 'ok', 5000);
     await loadDeletionHistory();
@@ -2673,6 +2685,12 @@ async function transferPortfolioData(direction) {
     if (result) result.textContent = `失败：${err.message}`;
     toast(`数据互通失败：${err.message}`, 'err', 7000);
   }
+}
+
+function syncPortfolioTargetLabels() {
+  const target = ($('#ptTarget') && $('#ptTarget').value) === 'nas' ? 'NAS' : 'iMac';
+  if ($('#ptPush')) $('#ptPush').textContent = `本机 → ${target}`;
+  if ($('#ptPull')) $('#ptPull').textContent = `${target} → 本机`;
 }
 
 function bindPortfolioCards() {
@@ -2690,6 +2708,12 @@ function bindPortfolioCards() {
   if (pending && !pending.dataset.bound) {
     pending.dataset.bound = '1';
     pending.addEventListener('change', loadDeletionHistory);
+  }
+  const target = $('#ptTarget');
+  if (target && !target.dataset.bound) {
+    target.dataset.bound = '1';
+    target.addEventListener('change', syncPortfolioTargetLabels);
+    syncPortfolioTargetLabels();
   }
   const push = $('#ptPush');
   if (push && !push.dataset.bound) {

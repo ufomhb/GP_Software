@@ -3668,3 +3668,99 @@ tr.is-dim td { opacity: .62; }
   z-index: 9999;
 }
 
+
+/* =========================================================
+   v2.17.0（12/01 功能优化）
+   ========================================================= */
+
+/* --- 自选股票 / 自选基金：手机排序模式 --- */
+.sort-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+  padding: 8px 11px;
+  border: 1px solid rgba(56, 189, 248, .3);
+  border-radius: 9px;
+  background: rgba(56, 189, 248, .09);
+  color: #cfe8ff;
+  font-size: 12px;
+}
+.fund-watch-table.is-sorting tr { cursor: default; }
+.fund-watch-table.is-sorting .fund-drag-grip { display: none; }
+.fund-watch-table.is-sorting .fund-watch-actions button:not([data-fund-action="up"]):not([data-fund-action="down"]):not([data-watch-action="up"]):not([data-watch-action="down"]) { display: none !important; }
+.fund-watch-table.is-sorting .fund-watch-actions [data-fund-action="up"],
+.fund-watch-table.is-sorting .fund-watch-actions [data-fund-action="down"],
+.fund-watch-table.is-sorting .fund-watch-actions [data-watch-action="up"],
+.fund-watch-table.is-sorting .fund-watch-actions [data-watch-action="down"] {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 34px;
+  font-size: 16px;
+  border: 1px solid rgba(56, 189, 248, .35);
+  border-radius: 8px;
+  background: rgba(56, 189, 248, .12);
+  color: #dff1ff;
+}
+
+/* --- 模拟交易：批量操作弹窗 --- */
+.paper-batch-modal .paper-batch-side { width: 100%; margin: 2px 0 10px; }
+.paper-batch-side button { flex: 1; }
+.paper-batch-ratios { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.paper-batch-tools { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+.paper-batch-body .table-scroll { max-height: 46vh; overflow-y: auto; }
+.paper-batch-table { min-width: 560px; }
+.paper-batch-table th, .paper-batch-table td { padding: 7px 8px; font-size: 12px; }
+.paper-batch-table tr.is-picked { background: rgba(56, 189, 248, .06); }
+.paper-batch-table tr.is-dim { opacity: .5; }
+.paper-batch-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  font-size: 12px;
+}
+.paper-batch-result { font-size: 12px; max-height: 40vh; overflow: auto; }
+.paper-batch-result p { margin: 0 0 6px; }
+.paper-pos-cleared { opacity: .78; }
+.paper-pos-cleared .t-sub { color: #f5c451; }
+
+/* --- 模拟交易：限价上下箭头 + 对应涨跌幅 --- */
+.paper-limit-stepper { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.paper-limit-step {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(148, 163, 184, .25);
+  border-radius: 7px;
+  background: rgba(148, 163, 184, .1);
+  color: #cfe0f5;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.paper-limit-step:hover { background: rgba(56, 189, 248, .18); color: #dff1ff; }
+.paper-limit-pct {
+  flex: 0 0 auto;
+  min-width: 96px;
+  font-style: normal;
+  font-size: 11px;
+  text-align: right;
+  color: var(--muted);
+}
+
+@media (max-width: 780px) {
+  .paper-batch-modal { width: 100%; max-width: 100%; }
+  .paper-batch-table { min-width: 0; }
+  .paper-batch-table [data-col="last"] { display: none; }
+  .paper-limit-pct { min-width: 0; font-size: 10px; }
+  .sort-mode-bar { font-size: 11px; }
+}

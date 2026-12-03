@@ -3,13 +3,13 @@
    委托单 / 条件单（止盈止损）/ 网格 / 定投 / 跟单 / 持仓预警 / 复盘报告。
    只负责 state → DOM 与少量按钮回调（小操作直接走 apiPost，成功后调 opts.reload），
    账本与撮合口径全部在服务端 src/services/paper-*.js。 */
-import { state } from '../core.js?v=2.16.1';
+import { state } from '../core.js?v=2.17.0';
 import {
   isNum, nf, signedFmt, toneClass, cleanName, esc, timeText, pctFmt, hintIcon, setNoteTip,
-} from '../util.js?v=2.16.1';
-import { $, $$, toast } from '../dom.js?v=2.16.1';
-import { apiPost } from '../api.js?v=2.16.1';
-import { fundPnlAreaChart } from '../charts.js?v=2.16.1';
+} from '../util.js?v=2.17.0';
+import { $, $$, toast } from '../dom.js?v=2.17.0';
+import { apiPost } from '../api.js?v=2.17.0';
+import { fundPnlAreaChart } from '../charts.js?v=2.17.0';
 
 const ORDER_STATUS_LABEL = {
   pending: '挂单中',
@@ -59,6 +59,7 @@ function sideTag(side) {
 export function renderPaperOrders() {
   const box = $('#paperOrderBody');
   if (!box) return;
+  const snap = captureAutoUi(box);
   const meta = $('#paperOrderMeta');
   const paper = state.paper;
   const orders = (paper && paper.orders) || [];
@@ -108,6 +109,7 @@ export function renderPaperOrders() {
       }
     });
   });
+  restoreAutoUi(box, snap);
 }
 
 /* ---------------- 自动交易（条件单 / 网格 / 定投 / 跟单） ---------------- */
@@ -172,7 +174,72 @@ function alertRowsHtml() {
     ${items || '<p class="muted small">还没有预警规则：止盈/止损/持仓收益率/账户收益率都能设一条。</p>'}`;
 }
 
+/* v2.17.0：自动交易子窗口也被模拟盘 15 秒自动刷新重绘，正在填的输入框 / 下拉框
+   以前会被清空。重绘前快照、重绘后还原（滚动位置 + 字段值 + 焦点）。 */
+function captureAutoUi(box) {
+  const scrolls = [];
+  box.querySelectorAll('.table-scroll').forEach((el, i) => {
+    if (el.scrollTop || el.scrollLeft) scrolls.push({ i, top: el.scrollTop, left: el.scrollLeft });
+  });
+  const fields = [];
+  box.querySelectorAll('input[id],select[id],textarea[id]').forEach((el) => {
+    const isCheck = el.type === 'checkbox' || el.type === 'radio';
+    let start = null;
+    let end = null;
+    try { start = el.selectionStart; end = el.selectionEnd; } catch { start = null; end = null; }
+    fields.push({
+      id: el.id,
+      value: isCheck ? '' : el.value,
+      checked: isCheck ? el.checked : undefined,
+      focused: document.activeElement === el,
+      start,
+      end,
+    });
+  });
+  return { scrolls, fields };
+}
+
+function restoreAutoUi(box, snap) {
+  if (!snap) return;
+  snap.scrolls.forEach((s) => {
+    const el = box.querySelectorAll('.table-scroll')[s.i];
+    if (!el) return;
+    el.scrollTop = s.top;
+    el.scrollLeft = s.left;
+  });
+  let focusEl = null;
+  snap.fields.forEach((f) => {
+    const el = document.getElementById(f.id);
+    if (!el || !box.contains(el)) return;
+    if (el.tagName === 'SELECT') {
+      if ([...el.options].some((o) => o.value === f.value)) el.value = f.value;
+    } else if (f.value !== '') {
+      el.value = f.value;
+    }
+    if (f.checked !== undefined) el.checked = f.checked;
+    if (f.focused) focusEl = { el, start: f.start, end: f.end };
+  });
+  if (focusEl) {
+    try {
+      focusEl.el.focus({ preventScroll: true });
+      if (focusEl.start !== null && focusEl.end !== null) focusEl.el.setSelectionRange(focusEl.start, focusEl.end);
+    } catch { /* 部分 input 类型不支持 selection API */ }
+  }
+}
+
 export function renderPaperAuto(opts = {}) {
+  const box = $('#paperAutoBody');
+  if (!box) return;
+  const snap = captureAutoUi(box);
+  try {
+    renderPaperAutoInner(opts);
+  } finally {
+    const next = $('#paperAutoBody');
+    if (next) restoreAutoUi(next, snap);
+  }
+}
+
+function renderPaperAutoInner(opts = {}) {
   const box = $('#paperAutoBody');
   if (!box) return;
   const tab = ['condition', 'plan', 'follow', 'alert'].includes(state.paperAutoTab) ? state.paperAutoTab : 'condition';

@@ -13,7 +13,7 @@
   <meta name="description" content="寰球智投：A股、全球指数、期货、黄金白银实时行情，板块资金流向与规则化策略终端。">
   <title>寰球智投 · 全球行情与智能策略终端</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1320'/%3E%3Cpath d='M14 42 26 26l9 10 15-18' stroke='%2338bdf8' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/css/app.css?v=2.16.1">
+  <link rel="stylesheet" href="/css/app.css?v=2.17.0">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icon.svg">
 </head>
@@ -1493,8 +1493,9 @@
 
       <article class="panel">
         <div class="panel-head">
-          <div><h3>我的自选基金</h3><span class="muted small" id="fundWatchCount">0 只</span><span class="muted small" style="margin-left:10px">拖动行或点击 ↑↓ 排序（手机长按行拖动）</span></div>
+          <div><h3>我的自选基金</h3><span class="muted small" id="fundWatchCount">0 只</span><span class="muted small" style="margin-left:10px">拖动行或点击 ↑↓ 排序（手机可进「排序」模式）</span></div>
           <div class="table-tools"><select id="watchFundSort" title="自选基金排序"><option value="manual">手动顺序</option><option value="day">按日涨跌</option><option value="name">按名称</option></select>
+            <button class="text-link" id="fundSortBtn" title="手机端排序模式：进入后点大号 ↑↓ 调整顺序">排序</button>
             <button class="text-link" id="fundSync" title="以服务端为准恢复自选基金与持仓（本机有未同步改动时会先确认）">从服务端恢复</button>
             <button class="text-link" id="fundExport">导出 JSON</button>
           </div>
@@ -1519,7 +1520,7 @@
       </div>
 
       <article class="panel">
-        <div class="panel-head"><div><h3>我的自选</h3><span class="muted small" id="watchCount">0 只</span><span class="muted small" style="margin-left:10px">拖动行或点击 ↑↓ 排序（手机长按行拖动）</span></div><button class="text-link" id="exportWatch">导出 JSON</button></div>
+        <div class="panel-head"><div><h3>我的自选</h3><span class="muted small" id="watchCount">0 只</span><span class="muted small" style="margin-left:10px">拖动行或点击 ↑↓ 排序（手机可进「排序」模式）</span></div><div class="table-tools"><button class="text-link" id="watchSortBtn" title="手机端排序模式：进入后点大号 ↑↓ 调整顺序">排序</button><button class="text-link" id="exportWatch">导出 JSON</button></div></div>
         <div id="watchTable"></div>
       </article>
 
@@ -1633,7 +1634,7 @@
   <div id="toastRoot" class="toasts" aria-live="polite"></div>
 
   <script src="/vendor/echarts.min.js"></script>
-  <script type="module" src="/js/app.js?v=2.16.1"></script>
+  <script type="module" src="/js/app.js?v=2.17.0"></script>
   <script>
     // PWA：注册「网络优先」的 Service Worker（发版后刷新即拿到新版本，离线时回退缓存壳）
     // file:// 打开时跳过，避免在本地直接双击 HTML 时报错。

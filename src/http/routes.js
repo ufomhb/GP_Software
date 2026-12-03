@@ -139,6 +139,7 @@ function createHttpRoutes(deps) {
     getUsMinutes,
     getWatchlist,
     hashPassword,
+    imacLogView,
     invalidateUserSessions,
     inviteMatches,
     isSuperUser,
@@ -849,13 +850,22 @@ async function handleAdmin(req, res, url) {
 
   // 系统日志：只回「末尾 N 行」，可带关键词过滤；文件白名单由 logsStore 内部维护，
   // 前端传的 file 只是 id（如 server / server.1 / crash），不接受任意路径。
+  // v2.17.0：本机后台默认读 iMac（docker logs + 宿主机 logs/*.log）；读不到时回退本机 logs/。
   if (p === '/api/admin/logs' && req.method === 'GET') {
-    const view = logsStore.tail({
-      id: String(q.get('file') || ''),
-      lines: Number(q.get('lines') || 200),
-      filter: q.get('q') || '',
-    });
-    return { ok: true, files: logsStore.list(), ...view };
+    const lines = Math.max(10, Math.min(2000, Number(q.get('lines') || 200)));
+    const id = String(q.get('file') || 'app');
+    const filter = q.get('q') || '';
+    if (process.platform === 'win32') {
+      try {
+        const view = await imacLogView({ id, lines, filter });
+        return { ok: true, ...view };
+      } catch (err) {
+        const view = logsStore.tail({ id: id === 'app' ? '' : id, lines, filter });
+        return { ok: true, files: logsStore.list(), source: 'local', note: `iMac 日志不可用（${err.message}），下面显示本机日志`, ...view };
+      }
+    }
+    const view = logsStore.tail({ id: id === 'app' ? '' : id, lines, filter });
+    return { ok: true, source: 'self', files: logsStore.list(), ...view };
   }
 
   /* ---------------------------------------------------------

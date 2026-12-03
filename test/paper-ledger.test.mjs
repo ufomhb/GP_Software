@@ -83,7 +83,10 @@ test('卖出：单笔已实现与收益率（含佣金与印花税）', () => {
   const bought = L.applyBuy(a, { quote: QUOTE('1.600519', 10), shares: 100 });
   const sold = L.applySell(bought.account, { quote: QUOTE('1.600519', 12), shares: 100 });
   assert.equal(sold.error, undefined);
-  assert.equal(sold.account.positions['1.600519'], undefined, '清仓后删除持仓');
+  // v2.17.0：当天清仓保留 0 股记录（隔日由 sanitizePositions 清掉）
+  const cleared = sold.account.positions['1.600519'];
+  assert.equal(cleared.shares, 0, '清仓后保留 0 股记录');
+  assert.equal(cleared.clearedDate, L.shanghaiDateKey(), '记录清仓日');
   near(sold.account.cash, 10189.4, 0.01);
   assert.equal(sold.trade.realized, 189.4);
   assert.equal(sold.trade.realizedPct, 18.85);
@@ -108,7 +111,8 @@ test('卖出：部分卖出保留成本，清仓后账本保留，重买继续�
   near(r3.account.realized['0.000001'].realized, -66, 0.05);
   assert.equal(r3.account.realized['0.000001'].sellShares, 200);
   near(r3.account.realized['0.000001'].costBasis, 2005, 0.02);
-  assert.equal(r3.account.positions['0.000001'], undefined);
+  assert.equal(r3.account.positions['0.000001'].shares, 0, '清仓后保留 0 股记录');
+  assert.equal(r3.account.positions['0.000001'].clearedDate, L.shanghaiDateKey());
 
   // 清仓后重买：账本保留、轮次 +1，卖出后继续在旧累计上叠加
   const r4 = L.applyBuy(r3.account, { quote: QUOTE('0.000001', 8), shares: 100 });
@@ -355,4 +359,46 @@ test('v2.16.0：入金当日收益率分母 = 期初权益 + 入金（不再按�
   equalNear(out.rows[1].pct, 0.86, 0.02, '入金当日按 10000+1000 本金算');
   equalNear(out.rows[0].pct, -0.05, 0.01, '没有入金的历史日不变');
   equalNear(out.rows[2].pct, 0.45, 0.01, '入金之后的日子不变');
+});
+
+/* ---------------- v2.17.0：委托冻结 / 清仓保留 0 股 ---------------- */
+
+test('委托冻结：未结买入按「剩余股数 × 限价 + 佣金」冻资金，卖出冻份额', () => {
+  const a = acc();
+  a.orders = [
+    { id: 'o1', secid: '1.600519', side: 'buy', type: 'limit', limitPrice: 10, shares: 100, filledShares: 0, status: 'pending' },
+    { id: 'o2', secid: '1.600519', side: 'sell', type: 'limit', limitPrice: 12, shares: 30, filledShares: 10, status: 'partial' },
+    { id: 'o3', secid: '0.000001', side: 'buy', type: 'limit', limitPrice: 10, shares: 100, filledShares: 0, status: 'filled' },
+  ];
+  const frozen = L.frozenOf(a, { rate: 0.00025, min: 5, taxRate: 0.0005 });
+  // 买入：1000 + max(5, 0.25) = 1005；已成交订单不冻结
+  equalNear(frozen.cash, 1005, 0.001);
+  assert.deepEqual(frozen.shares, { '1.600519': 20 });
+});
+
+test('清仓：当天保留 0 股，隔日加载自动丢弃', () => {
+  const today = L.shanghaiDateKey();
+  const a = acc();
+  const b = L.applyBuy(a, { quote: QUOTE('1.600519', 10), shares: 100 });
+  const s = L.applySell(b.account, { quote: QUOTE('1.600519', 10), shares: 100, today });
+  assert.equal(s.account.positions['1.600519'].shares, 0);
+  // 当天加载：保留
+  const keep = L.normalizeAccount(JSON.parse(JSON.stringify(s.account)), { globalInitial: 10000 });
+  assert.equal(keep.positions['1.600519'].shares, 0, '当天清仓行保留');
+  // 隔日加载：清掉
+  const old = JSON.parse(JSON.stringify(s.account));
+  old.positions['1.600519'].clearedDate = '2026-01-01';
+  const drop = L.normalizeAccount(old, { globalInitial: 10000 });
+  assert.equal(drop.positions['1.600519'], undefined, '隔日不再保留');
+});
+
+test('清仓后当天重新买入：0 股残留行恢复成正常持仓', () => {
+  const today = L.shanghaiDateKey();
+  const a = acc();
+  const b = L.applyBuy(a, { quote: QUOTE('1.600519', 10), shares: 100 });
+  const s = L.applySell(b.account, { quote: QUOTE('1.600519', 10), shares: 100, today });
+  const r = L.applyBuy(s.account, { quote: QUOTE('1.600519', 11), shares: 100 });
+  assert.equal(r.account.positions['1.600519'].shares, 100);
+  assert.equal(r.account.positions['1.600519'].clearedDate, '');
+  near(r.account.positions['1.600519'].cost, 11.05, 0.0001);
 });

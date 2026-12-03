@@ -73,7 +73,7 @@ const PORT = Number(
 const HOST =
   (process.argv.find((a) => a.startsWith('--host=')) || '').split('=')[1] || process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '2.16.1';
+const VERSION = '2.17.0';
 
 /* =========================================================
    P0 安全基线的运行配置（纯函数实现已抽到 src/lib/security.js）
@@ -5400,10 +5400,12 @@ async function getStock(secid, risk = 'balanced', fqt = 0) {
 }
 
 async function getWatchlist(secids, risk = 'balanced') {
-  const unique = [...new Set(secids.filter(Boolean))].slice(0, 12);
+  // v2.17.0：以前只取前 12 只，自选一多手机上就只能看到 12 个；现在最多 60 只。
+  // K 线有 3 分钟缓存，15 秒自动刷新基本都命中缓存，不会把上游打爆。
+  const unique = [...new Set(secids.filter(Boolean))].slice(0, 60);
   if (!unique.length) return { items: [], updatedAt: Date.now() };
   const quotes = await fetchQuoteList(unique, 'stock');
-  const settled = await mapLimit(quotes, 4, async (quote) => {
+  const settled = await mapLimit(quotes, 6, async (quote) => {
     try {
       const kline = await getKline(quote.secid, 101, 120);
       return { quote, advice: stockAdvice(quote, kline.candles, { risk }) };
@@ -11395,6 +11397,7 @@ const httpRoutes = createHttpRoutes({
   getStockFundRank,
   getStockFundSectors,
   getSystemStatus,
+  imacLogView,
   getTenDay,
   getTimelineData,
   getUSDashboard,
@@ -11471,8 +11474,105 @@ function shellOut(cmd, timeout = 6000) {
   });
 }
 
-async function getSystemStatus() {
+/* ---------------------------------------------------------
+   系统状态（v2.17.0：迁到 iMac）
+   ---------------------------------------------------------
+   线上自 2026-12-01 起跑在 iMac（192.168.31.59）的 Docker 里；
+   本机后台通过部署私钥 SSH 到 iMac 读服务 / 定时任务 / 备份 / 磁盘。
+   在 iMac 容器内运行时没有宿主机权限，退化为「当前容器自述」并显式说明。
+   --------------------------------------------------------- */
+let imacSystemCache = { at: 0, data: null };
+const IMAC_SYSTEM_TTL = 20000;
+
+function launchctlRows(out) {
+  const rows = {};
+  for (const line of String(out || '').split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 3) continue;
+    const label = parts[parts.length - 1];
+    if (!/^com\.gp\./.test(label)) continue;
+    rows[label] = parts[0] === '-' ? 'loaded' : `running(${parts[0]})`;
+  }
+  return rows;
+}
+
+async function imacSystemStatus() {
+  const now = Date.now();
+  if (imacSystemCache.data && now - imacSystemCache.at < IMAC_SYSTEM_TTL) return imacSystemCache.data;
+  const cmd = [
+    'echo SYS_OK',
+    'grep -m1 version ~/gp/package.json 2>/dev/null || true',
+    "PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin /usr/local/bin/docker ps --filter name='^gp-terminal$' --format '{{.Status}}|{{.Image}}' 2>&1 | head -2",
+    'launchctl list 2>/dev/null | grep "com.gp." || true',
+    'ls -1t ~/gp/backup/gp-*.sqlite 2>/dev/null | head -7',
+    'df -h ~ | tail -1',
+    'echo MT=$(stat -f %m ~/gp/server.js 2>/dev/null)',
+    'echo SYS_END',
+  ].join('; ');
+  const res = await deployToImac.exec(cmd, { timeoutMs: 30000 });
+  const out = String(res.output || '');
+  const reachable = /SYS_END/.test(out);
+  if (!reachable) {
+    const data = {
+      source: 'imac',
+      host: deployToImac.host || '192.168.31.59',
+      hostLabel: `iMac（${deployToImac.host || '192.168.31.59'}）`,
+      reachable: false,
+      platform: 'darwin',
+      services: {},
+      timers: {},
+      disk: '',
+      backups: [],
+      message: `无法连接 iMac（${res.timedOut ? 'SSH 超时' : 'SSH 失败'}）`,
+      checkedAt: now,
+    };
+    imacSystemCache = { at: now, data };
+    return data;
+  }
+  const lines = out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const verMatch = /"version"\s*:\s*"([^"]+)"/.exec(out);
+  const mtMatch = /MT=(\d+)/.exec(out);
+  const containerLine = lines.find((l) => l.includes('|'));
+  const containerStatus = containerLine ? String(containerLine.split('|')[0] || '').trim() : '';
+  const containerImage = containerLine ? String(containerLine.split('|')[1] || '').trim() : '';
+  const launch = launchctlRows(out);
+  const backups = lines.filter((l) => /^gp-\d+\.sqlite$/.test(l.split('/').pop() || '')).map((l) => l.split('/').pop());
+  const disk = lines.find((l) => /^\/dev\//.test(l)) || '';
+  const up = /^Up\b/i.test(containerStatus);
+  const tunnel = Object.keys(launch).find((k) => /tunnel/.test(k));
+  const timers = {};
+  for (const key of ['com.gp.watchdog', 'com.gp.backup', 'com.gp.nas-sync']) {
+    timers[key] = launch[key] ? 'active' : 'inactive';
+  }
+  const data = {
+    source: 'imac',
+    host: deployToImac.host || '192.168.31.59',
+    hostLabel: `iMac（${deployToImac.host || '192.168.31.59'}）`,
+    reachable: true,
+    platform: 'darwin',
+    version: verMatch ? verMatch[1] : '',
+    deployedAt: mtMatch ? new Date(Number(mtMatch[1]) * 1000).toISOString() : null,
+    services: {
+      'gp-terminal（Docker 容器）': up ? 'active' : containerStatus ? 'stopped' : 'unknown',
+      'cloudflared 隧道（launchd）': tunnel ? 'active' : 'inactive',
+    },
+    serviceDetail: {
+      'gp-terminal（Docker 容器）': [containerStatus, containerImage].filter(Boolean).join(' · '),
+      'cloudflared 隧道（launchd）': tunnel ? `${tunnel} ${launch[tunnel]}` : '',
+    },
+    timers,
+    disk,
+    backups,
+    container: { status: containerStatus, image: containerImage },
+    checkedAt: now,
+  };
+  imacSystemCache = { at: now, data };
+  return data;
+}
+
+function localSystemStatus() {
   const status = {
+    source: 'self',
     platform: process.platform,
     version: VERSION,
     uptime: Math.round(process.uptime()),
@@ -11482,26 +11582,122 @@ async function getSystemStatus() {
     disk: '',
     backups: [],
     deployedAt: null,
+    note: '',
   };
   try {
     status.deployedAt = fs.statSync(path.join(__dirname, 'server.js')).mtime.toISOString();
   } catch {
     status.deployedAt = null;
   }
-  if (process.platform !== 'linux') return status;
-  for (const name of ['gp-terminal', 'gp-tunnel', 'gp-root-shell', 'dockerctl']) {
-    status.services[name] = (await shellOut(`systemctl is-active ${name}`)) || 'unknown';
+  if (process.platform === 'linux') {
+    // 运行在 iMac 的容器里：看不到宿主机 launchd / Docker，只能自述当前进程
+    status.services = { 'gp-terminal（当前容器进程）': 'active' };
+    status.platform = 'linux（iMac Docker 容器）';
+    status.note = '后台运行在 iMac 的 Docker 容器内，宿主机服务 / 定时任务 / 备份需从本机后台查看；本页显示当前容器自身状态。';
+    try {
+      const st = fs.statfsSync('/app/data');
+      const free = Number(st.bavail) * Number(st.bsize);
+      const total = Number(st.blocks) * Number(st.bsize);
+      status.disk = `${(free / 1024 ** 3).toFixed(1)} GiB 可用 / ${(total / 1024 ** 3).toFixed(1)} GiB（/app/data）`;
+    } catch { /* statfs 不可用时留空 */ }
   }
-  for (const name of ['gp-plugin-keep.timer', 'gp-data-backup.timer']) {
-    status.timers[name] = (await shellOut(`systemctl is-active ${name}`)) || 'unknown';
-  }
-  status.disk = await shellOut('df -h /data 2>/dev/null | tail -1');
-  status.backups = (await shellOut('ls -1t /data/backup/gp-data/data-*.tar.gz 2>/dev/null | head -7'))
-    .split('\n')
-    .filter(Boolean)
-    .map((item) => item.split('/').pop());
   return status;
 }
+
+async function getSystemStatus() {
+  if (process.platform === 'win32') {
+    // 本机后台默认展示线上 iMac 的状态（NAS 暂不展示）
+    try {
+      const imac = await imacSystemStatus();
+      return { ...localSystemStatus(), ...imac, repo: 'https://github.com/ufomhb/GP_Software' };
+    } catch (err) {
+      return {
+        ...localSystemStatus(),
+        source: 'local',
+        note: `无法连接 iMac：${err.message}。下面显示的是本机进程状态。`,
+      };
+    }
+  }
+  return localSystemStatus();
+}
+
+/* ---------------------------------------------------------
+   系统日志（v2.17.0：迁到 iMac）
+   ---------------------------------------------------------
+   本机后台读取 iMac 上的：容器 stdout（docker logs）、宿主机 logs/*.log、data/crash.log。
+   - 走部署私钥 SSH，4 秒内同一份日志复用缓存，避免「每 5 秒刷新」把 iMac 打满；
+   - 在 iMac 容器内运行时没有 SSH/宿主机权限，改读容器内 logs/（原来的行为）。
+   --------------------------------------------------------- */
+const IMAC_LOG_SOURCES = [
+  { id: 'app', label: '应用日志（docker logs gp-terminal）' },
+  { id: 'server', label: 'server.log（宿主机 ~/gp/logs）' },
+  { id: 'watchdog', label: 'watchdog.log（看护任务）' },
+  { id: 'backup', label: 'backup.out.log（每 10 分钟快照）' },
+  { id: 'nas-sync', label: 'nas-sync.log（异地同步）' },
+  { id: 'crash', label: 'crash.log（崩溃 / 强杀）' },
+];
+let imacLogCache = new Map();
+
+function imacLogCmd(id, lines) {
+  const n = Math.max(10, Math.min(2000, Number(lines) || 200));
+  if (id === 'app') {
+    return `PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin /usr/local/bin/docker logs --tail ${n} gp-terminal 2>&1`;
+  }
+  const fileMap = {
+    server: '~/gp/logs/server.log',
+    watchdog: '~/gp/logs/watchdog.log',
+    backup: '~/gp/logs/backup.out.log',
+    'nas-sync': '~/gp/logs/nas-sync.log',
+    crash: '~/gp/data/crash.log',
+  };
+  const file = fileMap[id] || fileMap.server;
+  return `stat -f '%z|%m' ${file} 2>/dev/null; echo '===LOG==='; tail -n ${n} ${file} 2>/dev/null`;
+}
+
+async function imacLogView({ id, lines = 200, filter = '' } = {}) {
+  const key = `${id}:${Math.max(10, Math.min(2000, Number(lines) || 200))}`;
+  const now = Date.now();
+  const hit = imacLogCache.get(key);
+  let raw;
+  let size = 0;
+  let mtime = 0;
+  if (hit && now - hit.at < 4000) {
+    raw = hit.raw;
+    size = hit.size;
+    mtime = hit.mtime;
+  } else {
+    const res = await deployToImac.exec(imacLogCmd(id, lines), { timeoutMs: 30000 });
+    if (!res.ok && !res.output) throw new Error('读取 iMac 日志失败（SSH 无输出）');
+    raw = String(res.output || '').replace(/\r/g, '');
+    const marker = raw.indexOf('===LOG===');
+    if (marker >= 0) {
+      const head = raw.slice(0, marker);
+      const stat = /(\d+)\|(\d+)/.exec(head);
+      if (stat) { size = Number(stat[1]); mtime = Number(stat[2]) * 1000; }
+      raw = raw.slice(marker + '===LOG==='.length).replace(/^\n/, '');
+    }
+    imacLogCache.set(key, { at: now, raw, size, mtime });
+    if (imacLogCache.size > 30) imacLogCache.clear();
+  }
+  const all = raw.split('\n');
+  const total = all.length;
+  const q = String(filter || '').trim().toLowerCase();
+  const rows = (q ? all.filter((l) => l.toLowerCase().includes(q)) : all).filter((l) => l !== '');
+  const source = IMAC_LOG_SOURCES.find((x) => x.id === id) || IMAC_LOG_SOURCES[0];
+  return {
+    source: 'imac',
+    files: IMAC_LOG_SOURCES.map((x) => ({ id: x.id, label: x.label, size: x.id === id ? size : 0 })),
+    id,
+    label: source.label,
+    size,
+    mtime,
+    total,
+    matched: rows.length,
+    lines: rows,
+    truncated: rows.length > Number(lines),
+  };
+}
+
 
 
 /* ---------------------------------------------------------
@@ -11536,13 +11732,19 @@ function normalizeChangelogEntry(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const items = (Array.isArray(src.items) ? src.items : []).map((x) => String(x || '')).filter(Boolean);
   const own = (Array.isArray(src.clientItems) ? src.clientItems : []).map((x) => String(x || '')).filter(Boolean);
-  const clientItems = own.length ? own.slice(0, 12) : deriveClientItems(items);
+  const hasOwnClient = Array.isArray(src.clientItems);
+  // v2.17.0：后台专属更新（adminOnly 或明确给了空 clientItems）不进客户端更新履历
+  const adminOnly = src.adminOnly === true || (hasOwnClient && own.length === 0);
+  const clientItems = adminOnly
+    ? []
+    : (own.length ? own.slice(0, 12) : deriveClientItems(items));
   return {
     version: String(src.version || ''),
     date: String(src.date || ''),
     title: String(src.title || ''),
     items,
-    clientItems: clientItems.length ? clientItems : [String(src.title || '')].filter(Boolean),
+    adminOnly,
+    clientItems: adminOnly ? [] : (clientItems.length ? clientItems : [String(src.title || '')].filter(Boolean)),
   };
 }
 
@@ -11552,10 +11754,12 @@ function getChangelog() {
   return {
     ok: true,
     versions,
-    // 客户端只拿简化版，避免把实现细节当成更新内容展示给用户
-    clientVersions: versions.map((v) => ({
-      version: v.version, date: v.date, title: v.title, items: v.clientItems,
-    })),
+    // 客户端只拿简化版：只含用户能感知的功能点，后台专属更新整条过滤掉
+    clientVersions: versions
+      .filter((v) => !v.adminOnly && v.clientItems.length)
+      .map((v) => ({
+        version: v.version, date: v.date, title: v.title, items: v.clientItems,
+      })),
   };
 }
 

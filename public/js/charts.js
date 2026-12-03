@@ -1370,7 +1370,19 @@ export function intradayChart(el, options = {}) {
   const up = Number.isFinite(preClose) ? last >= preClose : last >= prices[0];
   const main = up ? C.up : C.down;
   const rgb = up ? '255,77,94' : '22,199,132';
-  const extent = Number.isFinite(preClose) ? [...prices, preClose] : prices;
+  // v2.17.0：模拟盘未结委托的委托价横线（与 X 轴平行，挂在价格轴上）
+  const orderLines = (Array.isArray(options.orderLines) ? options.orderLines : [])
+    .map((o) => ({
+      price: Number(o && o.price),
+      side: o && o.side === 'sell' ? 'sell' : 'buy',
+      label: String((o && o.label) || ''),
+    }))
+    .filter((o) => Number.isFinite(o.price) && o.price > 0);
+  const extent = [
+    ...prices,
+    ...(Number.isFinite(preClose) ? [preClose] : []),
+    ...orderLines.map((o) => o.price),
+  ];
   const lo = Math.min(...extent);
   const hi = Math.max(...extent);
   const pad = (hi - lo) * 0.09 || Math.max(hi * 0.002, 0.01);
@@ -1446,13 +1458,30 @@ export function intradayChart(el, options = {}) {
             { offset: 1, color: `rgba(${rgb},0)` },
           ]),
         },
-        markLine: Number.isFinite(preClose) && preClose
+        markLine: (Number.isFinite(preClose) && preClose) || orderLines.length
           ? {
               silent: true,
               symbol: 'none',
-              label: { show: true, position: 'insideEndTop', formatter: `昨收 ${preClose.toFixed(2)}`, color: C.muted, fontSize: 8 },
-              lineStyle: { color: 'rgba(148,163,184,.55)', width: 1, type: 'dashed' },
-              data: [{ yAxis: preClose }],
+              data: [
+                ...(Number.isFinite(preClose) && preClose
+                  ? [{
+                      yAxis: preClose,
+                      label: { show: true, position: 'insideEndTop', formatter: `昨收 ${preClose.toFixed(2)}`, color: C.muted, fontSize: 8 },
+                      lineStyle: { color: 'rgba(148,163,184,.55)', width: 1, type: 'dashed' },
+                    }]
+                  : []),
+                ...orderLines.map((o) => ({
+                  yAxis: o.price,
+                  label: {
+                    show: true,
+                    position: 'insideStartTop',
+                    formatter: o.label || `委托${o.side === 'sell' ? '卖' : '买'} ${o.price.toFixed(2)}`,
+                    color: o.side === 'sell' ? C.down : C.up,
+                    fontSize: 8,
+                  },
+                  lineStyle: { color: o.side === 'sell' ? C.down : C.up, width: 1, type: 'dashed', opacity: 0.85 },
+                })),
+              ],
             }
           : undefined,
         markPoint: tradeMarks.length ? {

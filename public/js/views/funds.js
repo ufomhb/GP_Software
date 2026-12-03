@@ -1,9 +1,9 @@
 /* 基金页渲染（P2 从 app.js 抽出，第一个按视图拆的模块）
    只负责把 state 里的数据渲染成 DOM；数据加载与交互仍留在 app.js。
    依赖：core.js（state）、util.js（格式化/转义）、dom.js（$）。 */
-import { state, LEGACY_ADDED_DATE } from '../core.js?v=2.16.1';
-import { isNum, nf, priceFmt, pctFmt, signedFmt, yiFmt, toneClass, cleanName, esc } from '../util.js?v=2.16.1';
-import { $ } from '../dom.js?v=2.16.1';
+import { state, LEGACY_ADDED_DATE } from '../core.js?v=2.17.0';
+import { isNum, nf, priceFmt, pctFmt, signedFmt, yiFmt, toneClass, cleanName, esc } from '../util.js?v=2.17.0';
+import { $ } from '../dom.js?v=2.17.0';
 
 
 function fundCategoryOf(name = '') {
@@ -306,9 +306,27 @@ function renderFundWatchTable() {
   }
   const order = new Map(state.fundWatchlist.map((f, i) => [f.code, i]));
   const meta = new Map(state.fundWatchlist.map((f) => [f.code, f]));
-  const sorted = [...items].sort((a, b) => (order.get(a.code) ?? 999) - (order.get(b.code) ?? 999));
-  el.innerHTML = `
-    <div class="table-scroll"><table class="table fund-watch-table">
+  // v2.17.0：手动顺序之外，「按日涨跌 / 按名称」真正生效；排序模式强制手动顺序
+  const sorting = Boolean(state.fundSortMode);
+  const sortMode = sorting ? 'manual' : (state.watchFundSort || 'manual');
+  const sorted = [...items].sort((a, b) => {
+    if (sortMode === 'day') {
+      const av = Number(a.navPctShow ?? a.navPctToday ?? a.pct);
+      const bv = Number(b.navPctShow ?? b.navPctToday ?? b.pct);
+      const an = Number.isFinite(av) ? av : -1e9;
+      const bn = Number.isFinite(bv) ? bv : -1e9;
+      if (bn !== an) return bn - an;
+    } else if (sortMode === 'name') {
+      const an = (meta.get(a.code) || {}).name || a.name || a.code;
+      const bn = (meta.get(b.code) || {}).name || b.name || b.code;
+      const cmp = String(an).localeCompare(String(bn), 'zh-CN');
+      if (cmp) return cmp;
+    }
+    return (order.get(a.code) ?? 999) - (order.get(b.code) ?? 999);
+  });
+  if ($('#fundSortBtn')) $('#fundSortBtn').textContent = sorting ? '完成排序' : '排序';
+  el.innerHTML = `${sorting ? '<div class="sort-mode-bar"><span>排序模式：点 ↑↓ 调整位置，调完点「完成排序」</span><button type="button" class="btn small primary" data-fund-sort-done>完成</button></div>' : ''}
+    <div class="table-scroll"><table class="table fund-watch-table${sorting ? ' is-sorting' : ''}">
       <thead><tr><th>基金</th><th data-col="type">类型</th><th data-col="nav">最新</th><th title="真实净值涨跌幅：今日净值已出就显示今日；未出则显示最近一期已公布净值（QDII 等滞后披露的基金同样回退显示）；只有普通基金在交易日 15:00 后等当日净值时才显示 --">当日涨跌</th><th data-col="est" title="15:00 收盘时的预估涨跌幅，冻结后不随准确净值改动；今日净值公布后仍保留，便于与当日涨跌对比">当日估值</th><th data-col="flow">主力净流入</th><th data-col="mv">持有市值</th><th>持有收益</th><th data-col="score">技术评分</th><th data-col="rating">评级 / 仓位</th><th>操作</th></tr></thead>
       <tbody>${sorted.map((x) => {
         const m = meta.get(x.code) || {};
@@ -337,6 +355,11 @@ function renderFundWatchTable() {
         </tr>`;
       }).join('')}</tbody>
     </table></div>`;
+  const done = el.querySelector('[data-fund-sort-done]');
+  if (done) done.addEventListener('click', () => {
+    state.fundSortMode = false;
+    renderFundWatchTable();
+  });
 }
 
 function renderFundHoldSummary() {
