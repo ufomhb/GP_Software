@@ -578,7 +578,7 @@ async function loadSystem() {
   try {
     const sys = await api('/api/admin/system', 30000);
     const sourceText = sys.source === 'imac'
-      ? `iMac（${sys.host || '192.168.31.59'}）${sys.reachable === false ? ' · 连不上' : ''}`
+      ? `iMac（${sys.host || '192.168.31.59'}）${sys.reachable === false ? ' · 连不上' : ''}${sys.fromStatusFile ? ` · 状态文件${sys.stale ? '已过期' : ''} ${Number(sys.statusAgeSec) || 0}s 前` : ''}`
       : sys.source === 'self' ? '当前容器' : '本机';
     if ($('#sysSource')) $('#sysSource').textContent = `数据来源：${sourceText}`;
     const info = [

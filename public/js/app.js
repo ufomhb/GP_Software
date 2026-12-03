@@ -5746,7 +5746,7 @@ function addWatch(item) {
   state.watchlist.unshift({ secid: item.secid, code: item.code, name: item.name });
   saveJSON(WATCH_KEY, state.watchlist);
   schedulePushSync();
-  toast(`已加入自选：${cleanName(item.name)}`, 'ok');
+  toast(`已加入自选：${cleanName(item.name)}（已置顶）`, 'ok');
   loadWatchData(true);
   return true;
 }
@@ -8139,7 +8139,7 @@ function addFund(item) {
   if ($('#watchFundSort')) $('#watchFundSort').value = 'manual';
   saveJSON(FUND_WATCH_KEY, state.fundWatchlist);
   schedulePushSync();
-  toast(`已加入自选基金：${cleanName(item.name) || item.code}`, 'ok');
+  toast(`已加入自选基金：${cleanName(item.name) || item.code}（已置顶）`, 'ok');
   // v2.8.0：自选基金已独立成板块，基金页不再有「自选基金」子页，
   // 添加后就地刷新（不强行切页），用户可点子页导航里的「自选基金 →」过去看。
   renderFunds();
