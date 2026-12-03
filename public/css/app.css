@@ -3345,6 +3345,10 @@ button[hidden] { display: none !important; }
 .paper-order-type .input-wrap { flex: 0 1 190px; min-width: 150px; }
 .paper-order-type #paperValidWrap { display: inline-flex; }
 .paper-order-type #paperValidWrap[hidden] { display: none; }
+/* v2.18.1：限价行收窄后，「有效期」和它排在同一行；select 的最小宽度会把「有效期」挤成竖排，
+   这里让整块按内容宽度排、select 可以被压缩，放不下就整块换行 */
+.paper-order-type #paperValidWrap { flex: 0 0 auto; min-width: 0; }
+.paper-order-type #paperValidWrap select { min-width: 0; }
 .paper-order-table, .paper-cond-table, .paper-plan-table, .paper-review-table { min-width: 620px; }
 .paper-order-table td, .paper-cond-table td, .paper-plan-table td { vertical-align: middle; }
 .paper-order-table .badge, .paper-cond-table .badge, .paper-plan-table .badge { font-size: 9px; padding: 1px 6px; }
@@ -3796,7 +3800,7 @@ tr.is-dim td { opacity: .62; }
   border-radius: 5px;
   background: rgba(148, 163, 184, .14);
   color: #cfe0f5;
-  font-size: 9px;
+  font-size: 10px;
   line-height: 1;
   cursor: pointer;
   touch-action: none;
@@ -3834,6 +3838,7 @@ tr.is-dim td { opacity: .62; }
   /* 限价行：输入框随屏幕收缩、按钮列加宽一点方便手指，涨跌幅放不下就整段换行，不挤成竖排 */
   .paper-limit-field { flex: 1 1 96px; width: auto; max-width: 124px; padding: 0 8px; }
   .paper-limit-step { width: 38px; }
-  .paper-limit-pct { flex: 0 1 auto; min-width: 0; font-size: 10px; }
+  .paper-limit-pct { flex: 0 1 auto; min-width: 0; margin-left: auto; font-size: 10px; }
+  .paper-order-type #paperValidWrap { flex: 1 1 100%; }
   .sort-mode-bar { font-size: 11px; }
 }
