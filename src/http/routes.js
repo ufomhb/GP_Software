@@ -672,19 +672,22 @@ async function handleAdmin(req, res, url) {
   if (p === '/api/admin/portfolio/transfer' && req.method === 'POST') {
     if (!isSuperUser(actor)) throw Object.assign(new Error('需要超级管理员权限'), { status: 403 });
     const body = req.body || {};
+    const target = body.target === 'imac' ? 'imac' : 'nas';
     const out = await transferPortfolio({
       direction: body.direction === 'pull' ? 'pull' : 'push',
       userId: String(body.userId || '').trim(),
       mode: body.mode === 'replace' ? 'replace' : 'merge',
       dryRun: body.dryRun === true,
+      target,
       actor,
       ip: clientIp(req),
     });
+    const destLabel = target === 'imac' ? 'iMac' : 'NAS';
     recordLoginEvent(req, {
       user: actor,
       ok: true,
       action: 'portfolio',
-      reason: `持仓${out.direction === 'pull' ? '从 NAS 拉取到本机' : '从本机推送到 NAS'}${out.dryRun ? '（预检）' : ''}：${out.message || ''}`,
+      reason: `持仓${out.direction === 'pull' ? `从 ${destLabel} 拉取到本机` : `从本机推送到 ${destLabel}`}${out.dryRun ? '（预检）' : ''}：${out.message || ''}`,
     });
     return out;
   }

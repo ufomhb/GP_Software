@@ -8546,13 +8546,17 @@ function mutatePortfolioGroup({ user, action = 'create', id = '', name = '', ip 
  * 把某账号的持仓 JSON 推上去（NAS 上跑 scripts/portfolio-import.mjs）或拉回来。
  * 任何写入都会留审计与快照（recordPortfolioWrite），并且账号 ID 必须一致，防止串号。
  */
-async function transferPortfolio({ direction = 'push', userId, mode = 'merge', dryRun = false, actor, ip } = {}) {
+async function transferPortfolio({ direction = 'push', userId, mode = 'merge', dryRun = false, target = 'nas', actor, ip } = {}) {
   const users = loadUsers().users || [];
   const user = users.find((u) => String(u.id) === String(userId || ''))
     || users.find((u) => u.primary)
     || null;
   if (!user) throw Object.assign(new Error('用户不存在'), { status: 404 });
   const dir = String(direction) === 'pull' ? 'pull' : 'push';
+  // v2.17.0：互通目标可选 NAS / iMac（两台远端各自有独立的 data/）
+  const dest = target === 'imac' ? 'imac' : 'nas';
+  const engine = dest === 'imac' ? deployToImac : deployToNas;
+  const destLabel = dest === 'imac' ? 'iMac' : 'NAS';
   const stamp = Date.now();
   const localFile = path.join(os.tmpdir(), `gp-portfolio-${user.id}-${dir}-${stamp}.json`);
   const remoteFile = `/tmp/gp-portfolio-${dir}-${stamp}.json`;
@@ -8560,6 +8564,7 @@ async function transferPortfolio({ direction = 'push', userId, mode = 'merge', d
   const base = {
     ok: true,
     direction: dir,
+    target: dest,
     dryRun: Boolean(dryRun),
     mode: mode === 'replace' ? 'replace' : 'merge',
     user: { id: user.id, username: user.username || '' },
@@ -8581,21 +8586,21 @@ async function transferPortfolio({ direction = 'push', userId, mode = 'merge', d
           message: `预检：本机 基金 ${counts.funds} / 持仓 ${counts.holdings} / 组合 ${counts.groups} / 自选股 ${counts.watchlist}`,
         };
       }
-      const res = await deployToNas.pushPortfolio({ file: localFile, remoteFile, userId: user.id, mode: base.mode });
+      const res = await engine.pushPortfolio({ file: localFile, remoteFile, userId: user.id, mode: base.mode });
       recordPortfolioWrite({
-        user, ip, action: 'push-nas', before, after: before, rev: portfolioRevOf(user), source: 'transfer:push',
+        user, ip, action: `push-${dest}`, before, after: before, rev: portfolioRevOf(user), source: `transfer:push:${dest}`,
       });
       return {
         ...base,
         counts,
         remote: res,
-        message: `已推送 持仓 ${counts.holdings} 只 / 组合 ${counts.groups} 份到 NAS（模式 ${base.mode}）`,
+        message: `已推送 持仓 ${counts.holdings} 只 / 组合 ${counts.groups} 份到 ${destLabel}（模式 ${base.mode}）`,
       };
     }
-    const res = await deployToNas.pullPortfolio({ file: localFile, remoteFile, userId: user.id });
+    const res = await engine.pullPortfolio({ file: localFile, remoteFile, userId: user.id });
     const doc = portfolioTransfer.validatePortfolioDoc(JSON.parse(fs.readFileSync(localFile, 'utf8')));
     if (String(doc.user.id) !== String(user.id)) {
-      throw new Error(`NAS 上的账号 ID 与本地不一致（${doc.user.id} ≠ ${user.id}），已中止以免串号`);
+      throw new Error(`${destLabel} 上的账号 ID 与本地不一致（${doc.user.id} ≠ ${user.id}），已中止以免串号`);
     }
     const countsIn = portfolioTransfer.summarizePortfolio(doc);
     if (dryRun) {
@@ -8604,21 +8609,21 @@ async function transferPortfolio({ direction = 'push', userId, mode = 'merge', d
         counts: countsIn,
         remote: res,
         remoteExportedAt: doc.exportedAt || null,
-        message: `预检：NAS 上 基金 ${countsIn.funds} / 持仓 ${countsIn.holdings} / 组合 ${countsIn.groups} / 自选股 ${countsIn.watchlist}`,
+        message: `预检：${destLabel} 上 基金 ${countsIn.funds} / 持仓 ${countsIn.holdings} / 组合 ${countsIn.groups} / 自选股 ${countsIn.watchlist}`,
       };
     }
     const next = portfolioTransfer.applyPortfolioImport(doc, before, { mode: base.mode });
     savePortfolio(user, next);
     const after = loadPortfolio(user);
     recordPortfolioWrite({
-      user, ip, action: 'pull-nas', before, after, rev: portfolioRevOf(user), source: 'transfer:pull',
+      user, ip, action: `pull-${dest}`, before, after, rev: portfolioRevOf(user), source: `transfer:pull:${dest}`,
     });
     return {
       ...base,
       counts: portfolioCounts(after),
       remote: res,
       remoteExportedAt: doc.exportedAt || null,
-      message: `已从 NAS 拉取：持仓 ${portfolioCounts(after).holdings} 只（模式 ${base.mode}）`,
+      message: `已从 ${destLabel} 拉取：持仓 ${portfolioCounts(after).holdings} 只（模式 ${base.mode}）`,
     };
   } finally {
     try { fs.unlinkSync(localFile); } catch { /* 临时文件删不掉不影响结果 */ }
@@ -9706,15 +9711,21 @@ async function getPaper(user) {
   const capital = account.capital || { injected: 0, events: [] };
   const today = shanghaiToday();
   const t1 = cfg.trading.t1 !== false;
+  // v2.17.0：未结委托冻结（买入冻资金 / 卖出冻份额），可用资金与可卖股数都要扣掉
+  const frozen = paperLedger.frozenOf(account, cfg.fees);
+  const availableCash = Math.max(0, paperLedger.round2(totals.cash - frozen.cash));
   // v2.12.0：T+1 可卖股数（当日买入的部分）+ 涨跌停价位，一并给前端提示
   const positions = totals.positions.map((p) => {
     const pos = account.positions[p.secid] || {};
     const available = t1 ? paperLedger.availableShares(account, p.secid, today) : Number(p.shares);
+    const frozenShares = Math.max(0, Math.floor(Number(frozen.shares[p.secid]) || 0));
+    const usable = Math.max(0, Math.floor(available) - frozenShares);
     const lim = paperLimitPrices(qmap.get(p.secid));
     return {
       ...p,
-      available: Math.max(0, Math.floor(available)),
-      locked: Math.max(0, Math.floor(Number(p.shares) - available)),
+      available: usable,
+      locked: Math.max(0, Math.floor(Number(p.shares) - usable)),
+      frozenShares,
       limitUp: lim.limitUp,
       limitDown: lim.limitDown,
     };
@@ -9736,6 +9747,9 @@ async function getPaper(user) {
     injected: totals.injected,
     principal: totals.principal,
     cash: totals.cash,
+    // v2.17.0：可用资金 = 现金 - 未结买入委托冻结；总资产仍按现金全额计算
+    availableCash,
+    frozenCash: frozen.cash,
     marketValue: totals.marketValue,
     costValue: totals.costValue,
     total: totals.total,
@@ -9860,26 +9874,34 @@ async function paperTrade(user, payload = {}) {
     }
     let shares = sharesInput;
     const tradePrice = paperLedger.slippagePrice(price, side, cfg.fees);
+    // v2.17.0：未结委托冻结（买入冻资金 / 卖出冻份额）。所有「可用」判断都要扣掉冻结部分。
+    const frozen = paperLedger.frozenOf(account, cfg.fees);
+    const availCash = Math.max(0, paperLedger.round2(Number(account.cash) - frozen.cash));
+    const frozenSellShares = Math.max(0, Math.floor(Number(frozen.shares[secid]) || 0));
+    const heldAll = cfg.trading.t1 !== false
+      ? paperLedger.availableShares(account, secid, today)
+      : Number((account.positions[secid] || {}).shares) || 0;
+    const held = Math.max(0, Math.floor(heldAll) - frozenSellShares);
+    const frozenCashTip = frozen.cash > 0 ? `；未结委托已冻结 ${nf(frozen.cash, 2)} 元` : '';
     if (useRatio) {
       if (side === 'buy') {
         // 留出佣金后再按整手向下取整，宁可少买一手也不让「全部」因为价格抖动而失败
-        const max = paperLedger.maxBuyShares({ price: tradePrice, cash: account.cash, lot, fees: cfg.fees });
-        let want = Math.floor((Number(account.cash) * ratioRaw) / (tradePrice * (1 + cfg.fees.rate)) / lot) * lot;
+        const max = paperLedger.maxBuyShares({ price: tradePrice, cash: availCash, lot, fees: cfg.fees });
+        let want = Math.floor((availCash * ratioRaw) / (tradePrice * (1 + cfg.fees.rate)) / lot) * lot;
         if (want > max.shares) want = max.shares;
         if (want <= 0) {
           throw bad(max.shares > 0
-            ? `可用资金不足（现价 ${nf(tradePrice, 3)} 元，最多可买 ${max.shares} 股）`
-            : `可用资金不足一手（现价 ${nf(tradePrice, 3)} 元，每手约 ${nf(tradePrice * lot, 0)} 元）`);
+            ? `可用资金不足（现价 ${nf(tradePrice, 3)} 元，最多可买 ${max.shares} 股${frozenCashTip}）`
+            : `可用资金不足一手（现价 ${nf(tradePrice, 3)} 元，每手约 ${nf(tradePrice * lot, 0)} 元${frozenCashTip}）`);
         }
         shares = want;
       } else {
-        const held = cfg.trading.t1 !== false
-          ? paperLedger.availableShares(account, secid, today)
-          : Number((account.positions[secid] || {}).shares) || 0;
         if (held <= 0) {
-          throw bad(cfg.trading.t1 !== false
-            ? 'T+1：今天没有可卖持仓（当日买入的股数要隔日才能卖）'
-            : '当前没有该标的的持仓');
+          throw bad(frozenSellShares > 0
+            ? `可卖股数已被未结卖出委托冻结（可卖 ${nf(heldAll, 0)} 股，冻结 ${nf(frozenSellShares, 0)} 股）`
+            : cfg.trading.t1 !== false
+              ? 'T+1：今天没有可卖持仓（当日买入的股数要隔日才能卖）'
+              : '当前没有该标的的持仓');
         }
         const want = ratioRaw >= 1 ? held : Math.floor((held * ratioRaw) / lot) * lot;
         if (want <= 0) throw bad('持仓不足一手，可直接点「全部」卖出');
@@ -9891,11 +9913,30 @@ async function paperTrade(user, payload = {}) {
       const heldNow = account.positions[secid];
       if (!heldNow || Number(heldNow.shares) !== shares) throw bad('A 股卖出必须是 100 股的整数倍');
     }
+    // 市价单也要先校验冻结：否则同一笔钱会被两笔委托重复占用
+    if (side === 'buy') {
+      const need = paperLedger.buyCostOf(tradePrice * shares, cfg.fees);
+      if (need > availCash + 0.005) {
+        const max = paperLedger.maxBuyShares({ price: tradePrice, cash: availCash, lot, fees: cfg.fees });
+        throw bad(`可用资金不足（需要 ${nf(need, 2)} 元，可用 ${nf(availCash, 2)} 元${frozenCashTip}），最多可买 ${nf(max.shares, 0)} 股`);
+      }
+    } else if (shares > held) {
+      throw bad(frozenSellShares > 0
+        ? `可卖股数不足：可卖 ${nf(heldAll, 0)} 股，其中 ${nf(frozenSellShares, 0)} 股已被未结卖出委托冻结`
+        : `持仓不足：当前可卖 ${nf(heldAll, 0)} 股，不能卖出 ${nf(shares, 0)} 股`);
+    }
     const pendingCount = paperAuto.activeOrderCount(account.orders);
     if (orderType === 'limit' && pendingCount >= paperAuto.PAPER_ORDER_ACTIVE_MAX) {
       throw bad(`未结委托最多 ${paperAuto.PAPER_ORDER_ACTIVE_MAX} 笔，请先撤掉一部分再挂新单`);
     }
     if (orderType === 'limit') {
+      // v2.17.0：限价委托下单即锁定——买入按委托价冻结现金、卖出冻结份额，未成交不会占用其它买/卖
+      if (side === 'buy') {
+        const locked = paperLedger.buyCostOf(limitPriceInput * shares, cfg.fees);
+        if (locked > availCash + 0.005) {
+          throw bad(`可用资金不够冻结：这笔委托需锁定 ${nf(locked, 2)} 元，可用 ${nf(availCash, 2)} 元${frozenCashTip}`);
+        }
+      }
       const order = paperAuto.newOrder({
         secid, code: quote.code, name: quote.name, side, type: 'limit',
         limitPrice: limitPriceInput, shares, note: payload.note,
@@ -9963,16 +10004,17 @@ function mirrorPaperFills(targetUser, targetAccount, trade) {
     if (!follower || follower.id === targetUser.id) continue;
     const fac = getPaperAccount(follower);
     const lot = paperLedger.lotOf(trade.secid);
+    const facFrozen = paperLedger.frozenOf(fac, cfg.fees);
     const shares = paperAuto.followShares({
       trade,
       ratio: f.ratio,
       lot,
-      cash: fac.cash,
+      cash: Math.max(0, Number(fac.cash) - facFrozen.cash),
       price: trade.price,
       fees: cfg.fees,
-      held: cfg.trading.t1 !== false
+      held: Math.max(0, (cfg.trading.t1 !== false
         ? paperLedger.availableShares(fac, trade.secid, today)
-        : Number((fac.positions[trade.secid] || {}).shares) || 0,
+        : Number((fac.positions[trade.secid] || {}).shares) || 0) - (Number(facFrozen.shares[trade.secid]) || 0)),
       maxShares: f.maxShares,
     });
     if (!(shares > 0)) continue;
@@ -10097,6 +10139,9 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
     const trades = [];
     let changed = false;
     let equityOnly = false;
+    // v2.17.0：自动交易（条件单 / 网格 / 定投）也要遵守「未结委托冻结」
+    const usableCash = () => Math.max(0, paperLedger.round2(Number(account.cash) - paperLedger.frozenOf(account, cfg.fees).cash));
+    const frozenSharesOf = (secid) => Math.max(0, Math.floor(Number(paperLedger.frozenOf(account, cfg.fees).shares[secid]) || 0));
 
     // 1) 分红除权入账
     if (corporateDue) {
@@ -10132,7 +10177,13 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
         nextConds.push({ ...c, lastCheck: Number(price) > 0 ? { at: now, price: paperLedger.round3(price), reason: String(ev.reason || '') } : c.lastCheck });
         continue;
       }
-      const shares = paperAuto.conditionShares({ cond: c, quote: q, account, todayKey: today, fees: cfg.fees, t1 });
+      let shares = paperAuto.conditionShares({
+        cond: c, quote: q, account, todayKey: today, fees: cfg.fees, t1, cash: usableCash(),
+      });
+      if (c.side === 'sell') {
+        const avail = (t1 ? paperLedger.availableShares(account, c.secid, today) : Number((account.positions[c.secid] || {}).shares) || 0) - frozenSharesOf(c.secid);
+        shares = Math.min(shares, Math.max(0, Math.floor(avail)));
+      }
       if (!(shares > 0)) {
         nextConds.push({ ...c, lastError: '触发时没有可卖股数 / 可用资金（可能被 T+1 或持仓限制挡住）', lastCheck: { at: now, price: paperLedger.round3(price), reason: ev.reason || '' } });
         changed = true;
@@ -10179,7 +10230,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
       if (!(price > 0)) continue;
       const available = t1 ? paperLedger.availableShares(account, p.secid, today) : Number((account.positions[p.secid] || {}).shares) || 0;
       const act = paperAuto.gridAction({
-        plan: p, price, pos: account.positions[p.secid], cash: account.cash, fees: cfg.fees, t1, todayKey: today, available,
+        plan: p, price, pos: account.positions[p.secid], cash: usableCash(), fees: cfg.fees, t1, todayKey: today, available: Math.max(0, available - frozenSharesOf(p.secid)),
       });
       if (act.action === 'init') {
         // 初始化网格位置：不动仓位，只记住现价在第几格
@@ -10231,7 +10282,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
       const fillPrice = paperLedger.round3(paperLedger.slippagePrice(price, 'buy', cfg.fees));
       const lot = paperLedger.lotOf(p.secid);
       let shares = Math.floor(p.amount / (fillPrice * (1 + cfg.fees.rate)) / lot) * lot;
-      const max = paperLedger.maxBuyShares({ price: fillPrice, cash: account.cash, lot, fees: cfg.fees });
+      const max = paperLedger.maxBuyShares({ price: fillPrice, cash: usableCash(), lot, fees: cfg.fees });
       if (shares > max.shares) shares = max.shares;
       if (!(shares > 0)) {
         p.lastError = `每期 ${nf(p.amount, 0)} 元买不到一手（现价 ${nf(fillPrice, 3)} 元），本期跳过`;

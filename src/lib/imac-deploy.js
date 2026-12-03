@@ -398,6 +398,52 @@ function createDeployToImac(options = {}) {
     }
   }
 
+  /* ---------------------------------------------------------
+     v2.17.0：给「后台系统状态 / 日志 / 持仓互通」用的通用 SSH 入口
+     和部署共用同一把私钥、同一套 BatchMode / IdentitiesOnly 选项。
+     --------------------------------------------------------- */
+  function exec(remoteCmd, opts = {}) {
+    return ssh(remoteCmd, opts);
+  }
+
+  /** 本机 → iMac：把导出的持仓 JSON 交给 iMac 上的 portfolio-import.mjs */
+  async function pushPortfolio({ file, remoteFile, userId, mode = 'merge' } = {}) {
+    if (!file || !fs.existsSync(file)) throw new Error('待推送的持仓文件不存在');
+    if (!userId) throw new Error('缺少账号 ID');
+    const remote = remoteFile || `/tmp/gp-portfolio-push-${Date.now()}.json`;
+    const probe = await ssh(`cd ${gpDir} && test -f scripts/portfolio-import.mjs && echo HAS_IMPORT`, { timeoutMs: 25000 });
+    if (!/HAS_IMPORT/.test(String(probe.output || ''))) {
+      throw new Error('iMac 上还没有 scripts/portfolio-import.mjs：请先用后台「部署到 iMac」推送一次代码，再做数据互通');
+    }
+    const up = await run(['scp', ...scpOptions(), file, `${user}@${host}:${remote}`], { timeoutMs: 120000 });
+    if (!up.ok) throw new Error(`上传持仓文件到 iMac 失败：${tailLines(up.output, 2).join(' / ') || 'scp 退出异常'}`);
+    const imported = await ssh(`cd ${gpDir} && ${NODE_BIN} scripts/portfolio-import.mjs ${remote} --user=${userId} --mode=${mode}`, { timeoutMs: 180000 });
+    await ssh(`rm -f ${remote}`, { timeoutMs: 20000 });
+    if (!imported.ok) {
+      throw new Error(`iMac 导入持仓失败：${tailLines(imported.output, 3).join(' / ') || '脚本退出异常'}`);
+    }
+    return { ok: true, remoteFile: remote, output: String(imported.output || '').trim().slice(-600) };
+  }
+
+  /** iMac → 本机：让 iMac 导出某账号的持仓 JSON 并拉回来 */
+  async function pullPortfolio({ file, remoteFile, userId } = {}) {
+    if (!file) throw new Error('缺少本地落盘路径');
+    if (!userId) throw new Error('缺少账号 ID');
+    const remote = remoteFile || `/tmp/gp-portfolio-pull-${Date.now()}.json`;
+    const probe = await ssh(`cd ${gpDir} && test -f scripts/portfolio-export.mjs && echo HAS_EXPORT`, { timeoutMs: 25000 });
+    if (!/HAS_EXPORT/.test(String(probe.output || ''))) {
+      throw new Error('iMac 上还没有 scripts/portfolio-export.mjs：请先用后台「部署到 iMac」推送一次代码，再做数据互通');
+    }
+    const exported = await ssh(`cd ${gpDir} && ${NODE_BIN} scripts/portfolio-export.mjs --user=${userId} --out=${remote}`, { timeoutMs: 120000 });
+    if (!exported.ok) {
+      throw new Error(`iMac 导出持仓失败：${tailLines(exported.output, 3).join(' / ') || '脚本退出异常'}`);
+    }
+    const down = await run(['scp', ...scpOptions(), `${user}@${host}:${remote}`, file], { timeoutMs: 120000 });
+    await ssh(`rm -f ${remote}`, { timeoutMs: 20000 });
+    if (!down.ok) throw new Error(`从 iMac 下载持仓文件失败：${tailLines(down.output, 2).join(' / ') || 'scp 退出异常'}`);
+    return { ok: true, remoteFile: remote, output: String(exported.output || '').trim().slice(-600) };
+  }
+
   function tailLines(output, n = 6) {
     return String(output || '')
       .split(/\r?\n/)
@@ -817,7 +863,12 @@ function createDeployToImac(options = {}) {
     snapshot,
     snapshotWithImac,
     imacInfo,
+    exec,
+    pushPortfolio,
+    pullPortfolio,
     supported,
+    host,
+    user,
     path: { keyPath, rootDir, stateFile, gpDir, codeBackupDir, dbBackupDir },
   };
 }

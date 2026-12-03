@@ -498,11 +498,13 @@ function evalCondition({ cond, quote, pos, todayKey } = {}) {
   return { hit: false };
 }
 
-/** 条件单触发后要下的股数：0 = 全部可用（卖出）/ 按可用资金最大（买入） */
-function conditionShares({ cond, quote, account, todayKey, fees, t1 }) {
+/** 条件单触发后要下的股数：0 = 全部可用（卖出）/ 按可用资金最大（买入）。
+ *  cash 可传「扣除未结委托冻结后的可用资金」，缺省用 account.cash（v2.17.0）。 */
+function conditionShares({ cond, quote, account, todayKey, fees, t1, cash } = {}) {
   const price = num(quote && quote.price);
   if (!(price > 0)) return 0;
   const lot = lotOf(cond.secid);
+  const usableCash = cash === undefined ? num(account.cash) : Math.max(0, num(cash));
   if (cond.side === 'sell') {
     const pos = (account.positions || {})[cond.secid];
     if (!pos) return 0;
@@ -511,10 +513,10 @@ function conditionShares({ cond, quote, account, todayKey, fees, t1 }) {
     return Math.max(0, Math.floor(want));
   }
   if (cond.shares > 0) {
-    const max = maxBuyShares({ price, cash: account.cash, lot, fees });
+    const max = maxBuyShares({ price, cash: usableCash, lot, fees });
     return Math.min(cond.shares, max.shares);
   }
-  return maxBuyShares({ price, cash: account.cash, lot, fees }).shares;
+  return maxBuyShares({ price, cash: usableCash, lot, fees }).shares;
 }
 
 /* ---------------- 网格 / 定投 ---------------- */

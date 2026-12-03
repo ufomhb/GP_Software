@@ -163,10 +163,26 @@ function emptyAccount(globalInitial) {
 function sanitizePositions(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const todayKey = shanghaiDateKey();
   for (const [secid, p] of Object.entries(raw)) {
     if (!p || typeof p !== 'object') continue;
     const shares = Math.floor(num(p.shares));
-    if (!(shares > 0)) continue;
+    const clearedDate = /^\d{4}-\d{2}-\d{2}$/.test(String(p.clearedDate || '')) ? String(p.clearedDate) : '';
+    // v2.17.0：当天清仓的持仓保留一条「0 股」记录，方便在持仓一览里直接再买；
+    // 隔日加载时自动丢弃（同一只股票重新买入时 applyBuy 会清掉 clearedDate）。
+    if (!(shares > 0)) {
+      if (!(shares === 0 && clearedDate && clearedDate === todayKey)) continue;
+      out[secid] = {
+        code: String(p.code || secid.split('.')[1] || '').slice(0, 16),
+        name: String(p.name || '').slice(0, 40),
+        shares: 0,
+        cost: Math.max(0, round4(p.cost)),
+        lockedShares: 0,
+        lockedDate: '',
+        clearedDate,
+      };
+      continue;
+    }
     out[secid] = {
       code: String(p.code || secid.split('.')[1] || '').slice(0, 16),
       name: String(p.name || '').slice(0, 40),
@@ -428,6 +444,8 @@ function applyBuy(account, { quote, shares: rawShares, note = '', signal = null,
     acc.positions[secid] = {
       ...pos, code: code || pos.code, name: name || pos.name, shares: newShares, cost: round4(newCost),
       lockedShares: Math.min(newShares, lockedShares), lockedDate: todayKey,
+      // 清仓后当天又买回来：从「0 股残留行」恢复成正常持仓
+      clearedDate: '',
     };
   } else {
     acc.positions[secid] = {
@@ -512,11 +530,24 @@ function applySell(account, { quote, shares: rawShares, note = '', signal = null
   const realized = round2(proceeds - costBasis);
   const realizedPct = costBasis > 0 ? roundPct((realized / costBasis) * 100) : null;
   acc.cash = Math.max(0, round2(acc.cash + proceeds));
-  const remain = pos.shares - shares;
-  if (remain <= 0) delete acc.positions[secid];
-  else acc.positions[secid] = { ...pos, shares: remain };
   const code = String((quote && quote.code) || pos.code || '');
   const name = String((quote && quote.name) || pos.name || '');
+  const remain = pos.shares - shares;
+  if (remain <= 0) {
+    // v2.17.0：当天清仓后保留 0 股记录（同花顺式「清仓后当天仍在持仓列表」），
+    // 隔日由 sanitizePositions 自动清掉；重新买入会清空 clearedDate。
+    acc.positions[secid] = {
+      ...pos,
+      code: code || pos.code,
+      name: name || pos.name,
+      shares: 0,
+      lockedShares: 0,
+      lockedDate: '',
+      clearedDate: todayKey,
+    };
+  } else {
+    acc.positions[secid] = { ...pos, shares: remain };
+  }
   const cur = acc.realized[secid] || newLedgerEntry(secid, code, name, 1);
   acc.realized[secid] = {
     ...cur,
@@ -603,6 +634,8 @@ function positionRows(account, quoteMap) {
       name: p.name || '',
       shares,
       cost,
+      cleared: shares <= 0,
+      clearedDate: String(p.clearedDate || ''),
       price: round3(price),
       priceMode: priced.priceMode,
       pct: q && Number.isFinite(Number(q.pct)) ? Number(q.pct) : null,
@@ -650,6 +683,35 @@ function accountTotals(account, quoteMap) {
     prevCloseCount,
     positions,
   };
+}
+
+/**
+ * 未结委托冻结（v2.17.0）：同花顺式「委托即锁定」。
+ * - 买入限价单按「剩余股数 × 限价 + 佣金」冻结现金；
+ * - 卖出限价单按剩余股数冻结可卖份额。
+ * 冻结是派生值（每次从 orders 现算），撤单 / 成交 / 到期后自动释放，无需落盘。
+ */
+function frozenOf(account, fees) {
+  const f = normalizeFees(fees);
+  let cash = 0;
+  const shares = {};
+  for (const o of (account && account.orders) || []) {
+    if (!o || (o.status !== 'pending' && o.status !== 'partial')) continue;
+    const secid = String(o.secid || '');
+    const total = Math.max(0, Math.floor(num(o.shares)));
+    const filled = Math.max(0, Math.min(total, Math.floor(num(o.filledShares))));
+    const remain = total - filled;
+    if (!secid || remain <= 0) continue;
+    if (o.side === 'sell') {
+      shares[secid] = (shares[secid] || 0) + remain;
+      continue;
+    }
+    const px = num(o.limitPrice);
+    if (!(px > 0)) continue;
+    const amount = px * remain;
+    cash += amount + feeOf(amount, f);
+  }
+  return { cash: round2(cash), shares };
 }
 
 /** 个股累计收益表：清仓后仍保留；仍持仓时补「含浮盈总盈亏」。 */
@@ -919,6 +981,7 @@ module.exports = {
   normalizeFees,
   slippagePrice,
   availableShares,
+  frozenOf,
   num,
   lotOf,
   feeOf,
