@@ -3343,9 +3343,7 @@ button[hidden] { display: none !important; }
 .paper-order-type { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 6px; }
 .paper-order-type .seg { flex: none; }
 .paper-order-type .input-wrap { flex: 0 1 190px; min-width: 150px; }
-.paper-order-type #paperLimitWrap,
 .paper-order-type #paperValidWrap { display: inline-flex; }
-.paper-order-type #paperLimitWrap[hidden],
 .paper-order-type #paperValidWrap[hidden] { display: none; }
 .paper-order-table, .paper-cond-table, .paper-plan-table, .paper-review-table { min-width: 620px; }
 .paper-order-table td, .paper-cond-table td, .paper-plan-table td { vertical-align: middle; }
@@ -3733,24 +3731,78 @@ tr.is-dim td { opacity: .62; }
 .paper-pos-cleared { opacity: .78; }
 .paper-pos-cleared .t-sub { color: #f5c451; }
 
-/* --- 模拟交易：限价上下箭头 + 对应涨跌幅 --- */
-/* v2.18.0：限价行独占一整行，避免 190px 的 input-wrap 把输入框挤没、箭头被盖住点不到 */
-.paper-order-type #paperLimitWrap { flex: 1 1 100%; min-width: 0; }
-.paper-limit-stepper { display: flex; align-items: center; gap: 4px; flex: 1 1 160px; min-width: 130px; }
+/* --- 模拟交易：限价输入 + 上下调价按钮（v2.18.1） ---
+   1) 输入框固定窄宽：以前挂在 .input-wrap 上又 flex:1 1 100%，在 1240px 的弹窗里会被拉满整行；
+   2) ↑↓ 按钮挪到输入框右侧、竖排成独立按钮列，不再和输入框挤在同一个带边框的容器里；
+   3) 浏览器自带的数字微调箭头也一并去掉（那才是真正「藏在输入框里面」的一对）；
+   4) 长按连续加减的逻辑在 app.js 的 startPaperLimitHold()。 */
+.paper-order-type #paperLimitWrap {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.paper-order-type #paperLimitWrap[hidden] { display: none; }
+.paper-limit-label {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: .08em;
+  white-space: nowrap;
+}
+.paper-limit-field {
+  flex: 0 0 124px;
+  width: 124px;
+  display: flex;
+  align-items: center;
+  height: 42px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .035);
+  transition: .18s ease;
+}
+.paper-limit-field:focus-within {
+  border-color: rgba(56, 189, 248, .52);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, .1);
+}
+.paper-limit-field input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--num);
+  font-size: 15px;
+  text-align: center;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.paper-limit-field input::-webkit-outer-spin-button,
+.paper-limit-field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.paper-limit-stepper { display: flex; flex-direction: column; gap: 2px; flex: 0 0 auto; }
 .paper-limit-step {
-  position: relative;
-  z-index: 2;
-  flex: 0 0 30px;
-  width: 30px;
-  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 20px;
+  padding: 0;
   border: 1px solid rgba(148, 163, 184, .35);
-  border-radius: 7px;
+  border-radius: 5px;
   background: rgba(148, 163, 184, .14);
   color: #cfe0f5;
-  font-size: 12px;
+  font-size: 9px;
   line-height: 1;
   cursor: pointer;
-  touch-action: manipulation;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .paper-limit-step:hover { background: rgba(56, 189, 248, .18); color: #dff1ff; }
 .paper-limit-step:active { background: rgba(56, 189, 248, .26); }
@@ -3760,6 +3812,7 @@ tr.is-dim td { opacity: .62; }
   font-style: normal;
   font-size: 11px;
   text-align: right;
+  white-space: nowrap;
   color: var(--muted);
 }
 /* v2.18.0：交易时段提示（休市 / 只能挂限价单） */
@@ -3778,8 +3831,9 @@ tr.is-dim td { opacity: .62; }
   .paper-batch-modal { width: 100%; max-width: 100%; }
   .paper-batch-table { min-width: 0; }
   .paper-batch-table [data-col="last"] { display: none; }
-  .paper-limit-pct { min-width: 0; font-size: 10px; }
-  .paper-limit-stepper { min-width: 112px; }
-  .paper-limit-step { flex-basis: 28px; width: 28px; height: 28px; }
+  /* 限价行：输入框随屏幕收缩、按钮列加宽一点方便手指，涨跌幅放不下就整段换行，不挤成竖排 */
+  .paper-limit-field { flex: 1 1 96px; width: auto; max-width: 124px; padding: 0 8px; }
+  .paper-limit-step { width: 38px; }
+  .paper-limit-pct { flex: 0 1 auto; min-width: 0; font-size: 10px; }
   .sort-mode-bar { font-size: 11px; }
 }

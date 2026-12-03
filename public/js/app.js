@@ -26,7 +26,7 @@ import {
   intradayCompareChart,
   compareTrendChart,
   COLORS,
-} from './charts.js?v=2.18.0';
+} from './charts.js?v=2.18.1';
 
 // 纯格式化/转义工具（见 util.js）
 import {
@@ -46,11 +46,11 @@ import {
   timeText,
   hintIcon,
   setNoteTip,
-} from './util.js?v=2.18.0';
+} from './util.js?v=2.18.1';
 
 // DOM 小工具与 HTTP 封装（见 dom.js / api.js）
-import { $, $$, toast, debounce } from './dom.js?v=2.18.0';
-import { redirectToLogin, api, apiPost } from './api.js?v=2.18.0';
+import { $, $$, toast, debounce } from './dom.js?v=2.18.1';
+import { redirectToLogin, api, apiPost } from './api.js?v=2.18.1';
 
 // 版本号、存储键、本地存储与全局状态（见 core.js）
 import {
@@ -63,7 +63,7 @@ import {
   scopedKey, applyAccountScope, migrateLegacyStore, loadJSON, saveJSON,
   state, loadScopedState,
   ALERT_KINDS, ALERT_KIND_LABEL, ALERT_OP_LABEL, normalizeAlerts, isTrendAlert,
-} from './core.js?v=2.18.0';
+} from './core.js?v=2.18.1';
 
 // 基金页渲染（见 views/funds.js）
 import {
@@ -80,7 +80,7 @@ import {
   renderFundWatchTable,
   renderFundHoldSummary,
   renderFundHoldTable,
-} from './views/funds.js?v=2.18.0';
+} from './views/funds.js?v=2.18.1';
 
 // 基金页新增子页渲染（v2.10.0：涨跌分布 / 板块总览 / 场外基金四榜，见 views/fundpanes.js）
 import {
@@ -90,7 +90,7 @@ import {
   renderFundBoard,
   renderFundBoardCompareBar,
   sortFundThemes,
-} from './views/fundpanes.js?v=2.18.0';
+} from './views/fundpanes.js?v=2.18.1';
 
 // 自选基金：多组合 / 今日 TOP5 / 盈亏日历 / 组合 vs 上证（v2.10.0）
 import {
@@ -100,7 +100,7 @@ import {
   renderFundVsIndex,
   activePortfolio,
   activeHoldings,
-} from './views/fundwatch.js?v=2.18.0';
+} from './views/fundwatch.js?v=2.18.1';
 import {
   computeFundPnl,
   computeFundDailyPnl,
@@ -112,7 +112,7 @@ import {
   portfolioVsIndex,
   intradayVsIndex,
   fundTopMovers,
-} from './views/fundpnl.js?v=2.18.0';
+} from './views/fundpnl.js?v=2.18.1';
 
 // 模拟盘盈亏日历 / 资产曲线 / 个股累计收益（v2.11.0，见 views/paperpnl.js）
 import {
@@ -122,7 +122,7 @@ import {
   paperCalendarBuckets,
   paperPnlSummary,
   paperMonthlyBars,
-} from './views/paperpnl.js?v=2.18.0';
+} from './views/paperpnl.js?v=2.18.1';
 
 // 模拟盘自动化：委托 / 条件单 / 网格定投 / 跟单 / 持仓预警 / 复盘（v2.12.0，见 views/paperauto.js）
 import {
@@ -131,7 +131,7 @@ import {
   renderPaperReview,
   paperOrderStatusLabel,
   conditionText,
-} from './views/paperauto.js?v=2.18.0';
+} from './views/paperauto.js?v=2.18.1';
 
 // 全景页行情渲染（v2.4.0 从 app.js 拆出，见 views/market.js）
 import {
@@ -141,7 +141,7 @@ import {
   renderIndexGrid, renderAssetRibbon,
   renderSectorPanel, renderPulse,
   renderNewsList, renderDashWatch, renderSessions, renderGlobalMini,
-} from './views/market.js?v=2.18.0';
+} from './views/market.js?v=2.18.1';
 
 
 /* =========================================================
@@ -4739,9 +4739,14 @@ function renderPaperTradeChart() {
     orderLines,
   });
 }
+/** 80ms 节流（不是防抖）：长按 ↑↓ 连续调价时，虚线要跟着价格走，
+ *  防抖会把重绘一直往后推、松手才画一次；节流保证每 80ms 用最新价重画一次。 */
 function schedulePaperTradeChart() {
-  clearTimeout(paperTradeChartTimer);
-  paperTradeChartTimer = setTimeout(renderPaperTradeChart, 80);
+  if (paperTradeChartTimer) return;
+  paperTradeChartTimer = setTimeout(() => {
+    paperTradeChartTimer = null;
+    renderPaperTradeChart();
+  }, 80);
 }
 
 async function loadPaperQuote(secid) {
@@ -4819,6 +4824,69 @@ function renderPaperLimitPct() {
   const pct = (px / prev - 1) * 100;
   el.textContent = `较昨收 ${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
   el.className = `paper-limit-pct ${toneClass(pct)}`;
+}
+
+/* ---------------- 限价 ↑↓：点一下一档，按住连续加减（v2.18.1） ----------------
+ * 触屏长按有三个坑，这里都绕开了：
+ *   1) 长按会弹出系统「选择 / 拷贝」菜单 —— 按钮上 touch-action:none + user-select:none，pointerdown 再 preventDefault；
+ *   2) 手指滑出按钮后 pointerup 收不到 —— setPointerCapture + window 上兜底的 pointerup/pointercancel；
+ *   3) 弹窗关掉后定时器还在跑 —— 每轮都检查按钮是否还在文档里，不在就停。
+ * 每一档都会重画分时图上的限价虚线，所以长按时线是跟着价格连续移动的。
+ */
+let paperLimitHold = null;
+let paperLimitHoldBound = false;
+
+function stopPaperLimitHold() {
+  if (!paperLimitHold) return;
+  clearTimeout(paperLimitHold.delay);
+  clearInterval(paperLimitHold.repeat);
+  const { btn, pointerId } = paperLimitHold;
+  paperLimitHold = null;
+  try {
+    if (btn && pointerId != null && btn.releasePointerCapture) btn.releasePointerCapture(pointerId);
+  } catch { /* 指针已经释放过，忽略 */ }
+}
+
+function bindPaperLimitHoldEnd() {
+  if (paperLimitHoldBound || typeof window === 'undefined') return;
+  paperLimitHoldBound = true;
+  // 捕获阶段监听：手指在按钮外面松开也能停下来，不会让价格一直跑
+  window.addEventListener('pointerup', stopPaperLimitHold, true);
+  window.addEventListener('pointercancel', stopPaperLimitHold, true);
+  window.addEventListener('blur', stopPaperLimitHold);
+}
+
+/** 加减一个最小变动价位（股票 0.01 / ETF 0.001），并同步涨跌幅、预估与分时虚线 */
+function stepPaperLimit(dir) {
+  const t = state.paperTrade;
+  const input = $('#paperLimitPrice');
+  if (!t || !input || !t.target) return;
+  const tick = paperTickOf(t.target.secid);
+  const cur = Number(input.value) || Number(t.quote && t.quote.price) || 0;
+  const next = Math.max(tick, Math.round((cur + dir * tick) * 1000) / 1000);
+  input.value = tick === 0.001 ? next.toFixed(3) : next.toFixed(2);
+  t.limitPrice = next;
+  renderPaperLimitPct();
+  renderPaperPreview();
+  schedulePaperTradeChart();
+}
+
+function startPaperLimitHold(btn, dir, pointerId) {
+  stopPaperLimitHold();
+  bindPaperLimitHoldEnd();
+  const hold = { btn, dir, pointerId: pointerId == null ? null : pointerId, delay: null, repeat: null };
+  paperLimitHold = hold;
+  try {
+    if (btn.setPointerCapture && hold.pointerId != null) btn.setPointerCapture(hold.pointerId);
+  } catch { /* jsdom / 老浏览器没有指针捕获，靠 window 兜底 */ }
+  stepPaperLimit(dir); // 按下立刻走一档，手感和单击一致
+  hold.delay = setTimeout(() => {
+    if (paperLimitHold !== hold) return;
+    hold.repeat = setInterval(() => {
+      if (paperLimitHold !== hold || !btn.isConnected) { stopPaperLimitHold(); return; }
+      stepPaperLimit(dir);
+    }, 80);
+  }, 500);
 }
 
 /** 打开买入/卖出弹窗
@@ -4901,11 +4969,14 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
             <button type="button" class="${closed ? '' : 'is-active'}" data-paper-order-type="market" ${closed ? 'disabled title="休市不能直接成交，请用限价委托"' : ''}>市价（立即成交）</button>
             <button type="button" class="${closed ? 'is-active' : ''}" data-paper-order-type="limit">限价（挂单等价格）</button>
           </div>
-          <div class="input-wrap" id="paperLimitWrap" ${closed ? '' : 'hidden'}><span>限价（元）</span>
-            <div class="paper-limit-stepper">
-              <button type="button" class="paper-limit-step" data-paper-limit-step="-1" aria-label="降低限价">▼</button>
-              <input id="paperLimitPrice" type="number" min="0" step="0.01" placeholder="低于市价挂单，到了才成交">
-              <button type="button" class="paper-limit-step" data-paper-limit-step="1" aria-label="提高限价">▲</button>
+          <div class="paper-limit-row" id="paperLimitWrap" ${closed ? '' : 'hidden'}>
+            <span class="paper-limit-label">限价（元）</span>
+            <div class="paper-limit-field">
+              <input id="paperLimitPrice" type="number" min="0" step="0.01" inputmode="decimal" aria-label="限价（元）" placeholder="如 12.34">
+            </div>
+            <div class="paper-limit-stepper" role="group" aria-label="调整限价（可长按连续加减）">
+              <button type="button" class="paper-limit-step" data-paper-limit-step="1" aria-label="提高限价" title="点一下加一档，长按连续加">▲</button>
+              <button type="button" class="paper-limit-step" data-paper-limit-step="-1" aria-label="降低限价" title="点一下减一档，长按连续减">▼</button>
             </div>
             <em class="paper-limit-pct" id="paperLimitPct">--</em>
           </div>
@@ -5069,20 +5140,19 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
     renderPaperPreview();
     schedulePaperTradeChart();
   });
-  // v2.17.0：限价输入框旁 ↑↓，每次加减一个最小变动价位，并实时显示对应涨跌幅
-  $$('#paperLimitWrap [data-paper-limit-step]').forEach((btn) => btn.addEventListener('click', () => {
-    const t = state.paperTrade;
-    const input = $('#paperLimitPrice');
-    if (!t || !input || !t.target) return;
-    const tick = paperTickOf(t.target.secid);
-    const cur = Number(input.value) || Number(t.quote && t.quote.price) || 0;
-    const next = Math.max(tick, Math.round((cur + Number(btn.dataset.paperLimitStep) * tick) * 1000) / 1000);
-    input.value = tick === 0.001 ? next.toFixed(3) : next.toFixed(2);
-    t.limitPrice = next;
-    renderPaperLimitPct();
-    renderPaperPreview();
-    schedulePaperTradeChart();
-  }));
+  // v2.18.1：限价 ↑↓ 点一下加减一档；按住 500ms 后每 80ms 连续加减（鼠标 / 触屏走同一条路径）
+  $$('#paperLimitWrap [data-paper-limit-step]').forEach((btn) => {
+    const dir = Number(btn.dataset.paperLimitStep) >= 0 ? 1 : -1;
+    btn.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return; // 只响应鼠标左键
+      if (ev.cancelable) ev.preventDefault(); // 触屏长按不要选中文字 / 弹系统菜单
+      startPaperLimitHold(btn, dir, ev.pointerId);
+    });
+    // 键盘（Tab + Enter / 空格）不会触发 pointerdown；不支持 PointerEvent 的老浏览器也走这里补一步
+    btn.addEventListener('click', (ev) => {
+      if (ev.detail === 0 || typeof window.PointerEvent === 'undefined') stepPaperLimit(dir);
+    });
+  });
   const validSelect = $('#paperValidDays');
   if (validSelect) validSelect.addEventListener('change', () => {
     if (state.paperTrade) state.paperTrade.validDays = Number(validSelect.value) || 1;

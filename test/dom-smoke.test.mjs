@@ -3034,3 +3034,70 @@ test('DOM：v2.18 从其它板块加入自选股票时置顶', () => {
   assert.equal(app.state.watchlist[0].secid, '1.600519', '新加的自选股票应在第一位');
   app.state.watchlist = prev;
 });
+
+/* ---------------- v2.18.1：限价框宽度 / ↑↓ 外置 / 长按连续调价 ---------------- */
+
+test('DOM：v2.18.1 限价输入框独立成窄容器，↑↓ 按钮在输入框外面', () => {
+  const prev = app.state.paper;
+  app.state.paper = {
+    ...paperFixture(1),
+    tradingSession: { open: false, label: '休市', sessions: '09:30–11:30、13:00–15:00', note: '' },
+  };
+  app.openPaperTrade('buy');
+  const row = document.querySelector('#paperLimitWrap');
+  assert.ok(row, '限价行要存在');
+  assert.ok(!row.classList.contains('input-wrap'), '限价行不能再套 .input-wrap（会被表单拉满整行）');
+  const field = row.querySelector('.paper-limit-field');
+  assert.ok(field, '输入框要有自己的窄容器');
+  assert.ok(field.querySelector('#paperLimitPrice'), '输入框在窄容器里');
+  assert.equal(field.querySelector('[data-paper-limit-step]'), null, '按钮不能留在输入框容器里');
+  const stepper = row.querySelector('.paper-limit-stepper');
+  assert.ok(stepper, '按钮要有独立的一列');
+  assert.equal(field.contains(stepper), false, '按钮列在输入框容器外面');
+  assert.equal(stepper.querySelectorAll('[data-paper-limit-step]').length, 2, '上下两个按钮');
+  assert.match(stepper.textContent, /▲/);
+  assert.match(stepper.textContent, /▼/);
+  assert.ok(row.querySelector('.paper-limit-label'), '「限价（元）」标签在输入框外面');
+  app.closeOverlay();
+  app.state.paper = prev;
+});
+
+test('DOM：v2.18.1 长按 ↑ 连续加价，松手立刻停止', async () => {
+  const prev = app.state.paper;
+  app.state.paper = {
+    ...paperFixture(1),
+    tradingSession: { open: true, label: '交易中', sessions: '09:30–11:30、13:00–15:00', note: '' },
+  };
+  app.openPaperTrade('buy');
+  const t = app.state.paperTrade;
+  t.target = { secid: '1.600519', code: '600519', name: '贵州茅台' };
+  t.orderType = 'limit';
+  t.quote = { price: 1600 };
+  t.limitPrice = 1600;
+  const input = document.querySelector('#paperLimitPrice');
+  input.value = '1600.00';
+  const up = document.querySelector('#paperLimitWrap [data-paper-limit-step="1"]');
+  const down = document.querySelector('#paperLimitWrap [data-paper-limit-step="-1"]');
+  assert.ok(up && down, '要有上下两个按钮');
+
+  up.click(); // 键盘 / 单击：只加一档
+  assert.equal(input.value, '1600.01', '点一下加 0.01');
+  assert.equal(t.limitPrice, 1600.01, 'state 里的限价要同步');
+
+  up.dispatchEvent(new window.Event('pointerdown', { bubbles: true, cancelable: true }));
+  assert.equal(input.value, '1600.02', '按下瞬间先加一档');
+  await new Promise((r) => setTimeout(r, 700)); // 长按阈值 500ms + 至少两轮连加
+  const held = Number(input.value);
+  assert.ok(held >= 1600.04, `按住要持续加价（现在 ${input.value}）`);
+  assert.equal(t.limitPrice, held, '连续加价时 state 也要跟着走');
+
+  window.dispatchEvent(new window.Event('pointerup', { bubbles: true }));
+  const stopped = input.value;
+  await new Promise((r) => setTimeout(r, 220));
+  assert.equal(input.value, stopped, '松手后要立刻停止');
+
+  down.click();
+  assert.equal(input.value, (held - 0.01).toFixed(2), '点 ▼ 减一档');
+  app.closeOverlay();
+  app.state.paper = prev;
+});
