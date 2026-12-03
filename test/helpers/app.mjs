@@ -136,6 +136,8 @@ export async function startApp(opts = {}) {
         ...process.env,
         NODE_OPTIONS: '--disable-warning=ExperimentalWarning',
         ...(mode === 'sqlite' ? { STORE: 'sqlite' } : { STORE: 'json' }),
+        // 测试默认不受 A 股交易时段影响（很多用例在晚上跑）；需要验证休市规则的用例显式传 0
+        GP_PAPER_HOURS_DISABLE: process.env.GP_PAPER_HOURS_DISABLE || '1',
         ...env,
       },
     });

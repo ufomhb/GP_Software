@@ -73,7 +73,7 @@ const PORT = Number(
 const HOST =
   (process.argv.find((a) => a.startsWith('--host=')) || '').split('=')[1] || process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '2.17.0';
+const VERSION = '2.18.0';
 
 /* =========================================================
    P0 安全基线的运行配置（纯函数实现已抽到 src/lib/security.js）
@@ -9646,6 +9646,12 @@ function paperPriceOf(q, cost) {
   return { price: 0, priceMode: 'missing' };
 }
 
+/** 交易时段用的时钟：正常情况下就是当前时间；测试可用 GP_PAPER_CLOCK 固定 */
+function paperSessionNow() {
+  const n = Number(process.env.GP_PAPER_CLOCK);
+  return Number.isFinite(n) && n > 0 ? n : Date.now();
+}
+
 /** 模拟盘规则快照：v2.11.0 的三个旧字段（feeRate/feeMin/taxRate）保持兼容，
  *  v2.12.0 追加 fees（含滑点）/ trading（T+1、涨跌停、停牌开关）/ order（委托有效期）。 */
 function paperRules(cfg = loadPaperConfig()) {
@@ -9680,7 +9686,6 @@ function paperLimitPrices(quote) {
 /** 下单 / 撮合上下文：费率 + T+1 + 涨跌停/停牌开关 + 该标的的涨跌幅限制 */
 function paperCtxFor(quote, cfg = loadPaperConfig(), now = Date.now()) {
   const lim = paperLimitPrices(quote);
-  const session = paperAuto.tradingSessionInfo(now);
   return {
     now,
     todayKey: shanghaiToday(),
@@ -9688,8 +9693,8 @@ function paperCtxFor(quote, cfg = loadPaperConfig(), now = Date.now()) {
     t1: cfg.trading.t1 !== false,
     limitCheck: cfg.trading.limitCheck !== false,
     suspend: cfg.trading.suspend !== false,
-    hoursCheck: cfg.trading.hoursCheck !== false,
-    sessionOpen: session.open,
+    hoursCheck: cfg.trading.hoursCheck !== false && process.env.GP_PAPER_HOURS_DISABLE !== '1',
+    sessionOpen: paperAuto.tradingSessionInfo(paperSessionNow()).open,
     limitRatio: lim.ratio,
   };
 }
@@ -9798,7 +9803,7 @@ async function getPaper(user) {
     })(),
     rules: paperRules(cfg),
     // v2.18.0：交易时段（前端据此提示「休市只能挂限价单」并禁用市价买卖）
-    tradingSession: paperAuto.tradingSessionInfo(),
+    tradingSession: paperAuto.tradingSessionInfo(paperSessionNow()),
   };
 }
 
@@ -9817,8 +9822,8 @@ async function paperTrade(user, payload = {}) {
   const cfg = loadPaperConfig();
   // v2.18.0：交易时段规则放在服务端，批量 / 自动交易 / 跟单都绕不过去。
   // 非交易时段只能挂限价委托，市价单直接拒绝（批量操作逐笔调用这里，同样会被拒绝）。
-  const session = paperAuto.tradingSessionInfo();
-  if (orderType === 'market' && cfg.trading.hoursCheck !== false && !session.open) {
+  const session = paperAuto.tradingSessionInfo(paperSessionNow());
+  if (orderType === 'market' && cfg.trading.hoursCheck !== false && process.env.GP_PAPER_HOURS_DISABLE !== '1' && !session.open) {
     throw bad(`现在是休市时段（A 股 ${session.sessions}），不能直接买入/卖出；可以改用「限价委托」先挂单，开盘后自动撮合${session.nextOpenLabel ? `（下次开盘 ${session.nextOpenLabel}）` : ''}`);
   }
   // 比例下单（1/4、1/3、1/2、全部）与股数二选一；比例必须落在 (0,1]
@@ -10157,7 +10162,9 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
   const cfg = loadPaperConfig();
   const t1 = cfg.trading.t1 !== false;
   // v2.18.0：休市时只保留挂单 / 条件单 / 计划，不撮合、不触发；开盘后的 tick 再处理
-  const sessionOpen = paperAuto.tradingSessionInfo(now).open;
+  const sessionOpen = process.env.GP_PAPER_HOURS_DISABLE === '1'
+    ? true
+    : paperAuto.tradingSessionInfo(paperSessionNow()).open;
 
   return withPaperLock(() => {
     const account = getPaperAccount(user);
@@ -11511,6 +11518,41 @@ function shellOut(cmd, timeout = 6000) {
 let imacSystemCache = { at: 0, data: null };
 const IMAC_SYSTEM_TTL = 20000;
 
+/**
+ * 读 iMac 宿主机状态文件（v2.18.0）
+ * ---------------------------------------------------------
+ * iMac 上的 LaunchAgent com.gp.status 每 60 秒写 ~/gp/data/host-status.json；
+ * 容器把 ~/gp/data 挂到 /app/data，所以线上后台（linux）直接读文件即可看到宿主机。
+ * Windows 本机后台仍然优先 SSH；只有在显式设置 GP_HOST_STATUS_FILE 时才读文件。
+ */
+function readHostStatusFile() {
+  const file = process.env.GP_HOST_STATUS_FILE || path.join(__dirname, 'data', 'host-status.json');
+  if (process.platform === 'win32' && !process.env.GP_HOST_STATUS_FILE) return null;
+  try {
+    const st = fs.statSync(file);
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!data || typeof data !== 'object' || data.schema !== 1) return null;
+    const checkedAt = Number(data.checkedAt) || st.mtimeMs;
+    const ageSec = Math.max(0, Math.round((Date.now() - checkedAt) / 1000));
+    const out = {
+      ...data,
+      source: 'imac',
+      reachable: true,
+      fromStatusFile: true,
+      statusAgeSec: ageSec,
+      checkedAt,
+    };
+    if (!out.version) out.version = VERSION;
+    if (ageSec > 10 * 60) {
+      out.stale = true;
+      out.note = `宿主机状态文件已 ${Math.round(ageSec / 60)} 分钟未更新，com.gp.status 可能没在跑；下面是最后一次写入的状态。${out.note ? ` ${out.note}` : ''}`;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 function launchctlRows(out) {
   const rows = {};
   for (const line of String(out || '').split(/\r?\n/)) {
@@ -11647,7 +11689,23 @@ async function getSystemStatus() {
       };
     }
   }
-  return localSystemStatus();
+  // v2.18.0：线上后台跑在 iMac 容器里，优先读宿主机定时写出的状态文件。
+  // 测试用 GP_HOST_STATUS_FILE 显式指定时也允许读，便于验证合并逻辑。
+  const host = (localOnly && !process.env.GP_HOST_STATUS_FILE) ? null : readHostStatusFile();
+  if (host) {
+    const local = localSystemStatus();
+    return {
+      ...local,
+      ...host,
+      repo: 'https://github.com/ufomhb/GP_Software',
+      note: host.note || `宿主机状态由 iMac 上的 com.gp.status 每 60 秒写入（${host.statusAgeSec}s 前更新）。`,
+    };
+  }
+  const local = localSystemStatus();
+  if (process.platform === 'linux' && !localOnly) {
+    local.note = '后台运行在 iMac 的 Docker 容器内，暂未读到宿主机状态文件（~/gp/data/host-status.json）。推送一次新版本会在 iMac 上安装 com.gp.status 任务，之后这里就能看到宿主机服务 / 定时任务 / 备份。';
+  }
+  return local;
 }
 
 /* ---------------------------------------------------------

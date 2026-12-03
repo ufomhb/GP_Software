@@ -102,7 +102,7 @@ function recentBackups(limit = 7) {
         try { mtime = fs.statSync(path.join(dir, d.name)).mtimeMs; } catch { /* 忽略 */ }
         return { name: d.name, mtime };
       })
-      .sort((a, b) => b.mtime - a.mtime)
+      .sort((a, b) => b.mtime - a.mtime || b.name.localeCompare(a.name))
       .slice(0, limit)
       .map((x) => x.name);
   } catch {

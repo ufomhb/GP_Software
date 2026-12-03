@@ -488,3 +488,52 @@ test('v2.16.0：已有权益历史的账户即使没有成交，仍按快照算�
   assert.equal(s.weekPct, 13.45);
   assert.ok(s.mdd > 0, '有历史快照时回撤按快照算，不能走现金兜底');
 });
+
+
+/* ---------------- 交易时段（v2.18.0） ---------------- */
+
+test('交易时段：工作日 09:30–11:30 / 13:00–15:00 开市，午休 / 收盘 / 周末休市', () => {
+  const at = (s) => Date.parse(s);
+  assert.equal(A.tradingSessionInfo(at('2026-11-24T09:29:59+08:00')).open, false);
+  assert.equal(A.tradingSessionInfo(at('2026-11-24T09:30:00+08:00')).open, true);
+  assert.equal(A.tradingSessionInfo(at('2026-11-24T11:30:00+08:00')).open, true);
+  assert.equal(A.tradingSessionInfo(at('2026-11-24T11:30:01+08:00')).open, false, '11:30 后午休');
+  assert.equal(A.tradingSessionInfo(at('2026-11-24T12:00:00+08:00')).open, false);
+  assert.equal(A.tradingSessionInfo(at('2026-11-24T13:00:00+08:00')).open, true);
+  assert.equal(A.tradingSessionInfo(at('2026-11-24T15:00:00+08:00')).open, true);
+  assert.equal(A.tradingSessionInfo(at('2026-11-24T15:00:01+08:00')).open, false);
+  assert.equal(A.tradingSessionInfo(at('2026-11-28T10:00:00+08:00')).open, false, '周六休市');
+  // 下次开盘：午休 → 当天 13:00；周五收盘后 → 下周一 09:30
+  assert.equal(A.tradingSessionInfo(at('2026-11-24T12:00:00+08:00')).nextOpenAt, at('2026-11-24T13:00:00+08:00'));
+  assert.equal(A.tradingSessionInfo(at('2026-11-27T16:00:00+08:00')).nextOpenAt, at('2026-11-30T09:30:00+08:00'));
+  assert.match(A.tradingSessionInfo(at('2026-11-24T12:00:00+08:00')).note, /只能挂限价/);
+});
+
+test('交易时段：休市时限价单挂着不成交，开盘后同一张单才成交', () => {
+  const acc = emptyAcc(100000);
+  const order = A.newOrder({ secid: '1.600519', side: 'buy', type: 'limit', limitPrice: 15, shares: 100, todayKey: TODAY, at: NOW_AM });
+  const closed = A.matchOrder({
+    account: acc,
+    order,
+    quote: quote('1.600519', 14.5),
+    ctx: { now: Date.parse('2026-11-24T12:00:00+08:00'), todayKey: TODAY, fees: {}, sessionOpen: false, hoursCheck: true },
+  });
+  assert.equal(closed.blocked, 'closed');
+  assert.equal(closed.order.status, 'pending');
+  assert.ok(!closed.trade, '休市不能成交');
+  const opened = A.matchOrder({
+    account: acc,
+    order,
+    quote: quote('1.600519', 14.5),
+    ctx: { now: NOW_AM, todayKey: TODAY, fees: {}, sessionOpen: true, hoursCheck: true },
+  });
+  assert.ok(opened.trade, '开盘后到价应成交');
+  assert.equal(opened.order.status, 'filled');
+});
+
+test('交易时段：休市时 tradeGuard 拦住直接成交，关掉 hoursCheck 则放过', () => {
+  const q = quote('1.600519', 10);
+  assert.equal(A.tradeGuard({ quote: q, side: 'buy', ctx: { sessionOpen: false, hoursCheck: true, suspend: true } }).code, 'closed');
+  assert.equal(A.tradeGuard({ quote: q, side: 'buy', ctx: { sessionOpen: false, hoursCheck: false, suspend: true } }).blocked, false);
+  assert.equal(A.tradeGuard({ quote: q, side: 'buy', ctx: { sessionOpen: true, hoursCheck: true, suspend: true } }).blocked, false);
+});

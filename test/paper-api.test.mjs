@@ -400,15 +400,23 @@ test('更新履历：客户端拿简化版，后台拿完整明细；老版本�
           '服务端 paper-ledger.js 新增 realized 字段与回填逻辑',
           '测试：新增 15 项单元测试，npm test 331 项全过',
           '说明：版本号 2.11.0；只在本机 8090 验证，未推 NAS',
+          '后台管理系统新增部署到 iMac 的入口与系统日志',
         ],
+      },
+      {
+        version: '9.9.7',
+        date: '2026-11-18',
+        title: '纯后台更新',
+        adminOnly: true,
+        items: ['后台新增备份恢复入口', '部署脚本改为串行'],
       },
     ], null, 2));
     const c = app.client();
     await c.post('/api/auth/register', { username: 'cltest', password: 'cl-pw-111' });
     const r = await c.get('/api/changelog');
     assert.equal(r.status, 200);
-    assert.equal(r.body.versions.length, 2);
-    assert.equal(r.body.clientVersions.length, 2);
+    assert.equal(r.body.versions.length, 3);
+    assert.equal(r.body.clientVersions.length, 2, 'adminOnly 版本不进客户端');
 
     // 手写 clientItems 的版本：原样使用
     assert.deepEqual(r.body.clientVersions[0].items, ['用户能用的新功能 A', '界面优化 B']);
@@ -419,7 +427,48 @@ test('更新履历：客户端拿简化版，后台拿完整明细；老版本�
     assert.equal(legacy.items.length, 1, '3 条技术细节应被过滤');
     assert.match(legacy.items[0], /个股累计收益/);
     // 后台明细仍然完整
-    assert.equal(r.body.versions[1].items.length, 4);
+    assert.equal(r.body.versions[1].items.length, 5);
+    assert.equal(r.body.versions[2].adminOnly, true);
+  } finally {
+    await app.stop();
+  }
+});
+
+
+/* ---------------- v2.18.0：交易时段规则 ---------------- */
+
+test('v2.18.0 休市：市价买卖被服务端拒绝，限价可以挂但不开盘不成交', async () => {
+  const closedAt = Date.parse('2026-11-24T20:00:00+08:00');
+  const app = await startApp({
+    env: { ALLOW_REGISTER: '1', GP_PAPER_HOURS_DISABLE: '0', GP_PAPER_CLOCK: String(closedAt) },
+  });
+  try {
+    const c = app.client();
+    const reg = await c.post('/api/auth/register', { username: 'hours1', password: 'hours-pw-100' });
+    assert.ok([200, 201].includes(reg.status), JSON.stringify(reg.body));
+    const quoteRes = await c.get('/api/quotes?secids=1.600519');
+    const q = ((quoteRes.body || {}).items || [])[0];
+    if (!q || !(Number(q.price) > 0)) return; // 取不到行情就跳过（不把网络当测试前提）
+
+    const market = await c.post('/api/paper/trade', { secid: '1.600519', side: 'buy', shares: 100 });
+    assert.equal(market.status, 400);
+    assert.match(market.body.error, /休市/);
+    assert.match(market.body.error, /限价/);
+
+    const limit = await c.post('/api/paper/trade', {
+      secid: '1.600519', side: 'buy', orderType: 'limit', limitPrice: Number(q.price), shares: 100,
+    });
+    assert.equal(limit.status, 200, JSON.stringify(limit.body));
+    assert.equal(limit.body.order.status, 'pending', '休市时挂单不立即成交');
+    assert.ok(!limit.body.trade);
+
+    const paper = await c.get('/api/paper');
+    assert.equal(paper.body.tradingSession.open, false);
+    assert.match(paper.body.tradingSession.note, /只能挂限价/);
+
+    // 撤单释放冻结
+    const cancel = await c.post('/api/paper/order/cancel', { orderId: limit.body.order.id });
+    assert.equal(cancel.status, 200);
   } finally {
     await app.stop();
   }

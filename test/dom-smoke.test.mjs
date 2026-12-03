@@ -2944,3 +2944,83 @@ test('DOM：v2.17 自选股票排序模式只留大号 ↑↓', () => {
   app.state.watchlist = prevList;
   app.state.watchSortMode = prevMode;
 });
+
+/* ---------------- v2.18.0：休市规则 / 限价虚线 ---------------- */
+
+test('DOM：v2.18 休市时默认限价、市价按钮禁用、批量执行禁用', () => {
+  const prev = app.state.paper;
+  app.state.paper = {
+    ...paperFixture(1),
+    tradingSession: { open: false, label: '休市', sessions: '09:30–11:30、13:00–15:00', note: '非交易时段：只能挂限价委托' },
+  };
+  app.openPaperTrade('buy');
+  const market = document.querySelector('#paperOrderTypeSeg [data-paper-order-type="market"]');
+  const limit = document.querySelector('#paperOrderTypeSeg [data-paper-order-type="limit"]');
+  assert.ok(market, '要有市价按钮');
+  assert.equal(market.disabled, true, '休市时市价按钮应禁用');
+  assert.ok(limit && limit.classList.contains('is-active'), '休市时默认选中限价');
+  assert.equal(document.querySelector('#paperLimitWrap').hidden, false, '限价输入行要显示');
+  assert.equal(document.querySelectorAll('#paperLimitWrap [data-paper-limit-step]').length, 2, '上下箭头要在');
+  assert.match(document.querySelector('.paper-session-note').textContent, /休市/);
+  app.closeOverlay();
+
+  app.openPaperBatchModal();
+  const batch = document.querySelector('#paperBatchSubmit');
+  assert.ok(batch);
+  assert.equal(batch.disabled, true, '休市时批量执行按钮应禁用');
+  assert.match(batch.textContent, /休市/);
+  app.closeOverlay();
+  app.state.paper = prev;
+});
+
+test('DOM：v2.18 修改限价时在分时图上画一条虚线（买入红 / 卖出绿）', () => {
+  const prev = app.state.paper;
+  app.state.paper = {
+    ...paperFixture(1),
+    tradingSession: { open: true, label: '交易中', sessions: '09:30–11:30、13:00–15:00', note: '' },
+  };
+  app.openPaperTrade('buy');
+  const t = app.state.paperTrade;
+  t.target = { secid: '1.600519', code: '600519', name: '贵州茅台' };
+  t.orderType = 'limit';
+  t.limitPrice = 1550;
+  t.intraday = {
+    preClose: 1600,
+    candles: [
+      { d: '2026-12-03 09:31', c: 1590, v: 10, a: 1000 },
+      { d: '2026-12-03 09:32', c: 1595, v: 10, a: 1000 },
+      { d: '2026-12-03 09:33', c: 1600, v: 10, a: 1000 },
+    ],
+  };
+  app.renderPaperTradeChart();
+  const chart = document.querySelector('#paperIntraday');
+  const inst = chart && window.echarts.getInstanceByDom(chart);
+  assert.ok(inst && inst.lastOption, '分时图应渲染出 ECharts 配置');
+  const lines = inst.lastOption.series[0].markLine.data;
+  const buyLine = lines.find((l) => /限价买/.test((l.label && l.label.formatter) || ''));
+  assert.ok(buyLine, '应画出限价买入虚线');
+  assert.equal(buyLine.yAxis, 1550);
+  assert.equal(buyLine.lineStyle.type, 'dashed');
+  assert.match(buyLine.label.formatter, /1550.00/);
+
+  t.side = 'sell';
+  app.renderPaperTradeChart();
+  const sellLine = inst.lastOption.series[0].markLine.data.find((l) => /限价卖/.test((l.label && l.label.formatter) || ''));
+  assert.ok(sellLine, '卖出要画绿色虚线');
+  app.closeOverlay();
+  app.state.paper = prev;
+});
+
+test('DOM：v2.18 自选基金新增时强制回到手动顺序，保证出现在最上面', () => {
+  const prev = app.state.fundWatchlist;
+  const prevSort = app.state.watchFundSort;
+  app.state.fundWatchlist = [{ code: '000001', name: '基金A', type: 'open' }];
+  app.state.watchFundSort = 'day';
+  const ok = app.addFund({ code: '110011', name: '易方达中小盘', type: 'open' });
+  assert.equal(ok, true);
+  assert.equal(app.state.watchFundlist, undefined);
+  assert.equal(app.state.fundWatchlist[0].code, '110011', '新加的基金应在第一位');
+  assert.equal(app.state.watchFundSort, 'manual', '应切回手动排序');
+  app.state.fundWatchlist = prev;
+  app.state.watchFundSort = prevSort;
+});
