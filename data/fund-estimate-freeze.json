@@ -703,6 +703,12 @@
       "at": "",
       "nav": null,
       "kind": "etf"
+    },
+    "003131": {
+      "pct": 0.1,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
     }
   }
 }
