@@ -626,6 +626,15 @@ function createDeployToImac(options = {}) {
         throw new Error(`解压失败：${tailLines(extract.output, 3).join(' / ')}`);
       }
       pushLog('info', `代码已覆盖到 ${gpDir}`);
+      // v2.18.0：安装 / 更新宿主机状态采集任务（com.gp.status，每 60 秒写 ~/gp/data/host-status.json）。
+      // 失败不阻断部署：后台容器读不到文件时会退回「当前容器」自述。
+      const hostStatus = await ssh(
+        `sh ${gpDir}/scripts/install-host-status.sh 2>&1 | tail -3`,
+        { timeoutMs: 60000 },
+      );
+      const hsOut = String(hostStatus.output || '').trim().split(/\r?\n/).filter(Boolean).pop() || '';
+      if (/HOST_STATUS_INSTALLED/.test(hsOut)) pushLog('info', `宿主机状态任务：${hsOut}`);
+      else pushLog('warn', `宿主机状态任务未确认（不影响本次部署）：${hsOut || '无输出'}`);
       setStep('extract', 'done');
 
       // 7. build：代码是打进镜像的，所以必须重建；基础镜像 node:24-bookworm-slim 已在本机，

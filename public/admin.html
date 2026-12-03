@@ -439,13 +439,14 @@
         </article>
         <article class="admin-card">
           <div class="admin-card-head">
-            <h2>交易规则开关（T+1 / 涨跌停 / 停牌）</h2>
+            <h2>交易规则开关（T+1 / 涨跌停 / 停牌 / 交易时段）</h2>
             <span class="muted small">关掉后模拟盘按更宽松的口径撮合（例如允许当日买入当日卖出）。</span>
           </div>
           <div class="admin-actions">
             <label class="admin-inline-field"><span>T+1</span><input type="checkbox" id="paperTradingT1"> 当日买入不能当日卖出</label>
             <label class="admin-inline-field"><span>涨跌停</span><input type="checkbox" id="paperTradingLimit"> 涨停不买 / 跌停不卖</label>
             <label class="admin-inline-field"><span>停牌</span><input type="checkbox" id="paperTradingSuspend"> 停牌不成交</label>
+            <label class="admin-inline-field"><span>交易时段</span><input type="checkbox" id="paperTradingHours"> 非交易时段只能挂限价单</label>
             <label class="admin-inline-field"><span>限价单默认有效期（交易日）</span><input type="number" id="paperOrderValidDays" min="1" max="30" step="1"></label>
             <button type="button" class="admin-btn primary" id="paperSaveTrading">保存规则</button>
           </div>

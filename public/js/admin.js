@@ -2180,7 +2180,7 @@ function renderPaperAdmin(data) {
     if (el && document.activeElement !== el) el.value = String(Number(val.toFixed(digits)));
   }
   const trading = cfg.trading || {};
-  for (const [sel, val] of [['#paperTradingT1', trading.t1], ['#paperTradingLimit', trading.limitCheck], ['#paperTradingSuspend', trading.suspend]]) {
+  for (const [sel, val] of [['#paperTradingT1', trading.t1], ['#paperTradingLimit', trading.limitCheck], ['#paperTradingSuspend', trading.suspend], ['#paperTradingHours', trading.hoursCheck]]) {
     const el = $(sel);
     if (el) el.checked = val !== false;
   }
@@ -2188,7 +2188,7 @@ function renderPaperAdmin(data) {
   if (validDays && document.activeElement !== validDays) validDays.value = String(n((cfg.order || {}).validDays || 1));
   const tradingHint = $('#paperTradingHint');
   if (tradingHint) {
-    tradingHint.textContent = `当前：T+1 ${trading.t1 === false ? '关' : '开'} · 涨跌停校验 ${trading.limitCheck === false ? '关' : '开'} · 停牌拦截 ${trading.suspend === false ? '关' : '开'} · 限价单默认 ${n((cfg.order || {}).validDays || 1)} 个交易日内有效`;
+    tradingHint.textContent = `当前：T+1 ${trading.t1 === false ? '关' : '开'} · 涨跌停校验 ${trading.limitCheck === false ? '关' : '开'} · 停牌拦截 ${trading.suspend === false ? '关' : '开'} · 交易时段 ${trading.hoursCheck === false ? '关（休市也能成交）' : '开（休市只能挂限价单）'} · 限价单默认 ${n((cfg.order || {}).validDays || 1)} 个交易日内有效`;
   }
   const feeHint = $('#paperFeesHint');
   if (feeHint) {
@@ -2308,13 +2308,14 @@ async function savePaperTrading() {
   const t1 = $('#paperTradingT1') ? $('#paperTradingT1').checked : true;
   const limitCheck = $('#paperTradingLimit') ? $('#paperTradingLimit').checked : true;
   const suspend = $('#paperTradingSuspend') ? $('#paperTradingSuspend').checked : true;
+  const hoursCheck = $('#paperTradingHours') ? $('#paperTradingHours').checked : true;
   const validDays = Number($('#paperOrderValidDays') ? $('#paperOrderValidDays').value : 1);
   if (!Number.isFinite(validDays) || validDays < 1 || validDays > 30) { toast('有效期需在 1 ~ 30 个交易日之间', 'warn'); return; }
   const btn = $('#paperSaveTrading');
   if (btn) btn.disabled = true;
   try {
-    await apiPost('/api/admin/paper/config', { trading: { t1, limitCheck, suspend }, order: { validDays } }, 20000);
-    toast(`交易规则已保存：T+1 ${t1 ? '开' : '关'} · 涨跌停 ${limitCheck ? '开' : '关'} · 停牌 ${suspend ? '开' : '关'}`, 'ok');
+    await apiPost('/api/admin/paper/config', { trading: { t1, limitCheck, suspend, hoursCheck }, order: { validDays } }, 20000);
+    toast(`交易规则已保存：T+1 ${t1 ? '开' : '关'} · 涨跌停 ${limitCheck ? '开' : '关'} · 停牌 ${suspend ? '开' : '关'} · 交易时段 ${hoursCheck ? '开' : '关'}`, 'ok');
     await loadPaper();
   } catch (err) {
     toast(`保存失败：${err.message}`, 'err');

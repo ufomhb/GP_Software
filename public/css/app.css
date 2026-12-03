@@ -3734,27 +3734,44 @@ tr.is-dim td { opacity: .62; }
 .paper-pos-cleared .t-sub { color: #f5c451; }
 
 /* --- 模拟交易：限价上下箭头 + 对应涨跌幅 --- */
-.paper-limit-stepper { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; }
+/* v2.18.0：限价行独占一整行，避免 190px 的 input-wrap 把输入框挤没、箭头被盖住点不到 */
+.paper-order-type #paperLimitWrap { flex: 1 1 100%; min-width: 0; }
+.paper-limit-stepper { display: flex; align-items: center; gap: 4px; flex: 1 1 160px; min-width: 130px; }
 .paper-limit-step {
-  flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
-  border: 1px solid rgba(148, 163, 184, .25);
+  position: relative;
+  z-index: 2;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(148, 163, 184, .35);
   border-radius: 7px;
-  background: rgba(148, 163, 184, .1);
+  background: rgba(148, 163, 184, .14);
   color: #cfe0f5;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   cursor: pointer;
+  touch-action: manipulation;
 }
 .paper-limit-step:hover { background: rgba(56, 189, 248, .18); color: #dff1ff; }
+.paper-limit-step:active { background: rgba(56, 189, 248, .26); }
 .paper-limit-pct {
   flex: 0 0 auto;
-  min-width: 96px;
+  min-width: 92px;
   font-style: normal;
   font-size: 11px;
   text-align: right;
   color: var(--muted);
+}
+/* v2.18.0：交易时段提示（休市 / 只能挂限价单） */
+.paper-session-note {
+  margin: 8px 0 6px;
+  padding: 9px 11px;
+  border: 1px solid rgba(245, 196, 81, .34);
+  border-radius: 8px;
+  background: rgba(245, 196, 81, .08);
+  color: #f0d48a;
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 @media (max-width: 780px) {
@@ -3762,5 +3779,7 @@ tr.is-dim td { opacity: .62; }
   .paper-batch-table { min-width: 0; }
   .paper-batch-table [data-col="last"] { display: none; }
   .paper-limit-pct { min-width: 0; font-size: 10px; }
+  .paper-limit-stepper { min-width: 112px; }
+  .paper-limit-step { flex-basis: 28px; width: 28px; height: 28px; }
   .sort-mode-bar { font-size: 11px; }
 }

@@ -64,6 +64,73 @@ function isWorkday(key) {
   return wd >= 1 && wd <= 5;
 }
 
+/* ---------------- 交易时段（v2.18.0） ----------------
+   模拟盘是 A 股口径：周一至周五 09:30–11:30、13:00–15:00（东八区）。
+   非交易时段只能挂限价委托，不能直接成交；周末与节假日（行情没有实时成交价）一样不成交。
+   这里只按「工作日 + 时段」判断；节假日由行情 priceMode 不是 live 兜住。 */
+const CN_TRADING_SESSIONS = [
+  { start: 9 * 60 + 30, end: 11 * 60 + 30, label: '09:30–11:30' },
+  { start: 13 * 60, end: 15 * 60, label: '13:00–15:00' },
+];
+const CN_TRADING_SESSION_TEXT = CN_TRADING_SESSIONS.map((s) => s.label).join('、');
+
+/** 东八区挂钟：不依赖本机时区，便于单测 */
+function shanghaiClock(now = Date.now()) {
+  const d = new Date(Number(now) + 8 * 3600 * 1000);
+  return {
+    year: d.getUTCFullYear(),
+    month: d.getUTCMonth() + 1,
+    day: d.getUTCDate(),
+    weekday: d.getUTCDay(),
+    hour: d.getUTCHours(),
+    minute: d.getUTCMinutes(),
+    second: d.getUTCSeconds(),
+    secondsOfDay: d.getUTCHours() * 3600 + d.getUTCMinutes() * 60 + d.getUTCSeconds(),
+  };
+}
+
+/** 下一次开盘（东八区时间戳）；周末 / 收盘后顺延到下一个工作日 09:30 */
+function nextTradingOpenAt(now = Date.now()) {
+  const c = shanghaiClock(now);
+  const pad = (n) => String(n).padStart(2, '0');
+  for (let i = 0; i < 14; i += 1) {
+    const day = new Date(Date.UTC(c.year, c.month - 1, c.day + i));
+    const wd = day.getUTCDay();
+    if (wd === 0 || wd === 6) continue;
+    const y = day.getUTCFullYear();
+    const m = day.getUTCMonth() + 1;
+    const d = day.getUTCDate();
+    for (const session of CN_TRADING_SESSIONS) {
+      // 09:30 对应 UTC 01:30、13:00 对应 UTC 05:00
+      const utcMinutes = session.start - 8 * 60;
+      const ts = Date.UTC(y, m - 1, d, Math.floor(utcMinutes / 60), utcMinutes % 60, 0);
+      if (ts > Number(now) + 1000) {
+        return { at: ts, key: `${y}-${pad(m)}-${pad(d)}`, label: `${y}-${pad(m)}-${pad(d)} ${session.label.slice(0, 5)}` };
+      }
+    }
+  }
+  return null;
+}
+
+/** 交易时段状态：open=true 才允许直接成交；非交易时段只允许挂限价单 */
+function tradingSessionInfo(now = Date.now()) {
+  const c = shanghaiClock(now);
+  const workday = c.weekday >= 1 && c.weekday <= 5;
+  const inSession = workday && CN_TRADING_SESSIONS.some((s) => c.secondsOfDay >= s.start * 60 && c.secondsOfDay <= s.end * 60);
+  const next = inSession ? null : nextTradingOpenAt(now);
+  return {
+    open: inSession,
+    workday,
+    label: inSession ? '交易中' : '休市',
+    sessions: CN_TRADING_SESSION_TEXT,
+    nextOpenAt: next ? next.at : null,
+    nextOpenLabel: next ? next.label : '',
+    note: inSession
+      ? `交易时段 ${CN_TRADING_SESSION_TEXT}：市价 / 限价都可成交`
+      : `非交易时段（A 股 ${CN_TRADING_SESSION_TEXT}）：只能挂限价委托，开盘后自动撮合`,
+  };
+}
+
 function nextWorkday(key) {
   let k = dateKeyOf(key);
   for (let i = 0; i < 14 && k; i += 1) {
@@ -98,6 +165,10 @@ function tradeGuard({ quote, side, ctx = {} } = {}) {
   const price = num(quote && quote.price);
   const priceMode = String((quote && quote.priceMode) || 'live');
   if (!(price > 0)) return { blocked: true, code: 'noPrice', message: '取不到最新价，稍后再试' };
+  // v2.18.0：非交易时段不允许直接成交（限价委托可以挂着等开盘）
+  if (ctx.hoursCheck !== false && ctx.sessionOpen === false) {
+    return { blocked: true, code: 'closed', message: `非交易时段（A 股 ${CN_TRADING_SESSION_TEXT}）不能直接成交；可以改用「限价委托」，开盘后自动撮合` };
+  }
   if (ctx.suspend !== false && priceMode !== 'live') {
     return { blocked: true, code: 'suspended', message: '停牌或未开盘：没有实时成交价，不能成交' };
   }
@@ -313,6 +384,14 @@ function matchOrder({ account, order, quote, ctx = {} } = {}) {
   }
   const price = num(quote && quote.price);
   const priceMode = String((quote && quote.priceMode) || 'live');
+  // v2.18.0：休市时只挂单不撮合；开盘后的第一个 tick 再按当时的价格判断
+  if (ctx.hoursCheck !== false && ctx.sessionOpen === false) {
+    return {
+      order: { ...o, lastCheck: { at: now, price: price || null, reason: `非交易时段（A 股 ${CN_TRADING_SESSION_TEXT}），开盘后自动撮合` } },
+      account,
+      blocked: 'closed',
+    };
+  }
   if (!(price > 0) || priceMode !== 'live') {
     return { order: { ...o, lastCheck: { at: now, price: price || null, reason: '停牌 / 未开盘，取不到实时成交价' } }, account, blocked: 'noPrice' };
   }
@@ -1088,6 +1167,11 @@ module.exports = {
   isWorkday,
   nextWorkday,
   expireAtOf,
+  CN_TRADING_SESSIONS,
+  CN_TRADING_SESSION_TEXT,
+  shanghaiClock,
+  tradingSessionInfo,
+  nextTradingOpenAt,
   tradeGuard,
   makeOrderId,
   sanitizeOrder,

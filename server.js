@@ -9378,7 +9378,7 @@ const PAPER_INITIAL_MIN = 10000;
 const PAPER_INITIAL_MAX = 100000000;
 // v2.12.0：费率与交易规则都做成后台可配（默认值 = 之前写死的口径）
 const PAPER_FEES_DEFAULT = { rate: 0.00025, min: 5, taxRate: 0.0005, slippageBps: 0 };
-const PAPER_TRADING_DEFAULT = { t1: true, limitCheck: true, suspend: true };
+const PAPER_TRADING_DEFAULT = { t1: true, limitCheck: true, suspend: true, hoursCheck: true };
 let paperConfigCache = { at: 0, val: null };
 
 function sanitizePaperInitial(v) {
@@ -9409,6 +9409,8 @@ function sanitizePaperTrading(raw) {
     t1: src.t1 === undefined ? PAPER_TRADING_DEFAULT.t1 : src.t1 !== false,
     limitCheck: src.limitCheck === undefined ? PAPER_TRADING_DEFAULT.limitCheck : src.limitCheck !== false,
     suspend: src.suspend === undefined ? PAPER_TRADING_DEFAULT.suspend : src.suspend !== false,
+    // v2.18.0：非交易时段禁止直接买卖（限价挂单不受限），默认开
+    hoursCheck: src.hoursCheck === undefined ? PAPER_TRADING_DEFAULT.hoursCheck : src.hoursCheck !== false,
   };
 }
 
@@ -9678,6 +9680,7 @@ function paperLimitPrices(quote) {
 /** 下单 / 撮合上下文：费率 + T+1 + 涨跌停/停牌开关 + 该标的的涨跌幅限制 */
 function paperCtxFor(quote, cfg = loadPaperConfig(), now = Date.now()) {
   const lim = paperLimitPrices(quote);
+  const session = paperAuto.tradingSessionInfo(now);
   return {
     now,
     todayKey: shanghaiToday(),
@@ -9685,6 +9688,8 @@ function paperCtxFor(quote, cfg = loadPaperConfig(), now = Date.now()) {
     t1: cfg.trading.t1 !== false,
     limitCheck: cfg.trading.limitCheck !== false,
     suspend: cfg.trading.suspend !== false,
+    hoursCheck: cfg.trading.hoursCheck !== false,
+    sessionOpen: session.open,
     limitRatio: lim.ratio,
   };
 }
@@ -9792,6 +9797,8 @@ async function getPaper(user) {
       return { enabled: box.enabled, items: box.items, lastPush: box.lastPush };
     })(),
     rules: paperRules(cfg),
+    // v2.18.0：交易时段（前端据此提示「休市只能挂限价单」并禁用市价买卖）
+    tradingSession: paperAuto.tradingSessionInfo(),
   };
 }
 
@@ -9808,6 +9815,12 @@ async function paperTrade(user, payload = {}) {
   const side = payload.side === 'sell' ? 'sell' : 'buy';
   const orderType = payload.orderType === 'limit' ? 'limit' : 'market';
   const cfg = loadPaperConfig();
+  // v2.18.0：交易时段规则放在服务端，批量 / 自动交易 / 跟单都绕不过去。
+  // 非交易时段只能挂限价委托，市价单直接拒绝（批量操作逐笔调用这里，同样会被拒绝）。
+  const session = paperAuto.tradingSessionInfo();
+  if (orderType === 'market' && cfg.trading.hoursCheck !== false && !session.open) {
+    throw bad(`现在是休市时段（A 股 ${session.sessions}），不能直接买入/卖出；可以改用「限价委托」先挂单，开盘后自动撮合${session.nextOpenLabel ? `（下次开盘 ${session.nextOpenLabel}）` : ''}`);
+  }
   // 比例下单（1/4、1/3、1/2、全部）与股数二选一；比例必须落在 (0,1]
   const ratioRaw = payload.ratio === undefined || payload.ratio === null || payload.ratio === ''
     ? null
@@ -10143,6 +10156,8 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
   paperSweepAt.set(user.id, now);
   const cfg = loadPaperConfig();
   const t1 = cfg.trading.t1 !== false;
+  // v2.18.0：休市时只保留挂单 / 条件单 / 计划，不撮合、不触发；开盘后的 tick 再处理
+  const sessionOpen = paperAuto.tradingSessionInfo(now).open;
 
   return withPaperLock(() => {
     const account = getPaperAccount(user);
@@ -10165,6 +10180,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
     const nextOrders = [];
     for (const o of account.orders) {
       if (!(o.status === 'pending' || o.status === 'partial')) { nextOrders.push(o); continue; }
+      if (!sessionOpen) { nextOrders.push(o); continue; }
       const q = qmap.get(o.secid) || null;
       const ctx = paperCtxFor(q || { secid: o.secid }, cfg, now);
       const r = paperAuto.matchOrder({ account, order: o, quote: q, ctx });
@@ -10179,6 +10195,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
     const nextConds = [];
     for (const c of account.conditions) {
       if (c.status !== 'active') { nextConds.push(c); continue; }
+      if (!sessionOpen) { nextConds.push(c); continue; }
       const q = qmap.get(c.secid) || null;
       const pos = account.positions[c.secid] || null;
       const ev = paperAuto.evalCondition({ cond: c, quote: q, pos, todayKey: today });
@@ -10235,6 +10252,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
     // 5) 网格（一次 tick 只走一格）
     for (const p of account.plans) {
       if (p.kind !== 'grid' || p.status !== 'active') continue;
+      if (!sessionOpen) continue;
       const q = qmap.get(p.secid) || null;
       const price = Number(q && q.price);
       if (!(price > 0)) continue;
@@ -10281,6 +10299,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
     // 6) 定投（每个约定日只买一次，买完就把下次日期推到下一个交易日）
     for (const p of account.plans) {
       if (p.kind !== 'dca' || p.status !== 'active') continue;
+      if (!sessionOpen) continue;
       if (!paperAuto.dcaDue({ plan: p, todayKey: today })) continue;
       const nextDate = paperAuto.dcaNextDate({ freq: p.freq, weekday: p.weekday, dayOfMonth: p.dayOfMonth, fromKey: today });
       const q = qmap.get(p.secid) || null;
@@ -11724,7 +11743,7 @@ async function imacLogView({ id, lines = 200, filter = '' } = {}) {
      版本里显式给了 clientItems 就用手写的（最准），没给才按关键词自动简化。
    --------------------------------------------------------- */
 const CHANGELOG_TECH_PATTERN = /(server\.js|src\/|public\/|test\/|scripts\/|\.mjs|\.js\b|API|接口|函数|SQLite|JSON|schema|缓存|setInterval|tick|npm|commit|字段|归一化|回填|幂等|串行|并发|浮点|脚本|单元测试|断言|回归|冷启动|部署|迁移|索引|路由|中间件|正则|参数|默认值)/i;
-const CHANGELOG_TECH_PREFIX = /^(测试|说明|改动|加固|修复|核查|现象|数据与兼容|兼容|服务端|前端|后端|接口|模块|存储|部署|缓存|依赖|重构|性能|口径|字段)/;
+const CHANGELOG_TECH_PREFIX = /^(测试|说明|改动|加固|修复|核查|现象|数据与兼容|兼容|服务端|前端|后端|后台|接口|模块|存储|部署|缓存|依赖|重构|性能|口径|字段)/;
 
 /** 从详细明细里提炼客户端能看懂的几条（只有老版本没有 clientItems 时用） */
 function deriveClientItems(items) {
