@@ -635,6 +635,10 @@ function createDeployToImac(options = {}) {
       const hsOut = String(hostStatus.output || '').trim().split(/\r?\n/).filter(Boolean).pop() || '';
       if (/HOST_STATUS_INSTALLED/.test(hsOut)) pushLog('info', `宿主机状态任务：${hsOut}`);
       else pushLog('warn', `宿主机状态任务未确认（不影响本次部署）：${hsOut || '无输出'}`);
+      // 安装脚本会立即跑一次；文件存在就说明 node 路径 / 写权限 / 脚本都没问题
+      const hsFile = await ssh(`test -s ${gpDir}/data/host-status.json && echo HOST_STATUS_FILE_OK`, { timeoutMs: 15000 });
+      if (/HOST_STATUS_FILE_OK/.test(hsFile.output || '')) pushLog('info', '宿主机状态文件已生成（~/gp/data/host-status.json）');
+      else pushLog('warn', '宿主机状态文件尚未生成，线上后台会先显示容器自身状态；下一轮 com.gp.status 运行后再看');
       setStep('extract', 'done');
 
       // 7. build：代码是打进镜像的，所以必须重建；基础镜像 node:24-bookworm-slim 已在本机，

@@ -60,13 +60,14 @@ DOMAIN="gui/$UID_NUM"
 # 先卸掉旧任务（不存在会失败，忽略），再按当前 macOS 推荐方式 bootstrap；
 # 老系统 / 无 Aqua 会话时回退到 load -w。
 launchctl bootout "$DOMAIN" "$PLIST" >/dev/null 2>&1 || true
+launchctl bootout "$DOMAIN/com.gp.status" >/dev/null 2>&1 || true
 launchctl bootstrap "$DOMAIN" "$PLIST" >/dev/null 2>&1 || launchctl load -w "$PLIST" >/dev/null 2>&1 || true
 launchctl kickstart -k "$DOMAIN/com.gp.status" >/dev/null 2>&1 || true
 
 # 立即跑一次，部署完后台马上能读到状态文件
 "$NODE_BIN" "$SCRIPT" >/dev/null 2>&1 || true
 
-if launchctl print "$DOMAIN/com.gp.status" >/dev/null 2>&1; then
+if launchctl print "$DOMAIN/com.gp.status" >/dev/null 2>&1 || launchctl list 2>/dev/null | grep -q 'com\.gp\.status'; then
   echo "HOST_STATUS_INSTALLED $PLIST"
 else
   echo "HOST_STATUS_INSTALLED_UNVERIFIED $PLIST（launchctl 未确认，可能无 GUI 会话）"
