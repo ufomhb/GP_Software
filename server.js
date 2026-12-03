@@ -5400,12 +5400,15 @@ async function getStock(secid, risk = 'balanced', fqt = 0) {
 }
 
 async function getWatchlist(secids, risk = 'balanced') {
-  // v2.17.0：以前只取前 12 只，自选一多手机上就只能看到 12 个；现在最多 60 只。
-  // K 线有 3 分钟缓存，15 秒自动刷新基本都命中缓存，不会把上游打爆。
-  const unique = [...new Set(secids.filter(Boolean))].slice(0, 60);
+  // v2.17.0：以前只取前 12 只，自选一多手机上就只能看到 12 个；现在全部返回（最多 200 只）。
+  // 行情一次批量取；技术评分要逐只拉日线，只算前 60 只（K 线有 3 分钟缓存），
+  // 第 60 只之后仍显示价格 / 涨跌 / 资金，只是评分列显示「--」，避免把上游打爆。
+  const unique = [...new Set(secids.filter(Boolean))].slice(0, 200);
   if (!unique.length) return { items: [], updatedAt: Date.now() };
   const quotes = await fetchQuoteList(unique, 'stock');
+  const adviceSecids = new Set(unique.slice(0, 60));
   const settled = await mapLimit(quotes, 6, async (quote) => {
+    if (!adviceSecids.has(quote.secid)) return { quote, advice: null };
     try {
       const kline = await getKline(quote.secid, 101, 120);
       return { quote, advice: stockAdvice(quote, kline.candles, { risk }) };
@@ -11648,7 +11651,7 @@ let imacLogCache = new Map();
 function imacLogCmd(id, lines) {
   const n = Math.max(10, Math.min(2000, Number(lines) || 200));
   if (id === 'app') {
-    return `PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin /usr/local/bin/docker logs --tail ${n} gp-terminal 2>&1`;
+    return `echo LOG_OK; PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin /usr/local/bin/docker logs --tail ${n} gp-terminal 2>&1`;
   }
   const fileMap = {
     server: '~/gp/logs/server.log',
@@ -11658,7 +11661,7 @@ function imacLogCmd(id, lines) {
     crash: '~/gp/data/crash.log',
   };
   const file = fileMap[id] || fileMap.server;
-  return `stat -f '%z|%m' ${file} 2>/dev/null; echo '===LOG==='; tail -n ${n} ${file} 2>/dev/null`;
+  return `echo LOG_OK; stat -f '%z|%m' ${file} 2>/dev/null; echo '===LOG==='; tail -n ${n} ${file} 2>/dev/null`;
 }
 
 async function imacLogView({ id, lines = 200, filter = '' } = {}) {
@@ -11674,8 +11677,12 @@ async function imacLogView({ id, lines = 200, filter = '' } = {}) {
     mtime = hit.mtime;
   } else {
     const res = await deployToImac.exec(imacLogCmd(id, lines), { timeoutMs: 30000 });
-    if (!res.ok && !res.output) throw new Error('读取 iMac 日志失败（SSH 无输出）');
     raw = String(res.output || '').replace(/\r/g, '');
+    // SSH 层失败（连不上 / 认证失败）时不会有 LOG_OK，交给调用方回退本机日志
+    if (!/LOG_OK/.test(raw)) {
+      throw new Error(`iMac 日志不可用（${res.timedOut ? 'SSH 超时' : 'SSH 失败'}）`);
+    }
+    raw = raw.replace(/^LOG_OK\s*\n?/, '');
     const marker = raw.indexOf('===LOG===');
     if (marker >= 0) {
       const head = raw.slice(0, marker);

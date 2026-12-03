@@ -694,8 +694,8 @@ async function loadWatchData(force = false) {
   if (state.loading.has('watch') && !force) return;
   state.loading.add('watch');
   try {
-    // v2.17.0：以前只请求前 12 只，手机端自选一多就只显示 12 个；现在最多 60 只（服务端同上限）
-    const ids = state.watchlist.map((w) => w.secid).slice(0, 60);
+    // v2.17.0：全部自选都取（最多 200 只）；服务端只给前 60 只算技术评分
+    const ids = state.watchlist.map((w) => w.secid).slice(0, 200);
     const data = await api(`/api/watchlist?secids=${encodeURIComponent(ids.join(','))}&risk=${state.settings.risk}`);
     state.watchData = data;
     (data.items || []).forEach((it) => {
@@ -4515,21 +4515,27 @@ function paperBatchPlan({ side = 'sell', ratio = 1, secids = [], positions = [],
   if (!candidates.length || !(budget > 0)) return rows;
   const want = new Map(candidates.map((x) => [x.p.secid, 0]));
   const costOf = (n, price) => n * price + Math.max(f.min, n * price * f.rate);
-  for (let pass = 0; pass < 2; pass += 1) {
-    const list = candidates;
-    const per = pool[0].left / list.length;
-    if (!(per > 0)) break;
-    for (const { p, price } of list) {
+  const lotCostOf = (p, price) => price * lotOf(p.secid) * (1 + f.rate);
+  // 第 1 轮按选中数量均分预算；后面几轮把「整手取整 / 高价股买不起一手」剩下的预算
+  // 继续分给还买得起的标的，避免多选时预算大量闲置（最多 4 轮，够把零头花完）。
+  for (let pass = 0; pass < 4; pass += 1) {
+    const left = pool[0].left;
+    if (!(left > 0)) break;
+    const buyable = candidates.filter(({ p, price }) => left >= lotCostOf(p, price));
+    if (!buyable.length) break;
+    const per = left / buyable.length;
+    let progressed = false;
+    for (const { p, price } of buyable) {
       const lot = lotOf(p.secid);
       const room = Math.min(per, pool[0].left);
-      const can = Math.floor(room / (price * (1 + f.rate)) / lot) * lot;
-      if (!(can > 0)) continue;
-      let n = can;
+      let n = Math.floor(room / (price * (1 + f.rate)) / lot) * lot;
       while (n > 0 && costOf(n, price) > pool[0].left + 0.005) n -= lot;
       if (!(n > 0)) continue;
       want.set(p.secid, (want.get(p.secid) || 0) + n);
       pool[0].left = Math.max(0, pool[0].left - costOf(n, price));
+      progressed = true;
     }
+    if (!progressed) break;
   }
   for (const { p, price } of candidates) {
     const shares = want.get(p.secid) || 0;
