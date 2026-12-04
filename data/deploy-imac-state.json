@@ -1,11 +1,11 @@
 {
-  "at": 1796304926041,
+  "at": 1796390041695,
   "ok": true,
-  "fromVersion": "2.18.1",
-  "imacVersion": "2.18.1",
-  "previousImacVersion": "2.18.0",
-  "image": "gp-terminal:2.18.1",
-  "durationMs": 79003,
-  "backup": "gp-before-2.18.1-20261203133407.tar.gz",
-  "dbSnapshot": "gp-before-2.18.1-20261203133407.sqlite"
+  "fromVersion": "2.19.0",
+  "imacVersion": "2.19.0",
+  "previousImacVersion": "2.18.1",
+  "image": "gp-terminal:2.19.0",
+  "durationMs": 79611,
+  "backup": "gp-before-2.19.0-20261204131242.tar.gz",
+  "dbSnapshot": "gp-before-2.19.0-20261204131242.sqlite"
 }

@@ -3120,14 +3120,34 @@ test('DOM：v2.19.0 持仓表结构不变，第二列仍是「股数」（隐藏
   app.state.paper = prev;
 });
 
-test('CSS：v2.19.0 股数列隐藏规则限定 #paperPanel，不误伤排行榜详情弹窗', () => {
+test('CSS：v2.19.0 主面板持仓表第 2 列实际 display:none，排行榜详情弹窗保留', () => {
   const css = readFileSync(join(ROOT, 'public', 'css', 'app.css'), 'utf8');
-  const scoped = /#paperPanel\s+\.paper-pos-table\s+th:nth-child\(2\)[\s\S]{0,200}?display:\s*none/;
-  assert.match(css, scoped, '必须有 #paperPanel 限定的第 2 列隐藏规则');
-  // 反向断言：不允许出现不带 #paperPanel 前缀、直接隐藏 .paper-pos-table 第 2 列的全局规则，
-  // 否则排行榜「看持仓」弹窗里的同名表也会丢列。
+  // 源码层护栏：不允许出现不带 #paperPanel 前缀、直接隐藏第 2 列的全局规则
   const global = /(?:^|\})\s*\.paper-pos-table\s+th:nth-child\(2\)[^{]*\{[^}]*display:\s*none/m;
-  assert.doesNotMatch(css, global, '不能用全局选择器隐藏第 2 列');
-  const detailModal = readFileSync(join(ROOT, 'public', 'js', 'app.js'), 'utf8');
-  assert.match(detailModal, /<th>标的<\/th><th>股数<\/th>/, '排行榜详情弹窗表头保留股数');
+  assert.doesNotMatch(css, global, '不能用全局选择器隐藏第 2 列（会连带排行榜详情弹窗）');
+
+  // 行为层：把真 CSS 灌进 jsdom，算两条路径下的实际 display
+  const probe = new JSDOM(`<!DOCTYPE html><html><head><style>${css}</style></head><body>
+    <article id="paperPanel"><table class="table paper-pos-table">
+      <thead><tr><th>持仓</th><th>股数</th></tr></thead>
+      <tbody><tr><td>贵州茅台</td><td>100</td></tr></tbody></table></article>
+    <div class="paper-detail-modal"><table class="table paper-pos-table">
+      <thead><tr><th>标的</th><th>股数</th></tr></thead>
+      <tbody><tr><td>贵州茅台</td><td>100</td></tr></tbody></table></div>
+  </body></html>`, { pretendToBeVisual: true });
+  const pw = probe.window;
+  const mainTable = pw.document.querySelector('#paperPanel .paper-pos-table');
+  const detailTable = pw.document.querySelector('.paper-detail-modal .paper-pos-table');
+  const disp = (t, tag, i) => pw.getComputedStyle(t.querySelectorAll(tag)[i - 1]).display;
+
+  assert.equal(disp(mainTable, 'thead th', 2), 'none', '主面板表头「股数」必须隐藏');
+  assert.equal(disp(mainTable, 'tbody td', 2), 'none', '主面板单元格「股数」必须隐藏');
+  assert.equal(disp(mainTable, 'thead th', 1), 'table-cell', '主面板「持仓」列要留着');
+  assert.equal(disp(detailTable, 'thead th', 2), 'table-cell', '排行榜详情弹窗的股数列必须保留');
+  assert.equal(disp(detailTable, 'tbody td', 2), 'table-cell', '详情弹窗股数单元格也要保留');
+  probe.window.close();
+
+  // 结构层：排行榜详情弹窗的表头仍写着股数
+  const appSrc = readFileSync(join(ROOT, 'public', 'js', 'app.js'), 'utf8');
+  assert.match(appSrc, /<th>标的<\/th><th>股数<\/th>/, '排行榜详情弹窗表头保留股数');
 });
