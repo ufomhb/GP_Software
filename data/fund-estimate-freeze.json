@@ -710,5 +710,73 @@
       "nav": null,
       "kind": "holdings"
     }
+  },
+  "2026-12-04": {
+    "003131": {
+      "pct": -4.49,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "025209": {
+      "pct": -2.8,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "000960": {
+      "pct": -1.75,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "016371": {
+      "pct": -7.51,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "016531": {
+      "pct": -1.52,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "012349": {
+      "pct": -2.33,
+      "at": "",
+      "nav": null,
+      "kind": "etf"
+    },
+    "017811": {
+      "pct": -0.43,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "012863": {
+      "pct": -5.16,
+      "at": "",
+      "nav": null,
+      "kind": "etf"
+    },
+    "015790": {
+      "pct": -4.67,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "002963": {
+      "pct": -0.97,
+      "at": "",
+      "nav": null,
+      "kind": "etf"
+    },
+    "024418": {
+      "pct": -1.86,
+      "at": "",
+      "nav": null,
+      "kind": "etf"
+    }
   }
 }
