@@ -3101,3 +3101,33 @@ test('DOM：v2.18.1 长按 ↑ 连续加价，松手立刻停止', async () => {
   app.closeOverlay();
   app.state.paper = prev;
 });
+
+/* ---------------- v2.19.0：持仓一览隐藏【股数】列（只改 CSS，不动结构） ---------------- */
+
+test('DOM：v2.19.0 持仓表结构不变，第二列仍是「股数」（隐藏交给 CSS）', () => {
+  const prev = app.state.paper;
+  app.state.paper = paperFixture(1);
+  app.renderPaper();
+  const box = document.querySelector('#paperPanel');
+  const table = box.querySelector('.paper-pos-table');
+  const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+  assert.equal(heads.length, 10, '持仓表仍是 10 列，隐藏不改结构');
+  assert.equal(heads[1], '股数', '第二列仍是股数（DOM 保留，由 CSS 隐藏）');
+
+  const cells = table.querySelector('tbody tr').querySelectorAll('td');
+  assert.equal(cells.length, 10, '行内单元格数量不变');
+  assert.match(cells[1].textContent, /100/, '第二格仍是股数数据');
+  app.state.paper = prev;
+});
+
+test('CSS：v2.19.0 股数列隐藏规则限定 #paperPanel，不误伤排行榜详情弹窗', () => {
+  const css = readFileSync(join(ROOT, 'public', 'css', 'app.css'), 'utf8');
+  const scoped = /#paperPanel\s+\.paper-pos-table\s+th:nth-child\(2\)[\s\S]{0,200}?display:\s*none/;
+  assert.match(css, scoped, '必须有 #paperPanel 限定的第 2 列隐藏规则');
+  // 反向断言：不允许出现不带 #paperPanel 前缀、直接隐藏 .paper-pos-table 第 2 列的全局规则，
+  // 否则排行榜「看持仓」弹窗里的同名表也会丢列。
+  const global = /(?:^|\})\s*\.paper-pos-table\s+th:nth-child\(2\)[^{]*\{[^}]*display:\s*none/m;
+  assert.doesNotMatch(css, global, '不能用全局选择器隐藏第 2 列');
+  const detailModal = readFileSync(join(ROOT, 'public', 'js', 'app.js'), 'utf8');
+  assert.match(detailModal, /<th>标的<\/th><th>股数<\/th>/, '排行榜详情弹窗表头保留股数');
+});

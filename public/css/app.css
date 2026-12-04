@@ -3018,6 +3018,11 @@ button[hidden] { display: none !important; }
 .cloud-alert-row .muted.small { margin-left: auto; }
 
 .paper-kpis { margin-top: 12px; }
+/* v2.19.0：模拟交易「我的持仓一览」按要求隐藏【股数】列（全端生效，不分屏宽）。
+   只作用于主面板 #paperPanel；排行榜「看持仓」弹窗（.paper-detail-modal）里的同名表保留股数列。
+   数据仍在行内（含「今日已清仓」「可卖 N（T+1 / 委托冻结 N）」副行），只是不占列宽。 */
+#paperPanel .paper-pos-table th:nth-child(2),
+#paperPanel .paper-pos-table td:nth-child(2) { display: none; }
 .paper-pos-table td,
 .paper-trade-table td { vertical-align: middle; }
 .paper-pos-table .tag,
@@ -3442,7 +3447,9 @@ tr.is-dim td { opacity: .62; }
   .paper-detail-modal .paper-pos-table,
   .paper-detail-modal .paper-realized-table { min-width: 0; }
 
-  /* 持仓：留「持仓 / 股数 / 现价 / 当日 / 浮盈(含收益率) / 卖出」 */
+  /* 持仓：留「持仓 / 现价 / 当日 / 浮盈(含收益率) / 卖出」。
+     v2.19.0 起「股数」列在主面板已全局隐藏（见 #paperPanel .paper-pos-table 规则），
+     这里继续裁掉 成本(3) / 市值(6) / 收益率(8) / 已实现(9)；排行榜弹窗的同名表沿用本规则不受影响。 */
   .paper-pos-table th:nth-child(3), .paper-pos-table td:nth-child(3),
   .paper-pos-table th:nth-child(6), .paper-pos-table td:nth-child(6),
   .paper-pos-table th:nth-child(8), .paper-pos-table td:nth-child(8),
