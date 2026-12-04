@@ -41786,5 +41786,15 @@
       "rolledBackAt": 1795107810802
     }
   ],
-  "updatedAt": 1796366160538
+  "autoTune": {
+    "enabled": true,
+    "minSamples": 20,
+    "minHitRate": 0.5,
+    "step": 5,
+    "minDelta": 0.03,
+    "foldRatio": 0.7,
+    "maxChanges": 2,
+    "lastTuneDate": "2026-12-04"
+  },
+  "updatedAt": 1796366242001
 }
