@@ -41485,6 +41485,170 @@
       ],
       "observe": [],
       "eval": null
+    },
+    {
+      "date": "2026-12-04",
+      "slotTime": "14:30",
+      "source": "auto",
+      "late": false,
+      "decisionBasis": "estimate",
+      "createdAt": 1796366160530,
+      "rules": {
+        "addScore": 75,
+        "addDip": 1.2,
+        "strongScore": 80,
+        "strongDip": 2,
+        "cutScore": 45,
+        "cutRise": 0.8,
+        "cutDip": 1.2,
+        "weakScore": 35,
+        "baseRatio": 10,
+        "strongRatio": 20,
+        "marketWeight": 1,
+        "concentrationPct": 40,
+        "concentrationTargetPct": 30,
+        "addTrendConfirm": true,
+        "cutMaxDip": 3,
+        "maxActionsPerDay": 3,
+        "volNormalize": false
+      },
+      "bands": {
+        "addBand": 0.3,
+        "cutBand": 0.3,
+        "holdBand": 0.8,
+        "evalWindow": 3
+      },
+      "market": {
+        "available": true,
+        "verdict": "偏空",
+        "score": -4,
+        "cnScore": -6,
+        "extScore": 0,
+        "summary": "上证 -1.23% ｜ 创业板 -3.82% ｜ 涨跌 483:5138 ｜ 两市成交 18270 亿 ｜ 主力 -1274 亿",
+        "ext": "纳指 +0.34% ｜ 标普 +0.06% ｜ 恒生 -1.11% ｜ 美元指数 105.12(+0.07%) ｜ 伦敦金 -2.20%",
+        "lines": [
+          "- 今日盘面：上证 3618.92（-1.23%） ｜ 深证 -2.67% ｜ 创业板 -3.82% ｜ 科创50 -0.96% ｜ 涨跌 483:5138 ｜ 两市成交 18270 亿 ｜ 主力 -1274 亿",
+          "- 外围隔夜：纳指 +0.34% ｜ 标普 +0.06% ｜ 道指 -0.20% ｜ 恒生 -1.11% ｜ 日经 -2.70% ｜ 美元指数 105.12(+0.07%) ｜ 伦敦金 -2.20% ｜ 原油 -0.52% ｜ 离岸人民币 6.6679",
+          "- 倾向：🟩 **偏空**（强度 -4）",
+          "- 关注：1) 涨跌家数 483:5138，赚钱效应差，反弹需要成交量配合；2) 上证 站上 20 日线（3606.88），趋势未破；当日区间 3649.47~3673.76",
+          "- 仓位建议：总仓位压到 5~6 成以下，减仓优先执行，反弹再减、不追跌",
+          "- 与今日动作的配合：今天触发的加仓只做第一批（一半），剩余等明天确认；减仓按建议执行。"
+        ]
+      },
+      "snapshot": {
+        "today": "2026-12-04",
+        "marketValue": 61411.83359999999,
+        "portfolioPct": -1.3415983026176128,
+        "dayProfit": -483.36672780082085,
+        "profit": -6317.726300000002,
+        "marketVerdict": "偏空",
+        "marketScore": -4,
+        "counts": {
+          "add": 0,
+          "cut": 1,
+          "hold": 2,
+          "pending": 1,
+          "observe": 2
+        }
+      },
+      "items": [
+        {
+          "code": "000960",
+          "name": "招商医药健康产业股票",
+          "action": "cut",
+          "rule": "score-weak",
+          "shares": 4557,
+          "targetShares": 4057,
+          "delta": 500,
+          "price": 2.3781,
+          "pct": -1.24,
+          "pctKind": "holdings",
+          "navPct": -1.24,
+          "decisionBasis": "holdings",
+          "navDate": "2026-12-03",
+          "weight": 17.65,
+          "score": 39,
+          "fundScore": 45,
+          "marketAdj": -6,
+          "atrPct": 2.5983256813104023,
+          "holdBandUsed": null,
+          "reason": "技术评分 39（基金 45，市场氛围 -6） 偏弱，穿透估算·重仓下跌 1.24%，建议减 1 成"
+        },
+        {
+          "code": "016531",
+          "name": "鹏华碳中和主题混合C",
+          "action": "hold",
+          "rule": "no-signal",
+          "shares": 3288,
+          "targetShares": 3288,
+          "delta": 0,
+          "price": 1.6629,
+          "pct": -0.98,
+          "pctKind": "holdings",
+          "navPct": -0.98,
+          "decisionBasis": "holdings",
+          "navDate": "2026-12-03",
+          "weight": 8.9,
+          "score": 75,
+          "fundScore": 81,
+          "marketAdj": -6,
+          "atrPct": 4.140196783438979,
+          "holdBandUsed": 2.28,
+          "reason": "评级「强势偏多」，参考仓位 6-8 成"
+        },
+        {
+          "code": "017811",
+          "name": "东方人工智能主题混合C",
+          "action": "hold",
+          "rule": "no-signal",
+          "shares": 4137,
+          "targetShares": 4137,
+          "delta": 0,
+          "price": 2.6912,
+          "pct": 0.72,
+          "pctKind": "holdings",
+          "navPct": 0.72,
+          "decisionBasis": "holdings",
+          "navDate": "2026-12-03",
+          "weight": 18.13,
+          "score": 75,
+          "fundScore": 81,
+          "marketAdj": -6,
+          "atrPct": 3.206837223225444,
+          "holdBandUsed": 1.76,
+          "reason": "评级「强势偏多」，参考仓位 6-8 成"
+        }
+      ],
+      "pending": [
+        {
+          "code": "021277",
+          "name": "广发全球精选股票(QDII)人民币C",
+          "navDate": "2026-12-02",
+          "navPct": -0.37,
+          "note": "没有 15:00 估值，不参与本次决策"
+        }
+      ],
+      "observe": [
+        {
+          "code": "012863",
+          "name": "汇添富中证电池主题ETF发起式联接C",
+          "action": "cut",
+          "rule": "cut-max-dip",
+          "pct": -4.54,
+          "score": 32,
+          "reason": "技术评分 32（基金 38，市场氛围 -6） 偏弱，但当日已跌 4.54%（≥ 3%），不追跌减仓，等反弹或次日确认"
+        },
+        {
+          "code": "015790",
+          "name": "永赢高端装备智选混合发起C",
+          "action": "cut",
+          "rule": "cut-max-dip",
+          "pct": -3.83,
+          "score": 39,
+          "reason": "技术评分 39（基金 45，市场氛围 -6） 偏弱，但当日已跌 3.83%（≥ 3%），不追跌减仓，等反弹或次日确认"
+        }
+      ],
+      "eval": null
     }
   ],
   "tunes": [
@@ -41622,15 +41786,5 @@
       "rolledBackAt": 1795107810802
     }
   ],
-  "autoTune": {
-    "enabled": true,
-    "minSamples": 20,
-    "minHitRate": 0.5,
-    "step": 5,
-    "minDelta": 0.03,
-    "foldRatio": 0.7,
-    "maxChanges": 2,
-    "lastTuneDate": "2026-12-04"
-  },
-  "updatedAt": 1796327267827
+  "updatedAt": 1796366160538
 }
