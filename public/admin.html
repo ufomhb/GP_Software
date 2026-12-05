@@ -57,6 +57,7 @@
         <button type="button" data-sec="logs">系统日志</button>
         <button type="button" data-sec="deploy">部署到 NAS</button>
         <button type="button" data-sec="deployImac">部署到 iMac</button>
+        <button type="button" data-sec="switch">线上切换</button>
         <button type="button" data-sec="strategy">持仓策略</button>
         <button type="button" data-sec="dataops">持仓数据</button>
         <button type="button" data-sec="paper">模拟交易</button>
@@ -269,6 +270,112 @@
             <pre class="admin-log dep-log" id="depiLog">等待推送…</pre>
           </article>
         </div>
+      </section>
+
+      <!-- 线上切换（v2.19.0）：iMac / NAS 双活角色切换 + 容错守卫 -->
+      <section class="admin-section" id="sec-switch">
+        <div class="admin-deploy-grid">
+          <article class="admin-card">
+            <div class="admin-card-head">
+              <h2>当前线上</h2>
+              <span class="muted small">同一时刻只有一侧连隧道</span>
+            </div>
+            <div class="sw-badge-wrap">
+              <span class="admin-badge sw-role-badge sw-role-unknown" id="swBadge">线上 = 读取中…</span>
+            </div>
+            <div id="swPublic" class="admin-kv-list"><div class="admin-empty">加载中…</div></div>
+            <div class="admin-sub">两侧对照</div>
+            <div id="swSides" class="admin-table-wrap"><div class="admin-empty">加载中…</div></div>
+            <div class="admin-sub">冲突与修复</div>
+            <div id="swConflicts" class="sw-conflicts"><div class="admin-empty">读取中…</div></div>
+            <div id="swCollapseWrap" class="admin-actions" hidden>
+              <button type="button" class="admin-btn" id="swCollapseImac">收敛到 iMac</button>
+              <button type="button" class="admin-btn" id="swCollapseNas">收敛到 NAS</button>
+            </div>
+            <div class="admin-actions">
+              <button type="button" class="admin-btn" id="swRepairBackup">修复 NAS 每日备份</button>
+              <button type="button" class="admin-btn" id="swInstall">安装/修复两侧守卫</button>
+            </div>
+            <p class="admin-note" id="swNote">
+              active 侧承接公网流量、standby 侧待命；隧道守卫 / 看门狗守卫 / 容错代理负责在故障时自动或半自动地把角色切回来，
+              所以两侧都必须装齐，否则故障后只能人工点「一键切换」。
+            </p>
+          </article>
+          <article class="admin-card">
+            <div class="admin-card-head">
+              <h2>一键切换</h2>
+              <span class="muted small" id="swJobMeta">—</span>
+            </div>
+            <div id="swLast" class="admin-kv-list"><div class="admin-empty">还没有切换记录</div></div>
+            <div class="admin-actions">
+              <button type="button" class="admin-btn" id="swDry">预检（不动线上）</button>
+              <button type="button" class="admin-btn primary" id="swStartNas">迁回 NAS</button>
+              <button type="button" class="admin-btn primary" id="swStartImac">迁回 iMac</button>
+              <button type="button" class="admin-btn" id="swRefresh">刷新状态</button>
+            </div>
+            <p class="admin-note" id="swHint">—</p>
+            <div class="dep-progress" id="swProgressWrap" hidden>
+              <div class="dep-progress-track"><span id="swProgressFill"></span></div>
+              <b class="dep-progress-num" id="swProgressNum">0%</b>
+            </div>
+            <ul id="swSteps" class="dep-steps"><li class="admin-empty">尚未切换</li></ul>
+            <pre class="admin-log dep-log" id="swLog">等待切换…</pre>
+          </article>
+        </div>
+        <article class="admin-card">
+          <div class="admin-card-head">
+            <h2>容错</h2>
+            <span class="muted small" id="swCfgMeta">—</span>
+          </div>
+          <div class="admin-grid2">
+            <div>
+              <div class="sw-cfg" id="swCfgForm">
+                <label class="admin-row">
+                  <span><b>容错模式</b><small>off 关闭 / advise 只观察告警 / auto 自动切角色</small></span>
+                  <select id="swCfgMode">
+                    <option value="off">关闭 off</option>
+                    <option value="advise" selected>观察 advise</option>
+                    <option value="auto">自动 auto</option>
+                  </select>
+                </label>
+                <label class="admin-row">
+                  <span><b>总闸</b><small>关闭后代理只记录事件，不执行任何动作</small></span>
+                  <input type="checkbox" id="swCfgEnabled" checked>
+                </label>
+                <label class="admin-row">
+                  <span><b>失败阈值</b><small>连续失败多少次判定故障（1–10）</small></span>
+                  <input type="number" id="swCfgThreshold" min="1" max="10" step="1" value="3">
+                </label>
+                <label class="admin-row">
+                  <span><b>冷却时间</b><small>两次自动切换的最小间隔（秒，60–86400）</small></span>
+                  <input type="number" id="swCfgCooldown" min="60" max="86400" step="60" value="300">
+                </label>
+                <label class="admin-row">
+                  <span><b>允许旧数据接管</b><small>勾选 = 数据不新鲜也允许切换（对应 requireFreshData 取反）</small></span>
+                  <input type="checkbox" id="swCfgFresh">
+                </label>
+                <label class="admin-row">
+                  <span><b>抢占回切</b><small>原主侧恢复后自动切回</small></span>
+                  <input type="checkbox" id="swCfgPreempt">
+                </label>
+              </div>
+              <div class="admin-actions">
+                <button type="button" class="admin-btn primary" id="swCfgSave">保存容错配置</button>
+              </div>
+              <p class="admin-note" id="swCfgNote">
+                容错代理只在「总闸打开且模式非 off」时动作：advise 只记录事件并告警，auto 才会真正切角色；
+                数据不新鲜时默认拒绝接管（可在上面勾选放宽）。
+              </p>
+            </div>
+            <div>
+              <div class="admin-sub">容错代理</div>
+              <div id="swAgentImac" class="admin-kv-list"><div class="admin-empty">加载中…</div></div>
+              <div id="swAgentNas" class="admin-kv-list"><div class="admin-empty">加载中…</div></div>
+              <div class="admin-sub">最近事件（两侧合并，按时间倒序，最多 12 条）</div>
+              <div id="swEvents" class="admin-table-wrap"><div class="admin-empty">加载中…</div></div>
+            </div>
+          </div>
+        </article>
       </section>
 
       <!-- 持仓策略：按天记录建议 + 次日净值评价 + 调参改进 -->
