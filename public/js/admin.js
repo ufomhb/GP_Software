@@ -883,7 +883,7 @@ async function updateSource(patch) {
 
 /* ---------------- 手机访问 ----------------
    12/05：不再单独占后台菜单，这段 UI 已移除（/api/net 接口保留，
-   需要查局域网地址时仍可直接请求；终端页脚也有入口）。 */
+   需要查局域网地址时仍可直接请求）。 */
 
 async function copyText(text) {
   try {

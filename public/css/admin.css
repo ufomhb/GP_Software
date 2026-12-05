@@ -477,12 +477,6 @@
 .admin-source-row .sr-sub { margin-top: 3px; color: var(--muted); font-size: 10.5px; }
 .admin-source-row select { padding: 6px 8px; color: var(--text); font: inherit; font-size: 12px; background: rgba(7, 11, 18, 0.72); border: 1px solid var(--line-strong); border-radius: 7px; }
 
-/* ---------- 手机访问 ---------- */
-.admin-net-urls { display: flex; flex-direction: column; gap: 8px; }
-.admin-net-url { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; text-align: left; background: rgba(56, 189, 248, 0.06); border: 1px solid rgba(56, 189, 248, 0.24); border-radius: 10px; cursor: pointer; }
-.admin-net-url b { color: #8fe6ff; font-family: var(--num); font-size: 13px; }
-.admin-net-url span { color: var(--muted); font-size: 10px; }
-.admin-net-url:hover { background: rgba(56, 189, 248, 0.12); }
 
 /* ---------- 履历（12/05：一览表 + 详细弹窗） ---------- */
 .admin-cl-ver { color: var(--accent); font-family: var(--num); font-size: 13px; white-space: nowrap; }
@@ -680,7 +674,7 @@
 .st-tip-line { display: block; }
 .st-tip-line + .st-tip-line { margin-top: 3px; }
 
-/* 参数 / 自动调参弹窗 */
+/* 弹窗（策略参数 / 自动调参 / 更新履历详细） */
 body.admin-modal-open { overflow: hidden; }
 .admin-modal {
   position: fixed; inset: 0; z-index: 1200;
@@ -792,3 +786,4 @@ body.admin-modal-open { overflow: hidden; }
 .sw-cfg input[type="number"]:focus { border-color: rgba(56, 189, 248, 0.62); }
 .sw-cfg input[type="checkbox"] { width: 18px; height: 18px; accent-color: #38bdf8; }
 @media (max-width: 720px) { .sw-cfg input[type="number"] { width: 100%; } }
+
