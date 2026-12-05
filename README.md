@@ -110,7 +110,9 @@ node server.js                                       # 去掉 STORE 即回退到
 
 - **源 JSON 文件在迁移过程中只读**，所以回退只需去掉 `STORE=sqlite` 重启；代价是回退会丢掉切换之后写进库的新改动（真要回退，先 `node scripts/migrate-json-to-sqlite.mjs --dry-run` 看一眼再决定，或直接用迁移前的 tar 备份恢复）。
 - 以上数据文件均已加入 `.gitignore`，不会进入仓库（含推送密钥与密码哈希）。
-- NAS 上每天 03:30 自动备份到 `/data/backup/gp-data/`：`gp-YYYYMMDD.sqlite`（库快照）+ `data-YYYYMMDD.tar.gz`（其余文件，已排除库文件），各保留 7 份。
+- NAS 上每天 03:30 自动备份到 `/data/backup/gp-data/`（`gp-data-backup.timer`，脚本在 `/data/gp/scripts/backup-gp-data.sh`，随代码部署更新）：`gp-YYYYMMDD.sqlite`（库快照）+ `data-YYYYMMDD.tar.gz`（其余文件），各保留 7 份；部署前的 `gp-before-*.sqlite` 单独保留 8 份。
+  - **打包会排除 `data/bridge-backup`（iMac 异地镜像）与 `data/switch/snapshots`（切换快照）**：2026-12-05 发现镜像涨到 737 MB / 523 份，若不排除，7 天保留会把它们重复打包、吃掉数 GB（当时 `/data` 只剩 7.5 G）。排除后每日数据包约 95 KB。
+  - 只备份**本机**的库：NAS 当备机时它备的是备机那份旧库；真正在用的数据在 active 侧（iMac 的 10 分钟快照 + 异地镜像）。
 - 自测：`node scripts/selfcheck-p0.mjs`（安全基线 39 项）、`node scripts/selfcheck-store.mjs`（存储层 23 项，含迁移校验、并发登录、重启保持、回退）。
 
 #### 数据库版本化迁移（schema v2，2026-11-17）
@@ -193,7 +195,9 @@ NAS 拿不到 root，2026-12-01 22:20 起线上整体迁到 iMac（`192.168.31.5
   - 等价命令行：`node tools/deploy-imac.mjs`（与按钮共用同一套引擎 `src/lib/imac-deploy.js`）；`--dry` 只预检不推送。
 - 代码目录 `~/gp`（`server.js` / `lib` / `src` / `public` / `scripts` / `package.json` / `data` / `deploy`），容器 `gp-terminal`（镜像 `gp-terminal:<版本>`，`--restart unless-stopped`，`-p 8090:8090 -v ~/gp/data:/app/data`）。
 - 构建上下文是 `~/gp`，引擎每次会幂等写一份 `.dockerignore`（排除 `data` / `backup` / `logs` / `bin` / `cf` 等），不然每次都要把 60 MB 的运行时数据送进 Docker VM。经典构建器（`DOCKER_BUILDKIT=0`）是必须的：BuildKit 会去 `auth.docker.io` 校验基础镜像而超时。
-- 备份：`~/gp/backup/code/`（代码，按次推送前）、`~/gp/backup/deploy/`（推送前的库快照）、`~/gp/backup/gp-*.sqlite`（看护定时快照，每 10 分钟、保留 24 份，并由 `com.gp.nas-sync` 每 15 分钟同步一份到 NAS）。
+- 备份：`~/gp/backup/code/`（代码，按次推送前）、`~/gp/backup/deploy/`（推送前的库快照）、`~/gp/backup/gp-*.sqlite`（看护定时快照，每 10 分钟、保留 24 份），并由 `com.gp.nas-sync` 每 15 分钟把新快照同步到 NAS 的 `gp/data/bridge-backup/`（脚本 `scripts/sync-nas.sh`）。
+  - 异地镜像的保留策略：**最近 24 份 + 最近 7 天每天 1 份**（约 40 MB）；每轮挂到全新临时挂载点，挂载后先确认能看到目标目录再拷贝，不会复用可能挂死的旧挂载（2026-12-05 修：旧版复用挂载点导致「远端 0 份」且 737 MB 历史文件永远清理不掉）。
+  - NAS 当备机时自己的 `gp-snapshot.timer` 不拍快照（`--if-active`），备机可用数据来自上面这份镜像；iMac 当备机时则用 `com.gp.pull` 每 15 分钟从 NAS 的 `switch/snapshots` 拉回来。
 - 回滚到原生 Node（不经过 Docker）：`docker stop gp-terminal` → 把 `~/Library/LaunchAgents/com.gp.terminal.plist.disabled` 改回 `.plist` → `launchctl bootstrap gui/$(id -u) …`。
 
 #### 线上切换与容错（v2.20.0）
