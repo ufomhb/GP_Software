@@ -1360,20 +1360,42 @@ function createSwitchover(options = {}) {
 
     async promote(ctx) {
       const side = sides[ctx.target];
+      const isMac = side.kind === 'darwin';
+      const guard = `${side.gpDir}/scripts/tunnel-guard.sh`;
+      const cloudflared = isMac ? '$HOME/gp/bin/cloudflared' : '/data/cf/cloudflared';
       const probe = await ssh(ctx.target, [
         `test -f ${side.gpDir}/scripts/role-agent.mjs && echo HAS_AGENT`,
         `test -f ${side.gpDir}/scripts/install-role-guards.sh && echo HAS_INSTALLER`,
-        side.kind === 'darwin'
-          ? 'test -f $HOME/Library/LaunchAgents/com.gp.tunnel.plist && echo HAS_TUNNEL'
-          : 'test -f /etc/systemd/system/gp-tunnel.service && echo HAS_TUNNEL',
+        isMac ? `test -f ${guard} && echo HAS_GUARD` : 'test -f /etc/systemd/system/gp-tunnel.service && echo HAS_UNIT',
+        `test -r ${guard} && echo GUARD_READ`,
+        `test -x ${guard} && echo GUARD_EXEC`,
+        `${isMac ? '/bin/bash' : 'sh'} -n ${guard} >/dev/null 2>&1 && echo GUARD_SYNTAX`,
+        `test -x ${cloudflared} && echo CLD_EXEC`,
+        isMac ? 'echo UNITSTYLE=interpreter' : 'grep ExecStart /etc/systemd/system/gp-tunnel.service 2>/dev/null',
       ].join('; '), { timeoutMs: 30000 });
       const out = String(probe.output || '');
       if (!/HAS_AGENT/.test(out) || !/HAS_INSTALLER/.test(out)) {
         throw new Error(`${side.label} 缺少守卫脚本（role-agent.mjs / install-role-guards.sh）：第 2 步会先推送代码，若版本一致请手动部署一次`);
       }
-      if (!/HAS_TUNNEL/.test(out)) throw new Error(`${side.label} 上找不到隧道单元/plist：第 7 步没法拉起隧道`);
+      if (!isMac && !/HAS_UNIT/.test(out)) throw new Error(`${side.label} 上找不到 gp-tunnel.service：第 7 步没法拉起隧道`);
+      if (isMac && !/HAS_GUARD/.test(out)) throw new Error(`${side.label} 上找不到 tunnel-guard.sh：第 7 步没法拉起隧道`);
+      if (!/GUARD_READ/.test(out)) throw new Error(`${side.label} 的隧道守卫脚本不可读：${guard}`);
+      if (!/GUARD_SYNTAX/.test(out)) throw new Error(`${side.label} 的隧道守卫脚本语法检查不通过：${guard}`);
+      if (!/CLD_EXEC/.test(out)) throw new Error(`${side.label} 上的 cloudflared 不可执行：${cloudflared}`);
+
+      // 关键检查（2026-12-05 的真实故障点）：systemd 直接执行脚本时脚本必须有 +x 位。
+      // 代码部署的 tar 从 Windows 打包、解压后是 666，会把安装器 chmod 出来的 +x 覆盖掉，
+      // 表现为 status=203/EXEC、隧道起不来，而表面只说「隧道没起来」。
+      const unitLine = (/ExecStart=(.+)/.exec(out) || [])[1] || '';
+      const viaInterpreter = /^(\/bin\/sh|\/bin\/bash|sh|bash)\s/.test(unitLine.trim()) || isMac;
+      if (!viaInterpreter && !/GUARD_EXEC/.test(out)) {
+        throw new Error(`${side.label} 的 gp-tunnel.service 直接执行 ${guard}，但该脚本没有可执行位（部署会把 +x 覆盖成 666）。`
+          + '先执行 `chmod +x /data/gp/scripts/*.sh`，或重跑「安装/修复两侧守卫」（新版会把 ExecStart 改成 /bin/sh 解释执行）');
+      }
+      if (!viaInterpreter) pushLog('warn', `${side.label} 的 unit 直接执行脚本（无 +x 时会在启动阶段 203/EXEC）；建议重跑一次守卫安装把它改成 /bin/sh 解释执行`);
+
       const info = ctx.facts[ctx.target];
-      ctx.details.promote = `将写 role=active 并拉起 ${side.label} 的隧道（当前角色 ${info ? info.role : '?'}）`;
+      ctx.details.promote = `将写 role=active 并拉起 ${side.label} 的隧道（当前角色 ${info ? info.role : '?'}；守卫可执行性、cloudflared、脚本语法均已检查）`;
     },
 
     async public(ctx) {
