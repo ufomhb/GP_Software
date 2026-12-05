@@ -36,6 +36,11 @@ const DEFAULT_STRATEGY_RULES = {
   cutMaxDip: 3,              // 当日跌幅 ≥ 该值时不因弱评分减仓（不追跌，进「观察」）
   maxActionsPerDay: 3,       // 每天最多改几只（按信号强度取前 N，其余顺延）
   volNormalize: false,       // 是否把当日涨跌换算成 ATR 倍数再比阈值（债基/股基同标准）
+  // v2.23.0 量化增强（只有「已训练 + 样本外达标 + 开关打开」时行上才有量化概率，这些参数才起作用）
+  quantWeight: 0.35,         // 量化分在综合评分里的权重（0=纯规则，1=纯量化）
+  quantAddProb: 0.55,        // 加仓放行门槛：P(次日上涨) 低于它就否决
+  quantCutProb: 0.55,        // 减仓放行门槛：P(次日下跌) 低于它就否决
+  quantVeto: 'soft',         // off=只标注 / soft=进「观察」不计建议 / hard=直接不出现
 };
 
 function normalizeStrategyRules(raw) {
@@ -68,6 +73,11 @@ function normalizeStrategyRules(raw) {
     cutMaxDip: num('cutMaxDip', 0.5, 10),
     maxActionsPerDay: Math.min(10, Math.max(1, Math.trunc(Number(src.maxActionsPerDay) || DEFAULT_STRATEGY_RULES.maxActionsPerDay))),
     volNormalize: src.volNormalize === true || src.volNormalize === '1' || src.volNormalize === 1,
+    // v2.23.0：量化融合参数（夹取到安全范围，脏值不影响可用性）
+    quantWeight: num('quantWeight', 0, 1),
+    quantAddProb: num('quantAddProb', 0.5, 0.95),
+    quantCutProb: num('quantCutProb', 0.5, 0.95),
+    quantVeto: ['off', 'soft', 'hard'].includes(String(src.quantVeto || '')) ? String(src.quantVeto) : 'soft',
   };
 }
 
@@ -82,6 +92,7 @@ function createPushService(deps) {
     sanitizePortfolio,
     market, // { getFundWatch, shanghaiToday }
     getStrategyRules, // 可选：() => 策略规则参数（由后台页面调的参数持久化而来）
+    enrichRows, // 可选：v2.23.0 量化预测（给持仓行挂 quant），失败即忽略
   } = deps;
   const { getFundWatch, shanghaiToday, getOverview, getKline } = market || {};
 
@@ -276,6 +287,18 @@ async function collectPortfolio() {
   }
   for (const r of rows) {
     r.weight = marketValue > 0 && r.marketValue ? (r.marketValue / marketValue) * 100 : null;
+  }
+  // v2.23.0：量化预测挂到持仓行（可选；没有模型/训练未达标/开关关闭时什么也不做，
+  // 失败一律静默降级成「没有量化」，绝不影响推送与记录）
+  if (typeof enrichRows === 'function' && rows.some((r) => r.held)) {
+    try {
+      const enriched = await enrichRows(rows, { today });
+      if (Array.isArray(enriched) && enriched.length === rows.length) {
+        for (let i = 0; i < rows.length; i += 1) {
+          if (enriched[i] && typeof enriched[i] === 'object') rows[i] = enriched[i];
+        }
+      }
+    } catch { /* 量化不可用 → 与未启用等价 */ }
   }
   const profit = costValue > 0 ? marketValue - costValue : null;
   const profitPct = costValue > 0 ? (profit / costValue) * 100 : null;
@@ -596,6 +619,10 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
   const strongRatio = Math.max(baseRatio, Number(R.strongRatio) / 100);
   const withMarket = (score) => (score === null ? null : Math.max(0, Math.min(100, Math.round(score + marketAdj))));
   const marketHint = marketAdj ? `，市场氛围 ${marketAdj > 0 ? '+' : ''}${marketAdj}` : '';
+  // v2.23.0：量化的概率门槛与否决模式（关闭量化时这几个值不参与任何判断）
+  const probAdd = Math.max(0.5, Math.min(0.95, Number.isFinite(Number(R.quantAddProb)) ? Number(R.quantAddProb) : 0.55));
+  const probCut = Math.max(0.5, Math.min(0.95, Number.isFinite(Number(R.quantCutProb)) ? Number(R.quantCutProb) : 0.55));
+  const vetoMode = ['off', 'soft', 'hard'].includes(String(R.quantVeto)) ? String(R.quantVeto) : 'soft';
 
   for (const r of rows) {
     if (!r.held) continue; // 未录入持仓的不进三组，避免干扰
@@ -611,11 +638,24 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
     const av = r.advice;
     const fundScore = av && Number.isFinite(Number(av.score)) ? Number(av.score) : null;
     const score = withMarket(fundScore);
+    // v2.23.0 量化增强：只有「已训练 + 样本外达标 + 用户打开开关」的行才有 r.quant。
+    // 没有 r.quant 时以下所有逻辑与 v2.22.0 完全一致（回归测试锁死）。
+    const q = r.quant && Number.isFinite(Number(r.quant.pUp)) ? r.quant : null;
+    const qWeight = q ? Math.max(0, Math.min(1, Number.isFinite(Number(R.quantWeight)) ? Number(R.quantWeight) : 0)) : 0;
+    const qScore = q && Number.isFinite(Number(q.score)) ? Number(q.score) : null;
+    const gateScore = q && qScore !== null && score !== null
+      ? Math.max(0, Math.min(100, Math.round(((1 - qWeight) * score) + (qWeight * qScore))))
+      : score;
     const pct = decisionPct;
     const src = pctKindLabel(dk) || '15:00 估值';
+    const quantText = q
+      ? `，量化 P涨 ${(Number(q.pUp) * 100).toFixed(0)}% / P跌 ${(Number(q.pDown) * 100).toFixed(0)}%`
+      : '';
     const scoreText = score === null
       ? ''
-      : `技术评分 ${score}${marketAdj ? `（基金 ${fundScore}${marketHint}）` : ''}`;
+      : `技术评分 ${score}${marketAdj ? `（基金 ${fundScore}${marketHint}）` : ''}`
+        + (q && gateScore !== null && gateScore !== score ? `，综合 ${gateScore}` : '')
+        + quantText;
     const navPct = r.pct === null || r.pct === undefined || r.pct === ''
       ? null
       : (Number.isFinite(Number(r.pct)) ? Number(r.pct) : null);
@@ -628,6 +668,12 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
       navDate: r.navDate || '', weight: r.weight,
       score, fundScore, marketAdj, decisionBasis: dk, atrPct,
     };
+    // 量化字段只在真的有预测时才挂：关闭量化时建议对象与 v2.22.0 完全一致（字段也不多）
+    if (q) {
+      itemBase.quant = { ...q };
+      itemBase.gateScore = gateScore;
+      itemBase.quantWeight = qWeight;
+    }
     // volNormalize：把「当日涨跌」换算成 ATR 倍数（2% ≈ 原阈值 1 倍），让债基/股基同标准
     const vol2 = R.volNormalize && Number.isFinite(atrPct) && atrPct > 0 ? atrPct : null;
     const pctSignal = vol2 ? (pct / vol2) * 2 : pct;
@@ -647,7 +693,7 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
         continue;
       }
     }
-    if (score !== null && score >= R.addScore && pctSignal <= -R.addDip) {
+    if (gateScore !== null && gateScore >= R.addScore && pctSignal <= -R.addDip) {
       // v2.9.1：趋势确认——回测显示「评分高 + 当日跌」对次日没有预测力，
       // 只有价格站稳 MA20 且趋势不是 down 时加仓才有效（回踩买，不追跌）。
       const ma20 = av && av.levels && Number.isFinite(Number(av.levels.ma20)) ? Number(av.levels.ma20) : null;
@@ -664,7 +710,23 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
         });
         continue;
       }
-      const ratio = score >= R.strongScore && pctSignal <= -R.strongDip ? strongRatio : baseRatio;
+      // v2.23.0：量化否决 —— 概率没到门槛就不做，记「观察」而不是硬给建议。
+      // off：只在建议里标注「量化不认同」；soft：进观察组；hard：直接不出现。
+      const probOk = !q || Number(q.pUp) >= probAdd;
+      if (!probOk) {
+        if (vetoMode === 'soft') {
+          observe.push({
+            ...itemBase,
+            code: r.code, name: r.name, action: 'add', rule: 'quant-veto',
+            targetShares: r.shares, delta: 0, ratioPct: 0,
+            reason: `${scoreText} 偏多、${src} ${pct.toFixed(2)}% 回落，但量化上涨概率只有 ${(Number(q.pUp) * 100).toFixed(0)}%（门槛 ${(probAdd * 100).toFixed(0)}%），本次不加仓`,
+          });
+          continue;
+        }
+        if (vetoMode === 'hard') continue;
+        if (itemBase.quant) itemBase.quant.vetoed = true;
+      }
+      const ratio = gateScore >= R.strongScore && pctSignal <= -R.strongDip ? strongRatio : baseRatio;
       const delta = roundShares(r.shares, r.marketValue * ratio / r.price, ratio);
       add.push({
         ...itemBase,
@@ -675,7 +737,7 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
       });
       continue;
     }
-    if (score !== null && score < R.cutScore && (pctSignal >= R.cutRise || pctSignal <= -R.cutDip)) {
+    if (gateScore !== null && gateScore < R.cutScore && (pctSignal >= R.cutRise || pctSignal <= -R.cutDip)) {
       // v2.9.1：不追跌——当日跌幅超过 cutMaxDip 时不减仓（回测：1-2% 跌幅减仓命中 54%，≥5% 仅 39%）
       if (pct <= -Number(R.cutMaxDip)) {
         observe.push({
@@ -686,14 +748,29 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
         });
         continue;
       }
-      const ratio = score < R.weakScore ? strongRatio : baseRatio;
+      // v2.23.0：量化否决（减仓方向看下跌概率）
+      const probCutOk = !q || Number(q.pDown) >= probCut;
+      if (!probCutOk) {
+        if (vetoMode === 'soft') {
+          observe.push({
+            ...itemBase,
+            code: r.code, name: r.name, action: 'cut', rule: 'quant-veto',
+            targetShares: r.shares, delta: 0, ratioPct: 0,
+            reason: `${scoreText} 偏弱，但量化下跌概率只有 ${(Number(q.pDown) * 100).toFixed(0)}%（门槛 ${(probCut * 100).toFixed(0)}%），本次不减仓`,
+          });
+          continue;
+        }
+        if (vetoMode === 'hard') continue;
+        if (itemBase.quant) itemBase.quant.vetoed = true;
+      }
+      const ratio = gateScore < R.weakScore ? strongRatio : baseRatio;
       const delta = roundShares(r.shares, r.marketValue * ratio / r.price, ratio);
       cut.push({
         ...itemBase,
-        code: r.code, name: r.name, action: 'cut', rule: score < R.weakScore ? 'score-weak-drop' : 'score-weak',
+        code: r.code, name: r.name, action: 'cut', rule: gateScore < R.weakScore ? 'score-weak-drop' : 'score-weak',
         targetShares: r.shares - delta, delta,
         ratioPct: ratio * 100,
-        reason: score < R.weakScore
+        reason: gateScore < R.weakScore
           ? `${scoreText} 弱势，${src}${pct >= 0 ? '反弹' : '继续下跌'} ${Math.abs(pct).toFixed(2)}%，建议减 ${chengText(ratio)}`
           : `${scoreText} 偏弱，${src}${pct >= 0 ? '反弹' : '下跌'} ${Math.abs(pct).toFixed(2)}%，建议减 ${chengText(ratio)}`,
       });

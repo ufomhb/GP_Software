@@ -7258,6 +7258,8 @@ const pushService = createPushService({
   sanitizePortfolio,
   market: { getFundWatch, shanghaiToday, getOverview, getKline },
   getStrategyRules: () => (strategyLogRef ? strategyLogRef.getRules() : null),
+  // v2.23.0：量化实时预测（给持仓行挂 quant）。函数声明会被提升，这里先引用，运行时才调用。
+  enrichRows: quantEnrichRows,
 });
 const { loadPushConfig, pushChannelLabel, runPushTick, handlePushApi } = pushService;
 
@@ -7295,6 +7297,113 @@ const strategyLog = createStrategyLog({
   fundSecid,
 });
 strategyLogRef = strategyLog;
+
+/* ---------------------------------------------------------
+   量化实时预测（v2.23.0）
+   ---------------------------------------------------------
+   只有「用户打开量化 + 模型样本外达标」时 strategyLog.getQuantModel() 才返回模型；
+   否则 quantEnrichRows 直接原样返回持仓行，策略行为与 v2.22.0 完全一致。
+
+   bar 口径与回测一致：
+   - 场内 ETF：真实日线（含当日）；
+   - 场外基金：净值序列（T-1）+ 当日 15:00 估值那一根；
+   60 秒进程内缓存，避免 14:30 推送 / 页面刷新时反复打行情接口。
+   --------------------------------------------------------- */
+const { predictLive: quantPredictLive } = require('./src/services/strategy-quant');
+const QUANT_BARS_TTL = 60 * 1000;
+const quantBarsCache = new Map();
+
+async function quantBarsOf(code, decisionPct) {
+  const key = String(code || '');
+  if (!key) return [];
+  const now = Date.now();
+  const hit = quantBarsCache.get(key);
+  if (hit && now - hit.at < QUANT_BARS_TTL) return hit.bars;
+  let bars = [];
+  try {
+    if (isEtfLike(key, '')) {
+      const secid = fundSecid(key);
+      if (secid) {
+        const k = await getKline(secid, 101, 140);
+        bars = ((k && k.candles) || [])
+          .map((c) => ({
+            d: String(c.d || '').slice(0, 10),
+            o: num(c.o), h: num(c.h), l: num(c.l), c: num(c.c), v: num(c.v),
+          }))
+          .filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.d) && c.c > 0);
+      }
+    } else {
+      const series = await getFundPnlSeries([key], 160, { index: false });
+      const points = (series && series.items && series.items[0] && series.items[0].points) || [];
+      bars = points
+        .map((p) => ({ d: String(p.d || '').slice(0, 10), c: num(p.c), v: 0 }))
+        .filter((b) => /^\d{4}-\d{2}-\d{2}$/.test(b.d) && b.c > 0)
+        .map((b) => ({ ...b, o: b.c, h: b.c, l: b.c }));
+      const last = bars[bars.length - 1];
+      const today = shanghaiToday();
+      const dp = decisionPct === null || decisionPct === undefined || decisionPct === ''
+        ? null
+        : (Number.isFinite(Number(decisionPct)) ? Number(decisionPct) : null);
+      if (last && dp !== null && last.d < today) {
+        const price = last.c * (1 + dp / 100);
+        bars.push({
+          d: today,
+          o: last.c,
+          h: Math.max(last.c, price),
+          l: Math.min(last.c, price),
+          c: price,
+          v: 0,
+          pct: dp,
+        });
+      }
+    }
+  } catch {
+    bars = [];
+  }
+  quantBarsCache.set(key, { at: now, bars });
+  return bars;
+}
+
+let quantMarketCache = { at: 0, bars: [] };
+async function quantMarketBars() {
+  const now = Date.now();
+  if (quantMarketCache.bars.length && now - quantMarketCache.at < 5 * 60 * 1000) return quantMarketCache.bars;
+  let bars = [];
+  try {
+    const k = await getKline('1.000001', 101, 160);
+    bars = ((k && k.candles) || [])
+      .map((c) => ({
+        d: String(c.d || '').slice(0, 10),
+        o: num(c.o), h: num(c.h), l: num(c.l), c: num(c.c), v: num(c.v),
+      }))
+      .filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.d) && c.c > 0);
+  } catch {
+    bars = [];
+  }
+  quantMarketCache = { at: now, bars };
+  return bars;
+}
+
+/** 给持仓行挂量化概率；任何异常都返回原行（等价于未启用） */
+async function quantEnrichRows(rows) {
+  try {
+    const model = strategyLogRef ? strategyLogRef.getQuantModel() : null;
+    if (!model || !Array.isArray(rows) || !rows.length) return rows;
+    const marketBars = await quantMarketBars();
+    const pctByCode = new Map();
+    for (const r of rows) {
+      if (r && r.code !== undefined) pctByCode.set(String(r.code), r.decisionPct);
+    }
+    return await quantPredictLive({
+      rows,
+      model,
+      marketBars,
+      barsOf: (code) => quantBarsOf(code, pctByCode.get(String(code))),
+    });
+  } catch {
+    return rows;
+  }
+}
 
 /* =========================================================
    账号体系：注册 / 登录 / 会话

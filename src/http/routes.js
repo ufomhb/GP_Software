@@ -1122,6 +1122,55 @@ async function handleAdmin(req, res, url) {
     return res;
   }
 
+  /* ---------------------------------------------------------
+     量化增强（v2.23.0）
+     - POST quant/train：训练模型（重放历史 + walk-forward 样本外评估），需要 confirm:true
+       —— 没有确认位直接 400：路由回归测试会用空 body 打每个 POST 端点，不能真触发训练。
+     - POST quant/config：开关 / 每周自动重训 / 训练窗口（权重与概率门槛在策略参数里）
+     --------------------------------------------------------- */
+  if (p === '/api/admin/strategy/quant/train' && req.method === 'POST') {
+    const body = req.body || {};
+    const confirmed = body.confirm === true || body.confirm === '1' || body.confirm === 1;
+    if (!confirmed) {
+      const err = new Error('训练会重放历史并训练模型，请带 confirm:true 再提交');
+      err.status = 400;
+      throw err;
+    }
+    const days = body.days === undefined ? null : Math.max(60, Math.min(180, Math.trunc(Number(body.days) || 120)));
+    const startedAt = Date.now();
+    const res = await strategyLog.trainQuantNow({ days, refresh: body.refresh !== false });
+    recordLoginEvent(req, {
+      user: actor,
+      ok: Boolean(res.ok),
+      action: 'strategy',
+      reason: res.ok
+        ? `量化训练（${res.usable ? '可用' : '未达标'}${res.metrics && res.metrics.auc !== null ? `，AUC ${res.metrics.auc}` : ''}${res.reason ? `：${res.reason}` : ''}）`
+        : `量化训练失败（${res.message || res.reason || '未知'}）`,
+    });
+    return { ...res, seconds: Math.round((Date.now() - startedAt) / 100) / 10 };
+  }
+  if (p === '/api/admin/strategy/quant/config' && req.method === 'POST') {
+    const body = req.body || {};
+    const has = ['enabled', 'autoTrain', 'days'].some((k) => body[k] !== undefined);
+    if (!has) {
+      const err = new Error('没有可保存的量化设置（enabled / autoTrain / days）');
+      err.status = 400;
+      throw err;
+    }
+    const res = strategyLog.saveQuantConfig({
+      enabled: body.enabled,
+      autoTrain: body.autoTrain,
+      days: body.days,
+    });
+    recordLoginEvent(req, {
+      user: actor,
+      ok: true,
+      action: 'strategy',
+      reason: `量化设置：${res.quant.enabled ? '开启' : '关闭'}${res.quant.autoTrain ? '，每周自动重训' : ''}`,
+    });
+    return res;
+  }
+
   if (p === '/api/admin/strategy/rollback' && req.method === 'POST') {
     const res = strategyLog.rollbackLastTune();
     recordLoginEvent(req, {

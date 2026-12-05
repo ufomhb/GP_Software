@@ -328,9 +328,9 @@ function createStrategyLog(deps) {
       atrPct: it.atrPct === undefined ? null : it.atrPct,
       // v2.9.1：判定「不变」时用的自适应阈值（ATR 校准），事后评价按它复现
       holdBandUsed: it.action === 'hold' ? holdBandFor(it.atrPct, bands) : null,
-      // v2.23.0：量化概率（没有量化或未启用时为 null，历史记录渲染会自动回退）
-      quant: mapQuant(it.quant),
       reason: it.reason,
+      // v2.23.0：量化概率（没有量化时**不写这个键**，保证旧记录结构与比对不受影响）
+      ...(mapQuant(it.quant) ? { quant: mapQuant(it.quant) } : {}),
     };
   }
 
@@ -519,8 +519,25 @@ function createStrategyLog(deps) {
     if (changed.length) {
       // v2.9.1：改为「历史回放 + 前后验证」的调参；历史取不到时内部自动退回记录口径
       tune = await runAutoTuneV2({}).catch(() => null);
+      // v2.23.0：量化概率的实盘校准（预测 60% 真的准 60% 吗）
+      refreshQuantLive();
     }
     return { ok: true, evaluated: changed.length, autoTune: tune };
+  }
+
+  /** 用已评价的记录刷新量化实盘校准（没有量化记录就保持原样） */
+  function refreshQuantLive() {
+    try {
+      const store = readStore();
+      if (!store.quant || !store.quant.model) return null;
+      const live = quantService.liveCalibration(store.records, { bands: store.bands });
+      if (!live) return null;
+      store.quant.live = live;
+      saveMeta(store);
+      return live;
+    } catch {
+      return null;
+    }
   }
 
   /* ---------------- 历史回测（v2.9.0） ----------------
@@ -988,22 +1005,36 @@ function createStrategyLog(deps) {
       missing: (seriesRes && seriesRes.missing) || [],
       skipped,
       estimateKinds,
+      // v2.23.0：逐日因子快照，量化数据集从这里构造（日期 → 代码 → 因子）
+      factorsByDate,
       at: Date.now(),
     };
     historyCache = { at: Date.now(), key: cacheKey, history };
     return history;
   }
 
-  /** 用给定参数把历史行重放一遍（纯计算；不落库） */
-  function replay(history, rules = defaultRules, bands = DEFAULT_BANDS) {
+  /**
+   * 用给定参数把历史行重放一遍（纯计算；不落库）。
+   * @param {object} [opts]
+   * @param {Map} [opts.quantPreds] date → Map(code → 量化预测)；传入时按「量化已启用」重放
+   */
+  function replay(history, rules = defaultRules, bands = DEFAULT_BANDS, { quantPreds = null } = {}) {
     const effectiveRules = normalizeStrategyRules(rules);
     const effectiveBands = { ...DEFAULT_BANDS, ...(bands || {}) };
     const records = [];
     let empty = 0;
     for (const date of (history && history.dates) || []) {
-      const rows = (history.rowsByDate && history.rowsByDate.get(date)) || [];
-      if (!rows.length) { empty += 1; continue; }
-      const totals = rows.totals || (history.totalsByDate && history.totalsByDate.get(date)) || {};
+      const baseRows = (history.rowsByDate && history.rowsByDate.get(date)) || [];
+      if (!baseRows.length) { empty += 1; continue; }
+      const byDate = quantPreds ? quantPreds.get(date) : null;
+      // 注意：不能直接改 history.rowsByDate 里的共享行（同一份历史会被重放多次）
+      const rows = byDate
+        ? baseRows.map((r) => {
+          const q = byDate.get(String(r.code));
+          return q ? { ...r, quant: q } : r;
+        })
+        : baseRows;
+      const totals = baseRows.totals || (history.totalsByDate && history.totalsByDate.get(date)) || {};
       const record = buildBackfillRecord({
         date,
         rows,
@@ -1017,6 +1048,152 @@ function createStrategyLog(deps) {
       records.push(evaluateBackfillRecord(record, { navByCode: history.navByCode, bands: effectiveBands }));
     }
     return { records, empty };
+  }
+
+  /* ---------------- 量化增强（v2.23.0） ---------------- */
+
+  /** 量化预测缓存：按 history 实例缓存，避免回测/体检/对比重复跑 walk-forward */
+  let quantPredCache = new WeakMap();
+
+  /** 用训练好的模型给历史逐日打分（回测对比用） */
+  function quantPredictions(history, bands = DEFAULT_BANDS, model = null) {
+    const store = readStore();
+    const m = model || (store.quant && store.quant.model) || null;
+    if (!history || !m) return null;
+    const cacheKey = m.version || 'q1';
+    const hit = quantPredCache.get(history);
+    if (hit && hit.key === cacheKey) return hit.preds;
+    const preds = quantService.predictForHistory({ history, model: m, bands });
+    quantPredCache.set(history, { key: cacheKey, preds });
+    return preds;
+  }
+
+  /** 同一时间只允许一个训练任务（回测/体检也可能触发），第二个请求直接返回「正在训练」 */
+  let quantTrainState = { inFlight: false, startedAt: 0 };
+
+  function quantCompareOf(records, baselineRecords) {
+    const a = statsOfRecords(baselineRecords);
+    const b = statsOfRecords(records);
+    const objA = objectiveOf(a, 0);
+    const objB = objectiveOf(b, 0);
+    const rate = (s) => (s && s.hitRate !== null && s.hitRate !== undefined ? s.hitRate : null);
+    return {
+      baseline: { hitRate: rate(a), coverageRate: a.coverageRate, decided: a.decided, total: a.total, objective: objA },
+      quant: { hitRate: rate(b), coverageRate: b.coverageRate, decided: b.decided, total: b.total, objective: objB },
+      hitRateDelta: rate(a) !== null && rate(b) !== null ? round4(rate(b) - rate(a)) : null,
+      objectiveDelta: objA !== null && objB !== null ? round4(objB - objA) : null,
+    };
+  }
+
+  /**
+   * 训练量化模型：历史重放 → walk-forward 样本外评估 → 全样本重训 → 与规则基线对比 → 落库。
+   * 失败不覆盖已有可用模型（保留旧模型，只更新失败原因）。
+   */
+  async function trainQuantNow({ days = null, refresh = true } = {}) {
+    if (quantTrainState.inFlight) {
+      return { ok: false, reason: 'training', message: '正在训练，请稍候（约 20~60 秒）' };
+    }
+    quantTrainState = { inFlight: true, startedAt: Date.now() };
+    try {
+      const store = readStore();
+      const windowDays = Math.max(60, Math.min(180, Math.trunc(Number(days) || store.quant.days || 120)));
+      const history = await buildHistory({ days: windowDays, refresh: refresh !== false });
+      const result = quantService.trainQuant({ history, bands: store.bands, config: { ...store.quant, days: windowDays } });
+
+      // 与「纯规则」同区间对比：命中率 / 覆盖率 / 目标函数（方向性命中率 × √覆盖率）
+      let compare = null;
+      let model = result.model;
+      if (model && result.usable) {
+        try {
+          const preds = quantService.predictForHistory({ history, model, bands: store.bands });
+          const baseline = replay(history, store.rules, store.bands);
+          const withQuant = replay(history, store.rules, store.bands, { quantPreds: preds });
+          quantPredCache.set(history, { key: model.version || 'q1', preds });
+          compare = { ...quantCompareOf(withQuant.records, baseline.records), from: history.from, to: history.to };
+        } catch {
+          compare = null;
+        }
+      }
+
+      const latest = readStore();
+      const prev = latest.quant;
+      const ok = result.usable && Boolean(model);
+      latest.quant = quantService.clampQuantConfig({
+        ...prev,
+        days: windowDays,
+        trainedAt: result.trainedAt,
+        usable: ok ? true : (prev.usable && prev.model ? prev.usable : false),
+        reason: result.reason || '',
+        sample: result.sample,
+        metrics: result.metrics || prev.metrics,
+        factors: result.factors && result.factors.length ? result.factors : prev.factors,
+        model: ok ? model : prev.model,
+        compare: compare || prev.compare || null,
+        history: [
+          ...(prev.history || []),
+          {
+            at: result.trainedAt,
+            rows: result.sample ? result.sample.rows : 0,
+            days: windowDays,
+            auc: result.metrics ? result.metrics.auc : null,
+            brier: result.metrics ? result.metrics.brier : null,
+            usable: ok,
+            reason: result.reason || '',
+          },
+        ].slice(-10),
+      });
+      saveMeta(latest);
+      return {
+        ok: true,
+        usable: ok,
+        reason: result.reason || '',
+        sample: result.sample,
+        metrics: result.metrics,
+        factors: result.factors,
+        compare,
+        modelVersion: model ? (model.version || 'q1') : '',
+      };
+    } finally {
+      quantTrainState = { inFlight: false, startedAt: 0 };
+    }
+  }
+
+  /** 保存量化开关（权重/门槛/否决模式在策略参数 rules 里，不在这里） */
+  function saveQuantConfig(patch = {}) {
+    const store = readStore();
+    const src = patch && typeof patch === 'object' ? patch : {};
+    store.quant = quantService.clampQuantConfig({
+      ...store.quant,
+      ...(src.enabled === undefined ? {} : { enabled: src.enabled }),
+      ...(src.autoTrain === undefined ? {} : { autoTrain: src.autoTrain }),
+      ...(src.days === undefined ? {} : { days: src.days }),
+    });
+    saveMeta(store);
+    return { ok: true, quant: quantState(store) };
+  }
+
+  /** 对外量化状态（快照与状态接口共用） */
+  function quantState(storeLike) {
+    const store = storeLike || readStore();
+    const snap = quantService.snapshotOf(store.quant);
+    return {
+      ...snap,
+      // 决策侧的融合参数以 rules 为准（策略参数弹窗 / 体检 / 手动都能改）
+      weight: store.rules.quantWeight,
+      addProb: store.rules.quantAddProb,
+      cutProb: store.rules.quantCutProb,
+      vetoMode: store.rules.quantVeto,
+      compare: store.quant.compare || null,
+      training: quantTrainState.inFlight,
+    };
+  }
+
+  /** 实时预测用的模型（未启用 / 不可用 / 无模型时返回 null） */
+  function getQuantModel() {
+    const store = readStore();
+    const q = store.quant;
+    if (!q || !q.enabled || !q.usable || !q.model) return null;
+    return q.model;
   }
 
   async function backfillNow({ days = 130, force = false } = {}) {
@@ -1300,7 +1477,6 @@ function createStrategyLog(deps) {
   }
 
   /* ---------------- 统计 ---------------- */
-
   function bucketOfScore(score) {
     if (score === null || score === undefined || !Number.isFinite(Number(score))) return '无评分';
     const s = Number(score);
@@ -1559,6 +1735,8 @@ function createStrategyLog(deps) {
       stats,
       statsLive,
       statsBackfill,
+      // v2.23.0：量化增强状态（模型指标 / 因子 IC / 对比 / 训练记录）
+      quant: quantState(store),
       backfill: store.backfill || null,
       suggestions,
       records,
@@ -1569,12 +1747,14 @@ function createStrategyLog(deps) {
 
   function saveConfig({ rules, bands } = {}) {
     const store = readStore();
-    if (rules && typeof rules === 'object') store.rules = normalizeStrategyRules(rules);
+    // 与现有值合并：前端只提交弹窗里的字段，不能把没提交的（趋势确认 / 每日上限 /
+    // 量化权重等）悄悄重置成默认值 —— 这是 v2.22.0 之前的一个隐性 bug。
+    if (rules && typeof rules === 'object') store.rules = normalizeStrategyRules({ ...store.rules, ...rules });
     if (bands && typeof bands === 'object') {
       store.bands = clampBands({ ...store.bands, ...bands });
     }
     saveMeta(store);
-    return { ok: true, rules: store.rules, bands: store.bands };
+    return { ok: true, rules: store.rules, bands: store.bands, quant: quantState(store) };
   }
 
   /**
@@ -1596,6 +1776,19 @@ function createStrategyLog(deps) {
     for (const record of evaluatedRecords) persistRecord(record);
 
     const tune = await runAutoTuneV2({}).catch(() => null);
+
+    // v2.23.0：量化自动重训 —— 只在收盘后（15:30~16:30）跑，避开 14:30 推送与 14:35 记录；
+    // 7 天内训练过就跳过；失败静默保留旧模型。必须用户显式打开量化开关才会执行。
+    let quantTrain = null;
+    const qClock = shanghaiClockMinutes();
+    if (store.quant && store.quant.enabled && store.quant.autoTrain
+      && qClock >= 15 * 60 + 30 && qClock <= 16 * 60 + 30) {
+      const lastAt = Number(store.quant.trainedAt) || 0;
+      if (!store.quant.model || Date.now() - lastAt > 7 * 24 * 3600 * 1000) {
+        quantTrain = await trainQuantNow({ refresh: true }).catch(() => null);
+      }
+    }
+    if (evaluatedRecords.length) refreshQuantLive();
 
     let recorded = false;
     const todayRecord = store.records.find((r) => r.date === today);
@@ -1628,7 +1821,7 @@ function createStrategyLog(deps) {
       recorded = true;
     }
 
-    return { ok: true, date: today, evaluated: evaluatedRecords.length, recorded, autoTune: tune };
+    return { ok: true, date: today, evaluated: evaluatedRecords.length, recorded, autoTune: tune, quantTrain };
   }
 
   return {
@@ -1663,6 +1856,13 @@ function createStrategyLog(deps) {
     holdBandFor,
     statsOfRecords,
     objectiveOf,
+    // v2.23.0 量化增强
+    trainQuantNow,
+    saveQuantConfig,
+    quantState,
+    getQuantModel,
+    quantPredictions,
+    refreshQuantLive,
   };
 }
 
