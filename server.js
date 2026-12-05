@@ -11471,8 +11471,8 @@ const httpRoutes = createHttpRoutes({
   getStockFundDetail,
   getStockFundRank,
   getStockFundSectors,
+  getSystemLogs,
   getSystemStatus,
-  imacLogView,
   getTenDay,
   getTimelineData,
   getUSDashboard,
@@ -11550,14 +11550,67 @@ function shellOut(cmd, timeout = 6000) {
 }
 
 /* ---------------------------------------------------------
-   系统状态（v2.17.0：迁到 iMac）
+   系统状态 / 系统日志（v2.22.0：跟随当前线上侧 NAS / iMac）
    ---------------------------------------------------------
-   线上自 2026-12-01 起跑在 iMac（192.168.31.59）的 Docker 里；
-   本机后台通过部署私钥 SSH 到 iMac 读服务 / 定时任务 / 备份 / 磁盘。
-   在 iMac 容器内运行时没有宿主机权限，退化为「当前容器自述」并显式说明。
+   线上可能在两种机器上，同一页后台必须跟着切：
+     - NAS（192.168.31.175）：裸 systemd。服务 gp-terminal / gp-tunnel；
+       定时器 gp-failover / gp-snapshot / gp-data-backup；备份在 /data/backup/gp-data；
+     - iMac（192.168.31.59）：Docker + launchd。容器 gp-terminal；任务 com.gp.*；备份在 ~/gp/backup。
+   取数方式按「这台后台自己跑在哪」分三种：
+     - Windows 开发机：用部署私钥 SSH 到当前线上那一侧（和推送部署共用同一套凭据）；
+     - 线上后台自己就是那一侧：直接跑本地命令（NAS 是 root；iMac 容器没有宿主机权限，
+       改读 com.gp.status 每 60 秒写的 data/host-status.json）；
+     - 判断不出 / 本机是备机：显示本机自述并说明原因，绝不拿 iMac 的数据冒充线上。
+   线上侧判定顺序：本机 data/switch/role.json（自己的角色最权威）→ 公网 /api/health 的
+   instance → 最近一次切换记录的目标侧；10 秒缓存，切换完成后自动反映到本页。
+   纯逻辑（判定 / 命令 / 解析）在 src/lib/side-status.js，便于单测。
    --------------------------------------------------------- */
-let imacSystemCache = { at: 0, data: null };
-const IMAC_SYSTEM_TTL = 20000;
+const sideStatus = require('./src/lib/side-status');
+const {
+  sideLabel, sideHost, detectSelfSide, readLocalRoleFrom, resolveActiveSideFrom,
+  nasFactsCommand, parseNasFacts, imacFactsCommand, parseImacFacts,
+  mergeStats, statusNote, pickLogSource, logSources, logCommand,
+} = sideStatus;
+
+/** 本机 data/switch/role.json（守卫写的角色文件；Windows 开发机上没有） */
+function readLocalRole() {
+  const file = process.env.GP_ROLE_FILE || path.join(__dirname, 'data', 'switch', 'role.json');
+  try {
+    return readLocalRoleFrom(JSON.parse(fs.readFileSync(file, 'utf8')));
+  } catch {
+    return null;
+  }
+}
+
+let activeSideCache = { at: 0, data: null };
+
+/**
+ * 现在线上是哪一侧（本机 role → 公网 health → 最近切换记录；10 秒缓存）。
+ * 注意：公网探测有 8 秒缓存、失败也会缓存，不会把状态页拖慢。
+ */
+async function resolveActiveSide({ fresh = false } = {}) {
+  const now = Date.now();
+  if (!fresh && activeSideCache.data && now - activeSideCache.at < sideStatus.TTL.activeSide) return activeSideCache.data;
+  const selfSide = detectSelfSide({ dir: __dirname, existsSync: fs.existsSync });
+  const localRole = readLocalRole();
+  let publicInstance = '';
+  try {
+    const pub = await switchover._internals.probePublic({ force: fresh });
+    publicInstance = pub && pub.instance ? String(pub.instance) : '';
+  } catch {
+    publicInstance = '';
+  }
+  let lastSwitch = null;
+  try {
+    const snap = switchover.snapshot();
+    lastSwitch = (snap && snap.last) || null;
+  } catch {
+    lastSwitch = null;
+  }
+  const data = { ...resolveActiveSideFrom({ selfSide, localRole, publicInstance, lastSwitch }), selfSide };
+  activeSideCache = { at: now, data };
+  return data;
+}
 
 /**
  * 读 iMac 宿主机状态文件（v2.18.0）
@@ -11580,10 +11633,14 @@ function readHostStatusFile() {
       source: 'imac',
       reachable: true,
       fromStatusFile: true,
+      fetchMode: 'status-file',
       statusAgeSec: ageSec,
       checkedAt,
     };
     if (!out.version) out.version = VERSION;
+    if (!out.stats || typeof out.stats !== 'object') {
+      out.stats = { mode: '', fileBytes: 0, dbBytes: 0, statsJsonBytes: 0, days: null };
+    }
     if (ageSec > 10 * 60) {
       out.stale = true;
       out.note = `宿主机状态文件已 ${Math.round(ageSec / 60)} 分钟未更新，com.gp.status 可能没在跑；下面是最后一次写入的状态。${out.note ? ` ${out.note}` : ''}`;
@@ -11594,95 +11651,75 @@ function readHostStatusFile() {
   }
 }
 
-function launchctlRows(out) {
-  const rows = {};
-  for (const line of String(out || '').split(/\r?\n/)) {
-    const parts = line.trim().split(/\s+/);
-    if (parts.length < 3) continue;
-    const label = parts[parts.length - 1];
-    if (!/^com\.gp\./.test(label)) continue;
-    rows[label] = parts[0] === '-' ? 'loaded' : `running(${parts[0]})`;
-  }
-  return rows;
-}
+/* ---------------- 两侧事实（同一套结构，前端与日志页共用） ---------------- */
 
-async function imacSystemStatus() {
+let imacSystemCache = { at: 0, data: null };
+let nasSystemCache = { at: 0, data: null };
+
+/** iMac 侧（开发机后台走 SSH；iMac 容器内由 readHostStatusFile 负责，不走这里） */
+async function imacSystemStatus({ force = false } = {}) {
   const now = Date.now();
-  if (imacSystemCache.data && now - imacSystemCache.at < IMAC_SYSTEM_TTL) return imacSystemCache.data;
-  const cmd = [
-    'echo SYS_OK',
-    'grep -m1 version ~/gp/package.json 2>/dev/null || true',
-    "PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin /usr/local/bin/docker ps --filter name='^gp-terminal$' --format '{{.Status}}|{{.Image}}' 2>&1 | head -2",
-    'launchctl list 2>/dev/null | grep "com.gp." || true',
-    'ls -1t ~/gp/backup/gp-*.sqlite 2>/dev/null | head -7',
-    'df -h ~ | tail -1',
-    'echo MT=$(stat -f %m ~/gp/server.js 2>/dev/null)',
-    'echo SYS_END',
-  ].join('; ');
-  const res = await deployToImac.exec(cmd, { timeoutMs: 30000 });
+  if (!force && imacSystemCache.data && now - imacSystemCache.at < sideStatus.TTL.sideFacts) return imacSystemCache.data;
+  const res = await deployToImac.exec(imacFactsCommand(), { timeoutMs: 30000 });
   const out = String(res.output || '');
-  const reachable = /SYS_END/.test(out);
-  if (!reachable) {
-    const data = {
+  const data = /SYS_END/.test(out)
+    ? { ...parseImacFacts(out, { host: sideHost('imac'), now }), fetchMode: 'ssh' }
+    : {
       source: 'imac',
-      host: deployToImac.host || '192.168.31.59',
-      hostLabel: `iMac（${deployToImac.host || '192.168.31.59'}）`,
+      host: sideHost('imac'),
+      hostLabel: `iMac（${sideHost('imac')}）`,
       reachable: false,
-      platform: 'darwin',
+      platform: 'darwin（iMac / Docker）',
       services: {},
       timers: {},
       disk: '',
       backups: [],
+      stats: {},
       message: `无法连接 iMac（${res.timedOut ? 'SSH 超时' : 'SSH 失败'}）`,
       checkedAt: now,
+      fetchMode: 'ssh',
     };
-    imacSystemCache = { at: now, data };
-    return data;
-  }
-  const lines = out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const verMatch = /"version"\s*:\s*"([^"]+)"/.exec(out);
-  const mtMatch = /MT=(\d+)/.exec(out);
-  const containerLine = lines.find((l) => l.includes('|'));
-  const containerStatus = containerLine ? String(containerLine.split('|')[0] || '').trim() : '';
-  const containerImage = containerLine ? String(containerLine.split('|')[1] || '').trim() : '';
-  const launch = launchctlRows(out);
-  const backups = lines.filter((l) => /^gp-\d+\.sqlite$/.test(l.split('/').pop() || '')).map((l) => l.split('/').pop());
-  const disk = lines.find((l) => /^\/dev\//.test(l)) || '';
-  const up = /^Up\b/i.test(containerStatus);
-  const tunnel = Object.keys(launch).find((k) => /tunnel/.test(k));
-  const timers = {};
-  for (const key of ['com.gp.watchdog', 'com.gp.backup', 'com.gp.nas-sync']) {
-    timers[key] = launch[key] ? 'active' : 'inactive';
-  }
-  const data = {
-    source: 'imac',
-    host: deployToImac.host || '192.168.31.59',
-    hostLabel: `iMac（${deployToImac.host || '192.168.31.59'}）`,
-    reachable: true,
-    platform: 'darwin',
-    version: verMatch ? verMatch[1] : '',
-    deployedAt: mtMatch ? new Date(Number(mtMatch[1]) * 1000).toISOString() : null,
-    services: {
-      'gp-terminal（Docker 容器）': up ? 'active' : containerStatus ? 'stopped' : 'unknown',
-      'cloudflared 隧道（launchd）': tunnel ? 'active' : 'inactive',
-    },
-    serviceDetail: {
-      'gp-terminal（Docker 容器）': [containerStatus, containerImage].filter(Boolean).join(' · '),
-      'cloudflared 隧道（launchd）': tunnel ? `${tunnel} ${launch[tunnel]}` : '',
-    },
-    timers,
-    disk,
-    backups,
-    container: { status: containerStatus, image: containerImage },
-    checkedAt: now,
-  };
   imacSystemCache = { at: now, data };
   return data;
 }
 
+/** NAS 侧：线上后台自己就是 NAS 时走本地命令（systemd 可读），开发机后台走 SSH */
+async function nasSystemStatus({ self = false, force = false } = {}) {
+  const now = Date.now();
+  if (!force && nasSystemCache.data && now - nasSystemCache.at < sideStatus.TTL.sideFacts) return nasSystemCache.data;
+  const cmd = nasFactsCommand();
+  const res = self
+    ? { ok: true, output: await shellOut(cmd, 20000), timedOut: false }
+    : await deployToNas.exec(cmd, { timeoutMs: 30000 });
+  const out = String(res.output || '');
+  const data = /SYS_END/.test(out)
+    ? { ...parseNasFacts(out, { host: sideHost('nas'), now }), fetchMode: self ? 'self-command' : 'ssh' }
+    : {
+      source: 'nas',
+      host: sideHost('nas'),
+      hostLabel: `NAS（${sideHost('nas')}）`,
+      reachable: false,
+      platform: 'linux（NAS systemd）',
+      services: {},
+      timers: {},
+      disk: '',
+      backups: [],
+      stats: {},
+      message: `无法连接 NAS（${res.timedOut ? 'SSH 超时' : 'SSH 失败'}）`,
+      checkedAt: now,
+      fetchMode: self ? 'self-command' : 'ssh',
+    };
+  nasSystemCache = { at: now, data };
+  return data;
+}
+
+/** 本机自述：进程版本 / uptime / 本机磁盘 / 统计口径（不含对端信息） */
 function localSystemStatus() {
+  const selfSide = detectSelfSide({ dir: __dirname, existsSync: fs.existsSync });
   const status = {
     source: 'self',
+    fetchMode: 'local',
+    selfSide,
     platform: process.platform,
     version: VERSION,
     uptime: Math.round(process.uptime()),
@@ -11693,142 +11730,280 @@ function localSystemStatus() {
     backups: [],
     deployedAt: null,
     note: '',
+    stats: {
+      mode: STORE_MODE,
+      days: Object.keys(statsStore.days).length,
+      keepDays: STATS_KEEP_DAYS,
+      loginLimit: STATS_LOGIN_LIMIT,
+      onlineWindowMin: Math.round(STATS_ONLINE_WINDOW / 60000),
+      dbBytes: 0,
+      statsJsonBytes: 0,
+      fileBytes: 0,
+    },
   };
   try {
     status.deployedAt = fs.statSync(path.join(__dirname, 'server.js')).mtime.toISOString();
   } catch {
     status.deployedAt = null;
   }
-  if (process.platform === 'linux') {
-    // 运行在 iMac 的容器里：看不到宿主机 launchd / Docker，只能自述当前进程
-    status.services = { 'gp-terminal（当前容器进程）': 'active' };
+  try {
+    status.stats.statsJsonBytes = fs.statSync(STATS_FILE).size;
+  } catch { status.stats.statsJsonBytes = 0; }
+  try {
+    if (STORE_MODE === 'sqlite' && dataStore.DB_FILE) status.stats.dbBytes = fs.statSync(dataStore.DB_FILE).size;
+  } catch { /* 库还没建 */ }
+  status.stats.fileBytes = status.stats.mode === 'sqlite' ? (status.stats.dbBytes || status.stats.statsJsonBytes) : status.stats.statsJsonBytes;
+
+  if (selfSide === 'imac') {
+    // iMac 的 Docker 容器：看不到宿主机 launchd / Docker，只能自述当前容器
     status.platform = 'linux（iMac Docker 容器）';
-    status.note = '后台运行在 iMac 的 Docker 容器内，宿主机服务 / 定时任务 / 备份需从本机后台查看；本页显示当前容器自身状态。';
+    status.services = { 'gp-terminal（当前容器进程）': 'active' };
+    status.note = '后台跑在 iMac 的 Docker 容器里，容器内看不到宿主机 launchd / Docker；宿主机状态由 com.gp.status 每 60 秒写入 data/host-status.json。';
     try {
       const st = fs.statfsSync('/app/data');
       const free = Number(st.bavail) * Number(st.bsize);
       const total = Number(st.blocks) * Number(st.bsize);
       status.disk = `${(free / 1024 ** 3).toFixed(1)} GiB 可用 / ${(total / 1024 ** 3).toFixed(1)} GiB（/app/data）`;
     } catch { /* statfs 不可用时留空 */ }
+  } else if (selfSide === 'nas') {
+    status.platform = 'linux（NAS systemd）';
+    status.services = { 'gp-terminal（当前 systemd 服务）': 'active' };
   }
   return status;
 }
 
-async function getSystemStatus() {
-  // 测试 / 显式关闭时不连 iMac，避免测试机去 SSH 线上机器
+/** 取某一侧的完整事实；拿不到（备机 / 连不上 / 未开启远端）时返回 null */
+async function systemSideFacts(side, { selfSide, localOnly, fresh }) {
+  if (side === 'nas') return nasSystemStatus({ self: selfSide === 'nas', force: fresh });
+  if (side === 'imac') {
+    if (selfSide === 'imac') {
+      // iMac 容器内：读宿主机每 60 秒写出的状态文件
+      return readHostStatusFile();
+    }
+    if (selfSide === 'dev' && !localOnly) return imacSystemStatus({ force: fresh });
+  }
+  return null;
+}
+
+/**
+ * 系统状态（后台「系统状态 · 运行状态」用）。
+ * @param {{ fresh?: boolean }} opts fresh=true 时跳过 10/15 秒缓存（进入页面 / 刚切换完用）
+ */
+async function getSystemStatus({ fresh = false } = {}) {
+  // 测试 / 显式关闭时不连远端，避免测试机去 SSH 线上机器、也不发公网请求
   const localOnly = process.env.GP_IMAC_DISABLE === '1' || Boolean(process.env.NODE_TEST_CONTEXT);
-  if (process.platform === 'win32' && !localOnly) {
-    // 本机后台默认展示线上 iMac 的状态（NAS 暂不展示）
-    try {
-      const imac = await imacSystemStatus();
-      return { ...localSystemStatus(), ...imac, repo: 'https://github.com/ufomhb/GP_Software' };
-    } catch (err) {
+  const selfSide = detectSelfSide({ dir: __dirname, existsSync: fs.existsSync });
+  const local = localSystemStatus();
+
+  // 显式指定 / 测试：直接读 iMac 宿主机状态文件（v2.18.0 行为，便于离线验证）
+  if (process.env.GP_HOST_STATUS_FILE) {
+    const host = readHostStatusFile();
+    if (host) {
+      const stats = mergeStats(host.stats, local.stats, { sameSide: selfSide === 'imac' });
       return {
-        ...localSystemStatus(),
-        source: 'local',
-        note: `无法连接 iMac：${err.message}。下面显示的是本机进程状态。`,
+        ...local,
+        ...host,
+        ok: true,
+        activeSide: 'imac',
+        sideLabel: sideLabel('imac'),
+        sideHost: sideHost('imac'),
+        selfSide,
+        selfRole: 'active',
+        activeSource: 'explicit',
+        switchedAt: 0,
+        stats,
+        statsFileBytes: stats.fileBytes,
+        statsDays: stats.days,
+        note: host.note || `宿主机状态由 iMac 上的 com.gp.status 每 60 秒写入（${host.statusAgeSec}s 前更新）。`,
       };
     }
   }
-  // v2.18.0：线上后台跑在 iMac 容器里，优先读宿主机定时写出的状态文件。
-  // 测试用 GP_HOST_STATUS_FILE 显式指定时也允许读，便于验证合并逻辑。
-  const host = (localOnly && !process.env.GP_HOST_STATUS_FILE) ? null : readHostStatusFile();
-  if (host) {
-    const local = localSystemStatus();
-    return {
-      ...local,
-      ...host,
-      repo: 'https://github.com/ufomhb/GP_Software',
-      note: host.note || `宿主机状态由 iMac 上的 com.gp.status 每 60 秒写入（${host.statusAgeSec}s 前更新）。`,
+
+  const active = localOnly
+    ? {
+      side: selfSide === 'nas' || selfSide === 'imac' ? selfSide : '',
+      source: 'self',
+      selfRole: (readLocalRole() || {}).role || 'unknown',
+      switchAt: 0,
+      selfSide,
+    }
+    : await resolveActiveSide({ fresh });
+  const side = active.side || (selfSide === 'nas' || selfSide === 'imac' ? selfSide : '');
+  const base = {
+    ok: true,
+    activeSide: side,
+    sideLabel: side ? sideLabel(side) : '本机',
+    sideHost: side ? sideHost(side) : '',
+    selfSide,
+    selfRole: active.selfRole || 'unknown',
+    activeSource: active.source,
+    switchedAt: active.switchAt || 0,
+  };
+
+  let facts = null;
+  try {
+    facts = await systemSideFacts(side, { selfSide, localOnly, fresh });
+  } catch (err) {
+    facts = {
+      source: side || 'local',
+      reachable: false,
+      services: {},
+      timers: {},
+      disk: '',
+      backups: [],
+      stats: {},
+      message: `读取 ${sideLabel(side)} 状态失败：${err.message}`,
     };
   }
-  const local = localSystemStatus();
-  if (process.platform === 'linux' && !localOnly) {
-    local.note = '后台运行在 iMac 的 Docker 容器内，暂未读到宿主机状态文件（~/gp/data/host-status.json）。推送一次新版本会在 iMac 上安装 com.gp.status 任务，之后这里就能看到宿主机服务 / 定时任务 / 备份。';
-  }
-  return local;
-}
 
-/* ---------------------------------------------------------
-   系统日志（v2.17.0：迁到 iMac）
-   ---------------------------------------------------------
-   本机后台读取 iMac 上的：容器 stdout（docker logs）、宿主机 logs/*.log、data/crash.log。
-   - 走部署私钥 SSH，4 秒内同一份日志复用缓存，避免「每 5 秒刷新」把 iMac 打满；
-   - 在 iMac 容器内运行时没有 SSH/宿主机权限，改读容器内 logs/（原来的行为）。
-   --------------------------------------------------------- */
-const IMAC_LOG_SOURCES = [
-  { id: 'app', label: '应用日志（docker logs gp-terminal）' },
-  { id: 'server', label: 'server.log（宿主机 ~/gp/logs）' },
-  { id: 'watchdog', label: 'watchdog.log（看护任务）' },
-  { id: 'backup', label: 'backup.out.log（每 10 分钟快照）' },
-  { id: 'nas-sync', label: 'nas-sync.log（异地同步）' },
-  { id: 'crash', label: 'crash.log（崩溃 / 强杀）' },
-];
-let imacLogCache = new Map();
-
-function imacLogCmd(id, lines) {
-  const n = Math.max(10, Math.min(2000, Number(lines) || 200));
-  if (id === 'app') {
-    return `echo LOG_OK; PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin /usr/local/bin/docker logs --tail ${n} gp-terminal 2>&1`;
+  if (!facts) {
+    const stats = mergeStats(local.stats, local.stats, { sameSide: true });
+    return {
+      ...local,
+      ...base,
+      source: selfSide === 'nas' || selfSide === 'imac' ? 'self' : 'local',
+      stats,
+      statsFileBytes: stats.fileBytes,
+      statsDays: stats.days,
+      note: statusNote({ side, selfSide, selfRole: base.selfRole, source: base.activeSource }),
+    };
   }
-  const fileMap = {
-    server: '~/gp/logs/server.log',
-    watchdog: '~/gp/logs/watchdog.log',
-    backup: '~/gp/logs/backup.out.log',
-    'nas-sync': '~/gp/logs/nas-sync.log',
-    crash: '~/gp/data/crash.log',
+
+  const sameSide = side === selfSide;
+  const stats = mergeStats(facts.stats, local.stats, { sameSide });
+  const out = {
+    ...base,
+    source: facts.source || side,
+    fetchMode: facts.fetchMode || (selfSide === 'dev' ? 'ssh' : 'self-command'),
+    host: facts.host || '',
+    hostLabel: facts.hostLabel || '',
+    reachable: facts.reachable !== false,
+    platform: facts.platform || '',
+    version: facts.version || '',
+    deployedAt: facts.deployedAt || null,
+    services: facts.services || {},
+    serviceDetail: facts.serviceDetail || {},
+    timers: facts.timers || {},
+    disk: facts.disk || '',
+    backups: Array.isArray(facts.backups) ? facts.backups : [],
+    container: facts.container || null,
+    uptime: sameSide ? local.uptime : undefined,
+    stale: Boolean(facts.stale),
+    statusAgeSec: Number(facts.statusAgeSec) || 0,
+    fromStatusFile: Boolean(facts.fromStatusFile),
+    message: facts.message || '',
+    stats,
+    statsFileBytes: stats.fileBytes,
+    statsDays: stats.days,
+    repo: local.repo,
+    note: facts.note || statusNote({ side, selfSide, selfRole: base.selfRole, source: base.activeSource }),
   };
-  const file = fileMap[id] || fileMap.server;
-  return `echo LOG_OK; stat -f '%z|%m' ${file} 2>/dev/null; echo '===LOG==='; tail -n ${n} ${file} 2>/dev/null`;
+  if (!out.reachable && !out.message) out.message = `连不上 ${sideLabel(side)}（${sideHost(side)}）`;
+  return out;
 }
 
-async function imacLogView({ id, lines = 200, filter = '' } = {}) {
-  const key = `${id}:${Math.max(10, Math.min(2000, Number(lines) || 200))}`;
-  const now = Date.now();
-  const hit = imacLogCache.get(key);
-  let raw;
+/* ---------------- 系统日志（同样跟随线上侧） ---------------- */
+
+const sideLogCache = new Map();
+
+function parseLogPayload(raw) {
+  let text = String(raw || '').replace(/\r/g, '');
   let size = 0;
   let mtime = 0;
-  if (hit && now - hit.at < 8000) {
-    raw = hit.raw;
-    size = hit.size;
-    mtime = hit.mtime;
-  } else {
-    const res = await deployToImac.exec(imacLogCmd(id, lines), { timeoutMs: 30000 });
-    raw = String(res.output || '').replace(/\r/g, '');
-    // SSH 层失败（连不上 / 认证失败）时不会有 LOG_OK，交给调用方回退本机日志
-    if (!/LOG_OK/.test(raw)) {
-      throw new Error(`iMac 日志不可用（${res.timedOut ? 'SSH 超时' : 'SSH 失败'}）`);
+  const marker = text.indexOf('===LOG===');
+  if (marker >= 0) {
+    const stat = /(\d+)\|(\d+)/.exec(text.slice(0, marker));
+    if (stat) {
+      size = Number(stat[1]);
+      mtime = Number(stat[2]) * 1000;
     }
-    raw = raw.replace(/^LOG_OK\s*\n?/, '');
-    const marker = raw.indexOf('===LOG===');
-    if (marker >= 0) {
-      const head = raw.slice(0, marker);
-      const stat = /(\d+)\|(\d+)/.exec(head);
-      if (stat) { size = Number(stat[1]); mtime = Number(stat[2]) * 1000; }
-      raw = raw.slice(marker + '===LOG==='.length).replace(/^\n/, '');
-    }
-    imacLogCache.set(key, { at: now, raw, size, mtime });
-    if (imacLogCache.size > 30) imacLogCache.clear();
+    text = text.slice(marker + '===LOG==='.length).replace(/^\n/, '');
   }
-  const all = raw.split('\n');
-  const total = all.length;
+  return { text, size, mtime };
+}
+
+/** 远端（或本机）一侧的单份日志 */
+async function remoteLogView(side, { id = 'app', lines = 200, filter = '', self = false, fresh = false } = {}) {
+  const source = pickLogSource(side, id);
+  const key = `${side}:${self ? 'self' : 'ssh'}:${source.id}:${Math.max(10, Math.min(2000, Number(lines) || 200))}`;
+  const now = Date.now();
+  const hit = sideLogCache.get(key);
+  let payload = hit && now - hit.at < sideStatus.TTL.logs && !fresh ? hit : null;
+  if (!payload) {
+    const cmd = logCommand(side, source, lines);
+    const res = self
+      ? { ok: true, output: await shellOut(cmd, 20000), timedOut: false }
+      : await (side === 'nas' ? deployToNas : deployToImac).exec(cmd, { timeoutMs: 30000 });
+    const raw = String(res.output || '');
+    if (!/LOG_OK/.test(raw)) throw new Error(`${sideLabel(side)} 日志不可用（${res.timedOut ? 'SSH 超时' : 'SSH 失败'}）`);
+    payload = { at: now, ...parseLogPayload(raw.replace(/^LOG_OK\s*\n?/, '')) };
+    sideLogCache.set(key, payload);
+    if (sideLogCache.size > 40) sideLogCache.clear();
+  }
+  const all = payload.text.split('\n');
   const q = String(filter || '').trim().toLowerCase();
   const rows = (q ? all.filter((l) => l.toLowerCase().includes(q)) : all).filter((l) => l !== '');
-  const source = IMAC_LOG_SOURCES.find((x) => x.id === id) || IMAC_LOG_SOURCES[0];
   return {
-    source: 'imac',
-    files: IMAC_LOG_SOURCES.map((x) => ({ id: x.id, label: x.label, size: x.id === id ? size : 0 })),
-    id,
+    ok: true,
+    source: side,
+    side,
+    sideLabel: sideLabel(side),
+    fetchMode: self ? 'self-command' : 'ssh',
+    files: logSources(side).map((x) => ({ id: x.id, label: x.label, size: x.id === source.id ? payload.size : 0 })),
+    id: source.id,
     label: source.label,
-    size,
-    mtime,
-    total,
+    size: payload.size,
+    mtime: payload.mtime,
+    total: all.length,
     matched: rows.length,
     lines: rows,
     truncated: rows.length > Number(lines),
   };
 }
+
+function localLogView({ id = 'app', lines = 200, filter = '', note = '', side = '' } = {}) {
+  const view = logsStore.tail({ id: id === 'app' ? '' : id, lines, filter });
+  return {
+    ok: true,
+    source: 'self',
+    side,
+    sideLabel: side ? sideLabel(side) : '本机',
+    fetchMode: 'local',
+    files: logsStore.list(),
+    note,
+    ...view,
+  };
+}
+
+/**
+ * 系统日志：按当前线上侧取。
+ * 本机就是那一侧时读本地（NAS 走 journalctl / 文件，iMac 容器走容器内 logs/），
+ * 开发机后台走 SSH；拿不到就回退本机日志并在 note 里说明。
+ */
+async function getSystemLogs({ id = 'app', lines = 200, filter = '', fresh = false } = {}) {
+  const localOnly = process.env.GP_IMAC_DISABLE === '1' || Boolean(process.env.NODE_TEST_CONTEXT);
+  const selfSide = detectSelfSide({ dir: __dirname, existsSync: fs.existsSync });
+  const active = localOnly
+    ? { side: selfSide === 'nas' || selfSide === 'imac' ? selfSide : '' }
+    : await resolveActiveSide({ fresh });
+  const side = active.side || '';
+  try {
+    if (side === 'nas') return await remoteLogView('nas', { id, lines, filter, self: selfSide === 'nas', fresh });
+    if (side === 'imac' && selfSide !== 'imac') return await remoteLogView('imac', { id, lines, filter, self: false, fresh });
+  } catch (err) {
+    return localLogView({ id, lines, filter, side, note: `${err.message}；下面显示本机日志` });
+  }
+  return localLogView({ id, lines, filter, side });
+}
+
+/** 切换 / 部署完成后，让下一次「系统状态 / 系统日志」一定重新取数 */
+function invalidateSystemStatus() {
+  activeSideCache = { at: 0, data: null };
+  imacSystemCache = { at: 0, data: null };
+  nasSystemCache = { at: 0, data: null };
+  sideLogCache.clear();
+}
+
 
 
 

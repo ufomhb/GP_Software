@@ -110,6 +110,23 @@ function recentBackups(limit = 7) {
   }
 }
 
+/** 统计存储（v2.22.0：后台「系统状态 · 统计存储」跟着线上侧走，不再显示开发机的文件） */
+function statsInfo() {
+  const dbBytes = fileSize(path.join(DATA_DIR, 'gp.sqlite'));
+  const statsJsonBytes = fileSize(path.join(DATA_DIR, 'stats.json'));
+  return {
+    mode: dbBytes > 0 ? 'sqlite' : statsJsonBytes > 0 ? 'json' : '',
+    fileBytes: dbBytes || statsJsonBytes,
+    dbBytes,
+    statsJsonBytes,
+    days: null, // 天数只有跑着的进程知道；这里留空，前端显示 —
+  };
+}
+
+function fileSize(file) {
+  try { return fs.statSync(file).size; } catch { return 0; }
+}
+
 function main() {
   const startedAt = Date.now();
   const notes = [];
@@ -128,7 +145,8 @@ function main() {
   const launch = launchctlRows(sh('/bin/launchctl', ['list'], 8000));
   const tunnel = Object.keys(launch).find((k) => /tunnel/.test(k)) || '';
   const timers = {};
-  for (const key of ['com.gp.watchdog', 'com.gp.backup', 'com.gp.nas-sync', 'com.gp.status']) {
+  // v2.22.0：把容错代理也列出来（后台「定时任务」要能看出容错在不在跑）
+  for (const key of ['com.gp.watchdog', 'com.gp.backup', 'com.gp.nas-sync', 'com.gp.failover', 'com.gp.status']) {
     timers[key] = launch[key] ? 'active' : 'inactive';
   }
   if (!launch[tunnel] && tunnel) timers[tunnel] = 'active';
@@ -163,6 +181,7 @@ function main() {
     timers,
     disk,
     backups: recentBackups(7),
+    stats: statsInfo(),
     container: { status: containerStatus, image: containerImage },
     writer: { script: 'scripts/host-status.mjs', node: NODE_PATH, pid: process.pid, tookMs: 0 },
     checkedAt: Date.now(),

@@ -167,7 +167,7 @@
           <article class="admin-card"><div class="admin-card-head"><h2>运行状态</h2><button type="button" class="admin-link" data-goto-sec="logs">查看日志 →</button></div><div id="sysInfo" class="admin-kv-list"><div class="admin-empty">加载中…</div></div></article>
           <article class="admin-card"><div class="admin-card-head"><h2>统计存储</h2></div><div id="sysStats" class="admin-kv-list"><div class="admin-empty">加载中…</div></div></article>
         </div>
-        <article class="admin-card"><div class="admin-card-head"><h2>服务 / 定时任务 / 备份（iMac）</h2><span class="muted small" id="sysSource">—</span></div><div id="sysServices" class="admin-kv-list"><div class="admin-empty">加载中…</div></div></article>
+        <article class="admin-card"><div class="admin-card-head"><h2>服务 / 定时任务 / 备份（<span id="sysSideLabel">—</span>）</h2><span class="muted small" id="sysSource">—</span></div><div id="sysServices" class="admin-kv-list"><div class="admin-empty">加载中…</div></div></article>
         <article class="admin-card"><div class="admin-card-head"><h2>GitHub 提交</h2><span class="muted small" id="sysRepo"></span></div><div id="sysCommits" class="admin-list"><div class="admin-empty">加载中…</div></div></article>
       </section>
 
@@ -175,7 +175,7 @@
       <section class="admin-section" id="sec-logs" data-group="system" data-tab="logs">
         <article class="admin-card">
           <div class="admin-card-head">
-            <h2>服务与错误日志（iMac）</h2>
+            <h2>服务与错误日志（<span id="logsSideLabel">—</span>）</h2>
             <span class="muted small" id="logsMeta">—</span>
           </div>
           <div class="admin-filter admin-log-filter">
@@ -193,8 +193,9 @@
           </div>
           <pre class="admin-log" id="logsBody">加载中…</pre>
           <p class="admin-note">
-            v2.17.0 起默认读取 iMac 的日志：容器 stdout（<code>docker logs gp-terminal</code>）、宿主机 <code>~/gp/logs/*.log</code> 与 <code>data/crash.log</code>；
-            通过部署私钥 SSH 读取，8 秒内复用缓存。NAS 的 <code>journalctl</code> 暂时隐藏，等 NAS 恢复后可在代码里切回。
+            日志跟着「当前线上」走（v2.22.0）：线上在 NAS 时读 <code>journalctl -u gp-terminal / gp-snapshot / gp-data-backup / gp-failover</code>
+            与 <code>/data/gp/logs/*.log</code>；线上在 iMac 时读 <code>docker logs gp-terminal</code>、宿主机 <code>~/gp/logs/*.log</code>。
+            后台自己就跑在线上那一侧时直接读本地，跑在开发机时通过部署私钥 SSH 读取，8 秒内复用缓存；切换完成后自动换成新的一侧。
           </p>
         </article>
       </section>

@@ -133,6 +133,7 @@ function createHttpRoutes(deps) {
     getStockFundDetail,
     getStockFundRank,
     getStockFundSectors,
+    getSystemLogs,
     getSystemStatus,
     getTenDay,
     getTimelineData,
@@ -141,7 +142,6 @@ function createHttpRoutes(deps) {
     getUsMinutes,
     getWatchlist,
     hashPassword,
-    imacLogView,
     invalidateUserSessions,
     inviteMatches,
     isSuperUser,
@@ -844,31 +844,23 @@ async function handleAdmin(req, res, url) {
   }
 
   if (p === '/api/admin/system' && req.method === 'GET') {
-    const status = await getSystemStatus();
-    let statsFileBytes = 0;
-    try { statsFileBytes = fs.statSync(STORE_MODE === 'sqlite' ? dataStore.DB_FILE : STATS_FILE).size; } catch { statsFileBytes = 0; }
-    return { ...status, ok: true, statsFileBytes, statsDays: Object.keys(statsStore.days).length };
+    // v2.22.0：跟随当前线上侧（NAS / iMac）取数；运行时状态、统计存储、服务/定时任务/备份
+    // 都在这里一次算完（统计文件大小不再用「本机文件」冒充线上）。
+    // fresh=1：跳过 10/15 秒缓存（进入页面 / 切换完成后用，保证刚切完就显示新的那一侧）。
+    const status = await getSystemStatus({ fresh: q.get('fresh') === '1' });
+    return { ok: true, ...status };
   }
 
   // 系统日志：只回「末尾 N 行」，可带关键词过滤；文件白名单由 logsStore 内部维护，
-  // 前端传的 file 只是 id（如 server / server.1 / crash），不接受任意路径。
-  // v2.17.0：本机后台默认读 iMac（docker logs + 宿主机 logs/*.log）；读不到时回退本机 logs/。
+  // 前端传的 file 只是 id（不接受任意路径）。
+  // v2.22.0：同样跟随线上侧——NAS 读 journalctl / /data/gp/logs，iMac 读 docker logs /
+  // 宿主机 logs，本机是那一侧就直接跑本地命令，开发机后台走 SSH，失败回退本机日志。
   if (p === '/api/admin/logs' && req.method === 'GET') {
     const lines = Math.max(10, Math.min(2000, Number(q.get('lines') || 200)));
     const id = String(q.get('file') || 'app');
     const filter = q.get('q') || '';
-    const localOnly = process.env.GP_IMAC_DISABLE === '1' || Boolean(process.env.NODE_TEST_CONTEXT);
-    if (process.platform === 'win32' && !localOnly) {
-      try {
-        const view = await imacLogView({ id, lines, filter });
-        return { ok: true, ...view };
-      } catch (err) {
-        const view = logsStore.tail({ id: id === 'app' ? '' : id, lines, filter });
-        return { ok: true, files: logsStore.list(), source: 'local', note: `iMac 日志不可用（${err.message}），下面显示本机日志`, ...view };
-      }
-    }
-    const view = logsStore.tail({ id: id === 'app' ? '' : id, lines, filter });
-    return { ok: true, source: 'self', files: logsStore.list(), ...view };
+    const view = await getSystemLogs({ id, lines, filter, fresh: q.get('fresh') === '1' });
+    return { ok: true, ...view };
   }
 
   /* ---------------------------------------------------------

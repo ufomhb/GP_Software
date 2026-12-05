@@ -38,6 +38,8 @@ const state = {
   strategyTips: new Map(), // tooltip key -> HTML，每次渲染 strategy 时重建
   strategySource: 'all', // v2.9.0：历史记录来源过滤（实盘 / 回测 / 全部）
   paper: null, // v2.9.0：后台「模拟交易」快照
+  systemStale: false, // 切换完成后置位：下次进「系统状态」强制绕过缓存重新取数
+  lastSwitchStatus: '', // 上一次看到的切换任务状态（用来识别「刚刚切完」）
 };
 
 /* ---------------------------------------------------------
@@ -390,7 +392,7 @@ function loadSection(section) {
     users: loadUsers,
     logins: loadLogins,
     stats: loadStats,
-    system: loadSystem,
+    system: () => loadSystem(true),
     logs: loadLogs,
     deploy: loadDeployNas,
     deployImac: loadDeployImac,
@@ -659,27 +661,61 @@ async function loadStats() {
 
 /* ---------------- 系统状态 ---------------- */
 
-async function loadSystem() {
+const SYS_SELF_LABELS = { dev: '开发机（本机）', nas: 'NAS', imac: 'iMac', unknown: '本机' };
+
+/**
+ * 系统状态 · 运行状态（v2.22.0：跟随当前线上侧 NAS / iMac）
+ * fresh=true 时带 ?fresh=1 跳过服务端 10/15 秒缓存（进入页面、切换完成后用）。
+ */
+async function loadSystem(fresh = false) {
   try {
-    const sys = await api('/api/admin/system', 30000);
-    const sourceText = sys.source === 'imac'
-      ? `iMac（${sys.host || '192.168.31.59'}）${sys.reachable === false ? ' · 连不上' : ''}${sys.fromStatusFile ? ` · 状态文件${sys.stale ? '已过期' : ''} ${Number(sys.statusAgeSec) || 0}s 前` : ''}`
-      : sys.source === 'self' ? '当前容器' : '本机';
-    if ($('#sysSource')) $('#sysSource').textContent = `数据来源：${sourceText}`;
+    const sys = await api(`/api/admin/system${fresh ? '?fresh=1' : ''}`, 30000);
+    state.systemStale = false;
+    const side = sys.activeSide || '';
+    const sideText = sys.sideLabel || '本机';
+    const selfSide = sys.selfSide || 'unknown';
+    const onSelf = Boolean(side && side === selfSide);
+    if ($('#sysSideLabel')) $('#sysSideLabel').textContent = sideText;
+    const fetchModeText = {
+      ssh: 'SSH 读取对端（15 秒缓存）',
+      'self-command': '本机命令（宿主机直读）',
+      'status-file': '宿主机状态文件（60 秒写入）',
+      local: '本机进程自述',
+    }[sys.fetchMode] || '—';
+    const roleText = sys.selfRole === 'active' ? '主机 active' : sys.selfRole === 'standby' ? '备机 standby' : '未知';
+    const judgedBy = {
+      'public-health': '公网健康检查',
+      'local-role': '本机角色文件',
+      'last-switch': '最近一次切换记录',
+      explicit: '指定状态文件',
+      self: '本机',
+    }[sys.activeSource] || '未知';
+    const sideInfo = side ? `${sideText}${onSelf ? '（本机）' : ` · ${sys.sideHost || ''}`}` : '判断不出（公网不可达）';
+    if ($('#sysSource')) $('#sysSource').textContent = `数据来源：${sideInfo} · ${fetchModeText} · 判定依据：${judgedBy}`;
+
     const info = [
-      ['服务版本', `v${sys.version || '-'}`, ''],
-      ['运行环境', sourceText, ''],
-      ['容器状态', sys.container && sys.container.status ? `${sys.container.status}${sys.container.image ? ` · ${sys.container.image}` : ''}` : '-', ''],
-      ['最近部署', sys.deployedAt ? fmtDateTime(new Date(sys.deployedAt).getTime()) : '-', ''],
-      ['系统平台', sys.platform || '-', ''],
-      ['磁盘', sys.disk || '未读取', ''],
+      ['服务版本', `v${sys.version || '-'}`],
+      ['线上侧', sideInfo],
+      ['本机角色', `${SYS_SELF_LABELS[selfSide] || '本机'} · ${roleText}`],
+      ['数据方式', fetchModeText],
+      ['容器 / 服务', sys.container && sys.container.status ? `${sys.container.status}${sys.container.image ? ` · ${sys.container.image}` : ''}` : '-'],
+      ['最近部署', sys.deployedAt ? fmtDateTime(new Date(sys.deployedAt).getTime()) : '-'],
+      ['系统平台', sys.platform || '-'],
+      ['磁盘', sys.disk || '未读取'],
     ];
+    if (sys.uptime) info.push(['进程运行时长', fmtDuration(n(sys.uptime) * 1000)]);
+    if (sys.stale) info.push(['注意', `宿主机状态文件 ${n(sys.statusAgeSec)}s 前更新，可能已停止刷新`]);
     $('#sysInfo').innerHTML = `<div class="admin-kv-list">${info.map(([k, v]) => `<div class="admin-kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>`;
+
+    // 统计存储：按线上侧报（SQLite 库 / stats.json 的字节数），不拿开发机文件冒充
+    const stats = sys.stats || {};
     const statsInfo = [
-      ['统计文件', fmtBytes(sys.statsFileBytes)],
-      ['保留天数', `${sys.statsDays || 0} 天`],
-      ['登录日志上限', '2000 条'],
-      ['在线判定窗口', '5 分钟'],
+      ['存储方式', stats.mode === 'sqlite' ? 'SQLite（gp.sqlite）' : stats.mode === 'json' ? 'JSON（stats.json）' : '-'],
+      ['统计文件', fmtBytes(stats.fileBytes)],
+      ['统计天数', stats.days == null ? '—（对端进程内部统计）' : `${n(stats.days)} 天`],
+      ['保留上限', stats.keepDays ? `${n(stats.keepDays)} 天` : '-'],
+      ['登录日志上限', stats.loginLimit ? `${n(stats.loginLimit)} 条` : '-'],
+      ['在线判定窗口', stats.onlineWindowMin ? `${n(stats.onlineWindowMin)} 分钟` : '-'],
     ];
     $('#sysStats').innerHTML = `<div class="admin-kv-list">${statsInfo.map(([k, v]) => `<div class="admin-kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>`;
 
@@ -689,12 +725,17 @@ async function loadSystem() {
     const detail = sys.serviceDetail || {};
     const svcHtml = services.map(([k, v]) => `<div class="admin-kv"><span>${esc(k)}${detail[k] ? `<small class="muted"> · ${esc(detail[k])}</small>` : ''}</span><b class="${v === 'active' ? 'ok' : 'bad'}">${esc(v)}</b></div>`).join('');
     const timerHtml = timers.map(([k, v]) => `<div class="admin-kv"><span>${esc(k)}</span><b class="${v === 'active' ? 'ok' : 'bad'}">${esc(v)}</b></div>`).join('');
-    const backupHtml = backups.length ? backups.map((b) => `<div class="admin-kv"><span>备份</span><b>${esc(b)}</b></div>`).join('') : '<div class="admin-empty">暂无备份记录</div>';
-    const noteHtml = sys.note ? `<div class="admin-empty">${esc(sys.note)}</div>` : '';
+    const backupHtml = backups.length
+      ? backups.map((b) => `<div class="admin-kv"><span>备份</span><b>${esc(b)}</b></div>`).join('')
+      : '<div class="admin-empty">暂无备份记录</div>';
+    const notes = [];
+    if (sys.message) notes.push(sys.message);
+    if (sys.note) notes.push(sys.note);
+    const noteHtml = notes.map((t) => `<div class="admin-empty">${esc(t)}</div>`).join('');
     $('#sysServices').innerHTML = `${noteHtml}
       ${services.length ? `<div class="admin-sub">服务</div>${svcHtml}` : '<div class="admin-empty">没有读到服务状态</div>'}
       ${timers.length ? `<div class="admin-sub">定时任务</div>${timerHtml}` : ''}
-      <div class="admin-sub">最近备份</div>${backupHtml}`;
+      <div class="admin-sub">最近备份${backups.length ? `（${backups.length}）` : ''}</div>${backupHtml}`;
     $('#sysRepo').textContent = sys.repo || '';
     const box = $('#sysCommits');
     try {
@@ -709,6 +750,7 @@ async function loadSystem() {
     $('#sysInfo').innerHTML = `<div class="admin-empty">读取失败：${esc(err.message)}</div>`;
   }
 }
+
 
 /* ---------------- 定时推送 ---------------- */
 
@@ -1000,8 +1042,11 @@ async function loadLogs() {
   if (id) params.set('file', id);
   if (query) params.set('q', query);
   try {
+    // 切换完成后第一次进日志页要绕开 8 秒缓存，避免还显示切换前那一侧的日志
+    if (state.systemStale) params.set('fresh', '1');
     const data = await api(`/api/admin/logs?${params.toString()}`, 15000);
     const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 48;
+    if ($('#logsSideLabel') && data.sideLabel) $('#logsSideLabel').textContent = data.sideLabel;
     fillLogSelect($('#logsFile'), data.files || []);
     body.textContent = '';
     const rows = Array.isArray(data.lines) ? data.lines : [];
@@ -1025,6 +1070,7 @@ async function loadLogs() {
     }
     $('#logsMeta').textContent = [
       data.note || '',
+      data.sideLabel ? `${data.sideLabel} · ${data.fetchMode === 'ssh' ? 'SSH 读取' : data.fetchMode === 'self-command' ? '本机命令' : '本机'}` : '',
       data.label || '',
       data.size ? fmtBytes(data.size) : '',
       data.mtime ? `更新于 ${ago(data.mtime)}` : '',
@@ -1656,6 +1702,15 @@ function renderSwitch(data) {
 
   // 有任务在跑就继续轮询（离开板块时 switchSection 会清掉）
   if (flags.running && state.section === 'switch') scheduleSwitchPoll(900);
+
+  // 切换成功：系统状态 / 系统日志里的「线上侧」要跟着换。
+  // 这里只置位 + 如果正好停在系统状态页就立刻重取；否则下次进页面时 loadSystem(true) 强制刷新。
+  const jobStatus = data && data.job ? String(data.job.status || '') : '';
+  if (jobStatus === 'success' && state.lastSwitchStatus !== 'success') {
+    state.systemStale = true;
+    if (state.section === 'system') loadSystem(true);
+  }
+  if (jobStatus) state.lastSwitchStatus = jobStatus;
 }
 
 function scheduleSwitchPoll(delay = 900) {
@@ -3521,6 +3576,7 @@ function bindChrome() {
   setInterval(() => {
     if (state.section === 'logins') loadLogins();
     else if (state.section === 'stats') loadStats();
+    else if (state.section === 'system') loadSystem(); // 走 15 秒缓存，不额外打 SSH
   }, 60000);
 }
 
