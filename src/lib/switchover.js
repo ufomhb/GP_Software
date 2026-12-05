@@ -122,6 +122,22 @@ function buildWriteJsonCommand(nodePath, remotePath, data) {
   };
 }
 
+/**
+ * 应用状态判定（纯函数，便于单测）。
+ *   up      ：docker inspect=true / systemd active / docker ps -a 状态以 Up 开头
+ *   stopped ：false、inactive、dead、exited、failed，或 docker ps -a 拿到了状态行
+ *   unknown ：SSH 通了但完全读不到应用信息（例如命令不存在）
+ * 备机（standby）容器停着是设计状态，必须判成 stopped，不能判成 unknown，
+ * 否则后台会显示成「探测失败」，让人以为预检坏了。
+ */
+function classifyAppState(appRaw, appDetail) {
+  const raw = String(appRaw == null ? '' : appRaw).trim();
+  const detail = String(appDetail == null ? '' : appDetail).trim();
+  if (/^(true|active)$/i.test(raw) || /^Up\b/i.test(detail)) return 'up';
+  if (/^(false|inactive|dead|exited|failed)$/i.test(raw) || Boolean(detail)) return 'stopped';
+  return 'unknown';
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -425,6 +441,21 @@ function createSwitchover(options = {}) {
     writeLocalJson(stateFile, next);
   }
 
+  /**
+   * 本地留痕：预检/切换的结果（含失败原因）追加到 data/switch-jobs.log。
+   * 任务对象只存在内存里，页面一刷新或服务一重启就再也查不到「刚才为什么失败」，
+   * 排障时只能靠猜。保留最近 50 条，纯本地、不上传。
+   */
+  function appendJobLog(entry) {
+    try {
+      fs.mkdirSync(localDataDir, { recursive: true });
+      const file = path.join(localDataDir, 'switch-jobs.log');
+      fs.appendFileSync(file, `${JSON.stringify(entry)}\n`, 'utf8');
+      const rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+      if (rows.length > 50) fs.writeFileSync(file, `${rows.slice(-50).join('\n')}\n`, 'utf8');
+    } catch { /* 留痕失败不影响主流程 */ }
+  }
+
   /* ---------------- 状态探测：两侧 / 公网 ---------------- */
 
   function factsCommand(side) {
@@ -436,7 +467,9 @@ function createSwitchover(options = {}) {
         'echo PF_OK',
         `echo ROLE=$(cat ${d}/switch/role.json 2>/dev/null | tr -d '\\n\\r')`,
         `echo APP=$(/usr/local/bin/docker inspect -f '{{.State.Running}}' ${side.appUnit} 2>/dev/null || echo missing)`,
-        `echo APPD=$(/usr/local/bin/docker ps --filter name='^${side.appUnit}$' --format '{{.Status}}' 2>/dev/null | head -1)`,
+        // -a：备机容器本来就应该停着，用 -a 才能拿到「Exited (0) …」这种状态说明，
+        // 否则备机的应用状态在后台只会显示成了「unknown」，看着像探测失败。
+        `echo APPD=$(/usr/local/bin/docker ps -a --filter name='^${side.appUnit}$' --format '{{.Status}}' 2>/dev/null | head -1)`,
         `echo IMG=$(/usr/local/bin/docker inspect -f '{{.Config.Image}}' ${side.appUnit} 2>/dev/null || echo -)`,
         `echo TUN=$(launchctl print gui/$(id -u)/${side.tunnelLabel} >/dev/null 2>&1 && echo running || echo -)`,
         `echo VER=$(grep -m1 '"version"' ${g}/package.json 2>/dev/null | sed 's/.*"version"[[:space:]]*:[[:space:]]*"//; s/".*//')`,
@@ -530,6 +563,7 @@ function createSwitchover(options = {}) {
         roleChangedAt: 0,
         version: '',
         app: { state: 'unknown', detail: res.timedOut ? 'SSH 超时' : 'SSH 失败' },
+        rawTail: tailLines(out, 3).join(' / ').slice(0, 300),
         tunnel: { state: 'unknown', detail: '' },
         db: { at: 0, sizeBytes: 0, walBytes: 0, ageSec: null },
         snapshot: { name: '', ageSec: null },
@@ -544,7 +578,11 @@ function createSwitchover(options = {}) {
 
     const { map, events } = parseFacts(out);
     const role = decision.readRoleText(map.ROLE || '');
-    const appRunning = /^(true|active)$/i.test(String(map.APP || '')) || /^Up\b/i.test(String(map.APPD || ''));
+    const appRaw = String(map.APP || '').trim();
+    const appDetail = String(map.APPD || '').trim();
+    const appState = classifyAppState(appRaw, appDetail);
+    const appRunning = appState === 'up';
+    const appStopped = appState === 'stopped';
     const tunnelOn = /^(active|running)$/i.test(String(map.TUN || ''));
     const dbAt = asNum(map.DBMT) * 1000;
     const snapAt = asNum(map.SNAPMT) * 1000;
@@ -561,8 +599,8 @@ function createSwitchover(options = {}) {
       roleReason: role.reason,
       version: String(map.VER || '').trim(),
       app: {
-        state: appRunning ? 'up' : (String(map.APPD || '').trim() ? 'stopped' : 'unknown'),
-        detail: [String(map.APPD || '').trim(), String(map.IMG || '').trim()].filter(Boolean).join(' · '),
+        state: appRunning ? 'up' : (appStopped ? 'stopped' : 'unknown'),
+        detail: [appDetail, String(map.IMG || '').trim()].filter(Boolean).join(' · '),
       },
       tunnel: {
         state: tunnelOn ? 'running' : 'stopped',
@@ -589,6 +627,20 @@ function createSwitchover(options = {}) {
     };
     infoCache[sideName] = { at: now, data };
     return data;
+  }
+
+  /**
+   * 带一次重试的探测。
+   * 预检第一步最怕「一次 SSH 抖动就把整个预检判死」：iMac 待机休眠、sshd 瞬时拒绝、
+   * 家里 Wi-Fi 掉一下，都会让单次探测返回 reachable=false。这里失败后隔 1.2 秒再探
+   * 一次，两次都失败才算真的连不上，并把 ssh 的原始输出尾部带进错误信息。
+   */
+  async function probeSideRetry(sideName, { force = true } = {}) {
+    const first = await probeSide(sideName, { force });
+    if (first.reachable) return { info: first, attempts: 1 };
+    await sleep(1200);
+    const second = await probeSide(sideName, { force: true });
+    return { info: second, attempts: 2 };
   }
 
   /** 探测公网 /api/health（容错仲裁的唯一外部依据） */
@@ -1065,15 +1117,31 @@ function createSwitchover(options = {}) {
         throw new Error(`缺少 ${sides[name].label} 的 SSH 私钥：${sides[name].keyPath}`);
       }
     }
-    const [imac, nas, pub] = await Promise.all([
-      probeSide('imac', { force: true }),
-      probeSide('nas', { force: true }),
+    const [imacProbe, nasProbe, pub] = await Promise.all([
+      probeSideRetry('imac'),
+      probeSideRetry('nas'),
       probePublic({ force: true }),
     ]);
+    const imac = imacProbe.info;
+    const nas = nasProbe.info;
     ctx.facts = { imac, nas, pub };
-    for (const [name, info] of Object.entries({ imac, nas })) {
+    for (const [name, probe] of Object.entries({ imac: imacProbe, nas: nasProbe })) {
       const side = sides[name];
-      if (!info.reachable) throw new Error(`无法连接 ${side.label}（${side.host}）：${info.app.detail || 'SSH 失败'}`);
+      const info = probe.info;
+      if (!info.reachable) {
+        const why = info.rawTail
+          ? `${info.app.detail}：${info.rawTail}`
+          : (info.app.detail || 'SSH 失败');
+        throw new Error(`无法连接 ${side.label}（${side.host}）：${why}（已重试 ${probe.attempts} 次；`
+          + '若两侧都连不上，先确认这台机器能 ssh 过去、对端没休眠）');
+      }
+      if (probe.attempts > 1) {
+        pushLog('warn', `${side.label} 第一次探测失败，重试后成功（瞬时抖动，不影响继续）`);
+      }
+      // 备机容器/服务停着是正常状态，这里只提示、不拦截
+      if (info.app.state === 'stopped' && info.role === 'standby') {
+        pushLog('info', `${side.label} 应用已停止（备机状态，符合预期）${info.app.detail ? `：${info.app.detail}` : ''}`);
+      }
       pushLog('info', `${side.label}：v${info.version || '?'} · 应用 ${info.app.state} · 隧道 ${info.tunnel.state} · 角色 ${info.role} · 库 ${info.db.sizeBytes ? `${(info.db.sizeBytes / 1024 / 1024).toFixed(2)} MB` : '无'} · 快照 ${info.snapshot.name || '无'}`);
       if (!info.version) throw new Error(`${side.label} 上读不到 package.json 版本，目标目录可能不对`);
       const dbProbe = await ssh(name, `test -f ${side.dataDir}/gp.sqlite && echo HAS_DB || echo NO_DB`, { timeoutMs: 20000 });
@@ -1492,11 +1560,13 @@ function createSwitchover(options = {}) {
       job.percent = 100;
       job.finishedAt = Date.now();
       pushLog('info', `全部完成，用时 ${((job.finishedAt - startedAt) / 1000).toFixed(1)} 秒`);
+      appendJobLog({ at: job.finishedAt, kind: ctx.dryRun ? 'dry' : 'switch', ok: true, target: ctx.target, src: ctx.src, error: '' });
     } catch (err) {
       job.status = 'failed';
       job.error = (err && err.message) || String(err);
       if (ctx.dryRun) job.error = `预检失败（未改动线上）：${job.error}`;
       pushLog('error', `${ctx.dryRun ? '预检' : '切换'}失败：${job.error}`);
+      appendJobLog({ at: Date.now(), kind: ctx.dryRun ? 'dry' : 'switch', ok: false, target: ctx.target, src: ctx.src, error: job.error });
       const failed = job.steps.find((s) => s.status === 'running');
       if (failed) failed.status = 'failed';
       try {
@@ -1852,6 +1922,7 @@ function createSwitchover(options = {}) {
 module.exports = {
   createSwitchover,
   buildWriteJsonCommand,
+  classifyAppState,
   STEPS_BY_TARGET,
   STEPS_INSTALL,
   STABLE_TABLES,

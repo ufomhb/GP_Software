@@ -321,6 +321,24 @@ test('远端写 JSON 命令：参数顺序正确（回归「保存容错配置�
   assert.ok(b64.length > 0);
 });
 
+/* ---------------- 应用状态判定（备机容器停着不能算「探测失败」） ---------------- */
+
+test('应用状态判定：备机容器停着显示 stopped，不是 unknown', () => {
+  // 线上活跃侧
+  assert.equal(switchover.classifyAppState('true', ''), 'up');
+  assert.equal(switchover.classifyAppState('active', 'running'), 'up');
+  assert.equal(switchover.classifyAppState('', 'Up 3 hours'), 'up');
+  // 备机（standby）正常的停着状态：docker exited / systemd dead
+  assert.equal(switchover.classifyAppState('false', 'Exited (137) 19 minutes ago'), 'stopped');
+  assert.equal(switchover.classifyAppState('false', ''), 'stopped');
+  assert.equal(switchover.classifyAppState('inactive', 'dead'), 'stopped');
+  assert.equal(switchover.classifyAppState('exited', ''), 'stopped');
+  assert.equal(switchover.classifyAppState('failed', ''), 'stopped');
+  // 真读不到才 unknown
+  assert.equal(switchover.classifyAppState('', ''), 'unknown');
+  assert.equal(switchover.classifyAppState(undefined, undefined), 'unknown');
+});
+
 /* ---------------- 接口闸门 ---------------- */
 
 test('切换接口：未登录被拒绝', async (t) => {
