@@ -21,7 +21,9 @@ const ACTION_LABELS = {
 
 const state = {
   me: null,
-  section: 'overview',
+  section: 'overview', // 当前子页 key（分组菜单里是某个 tab，例如 users / logins / switch）
+  groupTab: { users: 'users', system: 'system', deploy: 'deploy', strategy: 'strategy' }, // 每个分组记住上次停留的子页
+  changelog: [], // 12/05：更新履历一览的数据源，点「详细」从这里取全文
   statsDays: 14,
   loginsLoaded: false,
   users: [],
@@ -37,6 +39,55 @@ const state = {
   strategySource: 'all', // v2.9.0：历史记录来源过滤（实盘 / 回测 / 全部）
   paper: null, // v2.9.0：后台「模拟交易」快照
 };
+
+/* ---------------------------------------------------------
+   后台菜单分组（2026-12-05 菜单合并）
+   ---------------------------------------------------------
+   菜单从 17 项压到 9 项：用户管理 / 系统状态 / 系统部署 / 持仓策略
+   四个菜单下各有多张子页，用顶部 tab 切换。
+   - 每个子页仍是独立的 <section id="sec-<key>">，只是多打了 data-group / data-tab；
+   - state.section 一直表示「当前子页 key」，所以各 loader / 轮询 / 自动刷新
+     的 state.section === 'xxx' 判断全部保持原样（不用再区分菜单和子页）；
+   - 手机访问 12/05 起不再单独占菜单（/api/net 接口保留）。
+   --------------------------------------------------------- */
+const SEC_GROUPS = {
+  users: {
+    title: '用户管理',
+    tabs: [
+      { key: 'users', label: '账号与权限' },
+      { key: 'logins', label: '登录记录' },
+      { key: 'stats', label: '使用统计' },
+    ],
+  },
+  system: {
+    title: '系统状态',
+    tabs: [
+      { key: 'system', label: '运行状态' },
+      { key: 'logs', label: '系统日志' },
+      { key: 'source', label: '数据源' },
+    ],
+  },
+  deploy: {
+    title: '系统部署',
+    tabs: [
+      { key: 'deploy', label: '部署到 NAS' },
+      { key: 'deployImac', label: '部署到 iMac' },
+      { key: 'switch', label: '线上切换' },
+    ],
+  },
+  strategy: {
+    title: '持仓策略',
+    tabs: [
+      { key: 'strategy', label: '策略与回测' },
+      { key: 'dataops', label: '持仓数据' },
+    ],
+  },
+};
+// 子页 key → 所属菜单；不在表里的子页（概览 / 模拟交易 / 定时推送 / 界面管理 / 更新履历）自成一页
+const TAB_GROUP = {};
+for (const [group, cfg] of Object.entries(SEC_GROUPS)) {
+  for (const tab of cfg.tabs) TAB_GROUP[tab.key] = group;
+}
 
 function esc(value) {
   return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({
@@ -283,24 +334,54 @@ async function doLogin(ev) {
   }
 }
 
+/**
+ * 切到某个子页。参数是「子页 key」（不是菜单 key）：
+ *   switchSection('logins')  → 高亮「用户管理」菜单 + 选中「登录记录」tab
+ *   switchSection('overview') → 单页菜单，隐藏 tab 条
+ * 分组菜单点进来时由 bindChrome 先换成该分组上次停留的子页（state.groupTab）。
+ */
 function switchSection(section) {
+  const group = TAB_GROUP[section];
+  if (group) state.groupTab[group] = section;
   state.section = section;
-  // 两个部署板块各自的进度轮询：离开就停，避免后台空转
+  // 两个部署板块 + 线上切换各自的进度轮询：离开就停，避免后台空转
   if (section !== 'deploy') clearTimeout(state.deployTimer);
   if (section !== 'deployImac') clearTimeout(state.deployImacTimer);
   if (section !== 'switch') clearTimeout(state.switchTimer);
-  $$('#adminNav button').forEach((btn) => btn.classList.toggle('is-active', btn.dataset.sec === section));
+  // 菜单高亮按「分组」算，段高亮按子页算
+  $$('#adminNav button').forEach((btn) => btn.classList.toggle('is-active', btn.dataset.sec === (group || section)));
   $$('.admin-section').forEach((sec) => sec.classList.toggle('is-active', sec.id === `sec-${section}`));
+  renderTabs(section);
   const titles = {
     overview: '概览', users: '用户管理', logins: '登录记录', stats: '使用统计',
     system: '系统状态', logs: '系统日志', deploy: '部署到 NAS', deployImac: '部署到 iMac', strategy: '持仓策略',
     switch: '线上切换',
     dataops: '持仓数据',
-    paper: '模拟交易', push: '定时推送', source: '数据源', ui: '界面管理', net: '手机访问', changelog: '更新履历',
+    paper: '模拟交易', push: '定时推送', source: '数据源', ui: '界面管理', changelog: '更新履历',
   };
-  $('#adminTitle').textContent = titles[section] || '后台管理';
+  // 分组菜单统一显示菜单名（子页看 tab），单页菜单还是显示自己的名字
+  $('#adminTitle').textContent = (group && SEC_GROUPS[group].title) || titles[section] || '后台管理';
   $('#adminRefreshAt').textContent = '';
   loadSection(section);
+}
+
+/** 渲染分组菜单顶部那排 tab；单页菜单就整条隐藏 */
+function renderTabs(section) {
+  const box = $('#adminTabs');
+  if (!box) return;
+  const group = TAB_GROUP[section];
+  if (!group) {
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  const cfg = SEC_GROUPS[group];
+  box.hidden = false;
+  box.setAttribute('aria-label', cfg.title);
+  box.innerHTML = cfg.tabs.map((tab) => {
+    const active = tab.key === section;
+    return `<button type="button" class="admin-tab${active ? ' is-active' : ''}" role="tab" aria-selected="${active}" data-tab="${esc(tab.key)}">${esc(tab.label)}</button>`;
+  }).join('');
 }
 
 function loadSection(section) {
@@ -320,7 +401,6 @@ function loadSection(section) {
     push: loadPush,
     source: loadSource,
     ui: loadUi,
-    net: loadNet,
     changelog: loadChangelog,
   };
   if (loaders[section]) loaders[section]();
@@ -801,29 +881,9 @@ async function updateSource(patch) {
   }
 }
 
-/* ---------------- 手机访问 ---------------- */
-
-async function loadNet() {
-  try {
-    const data = await api('/api/net', 15000);
-    const mobile = data.mobile || [];
-    $('#netNote').textContent = data.lanEnabled ? '已监听局域网' : '当前只监听本机';
-    $('#netUrls').innerHTML = mobile.length
-      ? mobile.map((url) => `<button type="button" class="admin-net-url" data-net-url="${esc(url)}"><b>${esc(url)}</b><span>手机连同一 Wi-Fi 打开 · 点一下复制</span></button>`).join('')
-      : `<div class="admin-empty">当前只监听 127.0.0.1，手机还不能访问。用 <code>node server.js --host=0.0.0.0</code> 重启后重试。</div>`;
-    $$('[data-net-url]').forEach((btn) => btn.addEventListener('click', () => copyText(btn.dataset.netUrl)));
-    if (!state.netBound) {
-      state.netBound = true;
-      $('#netReload').addEventListener('click', loadNet);
-      $('#netCopy').addEventListener('click', () => {
-        if (!mobile.length) { toast('当前没有可用的手机地址', 'warn'); return; }
-        copyText(mobile[0]);
-      });
-    }
-  } catch (err) {
-    $('#netUrls').innerHTML = `<div class="admin-empty">读取失败：${esc(err.message)}</div>`;
-  }
-}
+/* ---------------- 手机访问 ----------------
+   12/05：不再单独占后台菜单，这段 UI 已移除（/api/net 接口保留，
+   需要查局域网地址时仍可直接请求；终端页脚也有入口）。 */
 
 async function copyText(text) {
   try {
@@ -838,26 +898,72 @@ async function copyText(text) {
 
 /* ---------------- 更新履历 ----------------
    v2.12.0：客户端只显示「用户能感知」的功能点，后台保留完整明细。
-   这里把两套都列出来：上面是完整明细（实现 / 口径 / 测试 / 部署），
-   下面是同一版本在客户端展示的那几条，方便确认对外口径。 */
+   12/05：列表改成一栏表（版本 / 更新日 / 主题），明细收进「详细」弹窗——
+   版本多了以后整页铺开展会很长，先看清有哪些版本，再按需展开。 */
 
 async function loadChangelog() {
+  const box = $('#changelogList');
+  if (box) box.innerHTML = '<div class="admin-empty">加载中…</div>';
   try {
     const data = await api('/api/changelog', 15000);
-    const versions = data.versions || [];
-    $('#changelogList').innerHTML = versions.length
-      ? `<p class="admin-note">客户端更新履历只显示「用户能感知的 UI / 功能点」，实现细节（接口、字段、测试、部署）只在后台这份明细里。下面每个版本都带一份「客户端展示」预览。</p>`
-        + versions.map((v) => `<div class="admin-version">
-          <div class="admin-version-head"><b>v${esc(v.version)}</b><span>${esc(v.date || '')}</span><strong>${esc(v.title || '')}</strong>${v.adminOnly ? '<span class="admin-badge">后台专用 · 客户端不显示</span>' : ''}</div>
-          <div class="admin-version-tag">完整明细（后台）</div>
-          <ul>${(v.items || []).map((item) => `<li>${esc(item)}</li>`).join('')}</ul>
-          ${v.adminOnly ? '<div class="admin-version-tag">客户端展示</div><ul class="admin-version-client"><li class="muted">这条是后台 / 部署类更新，客户端更新履历里不显示。</li></ul>' : `<div class="admin-version-tag">客户端展示（用户看到的版本）</div>
-          <ul class="admin-version-client">${(v.clientItems || []).map((item) => `<li>${esc(item)}</li>`).join('') || '<li class="muted">（这条版本没有可展示的功能点）</li>'}</ul>`}
-        </div>`).join('')
+    const versions = Array.isArray(data.versions) ? data.versions : [];
+    state.changelog = versions;
+    if ($('#changelogMeta')) {
+      $('#changelogMeta').textContent = versions.length
+        ? `共 ${versions.length} 个版本 · 最新 v${versions[0].version || '-'}`
+        : '';
+    }
+    if (!box) return;
+    box.innerHTML = versions.length
+      ? `<table class="admin-table admin-changelog-table"><thead><tr>
+          <th class="nowrap">版本</th><th class="nowrap">更新日</th><th>主题</th><th class="nowrap"></th>
+        </tr></thead><tbody>${versions.map((v, i) => `
+          <tr>
+            <td class="nowrap"><b class="admin-cl-ver">v${esc(v.version || '-')}</b>${v.adminOnly ? '<span class="admin-badge">后台</span>' : ''}</td>
+            <td class="nowrap muted">${esc(v.date || '-')}</td>
+            <td>${esc(v.title || '')}</td>
+            <td class="nowrap"><button type="button" class="admin-link" data-cl-detail="${i}">详细</button></td>
+          </tr>`).join('')}</tbody></table>`
       : '<div class="admin-empty">暂无记录</div>';
   } catch (err) {
-    $('#changelogList').innerHTML = `<div class="admin-empty">读取失败：${esc(err.message)}</div>`;
+    if (box) box.innerHTML = `<div class="admin-empty">读取失败：${esc(err.message)}</div>`;
   }
+}
+
+/** 点「详细」：在弹窗里完整显示该版本的后台明细与客户端展示 */
+function openChangelogDetail(index) {
+  const v = (state.changelog || [])[Number(index)];
+  if (!v) return;
+  const title = $('#clTitle');
+  if (title) title.innerHTML = `v${esc(v.version || '-')} <span class="muted small">${esc(v.date || '')}</span>`;
+  const body = $('#clBody');
+  if (body) {
+    body.innerHTML = `
+      <div class="admin-version-head"><strong>${esc(v.title || '')}</strong>${v.adminOnly ? '<span class="admin-badge">后台专用 · 客户端不显示</span>' : ''}</div>
+      <div class="admin-version-tag">完整明细（后台）</div>
+      <ul>${(v.items || []).map((item) => `<li>${esc(item)}</li>`).join('') || '<li class="muted">（这个版本没有明细）</li>'}</ul>
+      <div class="admin-version-tag">客户端展示（用户看到的版本）</div>
+      ${v.adminOnly
+        ? '<ul class="admin-version-client"><li class="muted">这条是后台 / 部署类更新，客户端更新履历里不显示。</li></ul>'
+        : `<ul class="admin-version-client">${(v.clientItems || []).map((item) => `<li>${esc(item)}</li>`).join('') || '<li class="muted">（这条版本没有可展示的功能点）</li>'}</ul>`}
+    `;
+  }
+  stModalOpen('#clModal');
+}
+
+/** 一览表的「详细」按钮 + 弹窗关闭（遮罩 / × 用 data-cl-close；Esc 走 stModalBind 的通用处理） */
+function bindChangelog() {
+  const list = $('#changelogList');
+  if (list) {
+    list.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-cl-detail]');
+      if (btn) openChangelogDetail(btn.dataset.clDetail);
+    });
+  }
+  document.addEventListener('click', (ev) => {
+    const closer = ev && ev.target && ev.target.closest ? ev.target.closest('[data-cl-close]') : null;
+    if (closer) stModalClose('#clModal');
+  });
 }
 
 /* ---------------- 系统日志 ---------------- */
@@ -3386,7 +3492,20 @@ function bindChrome() {
     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     location.replace('/admin.html');
   });
-  $$('#adminNav button').forEach((btn) => btn.addEventListener('click', () => switchSection(btn.dataset.sec)));
+  // 菜单点进来：分组菜单恢复到上次停留的子页（tab），单页菜单直接切过去
+  $$('#adminNav button').forEach((btn) => btn.addEventListener('click', () => {
+    const key = btn.dataset.sec;
+    switchSection(TAB_GROUP[key] ? (state.groupTab[key] || key) : key);
+  }));
+  // 分组顶部的 tab（只绑一次，事件委托；tab 是 switchSection 动态渲染的）
+  const tabBox = $('#adminTabs');
+  if (tabBox) {
+    tabBox.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-tab]');
+      if (btn) switchSection(btn.dataset.tab);
+    });
+  }
+  // 概览 / 系统状态里的「查看全部 / 查看日志」跨页跳转
   $$('[data-goto-sec]').forEach((btn) => btn.addEventListener('click', () => switchSection(btn.dataset.gotoSec)));
   $('#adminRefresh').addEventListener('click', () => loadSection(state.section));
   bindLogs();
@@ -3396,6 +3515,7 @@ function bindChrome() {
   bindPaper();
   bindDataOps();
   bindUi();
+  bindChangelog();
   stTipBind();
   stModalBind();
   setInterval(() => {

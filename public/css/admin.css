@@ -145,7 +145,24 @@
 .admin-side-brand > span:last-child { display: flex; flex-direction: column; gap: 2px; }
 .admin-side-brand b { font-size: 16px; letter-spacing: 0.06em; }
 .admin-side-brand small { color: var(--muted); font-size: 7.5px; letter-spacing: 0.18em; }
-.admin-nav { display: flex; flex-direction: column; gap: 3px; }
+/* 菜单变多后允许纵向滚动（12/05）：侧栏 100vh 固定，导航吃掉剩余高度并自己滚，
+   底部账号/退出永远钉在可视区底部，不会因为项多被挤出屏幕。 */
+.admin-nav {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.3) transparent;
+  overscroll-behavior: contain;
+}
+.admin-nav::-webkit-scrollbar { width: 6px; }
+.admin-nav::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 999px; }
+.admin-nav::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.4); }
+.admin-nav::-webkit-scrollbar-track { background: transparent; }
 .admin-nav button {
   display: flex;
   align-items: center;
@@ -213,6 +230,39 @@
 .admin-section { display: none; }
 .admin-section.is-active { display: block; animation: adminFade 0.25s ease both; }
 @keyframes adminFade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* ---------- 分组子页 tab（12/05 菜单合并） ----------
+   用户管理 / 系统状态 / 系统部署 / 持仓策略 四个菜单下各有多张子页，
+   子页用这一排 tab 切换；每个分组记住自己上次停留的子页（见 admin.js state.groupTab）。 */
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 14px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(148, 163, 184, 0.04);
+}
+.admin-tabs[hidden] { display: none; }
+.admin-tab {
+  padding: 7px 14px;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: 0.15s ease;
+}
+.admin-tab:hover { color: var(--text); background: rgba(148, 163, 184, 0.08); }
+.admin-tab.is-active {
+  color: #fff;
+  border-color: rgba(56, 189, 248, 0.3);
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(56, 189, 248, 0.06));
+}
 
 .admin-card {
   margin-bottom: 14px;
@@ -434,23 +484,22 @@
 .admin-net-url span { color: var(--muted); font-size: 10px; }
 .admin-net-url:hover { background: rgba(56, 189, 248, 0.12); }
 
-/* ---------- 履历 ---------- */
-.admin-changelog { display: flex; flex-direction: column; gap: 16px; }
-.admin-version { padding-left: 12px; border-left: 2px solid var(--accent); }
-.admin-version-head { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
-.admin-version-head b { color: var(--accent); font-family: var(--num); }
-.admin-version-head span { color: var(--muted); font-size: 11.5px; }
-.admin-version-head strong { font-size: 13px; }
-.admin-version ul { margin: 7px 0 0; padding-left: 18px; color: var(--text-2); font-size: 12.5px; line-height: 1.8; }
-/* v2.12.0：同一版本里把「完整明细」和「客户端展示」分开标 */
-.admin-version-tag {
-  display: inline-block; margin-top: 10px; padding: 2px 8px;
+/* ---------- 履历（12/05：一览表 + 详细弹窗） ---------- */
+.admin-cl-ver { color: var(--accent); font-family: var(--num); font-size: 13px; white-space: nowrap; }
+.admin-changelog-table td { vertical-align: middle; }
+.admin-changelog-table .admin-badge { margin-left: 6px; vertical-align: 1px; }
+/* 详细弹窗：同一版本分「完整明细（后台）」「客户端展示」两段 */
+#clBody .admin-version-head { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
+#clBody .admin-version-head strong { font-size: 13.5px; }
+#clBody ul { margin: 5px 0 0; padding-left: 18px; color: var(--text-2); font-size: 12.5px; line-height: 1.85; }
+#clBody ul.admin-version-client { color: var(--accent-2, #9fd3ff); }
+#clBody ul.admin-version-client li { list-style: square; }
+#clBody .admin-version-tag {
+  display: inline-block; margin-top: 14px; padding: 2px 8px;
   border: 1px solid var(--line); border-radius: 5px;
   color: var(--muted); font-size: 10.5px; letter-spacing: .04em;
 }
-.admin-version-tag + ul { margin-top: 5px; }
-.admin-version ul.admin-version-client { color: var(--accent-2, #9fd3ff); }
-.admin-version ul.admin-version-client li { list-style: square; }
+#clBody .admin-version-tag + ul { margin-top: 5px; }
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1080px) {
@@ -470,10 +519,13 @@
   }
   .admin-side-brand { padding: 0 2px 8px; }
   .admin-side-brand small { display: none; }
-  .admin-nav { flex-direction: row; overflow-x: auto; gap: 4px; padding-bottom: 4px; scrollbar-width: none; }
+  .admin-nav { flex: none; flex-direction: row; min-height: 0; overflow-x: auto; overflow-y: hidden; gap: 4px; padding-bottom: 4px; scrollbar-width: none; }
   .admin-nav::-webkit-scrollbar { display: none; }
   .admin-nav button { flex: 0 0 auto; width: auto; padding: 8px 12px; font-size: 12.5px; }
   .admin-nav button.is-active { box-shadow: inset 0 -2px 0 var(--accent); }
+  .admin-tabs { flex-wrap: nowrap; overflow-x: auto; gap: 2px; padding: 3px; scrollbar-width: none; }
+  .admin-tabs::-webkit-scrollbar { display: none; }
+  .admin-tab { flex: 0 0 auto; padding: 7px 11px; font-size: 12px; }
   .admin-side-foot { display: flex; align-items: center; gap: 10px; margin-top: 0; padding-top: 8px; border-top: 0; }
   .admin-who { padding: 0; }
   .admin-side-link { margin-left: auto; padding: 0; font-size: 11.5px; }
@@ -740,4 +792,3 @@ body.admin-modal-open { overflow: hidden; }
 .sw-cfg input[type="number"]:focus { border-color: rgba(56, 189, 248, 0.62); }
 .sw-cfg input[type="checkbox"] { width: 18px; height: 18px; accent-color: #38bdf8; }
 @media (max-width: 720px) { .sw-cfg input[type="number"] { width: 100%; } }
-

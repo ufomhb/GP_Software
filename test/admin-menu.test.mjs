@@ -1,0 +1,238 @@
+/**
+ * v2.21.0：后台菜单合并（2026-12-05 功能优化）
+ * ---------------------------------------------------------
+ * 需求：菜单项多到显示不下（纵向滚动条也不生效），因此
+ *   - 17 项压到 9 项；
+ *   - 用户管理 / 系统状态 / 系统部署 / 持仓策略 四个菜单下各有多张子页，用 tab 切换；
+ *   - 手机访问不再单独占菜单；
+ *   - 更新履历改成「版本 / 更新日 / 主题」一览表，点「详细」看完整内容。
+ *
+ * 这里只做静态断言（读 admin.html / admin.js / admin.css，不启动后端、不跑浏览器），
+ * 锁住的是「菜单结构 + 分组映射 + 侧栏滚动规则 + 履历表」，防止后续改版把合并结果改回去。
+ * 末尾两例再用 jsdom 真跑一遍 admin.js：点菜单 / 点 tab / 跨页跳转 / 履历详细弹窗，
+ * 断言类名与内容真的切过去了（纯渲染层，fetch 全程打桩，不发网络请求）。
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const html = readFileSync(join(ROOT, 'public', 'admin.html'), 'utf8');
+const js = readFileSync(join(ROOT, 'public', 'js', 'admin.js'), 'utf8');
+const css = readFileSync(join(ROOT, 'public', 'css', 'admin.css'), 'utf8');
+
+/** 菜单按钮（按 DOM 顺序） */
+function navKeys() {
+  const nav = html.match(/<nav class="admin-nav" id="adminNav"[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(nav, '后台侧栏导航 #adminNav 必须存在');
+  return [...nav[1].matchAll(/data-sec="([^"]+)"/g)].map((m) => m[1]);
+}
+
+/** 各 section 的 data-group / data-tab */
+function sections() {
+  return [...html.matchAll(/<section class="admin-section[^"]*" id="sec-([^"]+)"([^>]*)>/g)]
+    .map((m) => {
+      const attrs = m[2] || '';
+      return {
+        id: m[1],
+        group: (attrs.match(/data-group="([^"]+)"/) || [])[1] || null,
+        tab: (attrs.match(/data-tab="([^"]+)"/) || [])[1] || null,
+      };
+    });
+}
+
+test('后台菜单正好 9 项，被合并的子页都不再单独占菜单', () => {
+  const keys = navKeys();
+  assert.deepEqual(keys, [
+    'overview', 'users', 'system', 'deploy', 'strategy', 'paper', 'push', 'ui', 'changelog',
+  ], '菜单应为：概览 / 用户管理 / 系统状态 / 系统部署 / 持仓策略 / 模拟交易 / 定时推送 / 界面管理 / 更新履历');
+
+  for (const gone of ['logins', 'stats', 'logs', 'source', 'deployImac', 'switch', 'dataops', 'net']) {
+    assert.ok(!keys.includes(gone), `「${gone}」已经被合并进分组菜单，不应再单独出现`);
+  }
+  assert.ok(!html.includes('data-sec="net"'), '手机访问不应再占菜单项');
+  assert.ok(!html.includes('id="sec-net"'), '手机访问的整块 UI 已移除');
+});
+
+test('四个分组菜单的子页 tab 与 section 一一对应', () => {
+  const expected = {
+    users: ['users', 'logins', 'stats'],
+    system: ['system', 'logs', 'source'],
+    deploy: ['deploy', 'deployImac', 'switch'],
+    strategy: ['strategy', 'dataops'],
+  };
+  const found = {};
+  for (const sec of sections()) {
+    if (!sec.group) continue;
+    (found[sec.group] = found[sec.group] || []).push(sec.tab);
+    assert.equal(sec.tab, sec.id, `section 的 data-tab 应与 id 一致（${sec.id}）`);
+  }
+  assert.deepEqual(found, expected, '分组 → 子页清单必须与需求一致');
+});
+
+test('tab 容器存在，且由 admin.js 的 SEC_GROUPS 驱动渲染', () => {
+  assert.ok(html.includes('id="adminTabs"'), '缺少分组子页 tab 容器 #adminTabs');
+  assert.ok(html.includes('role="tablist"'), 'tab 容器需要 role="tablist"');
+  assert.match(js, /const SEC_GROUPS = \{/, 'admin.js 需要声明分组配置 SEC_GROUPS');
+  assert.match(js, /const TAB_GROUP = \{\};/, 'admin.js 需要由 SEC_GROUPS 生成「子页 → 菜单」映射');
+  assert.match(js, /function renderTabs\(section\)/, 'admin.js 需要 renderTabs 渲染顶部 tab');
+  assert.match(js, /state\.groupTab\[group\] = section/, '切换子页时要记住该分组上次停留的 tab');
+  assert.match(js, /state\.groupTab\[key\] \|\| key/, '点菜单时要恢复到该分组上次停留的子页');
+  // 子页仍是独立 section，菜单高亮按分组算
+  assert.match(js, /btn\.dataset\.sec === \(group \|\| section\)/, '菜单高亮要按分组计算');
+  assert.match(js, /sec\.id === `sec-\$\{section\}`/, '内容显隐仍按当前子页 key 计算');
+});
+
+test('侧栏导航可以纵向滚动，底部账号区不会被挤出屏幕', () => {
+  const rule = css.match(/\.admin-nav \{[^}]*\}/s);
+  assert.ok(rule, '缺少 .admin-nav 规则');
+  assert.match(rule[0], /overflow-y:\s*auto/, '菜单多时要能纵向滚动');
+  assert.match(rule[0], /flex:\s*1 1 auto/, '导航区要吃掉侧栏剩余高度，底部账号区才能钉住');
+  assert.match(rule[0], /min-height:\s*0/, 'flex 子项必须 min-height:0 才会真正出现滚动条');
+  // 移动端：导航横滑，不再纵向滚
+  assert.match(css, /\.admin-nav \{[^}]*flex-direction:\s*row;[^}]*overflow-x:\s*auto/s, '移动端菜单要横向滑动');
+});
+
+test('更新履历：一览表显示版本 / 更新日 / 主题，详细内容进弹窗', () => {
+  assert.ok(html.includes('id="changelogList"'), '缺少履历一览容器');
+  assert.ok(html.includes('id="changelogMeta"'), '缺少版本数量统计');
+  assert.ok(html.includes('id="clModal"'), '缺少履历详细弹窗');
+  assert.ok(html.includes('id="clBody"'), '缺少弹窗正文容器');
+  assert.match(js, /<th class="nowrap">版本<\/th><th class="nowrap">更新日<\/th><th>主题<\/th>/, '一览表要有版本 / 更新日 / 主题三列');
+  assert.match(js, /data-cl-detail=/, '每行要有「详细」按钮');
+  assert.match(js, /function openChangelogDetail\(index\)/, '点「详细」要能打开该版本全文');
+  assert.match(js, /stModalOpen\('#clModal'\)/, '详细弹窗要真正打开');
+  assert.match(js, /clientItems/, '弹窗里要同时给出客户端展示口径');
+});
+
+test('版本串保持一致（改版本时 8 处必须一起改）', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  const server = readFileSync(join(ROOT, 'server.js'), 'utf8').match(/const VERSION = '([^']+)'/);
+  const core = readFileSync(join(ROOT, 'public', 'js', 'core.js'), 'utf8').match(/const APP_VERSION = '([^']+)'/);
+  assert.ok(server && core, '找不到 server.js VERSION 或 core.js APP_VERSION');
+  assert.equal(server[1], pkg.version, 'server.js VERSION 与 package.json 不一致');
+  assert.equal(core[1], pkg.version, 'core.js APP_VERSION 与 package.json 不一致');
+  const seen = [...html.matchAll(/\?v=([\d.]+)/g)].map((m) => m[1]);
+  assert.ok(seen.length >= 3, 'admin.html 的 app.css / admin.css / admin.js 都要带版本号');
+  for (const v of seen) assert.equal(v, pkg.version, `admin.html 静态资源版本 ${v} 与 package.json 不一致`);
+});
+
+/* ---------------------------------------------------------
+   下面两例用 jsdom 真跑 admin.js（fetch 打桩，不联网）
+   --------------------------------------------------------- */
+
+/** 载入后台页面并执行 admin.js；fetch 默认永远 pending，避免测试真发请求 */
+function mountAdmin() {
+  const dom = new JSDOM(html, {
+    url: 'http://127.0.0.1:8090/admin.html',
+    runScripts: 'outside-only',
+    pretendToBeVisual: true,
+  });
+  const { window } = dom;
+  const errors = [];
+  window.addEventListener('error', (e) => errors.push(e.message));
+  window.addEventListener('unhandledrejection', (e) => errors.push(String((e.reason && e.reason.message) || e.reason)));
+  window.fetch = () => new Promise(() => {});
+  window.eval(js);
+  const d = window.document;
+  return {
+    window,
+    d,
+    errors,
+    nav: (sec) => d.querySelector(`#adminNav button[data-sec="${sec}"]`).click(),
+    tab: (key) => d.querySelector(`#adminTabs .admin-tab[data-tab="${key}"]`).click(),
+    title: () => d.querySelector('#adminTitle').textContent,
+    activeNav: () => d.querySelector('#adminNav button.is-active')?.dataset.sec,
+    activeSection: () => [...d.querySelectorAll('.admin-section')].filter((s) => s.classList.contains('is-active')).map((s) => s.id),
+    tabs: () => [...d.querySelectorAll('#adminTabs .admin-tab')].map((b) => `${b.dataset.tab}${b.classList.contains('is-active') ? '*' : ''}`).join(','),
+    tick: () => new Promise((r) => setTimeout(r, 20)),
+  };
+}
+
+test('DOM：点菜单切到分组默认子页，点 tab 切子页，重进分组回到上次的子页', () => {
+  const ui = mountAdmin();
+  try {
+    assert.equal(ui.title(), '概览');
+    assert.equal(ui.activeNav(), 'overview');
+    assert.equal(ui.d.querySelector('#adminTabs').hidden, true, '单页菜单不该出现 tab 条');
+
+    ui.nav('users');
+    assert.equal(ui.title(), '用户管理', '分组菜单标题显示菜单名');
+    assert.deepEqual(ui.activeSection(), ['sec-users']);
+    assert.equal(ui.tabs(), 'users*,logins,stats');
+
+    ui.tab('logins');
+    assert.equal(ui.title(), '用户管理', '切 tab 不换菜单标题');
+    assert.deepEqual(ui.activeSection(), ['sec-logins'], '内容切换成登录记录');
+    assert.equal(ui.tabs(), 'users,logins*,stats');
+    assert.equal(ui.activeNav(), 'users', '菜单高亮保持在用户管理');
+
+    ui.nav('overview');
+    assert.equal(ui.d.querySelector('#adminTabs').hidden, true, '回到单页菜单要收起 tab 条');
+    ui.nav('users');
+    assert.equal(ui.tabs(), 'users,logins*,stats', '重进分组要回到上次停留的「登录记录」');
+
+    // 概览里的「查看全部 →」跳到用户管理 · 登录记录
+    ui.nav('overview');
+    ui.d.querySelector('[data-goto-sec="logins"]').click();
+    assert.deepEqual(ui.activeSection(), ['sec-logins']);
+    assert.equal(ui.activeNav(), 'users');
+
+    // 系统状态三页 + 系统部署三页
+    ui.nav('system');
+    assert.equal(ui.tabs(), 'system*,logs,source');
+    ui.d.querySelector('[data-goto-sec="logs"]').click();
+    assert.deepEqual(ui.activeSection(), ['sec-logs']);
+    ui.nav('deploy');
+    assert.equal(ui.tabs(), 'deploy*,deployImac,switch');
+    ui.tab('switch');
+    assert.deepEqual(ui.activeSection(), ['sec-switch']);
+    ui.nav('deploy');
+    assert.equal(ui.tabs(), 'deploy,deployImac,switch*', '系统部署也要记住上次停的「线上切换」');
+    assert.equal(ui.errors.length, 0, `不应有脚本错误：${ui.errors.join(' / ')}`);
+  } finally {
+    ui.window.close();
+  }
+});
+
+test('DOM：更新履历渲染成一览表，点「详细」在弹窗里展开全文', async () => {
+  const ui = mountAdmin();
+  try {
+    ui.window.fetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        versions: [
+          { version: '2.21.0', date: '2026-12-05', title: '后台菜单合并', items: ['合并菜单', 'tab 切换'], adminOnly: true, clientItems: [] },
+          { version: '2.20.0', date: '2026-12-05', title: '线上切换', items: ['双向切换'], adminOnly: false, clientItems: ['新增线上切换'] },
+        ],
+      }),
+    });
+    ui.nav('changelog');
+    await ui.tick();
+
+    const rows = [...ui.d.querySelectorAll('#changelogList tbody tr')];
+    assert.equal(rows.length, 2, '一览表每个版本一行');
+    assert.equal(rows[0].querySelector('.admin-cl-ver').textContent, 'v2.21.0', '第一列是版本');
+    assert.equal(rows[0].children[1].textContent.trim(), '2026-12-05', '第二列是更新日');
+    assert.equal(rows[0].children[2].textContent.trim(), '后台菜单合并', '第三列是主题');
+    assert.match(ui.d.querySelector('#changelogMeta').textContent, /共 2 个版本/);
+
+    rows[0].querySelector('[data-cl-detail]').click();
+    const modal = ui.d.querySelector('#clModal');
+    assert.equal(modal.hidden, false, '点「详细」要打开弹窗');
+    assert.match(ui.d.querySelector('#clTitle').textContent, /v2\.21\.0/);
+    assert.match(ui.d.querySelector('#clBody').textContent, /合并菜单/, '弹窗里要有完整明细');
+    assert.match(ui.d.querySelector('#clBody').textContent, /客户端更新履历里不显示/, '后台专属版本要说明客户端不显示');
+
+    modal.querySelector('[data-cl-close]').click();
+    assert.equal(modal.hidden, true, '× / 遮罩要能关闭弹窗');
+    assert.equal(ui.errors.length, 0, `不应有脚本错误：${ui.errors.join(' / ')}`);
+  } finally {
+    ui.window.close();
+  }
+});

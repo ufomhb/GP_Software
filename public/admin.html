@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
@@ -8,8 +8,8 @@
   <meta name="robots" content="noindex,nofollow">
   <title>寰球智投 · 后台管理</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1320'/%3E%3Cpath d='M14 42 26 26l9 10 15-18' stroke='%2338bdf8' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/css/app.css?v=2.19.0">
-  <link rel="stylesheet" href="/css/admin.css?v=2.19.0">
+  <link rel="stylesheet" href="/css/app.css?v=2.21.0">
+  <link rel="stylesheet" href="/css/admin.css?v=2.21.0">
 </head>
 <body class="admin-body">
   <!-- 登录 -->
@@ -199,6 +199,24 @@
         </article>
       </section>
 
+      <!-- 数据源（12/05 从独立菜单并入「系统状态」第三个 tab） -->
+      <section class="admin-section" id="sec-source" data-group="system" data-tab="source">
+        <article class="admin-card">
+          <div class="admin-card-head"><h2>行情数据源</h2><span class="muted small" id="sourceModeNote"></span></div>
+          <div class="seg admin-source-seg" id="srcMode">
+            <button type="button" data-mode="auto">自动容错</button>
+            <button type="button" data-mode="eastmoney">东方财富</button>
+            <button type="button" data-mode="tencent">腾讯</button>
+            <button type="button" data-mode="ths">同花顺</button>
+            <button type="button" data-mode="sina">新浪</button>
+          </div>
+          <div id="srcList" class="admin-list"><div class="admin-empty">加载中…</div></div>
+          <div class="admin-actions">
+            <label class="admin-inline"><input type="checkbox" id="srcStrict"> 不回退（仅用首选源）</label>
+            <button type="button" class="admin-btn" id="srcProbe">重新检测</button>
+          </div>
+        </article>
+      </section>
       <!-- 部署到 NAS：本机验证通过后，手动把最新代码推上去 -->
       <section class="admin-section" id="sec-deploy" data-group="deploy" data-tab="deploy">
         <div class="admin-deploy-grid">
@@ -623,34 +641,7 @@
         </article>
       </section>
 
-      <!-- 数据源 -->
-      <section class="admin-section" id="sec-source" data-group="system" data-tab="source">
-        <article class="admin-card">
-          <div class="admin-card-head"><h2>行情数据源</h2><span class="muted small" id="sourceModeNote"></span></div>
-          <div class="seg admin-source-seg" id="srcMode">
-            <button type="button" data-mode="auto">自动容错</button>
-            <button type="button" data-mode="eastmoney">东方财富</button>
-            <button type="button" data-mode="tencent">腾讯</button>
-            <button type="button" data-mode="ths">同花顺</button>
-            <button type="button" data-mode="sina">新浪</button>
-          </div>
-          <div id="srcList" class="admin-list"><div class="admin-empty">加载中…</div></div>
-          <div class="admin-actions">
-            <label class="admin-inline"><input type="checkbox" id="srcStrict"> 不回退（仅用首选源）</label>
-            <button type="button" class="admin-btn" id="srcProbe">重新检测</button>
-          </div>
-        </article>
-      </section>
-
-      <!-- 手机访问 -->
-      <section class="admin-section" id="sec-net">
-        <article class="admin-card">
-          <div class="admin-card-head"><h2>手机 / 局域网访问</h2><span class="muted small" id="netNote"></span></div>
-          <div id="netUrls" class="admin-net-urls"><div class="admin-empty">加载中…</div></div>
-          <div class="admin-actions"><button type="button" class="admin-btn" id="netCopy">复制手机地址</button><button type="button" class="admin-btn" id="netReload">重新检测</button></div>
-          <p class="admin-note">打不开时检查：① 手机与电脑是否同一 Wi-Fi；② Windows 防火墙是否放行 node；③ 只想本机访问可用 <code>--host=127.0.0.1</code> 启动。</p>
-        </article>
-      </section>
+      <!-- 手机访问：12/05 起不再单独占菜单（功能仍在，地址见终端页脚 /api/net）。 -->
 
       <!-- 界面管理（v2.10.0）：基金页子页显隐。用户反馈部分模块参考性不强，默认隐藏，这里可随时打开 -->
       <section class="admin-section" id="sec-ui">
@@ -669,9 +660,19 @@
         </article>
       </section>
 
-      <!-- 更新履历 -->
+      <!-- 更新履历（12/05：一览只显示版本 / 更新日 / 主题，点「详细」看完整内容） -->
       <section class="admin-section" id="sec-changelog">
-        <article class="admin-card"><div id="changelogList" class="admin-changelog"><div class="admin-empty">加载中…</div></div></article>
+        <article class="admin-card">
+          <div class="admin-card-head">
+            <h2>版本一览</h2>
+            <span class="muted small" id="changelogMeta">—</span>
+          </div>
+          <div id="changelogList" class="admin-table-wrap"><div class="admin-empty">加载中…</div></div>
+          <p class="admin-note">
+            一览只列版本、更新日、主题；点「详细」看该版本完整的后台明细与客户端展示。
+            客户端更新履历只显示用户能感知的 UI / 功能点，实现细节（接口、字段、测试、部署）只在后台明细里。
+          </p>
+        </article>
       </section>
     </main>
   </div>
@@ -755,6 +756,17 @@
     </div>
   </div>
 
-  <script src="/js/admin.js?v=2.19.0"></script>
+  <!-- 更新履历 · 详细弹窗（12/05） -->
+  <div class="admin-modal" id="clModal" hidden>
+    <div class="admin-modal-mask" data-cl-close></div>
+    <div class="admin-modal-card" role="dialog" aria-modal="true" aria-labelledby="clTitle">
+      <div class="admin-modal-head">
+        <h2 id="clTitle">更新详细</h2>
+        <button type="button" class="admin-modal-close" data-cl-close aria-label="关闭">×</button>
+      </div>
+      <div class="admin-modal-body" id="clBody"></div>
+    </div>
+  </div>
+  <script src="/js/admin.js?v=2.21.0"></script>
 </body>
 </html>
