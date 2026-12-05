@@ -34,6 +34,8 @@ function createHttpRoutes(deps) {
     datacenter,
     deployToNas,
     deployToImac,
+    switchover,
+    healthExtra,
     dropSession,
     estimateFundDayPctBatch,
     fetchFundMNFInfo,
@@ -910,6 +912,89 @@ async function handleAdmin(req, res, url) {
   }
 
   /* ---------------------------------------------------------
+     线上切换（v2.20.0）：NAS ⇄ iMac 之间搬「代码 + 数据库 + 角色 + 隧道」
+     - status 只读：两侧角色/版本/应用/隧道/库新鲜度/守卫 + 公网健康 + 冲突；
+       probe=0 时只回缓存，不发 SSH（测试与「快速刷新」用）；
+     - start / install / repair 都会改线上（会停应用、换库、切隧道），
+       只允许 super、必须 confirm=true，且与两条部署引擎互斥；
+     - 真正的执行在 src/lib/switchover.js，这里只做「鉴权 + 校验 + 留痕」。
+     --------------------------------------------------------- */
+  if (p === '/api/admin/switch/status' && req.method === 'GET') {
+    if (!switchover) throw Object.assign(new Error('切换引擎未就绪'), { status: 503 });
+    const probe = q.get('probe') !== '0';
+    return switchover.status({ probe, fresh: q.get('fresh') === '1' });
+  }
+
+  if (p === '/api/admin/switch/start' && req.method === 'POST') {
+    requireSuper(req);
+    if (!switchover) throw Object.assign(new Error('切换引擎未就绪'), { status: 503 });
+    const body = req.body || {};
+    if (body.confirm !== true) throw Object.assign(new Error('缺少确认参数 confirm=true'), { status: 400 });
+    const target = body.target === 'imac' ? 'imac' : body.target === 'nas' ? 'nas' : '';
+    if (!target) throw Object.assign(new Error('target 必须是 nas 或 imac'), { status: 400 });
+    const started = switchover.start({
+      target,
+      dryRun: body.dryRun === true,
+      skipCode: body.skipCode === true,
+      operator: actor && actor.username ? actor.username : '',
+    });
+    recordLoginEvent(req, {
+      user: actor,
+      ok: true,
+      action: 'switch',
+      reason: `${body.dryRun === true ? '预检' : '切换'}到 ${target === 'nas' ? 'NAS' : 'iMac'}（任务 ${started.id}）`,
+    });
+    return { ok: true, jobId: started.id };
+  }
+
+  if (p === '/api/admin/switch/config' && req.method === 'POST') {
+    requireSuper(req);
+    if (!switchover) throw Object.assign(new Error('切换引擎未就绪'), { status: 503 });
+    const body = req.body || {};
+    const out = await switchover.configure({
+      failover: body.failover && typeof body.failover === 'object' ? body.failover : {},
+      sync: body.sync && typeof body.sync === 'object' ? body.sync : {},
+      operator: actor && actor.username ? actor.username : '',
+    });
+    recordLoginEvent(req, {
+      user: actor,
+      ok: true,
+      action: 'switch',
+      reason: `更新容错配置：${out.config.failover.enabled ? '开' : '关'}/${out.config.failover.mode}`,
+    });
+    return { ok: true, config: out.config, applied: out.applied };
+  }
+
+  if (p === '/api/admin/switch/install' && req.method === 'POST') {
+    requireSuper(req);
+    if (!switchover) throw Object.assign(new Error('切换引擎未就绪'), { status: 503 });
+    const body = req.body || {};
+    if (body.confirm !== true) throw Object.assign(new Error('缺少确认参数 confirm=true'), { status: 400 });
+    const started = switchover.install({ operator: actor && actor.username ? actor.username : '' });
+    recordLoginEvent(req, { user: actor, ok: true, action: 'switch', reason: `安装两侧守卫（任务 ${started.id}）` });
+    return { ok: true, jobId: started.id };
+  }
+
+  if (p === '/api/admin/switch/repair' && req.method === 'POST') {
+    requireSuper(req);
+    if (!switchover) throw Object.assign(new Error('切换引擎未就绪'), { status: 503 });
+    const body = req.body || {};
+    if (body.confirm !== true) throw Object.assign(new Error('缺少确认参数 confirm=true'), { status: 400 });
+    const out = await switchover.repair({
+      action: String(body.action || ''),
+      target: body.target === 'imac' ? 'imac' : body.target === 'nas' ? 'nas' : '',
+      operator: actor && actor.username ? actor.username : '',
+    });
+    recordLoginEvent(req, {
+      user: actor,
+      ok: true,
+      action: 'switch',
+      reason: `修复：${String(body.action || '')} ${body.target || ''} · ${out.message || ''}`.slice(0, 200),
+    });
+    return { ok: true, message: out.message };
+  }
+
+  /* ---------------------------------------------------------
      持仓策略：按天记录 + 次日评价（2026-11-17）
      - GET  snapshot：今日建议、历史记录、命中率统计、调参建议
      - POST record：立即记录当天建议（force=true 覆盖当天已有记录）
@@ -1068,7 +1153,13 @@ async function handleApi(req, res, url) {
   // v2.10.0：界面模块显隐（公开只读，前端启动时据此隐藏基金页子页）
   if (p === '/api/ui/config') return { ok: true, ...getUiConfig() };
   if (p === '/api/health') {
-    return { ok: true, version: VERSION, time: new Date().toISOString() };
+    // v2.20.0：加上 instance / role / switchAt / store / dbAt。
+    // 容错接管靠公网这一份判断「现在是谁在服务」，老版本没有这些字段时保持兼容。
+    let extra = {};
+    try {
+      if (typeof healthExtra === 'function') extra = healthExtra() || {};
+    } catch { /* 健康检查绝不能因为 role.json 读失败而 500 */ }
+    return { ok: true, version: VERSION, time: new Date().toISOString(), ...extra };
   }
   // 前端心跳：记录页面访问与在线时长（每 60 秒一次；切页时额外记一次 view）
   if (p === '/api/activity/ping' && req.method === 'POST') {

@@ -17,9 +17,10 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 
-const NAS_HOST = '192.168.31.175';
-const NAS_USER = 'root';
-const NAS_DIR = '/data/gp';
+// 目标可被环境变量覆盖（只影响目标，不影响步骤表；沙盒联调 / 线上切换引擎共用）
+const NAS_HOST = process.env.GP_NAS_HOST || '192.168.31.175';
+const NAS_USER = process.env.GP_NAS_USER || 'root';
+const NAS_DIR = process.env.GP_NAS_DIR || '/data/gp';
 const NAS_SERVICE = 'gp-terminal';
 const REMOTE_PKG = '/tmp/gp-deploy.tar.gz';
 const BACKUP_DIR = '/data/backup/gp-code';
@@ -53,7 +54,7 @@ function createDeployToNas(options = {}) {
   const rootDir = options.rootDir || path.join(__dirname, '..', '..');
   const localVersion = options.version || '';
   const stateFile = path.join(rootDir, 'data', 'deploy-state.json');
-  const keyPath = path.join(os.homedir(), '.ssh', 'id_ed25519_minas');
+  const keyPath = process.env.GP_NAS_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519_minas');
 
   const supported = process.platform === 'win32';
 
@@ -685,11 +686,20 @@ function createDeployToNas(options = {}) {
     return snap;
   }
 
+  /**
+   * v2.20.0：给「线上切换 / 系统状态」用的通用 SSH 入口。
+   * 与部署共用同一把私钥、同一套 BatchMode 选项；语义与 imac-deploy 的 exec() 对齐。
+   */
+  function exec(remoteCmd, opts = {}) {
+    return ssh(remoteCmd, opts);
+  }
+
   return {
     start,
     snapshot,
     snapshotWithNas,
     nasInfo,
+    exec,
     pushPortfolio,
     pullPortfolio,
     supported,

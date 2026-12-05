@@ -73,7 +73,7 @@ const PORT = Number(
 const HOST =
   (process.argv.find((a) => a.startsWith('--host=')) || '').split('=')[1] || process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '2.19.0';
+const VERSION = '2.20.0';
 
 /* =========================================================
    P0 安全基线的运行配置（纯函数实现已抽到 src/lib/security.js）
@@ -8939,6 +8939,9 @@ const { createDeployToNas } = require('./src/lib/nas-deploy');
 // 部署引擎（2026-12-01）：后台「部署到 iMac」板块用。线上从 NAS 迁到 iMac 后，
 // 代码要打进 Docker 镜像再切容器，所以是并行引擎；语义与 NAS 版一致。
 const { createDeployToImac } = require('./src/lib/imac-deploy');
+// 线上切换引擎（v2.20.0）：后台「线上切换」板块用，负责 NAS ⇄ iMac 的代码/数据/角色/隧道
+// 四件事的原子化切换；容错接管在 scripts/role-agent.mjs（跑在线上机器自己身上）。
+const { createSwitchover } = require('./src/lib/switchover');
 /**
  * 可转债看板：数据中心的基本信息 + 腾讯实时报价拼在一起。
  * 报表本身没有行情字段，价格缺失时保留 null，由前端显示「--」，不拿发行价冒充现价。
@@ -11297,6 +11300,43 @@ async function getFundPnlSeries(codes, days = 400, options = {}) {
 
 const deployToNas = createDeployToNas({ rootDir: __dirname, version: VERSION });
 const deployToImac = createDeployToImac({ rootDir: __dirname, version: VERSION });
+const switchover = createSwitchover({ rootDir: __dirname, version: VERSION, deployToNas, deployToImac });
+
+/* ---------------------------------------------------------
+   /api/health 扩展（v2.20.0）
+   ---------------------------------------------------------
+   容错接管的唯一外部仲裁依据是公网 /api/health 里的 instance / switchAt：
+   每侧都从公网读出「现在是谁在服务、它什么时候变成 active」，不需要读对方文件。
+   这里读本地 data/switch/role.json（守卫/代理写的），5 秒缓存；
+   文件缺失或损坏一律降级成空值，绝不能因为健康检查抛错。
+   --------------------------------------------------------- */
+const ROLE_FILE_FOR_HEALTH = path.join(__dirname, 'data', 'switch', 'role.json');
+let healthExtraCache = { at: 0, role: null, dbAt: 0 };
+const HEALTH_EXTRA_TTL = 5000;
+
+function healthExtra() {
+  const now = Date.now();
+  if (now - healthExtraCache.at < HEALTH_EXTRA_TTL) {
+    return { ...healthExtraCache.role, store: STORE_MODE, dbAt: healthExtraCache.dbAt };
+  }
+  let role = { instance: '', role: 'unknown', switchAt: 0, priority: 0 };
+  try {
+    const raw = JSON.parse(fs.readFileSync(ROLE_FILE_FOR_HEALTH, 'utf8'));
+    const inst = String(raw.instance || '').toLowerCase();
+    role = {
+      instance: inst === 'imac' || inst === 'nas' ? inst : '',
+      role: ['active', 'standby', 'unknown'].includes(String(raw.role || '').toLowerCase())
+        ? String(raw.role).toLowerCase()
+        : 'unknown',
+      switchAt: Number(raw.switchAt) > 0 ? Math.round(Number(raw.switchAt)) : 0,
+      priority: Number.isFinite(Number(raw.priority)) && Number(raw.priority) >= 0 ? Math.round(Number(raw.priority)) : 0,
+    };
+  } catch { /* 没有 role.json（还没装守卫）时保持 unknown，老版本兼容 */ }
+  let dbAt = 0;
+  try { dbAt = Math.round(fs.statSync(dataStore.DB_FILE).mtimeMs); } catch { dbAt = 0; }
+  healthExtraCache = { at: now, role, dbAt };
+  return { ...role, store: STORE_MODE, dbAt };
+}
 
 /* v2.10.0：基金页新增子页的取数服务（涨跌分布 / 板块总览 / 场外基金榜 / 当日组合分时） */
 const fundAnalytics = require('./src/services/fund-analytics').createFundAnalytics({
@@ -11347,6 +11387,8 @@ const httpRoutes = createHttpRoutes({
   datacenter,
   deployToNas,
   deployToImac,
+  switchover,
+  healthExtra,
   dropSession,
   estimateFundDayPctBatch,
   fetchFundMNFInfo,

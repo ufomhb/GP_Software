@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.20.0",
+    "date": "2026-12-05",
+    "title": "后台线上切换（NAS ⇄ iMac）+ 双机容错接管",
+    "adminOnly": true,
+    "items": [
+      "后台新增「线上切换」板块：迁回 NAS / 迁回 iMac 都是一条 10 步流水线（检查两侧连通性 → 对齐代码版本 → 取源侧一致性快照 → 停源侧隧道/看护/应用 → 装库到目标侧 → 核对结构与行数 → 写角色并拉起隧道 → 公网核对 instance → 安装守卫与每日备份 → 留痕）；任一步失败按回滚矩阵自动恢复，包括重新拉起源侧隧道。",
+      "隧道互斥：新增 data/switch/role.json 角色文件（active/standby）与两侧守卫脚本；NAS 的 gp-tunnel.service 与 iMac 的 com.gp.tunnel.plist 改成「先问守卫再连隧道」，iMac 看护任务也改成 role=active 才拉起容器 —— 同时解决「停容器 60 秒又被 com.gp.watchdog 拉回来」和「重启后登录自动抢连隧道」两个坑。",
+      "数据库搬运不直接拷 gp.sqlite：源侧用 VACUUM INTO 生成一致性快照（iMac 库有约 4 MB 未落盘 WAL，直接拷会丢最后一次写入），本机校验 integrity_check / user_version / 逐表行数；目标侧装库前停应用、备份旧库，装完删 -wal/-shm 再起应用，最后 migrate + check-schema + 行数逐项对比。",
+      "容错接管：两侧各装一个 60 秒代理（iMac launchd com.gp.failover / NAS systemd gp-failover.timer），只用公网 /api/health 的 instance / switchAt 与本地真实健康做判断，且只操作自己这一侧（不需要 SSH 对方）；默认「观察」模式只记录不改动，可在后台一键切「自动」。",
+      "/api/health 扩展 instance / role / switchAt / store / dbAt 字段（向后兼容），作为容错仲裁的唯一外部依据；两侧互不读对方文件。",
+      "数据新鲜度：NAS 新增 10 分钟级 switch/snapshots 快照、iMac 新增 com.gp.pull 每 15 分钟从 NAS 拉快照到 ~/gp/backup/from-nas，保证任一方向接管时手上的数据不超过 15 分钟；接管后后台标注「数据截至 X」。",
+      "顺手修复：NAS 的 gp-data-backup.timer 目前是 enabled 但没在跑（12-01 之后没有每日备份），迁回 NAS 的流水线会幂等拉起它，容错卡片也有单独的「修复 NAS 每日备份」按钮。",
+      "测试：新增 test/switchover.test.mjs（双向步骤表与顺序不变量、容错状态机 15 种情形、角色/配置规范化、隧道与看护守卫、快照挑选、冲突检测、接口 401/403/400/503 闸门、/api/health 新字段、守卫 CLI 决策）；全部用例用 GP_SWITCH_DISABLE=1 起实例，不会连线上。"
+    ],
+    "clientItems": []
+  },
+  {
     "version": "2.19.0",
     "date": "2026-12-05",
     "title": "持仓一览隐藏股数列",

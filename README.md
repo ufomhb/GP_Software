@@ -35,12 +35,12 @@
 |---|---|
 | 外网 | `https://gp.ufomhb.xyz` |
 | iMac 局域网（线上，2026-12-01 起） | `http://192.168.31.59:8090` |
-| NAS 局域网（旧线上，代码已冻结） | `http://192.168.31.175:8090` |
+| NAS 局域网（备用侧，2026-12-05 起为冷备） | `http://192.168.31.175:8090` |
 | 本机开发 | `http://127.0.0.1:8090` |
 
 首次打开会跳转登录页。**第一个注册的账号是主账号**，自动继承推送配置里的持仓，并继续使用微信推送；后续账号的自选与持仓互相隔离。
 
-后台管理入口：`/admin.html`（管理员 / 超级管理员登录）。系统状态、用户权限、登录记录、每日流量与使用统计、微信推送、数据源、手机访问都已从终端设置移到后台；2026-11-17 起又新增两个板块：**部署到 NAS**（本机验证通过后一键推送代码，带 10 步进度）与**持仓策略**（按天记录加减仓建议、次日用净值验对错、按命中率自动调参）；2026-11-20 起再把持仓删除历史与两端互通独立成**持仓数据**板块；2026-12-01 线上迁到 iMac 后又加了一个**部署到 iMac**（同样的操作方式，11 步，多两步构建镜像 / 切换容器），**「部署到 NAS」原样保留**，等 NAS 能 root 后还能继续用。
+后台管理入口：`/admin.html`（管理员 / 超级管理员登录）。系统状态、用户权限、登录记录、每日流量与使用统计、微信推送、数据源、手机访问都已从终端设置移到后台；2026-11-17 起又新增两个板块：**部署到 NAS**（本机验证通过后一键推送代码，带 10 步进度）与**持仓策略**（按天记录加减仓建议、次日用净值验对错、按命中率自动调参）；2026-11-20 起再把持仓删除历史与两端互通独立成**持仓数据**板块；2026-12-01 线上迁到 iMac 后又加了一个**部署到 iMac**（同样的操作方式，11 步，多两步构建镜像 / 切换容器），**「部署到 NAS」原样保留**，等 NAS 能 root 后还能继续用；2026-12-05 再新增**线上切换**（NAS ⇄ iMac 一键互搬「代码 + 数据库 + 角色 + 隧道」，带双机容错接管、守卫与数据新鲜度保障，见下文「线上切换与容错」）。
 
 ### 运行方式
 
@@ -147,20 +147,27 @@ node scripts/check-schema.mjs              # 只核对结构：缺表/缺列 →
 - NAS 上除了这个菜单，也可以用 `journalctl -u gp-terminal -n 200 --no-pager` 看同样的输出（stdout 由 systemd 收集）。
 
 
-### 部署拓扑（当前线上）
+### 部署拓扑（2026-12-05 起：iMac 在线、NAS 备用，可一键互换）
 
 ```
-Cloudflare（gp.ufomhb.xyz）
-   │ 隧道 gp
-   ▼
-小米 NAS（192.168.31.175，RP05，固件 1.0.9.462）
-   ├─ gp-terminal.service   Node 24.22（/data/node24）· :8090
-   ├─ gp-tunnel.service     cloudflared
-   ├─ gp-root-shell.service 2323（IP 白名单）
-   ├─ dockerctl.service     Docker 控制台 :9302
-   ├─ gp-plugin-keep.timer  插件自愈（每 2 分钟）
-   └─ gp-data-backup.timer  每日备份
+Cloudflare（gp.ufomhb.xyz，隧道 fcf2dbbd-…）
+   │ 同一时刻只允许一个 connector
+   ├──────────────────────────────┐
+   ▼                              ▼
+iMac 192.168.31.59（active）     小米 NAS 192.168.31.175（standby）
+   ├─ Docker 容器 gp-terminal       ├─ gp-terminal.service   Node 24.22（/data/node24）· :8090
+   │    :8090 · 代码在镜像里         ├─ gp-tunnel.service     cloudflared（默认 disabled）
+   │    数据 ~/gp/data 挂载          ├─ gp-root-shell.service 2323（IP 白名单）
+   ├─ com.gp.tunnel   cloudflared   ├─ dockerctl.service     Docker 控制台 :9302
+   ├─ com.gp.watchdog 60s 看护      ├─ gp-plugin-keep.timer  插件自愈（每 2 分钟）
+   ├─ com.gp.backup   10min 快照    ├─ gp-data-backup.timer  每日 03:30 备份
+   ├─ com.gp.nas-sync 15min → NAS   ├─ gp-failover.timer    容错代理（60s）
+   ├─ com.gp.status   60s 状态      └─ gp-snapshot.timer    10min 库快照
+   ├─ com.gp.failover 容错代理（60s）
+   └─ com.gp.pull     15min ← NAS 快照
 ```
+
+两侧各有一份 `data/switch/role.json`：**active 侧才允许连隧道、才允许写数据**；备机保持冷备（应用停、隧道断），数据靠每 10～15 分钟的快照互相同步。谁在服务由公网 `https://gp.ufomhb.xyz/api/health` 的 `instance` 字段裁定（详见下文「线上切换与容错」）。
 
 NAS 上的部署方式（**没有 git，靠 scp 同步代码**）：
 
@@ -188,6 +195,64 @@ NAS 拿不到 root，2026-12-01 22:20 起线上整体迁到 iMac（`192.168.31.5
 - 构建上下文是 `~/gp`，引擎每次会幂等写一份 `.dockerignore`（排除 `data` / `backup` / `logs` / `bin` / `cf` 等），不然每次都要把 60 MB 的运行时数据送进 Docker VM。经典构建器（`DOCKER_BUILDKIT=0`）是必须的：BuildKit 会去 `auth.docker.io` 校验基础镜像而超时。
 - 备份：`~/gp/backup/code/`（代码，按次推送前）、`~/gp/backup/deploy/`（推送前的库快照）、`~/gp/backup/gp-*.sqlite`（看护定时快照，每 10 分钟、保留 24 份，并由 `com.gp.nas-sync` 每 15 分钟同步一份到 NAS）。
 - 回滚到原生 Node（不经过 Docker）：`docker stop gp-terminal` → 把 `~/Library/LaunchAgents/com.gp.terminal.plist.disabled` 改回 `.plist` → `launchctl bootstrap gui/$(id -u) …`。
+
+#### 线上切换与容错（v2.20.0）
+
+两侧都能跑，但**同一时刻只允许一侧连隧道、只允许一侧写数据**。这条约束靠三样东西保证：
+
+1. **角色文件** `data/switch/role.json`（每侧一份，`active` / `standby`）；
+2. **守卫脚本**：NAS 的 `gp-tunnel.service` 与 iMac 的 `com.gp.tunnel.plist` 不再直接起 cloudflared，而是先跑 `scripts/tunnel-guard.sh` → `role-agent.mjs --decide tunnel`（active 且公网不是别人在服务才放行）；iMac 的 `com.gp.watchdog` 同样先过 `--decide watchdog`（备机不拉起容器，否则 60 秒后又被拉回来）；
+3. **公网裁决**：`/api/health` 带 `instance` / `role` / `switchAt` / `priority`，备机接管前、活跃侧退让前都以它为准 —— 两侧不需要互相读文件、也不需要三方共识。
+
+**后台入口**：`/admin.html` → 「线上切换」三张卡片。
+
+| 卡片 | 能做什么 |
+| --- | --- |
+| 当前线上 | 公网健康与延迟、两侧角色/版本/应用/隧道/数据库新鲜度/守卫状态、冲突告警（双隧道、无隧道、角色冲突、版本不一致、守卫缺失、备份定时器停摆） |
+| 一键切换 | 「迁回 NAS」「迁回 iMac」「预检（不动线上）」「修复 NAS 每日备份」「收敛到 iMac / NAS」 |
+| 容错 | 模式（关闭 / 观察 / 自动）、失败阈值、冷却秒、是否允许旧数据接管、是否抢占回切；两侧代理最近 tick 与最近事件；「安装/修复两侧守卫」 |
+
+**迁回 NAS / 迁回 iMac 的 10 步**（`src/lib/switchover.js`，权重合计 100，前端按后端返回的步骤渲染）：
+
+```
+检查两侧连通性与当前角色 → 对齐目标代码版本（不一致就复用「部署到 NAS / iMac」推一次）
+→ 取源侧一致性快照（VACUUM INTO）并本机校验 → 停源侧隧道/看护/应用（冻结写入）
+→ 冻结后再取一次正式快照并装到目标侧（停应用→备份旧库→换库→删 -wal/-shm→起应用）
+→ 目标侧 migrate + check-schema + 行数逐项对比 → 写角色 active 并拉起目标侧隧道
+→ 公网核对 instance / 版本 → 安装两侧守卫（并拉起 NAS 每日备份）→ 留痕
+```
+
+- **停机窗口约 20–40 秒**（停源侧隧道 → 目标侧隧道注册完成）；真正动数据的时间更短。
+- **数据以源侧为准**：目标侧现有库会被覆盖（先备份成 `gp.sqlite.bak-switch-<时间戳>`）。备机上分叉期间的写入会丢，界面在切换前会明说。
+- **必须用 VACUUM INTO 快照，不能直接拷 `gp.sqlite`**：iMac 的库在 WAL 模式，未落盘的 `-wal` 可能有几 MB，直接拷会丢最后一次写入；装库后也要删掉目标侧的 `-wal/-shm`。
+- **失败自动回滚**：按步骤矩阵恢复（重新拉起源侧隧道/应用/角色、还原目标侧旧库），日志里逐条显示。回滚不覆盖「守卫安装」这一步失败 —— 那一步失败只会告警，可单独重试。
+- 等价命令行：`node tools/switch.mjs --to=nas`（`--dry` 只预检、`--status` 看状态）。
+
+**容错接管**（`scripts/role-agent.mjs`，两侧各一个 60 秒代理，默认 `mode=advise` 只记录不改动）：
+
+| 规则 | 行为 |
+| --- | --- |
+| R1 自愈 | 本侧是 active 且本地 `/api/health` 不通 → 重启本侧应用（每小时最多 3 次） |
+| R2 接管 | 本侧是 standby + 公网连续 N 次（默认 3 次）失败 + 冷却期外 + 本地就绪 + 有可用快照 → 装快照、起应用、写 role=active、起隧道、90 秒内验证公网是自己在服务；失败则退回 standby |
+| R3 退让 | 本侧是 active 但公网报的是对方：对方 `switchAt` 比我晚 60 秒以上 → 无条件退让；时间接近（双活僵局）→ 按 `priority`（默认 iMac=10、NAS=20，小者优先）退让，保证不会双方同时退 |
+| 角色未知 | `role.json` 缺失/损坏时**永不自动接管**，只告警（避免两侧双双接管） |
+
+- 数据新鲜度：iMac 每 10 分钟 `VACUUM INTO` 并每 15 分钟推到 NAS；NAS 每 10 分钟写 `data/switch/snapshots`，iMac 每 15 分钟拉到 `~/gp/backup/from-nas`。所以任一方向接管，手上的数据都不超过约 15 分钟，后台会标注「数据截至 X」。
+- 接管策略二选一：默认**允许旧数据接管**（可用性优先，界面标注滞后）；把 `requireFreshData` 打开就变成「数据太旧宁可不接管」。
+- 默认**不抢占**：原活跃侧恢复后不会自动抢回，要回切就手工点「迁回 iMac」。
+
+**守卫安装**（幂等，可重复执行；后台「容错 → 安装/修复两侧守卫」或命令行）：
+
+```bash
+# iMac（meng-haibo）
+sh ~/gp/scripts/install-role-guards.sh --instance=imac --role=active --enable-failover=1
+# NAS（root，BusyBox sh）
+sh /data/gp/scripts/install-role-guards.sh --instance=nas --role=standby --enable-failover=1
+```
+
+安装器会：备份并改写 `com.gp.tunnel.plist`（`KeepAlive` 改成 `SuccessfulExit=false`，守卫拒绝时不再每 5 秒重启）/ `com.gp.watchdog.plist` / 新增 `com.gp.failover.plist`、`com.gp.pull.plist`；NAS 上写 `gp-tunnel.service`（守卫包装）/ `gp-failover.timer` / `gp-snapshot.timer`，并把原 unit 备份到 `/data/gp/deploy/units/`（**固件升级清空 `/etc` 后用它或重跑安装器恢复**）。
+
+> 注意：NAS 固件升级会清掉 `/etc/systemd/system` 下的自定义单元（2026-12-01 的事故就是这个原因）。升级后请重跑一次守卫安装器，后台「冲突告警」里也会出现 `GUARDS_MISSING`。
 
 > 仓库只保存代码与文档；账号、密钥、隧道凭证均在本地，不入库。
 
@@ -224,6 +289,18 @@ npm run selfcheck                         # 安全基线 39 项 + 存储层 23 �
 - 前端已拆出 `public/js/util.js`（格式化/转义）、`public/js/dom.js`（选择器 `$` / `$$`、`toast`、`debounce`）、`public/js/api.js`（`api` / `apiPost` / 401 跳登录）、`public/js/core.js`（版本号、存储键、账号命名空间、预警 v2 结构、本地存储、全局 `state`），以及两个视图模块 `public/js/views/funds.js`（基金页渲染）与 `public/js/views/market.js`（全景页行情渲染 + 只读行情索引）；v2.11.0 又加了 `views/paperpnl.js`（模拟盘盈亏日历 / 累计收益）与 `views/pnlcalendar.js`（基金与模拟盘共用的日历网格 DOM）。`app.js` 从 7,285 行降到 **6,828 行**，剩余视图（策略 / 自选 / 板块 / 美股等）按同一模式继续拆。视图模块的边界约定：**只做 state → DOM 的纯渲染**，取数（`load*`）与交互仍留在 `app.js`。
 - 前端渲染约定：**外部文本进 `innerHTML` 前必须 `esc()`；进 `href`/`src` 前必须再过 `safeUrl()`**（`esc` 挡不住 `javascript:` 协议）。2026-11-15 审计了 225 处模板插值，35 处文本型全部安全，并补了 `safeUrl` 覆盖快讯链接等 2 处 href。
 - CI：`.github/workflows/test.yml` 在 push / PR 时跑语法检查 + `npm test` + 两个 selfcheck。
+
+### v2.20.0 更新（2026-12-05）
+
+> 后台新增「线上切换」：NAS ⇄ iMac 之间一键搬「代码 + 数据库 + 角色 + 隧道」，并且加了双机容错 —— 正在服务的那一侧挂掉时，另一侧自动接管公网隧道，两侧永不同时连隧道。**只在本地 8090 验证，未推送线上；真正的切换 / 守卫安装 / 容错开启都需要在对话里明确授权。**
+
+- **后台「线上切换」板块**：三张卡片（当前线上 / 一键切换 / 容错）。切换是一条 10 步流水线，进度、日志、二次确认（写明停机窗口与「会用源侧库覆盖目标侧」）都有；`GP_SWITCH_DISABLE=1` 时所有写操作返回 503（测试与离线看板用）。
+- **角色与守卫**：新增 `data/switch/role.json`、`scripts/role-agent.mjs`、`scripts/tunnel-guard.sh`、`scripts/watchdog-guard.sh`、`scripts/install-role-guards.sh`。守卫让「重启后登录自动抢连隧道」「停容器 60 秒被看护拉回来」这两件事不再发生（`KeepAlive` 改 `SuccessfulExit=false`、看护任务备机不拉起容器）。
+- **数据库搬运**：源侧 `VACUUM INTO` 快照 → 本机 `integrity_check` + `user_version` + 逐表行数 → 目标侧停应用/备份旧库/换库/删 `-wal`、`-shm`/起应用 → `migrate` + `check-schema` + 行数逐项对比；失败按步骤矩阵自动回滚。
+- **容错接管**：两侧 `role-agent.mjs --tick`（iMac `com.gp.failover` / NAS `gp-failover.timer`，60 秒）按 `src/lib/switch-decision.js` 的纯函数决策（自愈 / 接管 / 退让 / 角色未知不动作），默认 `advise` 只记录；抢回要手工点「迁回 iMac」。
+- **数据新鲜度**：NAS 10 分钟级 `switch/snapshots` + iMac `com.gp.pull` 15 分钟拉取；接管后界面标注数据截至时间。
+- **顺手修复**：NAS 的 `gp-data-backup.timer` 12-01 之后一直没在跑（enabled 但 inactive），迁回 NAS 的流水线会幂等拉起，容错卡片也有单独修复按钮。
+- **测试**：`test/switchover.test.mjs` 20 项（步骤表与顺序不变量、容错状态机、规范化、守卫决策、快照挑选、冲突检测、接口闸门、`/api/health` 新字段、守卫 CLI），全部离线运行。
 
 ### v2.19.0 更新（2026-12-05）
 

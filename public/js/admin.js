@@ -16,7 +16,7 @@ const ROLE_LABELS = { super: '超级管理员', admin: '管理员', user: '普�
 const ACTION_LABELS = {
   login: '登录', register: '注册', password: '修改密码', reset: '重置密码',
   role: '角色变更', kick: '强制下线', clear: '清空日志', deploy: '推送部署', strategy: '策略记录',
-  paper: '模拟交易', portfolio: '持仓数据',
+  paper: '模拟交易', portfolio: '持仓数据', switch: '线上切换',
 };
 
 const state = {
@@ -30,6 +30,8 @@ const state = {
   deployTimer: null,
   deployImac: null,
   deployImacTimer: null,
+  switch: null, // v2.19.0：后台「线上切换」快照（两侧角色 / 守卫 / 切换任务）
+  switchTimer: null,
   strategy: null,
   strategyTips: new Map(), // tooltip key -> HTML，每次渲染 strategy 时重建
   strategySource: 'all', // v2.9.0：历史记录来源过滤（实盘 / 回测 / 全部）
@@ -286,11 +288,13 @@ function switchSection(section) {
   // 两个部署板块各自的进度轮询：离开就停，避免后台空转
   if (section !== 'deploy') clearTimeout(state.deployTimer);
   if (section !== 'deployImac') clearTimeout(state.deployImacTimer);
+  if (section !== 'switch') clearTimeout(state.switchTimer);
   $$('#adminNav button').forEach((btn) => btn.classList.toggle('is-active', btn.dataset.sec === section));
   $$('.admin-section').forEach((sec) => sec.classList.toggle('is-active', sec.id === `sec-${section}`));
   const titles = {
     overview: '概览', users: '用户管理', logins: '登录记录', stats: '使用统计',
     system: '系统状态', logs: '系统日志', deploy: '部署到 NAS', deployImac: '部署到 iMac', strategy: '持仓策略',
+    switch: '线上切换',
     dataops: '持仓数据',
     paper: '模拟交易', push: '定时推送', source: '数据源', ui: '界面管理', net: '手机访问', changelog: '更新履历',
   };
@@ -309,6 +313,7 @@ function loadSection(section) {
     logs: loadLogs,
     deploy: loadDeployNas,
     deployImac: loadDeployImac,
+    switch: loadSwitch,
     strategy: loadStrategy,
     dataops: loadDataOps,
     paper: loadPaper,
@@ -1182,6 +1187,563 @@ function bindDeploy() {
 // 板块切换是按名字取 loader 的，这里给出两个目标各自的入口
 function loadDeployNas() { return loadDeploy(DEP_TARGETS.deploy); }
 function loadDeployImac() { return loadDeploy(DEP_TARGETS.deployImac); }
+
+/* ---------------- 线上切换（v2.19.0） ----------------
+   线上在 iMac / NAS 两侧之间切换：同一时刻只有一侧连隧道。
+   前端只负责展示两侧角色 / 守卫 / 数据新鲜度，并发起切换、修复与容错配置；
+   代码对齐、数据库覆盖、隧道收敛都由服务端编排。
+   ========================================================= */
+
+const SW_SIDES = ['imac', 'nas'];
+const SW_SIDE_LABELS = { imac: 'iMac', nas: 'NAS' };
+const SW_MODE_LABELS = { off: '关闭 off', advise: '观察 advise', auto: '自动 auto' };
+// 切换 / 修复类按钮：任务进行中、平台不支持、非超级管理员时统一 disabled
+const SW_ACTION_BTNS = ['Dry', 'StartNas', 'StartImac', 'RepairBackup', 'Install', 'CollapseImac', 'CollapseNas'];
+
+function swEl(name) {
+  return document.querySelector(`#sw${name}`);
+}
+
+function swIsSuper() { return Boolean(state.me && state.me.role === 'super'); }
+
+function swNum(value, fallback) {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+/** ageSec → 「N 分钟前」 */
+function swAgo(sec) {
+  const v = Number(sec);
+  if (!Number.isFinite(v) || v < 0) return '-';
+  if (v < 60) return `${Math.round(v)} 秒前`;
+  if (v < 3600) return `${Math.floor(v / 60)} 分钟前`;
+  if (v < 86400) return `${Math.floor(v / 3600)} 小时前`;
+  return `${Math.floor(v / 86400)} 天前`;
+}
+
+/** 角色字符串 → active / standby / unknown（兼容 'iMac active' 这类写法） */
+function swRoleKind(role) {
+  const text = String(role || '').toLowerCase();
+  if (text.includes('inactive')) return 'unknown';
+  if (text.includes('active')) return 'active';
+  if (text.includes('standby')) return 'standby';
+  return 'unknown';
+}
+
+function swSide(data, side) {
+  const sides = (data && data.sides) || {};
+  return sides[side] || null;
+}
+
+/** 当前承接公网的一侧（优先 sides.role，其次用 public.instance 对齐） */
+function swActiveSide(data) {
+  for (const side of SW_SIDES) {
+    const item = swSide(data, side);
+    if (item && swRoleKind(item.role) === 'active') return side;
+  }
+  const pub = (data && data.public) || {};
+  if (pub.instance) {
+    for (const side of SW_SIDES) {
+      const item = swSide(data, side);
+      if (item && item.instance && item.instance === pub.instance) return side;
+    }
+  }
+  return '';
+}
+
+/** 预检目标：当前 active 的另一侧（读不到 active 时默认 iMac） */
+function swPreflightTarget() {
+  return swActiveSide(state.switch) === 'imac' ? 'nas' : 'imac';
+}
+
+function swFlags(data) {
+  const job = data && data.job;
+  const running = Boolean(job && job.status === 'running');
+  const supported = Boolean(data && data.supported);
+  const isSuper = swIsSuper();
+  return { isSuper, supported, running, can: isSuper && supported && !running };
+}
+
+function swBoolBadge(value, onText = '已装', offText = '缺失') {
+  return value
+    ? `<span class="admin-badge ok">${esc(onText)}</span>`
+    : `<span class="admin-badge fail">${esc(offText)}</span>`;
+}
+
+function renderSwitchBadge(data) {
+  const box = swEl('Badge');
+  if (!box) return;
+  const side = swActiveSide(data);
+  const item = side ? swSide(data, side) : null;
+  const role = (item && item.role) || ((data && data.public) || {}).role || 'unknown';
+  box.className = `admin-badge sw-role-badge sw-role-${swRoleKind(role)}`;
+  box.textContent = `线上 = ${side ? SW_SIDE_LABELS[side] : '未知'}（${role}）`;
+}
+
+function renderSwitchPublic(data) {
+  const box = swEl('Public');
+  if (!box) return;
+  const pub = (data && data.public) || {};
+  const rows = [
+    ['公网健康', pub.ok ? '<b class="ok">正常</b>' : '<b class="bad">异常</b>'],
+    ['线上版本', pub.version ? `v${esc(pub.version)}` : '<span class="muted">-</span>'],
+    ['实例 instance', pub.instance ? esc(pub.instance) : '<span class="muted">-</span>'],
+    ['健康检查延迟', pub.latencyMs == null ? '-' : `${n(pub.latencyMs)} ms`],
+    ['最近检查时间', pub.checkedAt ? esc(fmtDateTime(pub.checkedAt)) : '-'],
+  ];
+  box.innerHTML = rows.map(([label, value]) => `
+    <div class="admin-kv"><span>${label}</span><b>${value}</b></div>`).join('');
+}
+
+function renderSwitchSides(data) {
+  const box = swEl('Sides');
+  if (!box) return;
+  const appCell = (section) => (s) => {
+    const value = s[section] || {};
+    if (!value.state && !value.detail) return '<span class="muted">-</span>';
+    return `${esc(value.state || '-')}${value.detail ? `<br><small class="muted">${esc(value.detail)}</small>` : ''}`;
+  };
+  const defs = [
+    ['角色', (s) => `<span class="sw-role-${swRoleKind(s.role)}">${esc(s.role || 'unknown')}</span>`],
+    ['版本', (s) => (s.version ? `v${esc(s.version)}` : '<span class="muted">-</span>')],
+    ['可达', (s) => (s.reachable === false ? '<b class="bad">不可达</b>' : '<b class="ok">可达</b>')],
+    ['应用状态', appCell('app')],
+    ['隧道状态', appCell('tunnel')],
+    ['数据库新鲜度', (s) => {
+      const db = s.db || {};
+      return `${db.ageSec == null ? '-' : esc(swAgo(db.ageSec))}${db.at ? `<br><small class="muted">${esc(fmtDateTime(db.at))}</small>` : ''}`;
+    }],
+    ['最新快照', (s) => {
+      const snap = s.snapshot || {};
+      if (!snap.name) return '<span class="muted">无</span>';
+      return `${esc(snap.name)}${snap.ageSec == null ? '' : `<br><small class="muted">${esc(swAgo(snap.ageSec))}</small>`}`;
+    }],
+    ['隧道守卫', (s) => swBoolBadge((s.guards || {}).tunnel)],
+    ['看门狗守卫', (s) => swBoolBadge((s.guards || {}).watchdog)],
+    ['容错代理', (s) => swBoolBadge((s.guards || {}).agent)],
+    ['每日备份定时器', (s) => esc(((s.backupTimer || {}).state) || '-')],
+  ];
+  const head = `<tr><th>项目</th>${SW_SIDES.map((side) => `<th>${SW_SIDE_LABELS[side]}</th>`).join('')}</tr>`;
+  const body = defs.map(([label, fn]) => `<tr><td class="muted">${label}</td>${SW_SIDES.map((side) => {
+    const item = swSide(data, side);
+    return `<td>${item ? fn(item) : '<span class="muted">-</span>'}</td>`;
+  }).join('')}</tr>`).join('');
+  box.innerHTML = `<table class="admin-table sw-sides-table"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+}
+
+function renderSwitchConflicts(data) {
+  const box = swEl('Conflicts');
+  const conflicts = (data && data.conflicts) || [];
+  if (box) {
+    box.innerHTML = conflicts.length
+      ? conflicts.map((item) => {
+        const level = item.level === 'error' ? 'error' : 'warn';
+        return `<div class="sw-conflict ${level}"><b>${level === 'error' ? '错误' : '警告'}</b><span>${esc(item.text || item.code || '')}</span></div>`;
+      }).join('')
+      : '<div class="admin-empty">没有冲突，两侧状态正常</div>';
+  }
+  // 两侧同时连隧道 / 都没连隧道时，给出人工收敛入口
+  const codes = new Set(conflicts.map((item) => String(item.code || '')));
+  const collapse = swEl('CollapseWrap');
+  if (collapse) collapse.hidden = !(codes.has('BOTH_TUNNELS') || codes.has('NO_TUNNEL'));
+}
+
+function renderSwitchLast(data) {
+  const box = swEl('Last');
+  if (!box) return;
+  const last = data && data.last;
+  if (!last) {
+    box.innerHTML = '<div class="admin-empty">还没有切换记录</div>';
+    return;
+  }
+  const target = SW_SIDE_LABELS[last.target] || last.target || '-';
+  const rows = [
+    ['上次切换', `${esc(fmtDateTime(last.at))} · 目标 ${esc(target)} · ${last.ok ? '<b class="ok">成功</b>' : '<b class="bad">失败</b>'}`],
+    ['版本变化', `${last.fromVersion ? `v${esc(last.fromVersion)}` : '-'} → ${last.toVersion ? `v${esc(last.toVersion)}` : '-'}`],
+    ['数据库快照', last.dbSnapshot ? esc(last.dbSnapshot) : '-'],
+    ['方式 / 原因', `${esc(last.mode || '-')}${last.reason ? ` · ${esc(last.reason)}` : ''}`],
+  ];
+  if (last.error) rows.push(['失败原因', `<b class="bad">${esc(last.error)}</b>`]);
+  box.innerHTML = rows.map(([label, value]) => `
+    <div class="admin-kv"><span>${label}</span><b>${value}</b></div>`).join('');
+}
+
+function renderSwitchSteps(steps) {
+  const box = swEl('Steps');
+  if (!box) return;
+  if (!steps || !steps.length) {
+    box.innerHTML = '<li class="admin-empty">尚未切换</li>';
+    return;
+  }
+  box.innerHTML = steps.map((step) => `
+    <li class="dep-step ${depStatusClass(step.status)}">
+      <i>${DEP_ICON[depStatusClass(step.status)]}</i>
+      <span>${esc(step.label)}</span>
+      ${step.detail ? `<small>${esc(step.detail)}</small>` : ''}
+    </li>`).join('');
+}
+
+function renderSwitchLog(log) {
+  const box = swEl('Log');
+  if (!box) return;
+  if (!log || !log.length) {
+    box.textContent = '等待切换…';
+    return;
+  }
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+  box.textContent = log.map((entry) => {
+    const mark = entry.level === 'error' ? '✗' : entry.level === 'warn' ? '!' : '·';
+    return `${mark} ${fmtClock(entry.at)}  ${entry.text}`;
+  }).join('\n');
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+function renderSwitchProgress(job) {
+  const wrap = swEl('ProgressWrap');
+  if (!wrap) return;
+  if (!job) {
+    wrap.hidden = true;
+    if (swEl('JobMeta')) swEl('JobMeta').textContent = '—';
+    renderSwitchSteps(null);
+    renderSwitchLog(null);
+    return;
+  }
+  wrap.hidden = false;
+  const pct = Math.max(2, Math.min(100, n(job.percent)));
+  const fill = swEl('ProgressFill');
+  if (fill) {
+    fill.style.width = `${pct}%`;
+    fill.classList.toggle('is-failed', job.status === 'failed');
+    fill.classList.toggle('is-done', job.status === 'success');
+  }
+  if (swEl('ProgressNum')) swEl('ProgressNum').textContent = `${n(job.percent)}%`;
+  const statusText = job.status === 'running' ? '切换中…' : job.status === 'success' ? '已完成' : '切换失败';
+  const used = job.finishedAt || (job.status === 'running' ? Date.now() : job.startedAt);
+  if (swEl('JobMeta')) {
+    swEl('JobMeta').textContent = `${statusText}${job.current ? ` · ${job.current}` : ''}`
+      + `${job.startedAt ? ` · 用时 ${fmtDuration(used - job.startedAt)}` : ''}`;
+  }
+  renderSwitchSteps(job.steps);
+  renderSwitchLog(job.log);
+}
+
+function renderSwitchAgent(side, data) {
+  const box = swEl(side === 'imac' ? 'AgentImac' : 'AgentNas');
+  if (!box) return;
+  const item = swSide(data, side);
+  if (!item) {
+    box.innerHTML = `<div class="admin-sub">${SW_SIDE_LABELS[side]}</div><div class="admin-empty">未读取到该侧状态</div>`;
+    return;
+  }
+  const events = (item.events || []).slice().sort((a, b) => n(b.at) - n(a.at));
+  const latest = events[0];
+  const guards = item.guards || {};
+  const rows = [
+    ['代理守卫', guards.agent ? '<b class="ok">已安装</b>' : '<b class="bad">未安装</b>'],
+    ['最近 tick', latest ? esc(fmtClock(latest.at)) : '<span class="muted">无</span>'],
+    ['最近决策', latest ? `${esc(latest.kind || '-')}${latest.reason ? ` · ${esc(latest.reason)}` : ''}` : '<span class="muted">无</span>'],
+  ];
+  box.innerHTML = `<div class="admin-sub">${SW_SIDE_LABELS[side]}</div>` + rows.map(([label, value]) => `
+    <div class="admin-kv"><span>${label}</span><b>${value}</b></div>`).join('');
+}
+
+function renderSwitchEvents(data) {
+  const box = swEl('Events');
+  if (!box) return;
+  const merged = [];
+  for (const side of SW_SIDES) {
+    const item = swSide(data, side);
+    for (const event of ((item && item.events) || [])) merged.push({ ...event, side });
+  }
+  merged.sort((a, b) => n(b.at) - n(a.at));
+  const rows = merged.slice(0, 12);
+  if (!rows.length) {
+    box.innerHTML = '<div class="admin-empty">暂无事件</div>';
+    return;
+  }
+  box.innerHTML = `<table class="admin-table"><thead><tr>
+      <th>时间</th><th>侧</th><th>kind</th><th>reason</th><th>detail</th>
+    </tr></thead><tbody>${rows.map((event) => `
+      <tr>
+        <td class="nowrap">${esc(fmtClock(event.at))}</td>
+        <td class="nowrap">${esc(SW_SIDE_LABELS[event.side] || event.side)}</td>
+        <td>${esc(event.kind || '-')}</td>
+        <td>${esc(event.reason || '-')}</td>
+        <td class="muted">${esc(event.detail || '')}</td>
+      </tr>`).join('')}</tbody></table>`;
+}
+
+function fillSwitchConfig(config) {
+  const failover = (config && config.failover) || {};
+  const setValue = (name, value) => {
+    const el = swEl(name);
+    if (el) el.value = value;
+  };
+  const setChecked = (name, value) => {
+    const el = swEl(name);
+    if (el) el.checked = Boolean(value);
+  };
+  if (failover.mode) setValue('CfgMode', failover.mode);
+  setChecked('CfgEnabled', failover.enabled);
+  setValue('CfgThreshold', String(swNum(failover.failureThreshold, 3)));
+  setValue('CfgCooldown', String(swNum(failover.cooldownSec, 300)));
+  // requireFreshData 取反显示：勾选 = 允许旧数据接管
+  setChecked('CfgFresh', !failover.requireFreshData);
+  setChecked('CfgPreempt', failover.preempt);
+}
+
+function renderSwitchConfigMeta(config) {
+  const box = swEl('CfgMeta');
+  if (!box) return;
+  const failover = (config && config.failover) || {};
+  const sync = (config && config.sync) || {};
+  if (!failover.mode) {
+    box.textContent = '—';
+    return;
+  }
+  box.textContent = `${SW_MODE_LABELS[failover.mode] || failover.mode} · 间隔 ${n(failover.intervalSec)}s`
+    + ` · 阈值 ${n(failover.failureThreshold)} · 冷却 ${n(failover.cooldownSec)}s`
+    + ` · 快照每 ${n(sync.snapshotEverySec)}s 保留 ${n(sync.keep)} 份`;
+}
+
+function renderSwitch(data) {
+  const flags = swFlags(data);
+  renderSwitchBadge(data);
+  renderSwitchPublic(data);
+  renderSwitchSides(data);
+  renderSwitchConflicts(data);
+  renderSwitchLast(data);
+  renderSwitchProgress(data && data.job);
+  renderSwitchAgent('imac', data);
+  renderSwitchAgent('nas', data);
+  renderSwitchEvents(data);
+
+  // 轮询时不覆盖正在编辑的表单（也避免任务跑动时把用户改的值刷掉）
+  const cfgForm = swEl('CfgForm');
+  const editing = Boolean(cfgForm && cfgForm.contains(document.activeElement));
+  if (data && data.config && !flags.running && !editing) fillSwitchConfig(data.config);
+  renderSwitchConfigMeta(data && data.config);
+
+  for (const name of SW_ACTION_BTNS) {
+    const btn = swEl(name);
+    if (btn) btn.disabled = !flags.can;
+  }
+  const save = swEl('CfgSave');
+  if (save) save.disabled = !flags.isSuper;
+
+  let hint = '';
+  if (!data) {
+    hint = '正在读取两侧状态…';
+  } else if (!flags.supported) {
+    hint = `当前平台（${data.platform || '未知'}）不支持线上切换：需要同时具备 iMac 与 NAS 的编排脚本。`;
+  } else if (!flags.isSuper) {
+    hint = '只有超级管理员能发起切换或修改容错配置（当前账号可以查看状态与进度）。';
+  } else if (flags.running) {
+    hint = '切换进行中，请勿关闭页面；完成后会自动刷新状态。';
+  } else if (data.public && data.public.ok === false) {
+    hint = '公网健康检查当前失败：建议先点「预检（不动线上）」看清楚卡在哪一步，再决定是否切换。';
+  } else {
+    hint = '切换前建议先点「预检（不动线上）」：只读检查版本、隧道、数据库新鲜度与守卫，不会改动任何一侧。';
+  }
+  const hintBox = swEl('Hint');
+  if (hintBox) hintBox.textContent = hint;
+
+  // 有任务在跑就继续轮询（离开板块时 switchSection 会清掉）
+  if (flags.running && state.section === 'switch') scheduleSwitchPoll(900);
+}
+
+function scheduleSwitchPoll(delay = 900) {
+  clearTimeout(state.switchTimer);
+  state.switchTimer = setTimeout(() => {
+    if (state.section === 'switch') loadSwitch();
+  }, delay);
+}
+
+async function loadSwitch() {
+  try {
+    const data = await api('/api/admin/switch/status?probe=1', 30000);
+    state.switch = data;
+    renderSwitch(data);
+  } catch (err) {
+    const sides = swEl('Sides');
+    if (sides) sides.innerHTML = `<div class="admin-empty">读取失败：${esc(err.message)}</div>`;
+    const hint = swEl('Hint');
+    if (hint) hint.textContent = err.message;
+  }
+}
+
+function setSwitchBusy(busy) {
+  for (const name of ['Dry', 'StartNas', 'StartImac']) {
+    const btn = swEl(name);
+    if (btn) btn.disabled = busy;
+  }
+}
+
+/** 二次确认文案：把「对齐代码 / 覆盖数据库 / 停机窗口 / 只连一侧」说清楚 */
+function swConfirmText(target) {
+  const to = SW_SIDE_LABELS[target] || target;
+  const from = SW_SIDE_LABELS[target === 'nas' ? 'imac' : 'nas'];
+  return `确认把线上角色从 ${from} 切到 ${to} 吗？\n\n`
+    + `① 会先对齐目标代码版本（版本不一致时自动把 ${from} 的代码推送一次到 ${to}）；\n`
+    + `② 会用源侧（${from}）最新数据库快照覆盖 ${to} 现有库，${to} 上的旧库备份为 gp.sqlite.bak-switch-*；\n`
+    + `③ 会先停 ${from} 的隧道、看门狗与容器，再起 ${to} 隧道，期间公网不可用约 20–40 秒；\n`
+    + '④ 两侧永远不会同时连隧道。';
+}
+
+async function startSwitch(target, opts = {}) {
+  const data = state.switch || {};
+  const dryRun = Boolean(opts.dryRun);
+  const flags = swFlags(data);
+  if (!flags.supported) {
+    toast('当前平台不支持线上切换', 'err');
+    return;
+  }
+  if (!flags.isSuper) {
+    toast('只有超级管理员能发起切换', 'err');
+    return;
+  }
+  if (flags.running) {
+    toast('已有切换或部署任务在跑，请等它结束', 'err');
+    return;
+  }
+  if (!dryRun && !window.confirm(swConfirmText(target))) return;
+  const body = { target, confirm: true };
+  if (dryRun) body.dryRun = true;
+  setSwitchBusy(true);
+  try {
+    await apiPost('/api/admin/switch/start', body, 30000);
+    toast(dryRun ? '预检已开始（不会改动线上）' : `已开始切换到 ${SW_SIDE_LABELS[target] || target}，请勿关闭页面`, 'ok');
+    await loadSwitch();
+  } catch (err) {
+    toast(`切换启动失败：${err.message}`, 'err');
+    await loadSwitch();
+  }
+}
+
+async function installSwitchGuards() {
+  const data = state.switch || {};
+  const flags = swFlags(data);
+  if (!flags.supported) {
+    toast('当前平台不支持线上切换', 'err');
+    return;
+  }
+  if (!flags.isSuper) {
+    toast('只有超级管理员能安装/修复守卫', 'err');
+    return;
+  }
+  if (flags.running) {
+    toast('已有切换或部署任务在跑，请等它结束', 'err');
+    return;
+  }
+  const ok = window.confirm('确认在 iMac 与 NAS 两侧安装/修复守卫吗？\n\n'
+    + '会补齐隧道守卫、看门狗守卫与容错代理，不改动线上角色与数据库；安装过程会重启两侧守护进程，通常 10–30 秒。');
+  if (!ok) return;
+  const btn = swEl('Install');
+  if (btn) btn.disabled = true;
+  try {
+    await apiPost('/api/admin/switch/install', { confirm: true }, 30000);
+    toast('守卫安装已开始，完成后会自动刷新状态', 'ok');
+    await loadSwitch();
+  } catch (err) {
+    toast(`守卫安装失败：${err.message}`, 'err');
+    await loadSwitch();
+  }
+}
+
+async function repairSwitch(action, target) {
+  const data = state.switch || {};
+  const flags = swFlags(data);
+  if (!flags.supported) {
+    toast('当前平台不支持线上切换', 'err');
+    return;
+  }
+  if (!flags.isSuper) {
+    toast('只有超级管理员能执行修复', 'err');
+    return;
+  }
+  if (flags.running) {
+    toast('已有切换或部署任务在跑，请等它结束', 'err');
+    return;
+  }
+  const to = SW_SIDE_LABELS[target] || target || '';
+  const text = action === 'nas-backup'
+    ? '确认修复 NAS 的每日备份定时器吗？\n\n只重建 NAS 上的备份定时任务并跑一次校验，不动线上角色、代码与数据库。'
+    : `确认把隧道收敛到 ${to} 吗？\n\n会停掉另一侧的隧道与看门狗，只保留 ${to} 侧连公网，期间公网可能短暂不可用（约 5–15 秒）。`;
+  if (!window.confirm(text)) return;
+  const body = { action, confirm: true };
+  if (target) body.target = target;
+  try {
+    const res = await apiPost('/api/admin/switch/repair', body, 30000);
+    toast(res.message || '修复指令已提交', 'ok');
+    await loadSwitch();
+  } catch (err) {
+    toast(`修复失败：${err.message}`, 'err');
+    await loadSwitch();
+  }
+}
+
+async function saveSwitchConfig() {
+  const data = state.switch || {};
+  const flags = swFlags(data);
+  if (!flags.supported) {
+    toast('当前平台不支持线上切换', 'err');
+    return;
+  }
+  if (!flags.isSuper) {
+    toast('只有超级管理员能修改容错配置', 'err');
+    return;
+  }
+  const base = (data.config && data.config.failover) || {};
+  const readNumber = (name, fallback, min, max) => {
+    const el = swEl(name);
+    const value = Math.round(swNum(el && el.value, fallback));
+    return Math.min(max, Math.max(min, value));
+  };
+  const failover = {
+    ...base,
+    enabled: Boolean(swEl('CfgEnabled') && swEl('CfgEnabled').checked),
+    mode: (swEl('CfgMode') && swEl('CfgMode').value) || base.mode || 'advise',
+    failureThreshold: readNumber('CfgThreshold', 3, 1, 10),
+    cooldownSec: readNumber('CfgCooldown', 300, 60, 86400),
+    preempt: Boolean(swEl('CfgPreempt') && swEl('CfgPreempt').checked),
+    requireFreshData: !(swEl('CfgFresh') && swEl('CfgFresh').checked),
+  };
+  const save = swEl('CfgSave');
+  if (save) save.disabled = true;
+  try {
+    const res = await apiPost('/api/admin/switch/config', {
+      failover,
+      sync: (data.config && data.config.sync) || {},
+    }, 30000);
+    const applied = res.applied || {};
+    const failed = SW_SIDES.filter((side) => applied[side] && applied[side].ok === false);
+    if (failed.length) {
+      toast(`配置已保存，但 ${failed.map((side) => `${SW_SIDE_LABELS[side]}：${applied[side].message || '应用失败'}`).join('；')}`, 'warn');
+    } else {
+      toast('容错配置已保存，两侧已生效', 'ok');
+    }
+    await loadSwitch();
+  } catch (err) {
+    toast(`保存失败：${err.message}`, 'err');
+    if (save) save.disabled = false;
+  }
+}
+
+function bindSwitch() {
+  const bind = (name, fn) => {
+    const el = swEl(name);
+    if (el) el.addEventListener('click', fn);
+  };
+  bind('Dry', () => startSwitch(swPreflightTarget(), { dryRun: true }));
+  bind('StartNas', () => startSwitch('nas'));
+  bind('StartImac', () => startSwitch('imac'));
+  bind('Refresh', () => loadSwitch());
+  bind('Install', () => installSwitchGuards());
+  bind('RepairBackup', () => repairSwitch('nas-backup'));
+  bind('CollapseImac', () => repairSwitch('collapse', 'imac'));
+  bind('CollapseNas', () => repairSwitch('collapse', 'nas'));
+  bind('CfgSave', () => saveSwitchConfig());
+}
 
 /* ---------------- 持仓策略 ---------------- */
 
@@ -2829,6 +3391,7 @@ function bindChrome() {
   $('#adminRefresh').addEventListener('click', () => loadSection(state.section));
   bindLogs();
   bindDeploy();
+  bindSwitch();
   bindStrategy();
   bindPaper();
   bindDataOps();

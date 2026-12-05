@@ -203,13 +203,25 @@ function normalizeHealth(raw) {
 }
 
 /**
+ * 优先级取值：显式配置优先，没配（0/缺失）就按 instance 的默认值算。
+ * 为什么要这一步：/api/health 里的 priority 是后加的，老版本/未配置时是 0；
+ * 如果直接拿 0 去比，会变成「对方优先」——正好和默认值相反。
+ */
+function priorityOf(entry) {
+  const inst = normalizeInstance(entry && entry.instance);
+  const raw = Number(entry && entry.priority);
+  if (Number.isFinite(raw) && raw > 0) return Math.min(9999, Math.round(raw));
+  return defaultPriority(inst) || 100;
+}
+
+/**
  * 优先级比较：返回 <0 表示 a 优先（a 赢），>0 表示 b 优先，0 表示同级。
  * 数值小 = 优先高；同级时用 instance 名字字典序兜底（'imac' < 'nas'，iMac 赢），
  * 保证任何情况下都有确定赢家，不会出现「双方都觉得自己该留」的僵局。
  */
 function comparePriority(a, b) {
-  const pa = clampInt(a && a.priority, 0, 9999, defaultPriority(normalizeInstance(a && a.instance)));
-  const pb = clampInt(b && b.priority, 0, 9999, defaultPriority(normalizeInstance(b && b.instance)));
+  const pa = priorityOf(a);
+  const pb = priorityOf(b);
   if (pa !== pb) return pa - pb;
   const ia = normalizeInstance(a && a.instance) || 'zzz';
   const ib = normalizeInstance(b && b.instance) || 'zzz';
@@ -509,6 +521,7 @@ module.exports = {
   readRoleText,
   normalizeConfig,
   normalizeHealth,
+  priorityOf,
   comparePriority,
   decideTunnel,
   decideWatchdog,
