@@ -24,7 +24,9 @@
  *   node scripts/role-agent.mjs --decide tunnel|watchdog
  *   node scripts/role-agent.mjs --role --instance=imac|nas --role=active|standby
  *                              [--by=manual|failover|bootstrap] [--reason=...] [--priority=N]
- *   node scripts/role-agent.mjs --snapshot [--keep=N]
+ *   node scripts/role-agent.mjs --snapshot [--keep=N] [--if-active]
+ *                                    VACUUM INTO 快照；--if-active = 只有 role=active 才拍
+ *                                    （备机的库是旧数据，拍出来会污染「最新快照」选择）
  *   node scripts/role-agent.mjs --status [--json]
  *   node scripts/role-agent.mjs --self-check
  *   node scripts/role-agent.mjs --set-config [--config-json=<json>] [--enable-failover=0|1]
@@ -77,7 +79,7 @@ if (decision && typeof decision.decideFailover !== 'function') {
 const argv = process.argv.slice(2);
 
 /** 纯开关（后面即使跟一个非 -- 开头的词，也不能把它吃掉） */
-const BOOLEAN_FLAGS = new Set(['tick', 'json', 'self-check', 'snapshot', 'status', 'set-config', 'help', 'version']);
+const BOOLEAN_FLAGS = new Set(['tick', 'json', 'self-check', 'snapshot', 'status', 'set-config', 'help', 'version', 'if-active']);
 
 /**
  * 解析 --key=value 与 --key value 两种写法（上游 switchover.js 用空格写法调我们：
@@ -909,7 +911,7 @@ function usage() {
   --tick                                  容错主循环（60s 一次）
   --decide tunnel|watchdog                守卫判定（允许 0 / 不允许 1）
   --role --instance=imac|nas --role=active|standby [--by=...] [--reason=...] [--priority=N]
-  --snapshot [--keep=N]                   VACUUM INTO 快照
+  --snapshot [--keep=N] [--if-active]    VACUUM INTO 快照（--if-active：仅 active 侧拍）
   --status [--json]                       本侧状态
   --self-check                            平台与命令路径
   --set-config [--config-json=<json>] [--enable-failover=0|1] [--public-url=...]
@@ -1000,6 +1002,17 @@ function cmdRole() {
 }
 
 function cmdSnapshot() {
+  // --if-active（安装器给 NAS 的 gp-snapshot.timer 用）：只有本侧 active 才给「自己的库」拍快照。
+  // 为什么：备机手上的库是上次接管/退让时的数据，拍出来 mtime 很新、内容很旧；
+  // 一旦被容错当成「最新快照」选走，接管就会用旧数据覆盖。备机的快照应该来自
+  // 对方 active 侧的同步（NAS 的 bridge-backup / iMac 的 from-nas），不该由自己生产。
+  if (hasFlag('if-active')) {
+    const role = readRole();
+    if (role.role !== 'active') {
+      outLine({ ok: true, skipped: 'not-active', role: role.role, db: dbFile });
+      return 0;
+    }
+  }
   if (!fs.existsSync(dbFile)) {
     outLine({ ok: false, error: 'db-missing', db: dbFile });
     return 1;

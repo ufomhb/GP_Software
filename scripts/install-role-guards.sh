@@ -27,6 +27,8 @@
 #   - 只有 role=active 才加载隧道/看护任务；standby 一律 bootout / disable（备机不抢隧道）；
 #   - 快照任务（iMac com.gp.pull / NAS gp-snapshot.timer）**无条件启用**：数据新鲜度
 #     不只服务容错，后台改 config.json 不会再跑安装器，不能因为 failover 关着就不拍快照；
+#     NAS 的 gp-snapshot.service 用 `--snapshot --if-active`，备机不拍自己那份旧库
+#     （备机数据来自对方 active 侧的同步：NAS 的 bridge-backup / iMac 的 from-nas）；
 #   - 不改 gp-terminal 的 enable 状态（应用由切换/容错流程自己管）；
 #   - 改写 plist / unit 前先备份 *.bak-<时间戳>；NAS 上的原 unit 另存 <gp>/deploy/units/；
 #   - --reload=0|1（默认 1）：
@@ -566,7 +568,9 @@ Description=GP database snapshot (VACUUM INTO)
 
 [Service]
 Type=oneshot
-ExecStart=$NODE_BIN $GP_DIR/scripts/role-agent.mjs --snapshot
+# --if-active：只有本侧 active 才拍自己的库。备机的库是旧数据，mtime 新内容旧，
+# 拍出来会被容错当成「最新快照」选走；备机的数据来自对方 active 侧同步（bridge-backup）。
+ExecStart=$NODE_BIN $GP_DIR/scripts/role-agent.mjs --snapshot --if-active
 Environment=GP_DATA_DIR=$DATA_DIR
 Environment=GP_INSTANCE=$INSTANCE
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

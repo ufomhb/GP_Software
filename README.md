@@ -252,6 +252,11 @@ sh /data/gp/scripts/install-role-guards.sh --instance=nas --role=standby --enabl
 
 安装器会：备份并改写 `com.gp.tunnel.plist`（`KeepAlive` 改成 `SuccessfulExit=false`，守卫拒绝时不再每 5 秒重启）/ `com.gp.watchdog.plist` / 新增 `com.gp.failover.plist`、`com.gp.pull.plist`；NAS 上写 `gp-tunnel.service`（守卫包装）/ `gp-failover.timer` / `gp-snapshot.timer`，并把原 unit 备份到 `/data/gp/deploy/units/`（**固件升级清空 `/etc` 后用它或重跑安装器恢复**）。
 
+两个容易踩的细节：
+
+- **第一次安装请用后台的「安装/修复两侧守卫」**（它会 `--reload=1`，装完立刻加载 launchd/systemd 任务）。切换流水线里的 guards 步用的是 `--reload=0`：只落文件、改 enable 状态，**不打断正在跑的 cloudflared**，避免切换刚完成就抖 2–5 秒；新守卫在下次自然重启时生效。
+- **备机不自己拍数据库快照**（NAS 的 `gp-snapshot.service` 带 `--if-active`）：备机的库是上次切走时的数据，mtime 很新但内容旧，自拍快照会被当成「最新的」在接管时用旧数据覆盖自己。备机的快照一律来自对方 active 侧（iMac 每 15 分钟推到 NAS 的 `bridge-backup`、NAS 每 10 分钟的快照被 iMac 每 15 分钟拉到 `from-nas`）。
+
 > 注意：NAS 固件升级会清掉 `/etc/systemd/system` 下的自定义单元（2026-12-01 的事故就是这个原因）。升级后请重跑一次守卫安装器，后台「冲突告警」里也会出现 `GUARDS_MISSING`。
 
 > 仓库只保存代码与文档；账号、密钥、隧道凭证均在本地，不入库。

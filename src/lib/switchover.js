@@ -555,7 +555,7 @@ function createSwitchover(options = {}) {
         ageSec: dbAt > 0 ? Math.max(0, Math.round((now - dbAt) / 1000)) : null,
       },
       snapshot: {
-        name: (useSnap2 ? String(map.SNAP2 || '') : String(map.SNAP || '')).trim(),
+        name: path.basename((useSnap2 ? String(map.SNAP2 || '') : String(map.SNAP || '')).trim()),
         ageSec: (useSnap2 ? snap2At : snapAt) > 0 ? Math.max(0, Math.round((now - (useSnap2 ? snap2At : snapAt)) / 1000)) : null,
       },
       guards: {
@@ -931,7 +931,7 @@ function createSwitchover(options = {}) {
     const installer = await uploadScripts(sideName);
     const cfg = loadConfig();
     const cfgJson = JSON.stringify(cfg).replace(/'/g, ' ');
-    const cmd = `sh ${installer} --instance=${sideName} --role=${role} `
+    const cmd = `sh ${installer} --instance=${sideName} ${role ? `--role=${role}` : ''} `
       + `--gp-dir=${side.gpDir} --data-dir=${side.dataDir} --reload=${reload ? 1 : 0} `
       + `--enable-failover=${enableFailover ? 1 : 0} --public-url=${cfg.failover.publicUrl} `
       + `--config-json='${cfgJson}'`;
@@ -1439,8 +1439,26 @@ function createSwitchover(options = {}) {
   }
 
   async function configure({ failover, sync, operator = '' } = {}) {
+    const before = loadConfig();
     const cfg = saveConfig({ failover, sync });
     const applied = await pushConfig(cfg);
+    // 从「关」变「开」时顺手把两侧代理/定时器装起来：
+    // 否则用户先在后台点开 auto，代理却没被 launchd/systemd 加载，容错等于没开。
+    // 失败不算保存失败，只在 applied 里说明（可以在「安装/修复两侧守卫」里重试）。
+    const turnedOn = !before.failover.enabled && cfg.failover.enabled;
+    if (turnedOn && String(env.GP_SWITCH_DISABLE || '') !== '1') {
+      for (const name of ['imac', 'nas']) {
+        try {
+          const line = await installGuards(name, { role: '', enableFailover: true, reload: false });
+          applied[name] = { ok: true, message: `配置已写入，容错代理已加载（${line}）` };
+        } catch (err) {
+          applied[name] = {
+            ok: false,
+            message: `配置已写入，但容错代理没装起来：${(err && err.message) || err}（请点「安装/修复两侧守卫」重试）`,
+          };
+        }
+      }
+    }
     infoCache = { imac: { at: 0, data: null }, nas: { at: 0, data: null } };
     return { config: cfg, applied, operator };
   }

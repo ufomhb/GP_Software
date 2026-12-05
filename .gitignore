@@ -30,6 +30,12 @@ data/portfolio-history/
 # 改数据前的手工备份（v2.10.7 起，含账号与仓位，绝不进仓库）
 data/backups/
 
+# ===== 线上切换 / 容错（v2.20.0，运行时状态，因机器而异）=====
+# 本机权威容错配置 + 上次切换记录 + 角色/事件（线上机各一份，不进仓库）
+data/switch-config.json
+data/switch-state.json
+data/switch/
+
 # ===== 环境与备份 =====
 .dsh/
 .dsh-project-memory/
