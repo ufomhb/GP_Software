@@ -1235,6 +1235,166 @@ function createSwitchover(options = {}) {
     ctx.details.finish = `instance=${pub.instance}`;
   }
 
+  /* ---------------------------------------------------------
+     预检（dry-run）的「只读深检」
+     ---------------------------------------------------------
+     旧版预检只真跑第 1 步，其余 9 步直接标「预检跳过」，等于没验证。
+     2026-12-05 第一次真点「迁回 NAS」就死在预检没覆盖的第 3 步（快照校验），
+     所以现在每一步都配一个只读检查：
+       - 能真跑的就真跑：取快照 + 拉回本机 + 校验完整性/schema/行数（源侧只写 /tmp 临时文件，用完删）；
+       - 会改线上的一律只检查前置条件（目录可写、空间够、脚本齐全、schema 方向对）；
+       - 任何一项不满足就中止，且不会留下任何远端改动。
+     --------------------------------------------------------- */
+  const DRY_IMPL = {
+    async code(ctx) {
+      const side = sides[ctx.target];
+      const info = ctx.facts[ctx.target] || await probeSide(ctx.target, { force: true });
+      const needDeploy = !info.version || info.version !== localVersion || !info.guards.tunnel;
+      const probe = await ssh(ctx.target, [
+        `test -f ${side.gpDir}/scripts/role-agent.mjs && echo HAS_AGENT`,
+        `test -f ${side.gpDir}/scripts/install-role-guards.sh && echo HAS_INSTALLER`,
+        `test -f ${side.gpDir}/scripts/backup-sqlite.mjs && echo HAS_BACKUP`,
+      ].join('; '), { timeoutMs: 30000 });
+      const out = String(probe.output || '');
+      if (!/HAS_BACKUP/.test(out)) {
+        throw new Error(`${side.label} 上缺少 scripts/backup-sqlite.mjs：第 3 步没法生成一致性快照`);
+      }
+      ctx.details.code = needDeploy
+        ? `会先推送一次代码：v${info.version || '未知'} → v${localVersion}`
+        : `版本一致（v${info.version}），不会推送代码`;
+      pushLog('info', `${side.label}：${ctx.details.code}`);
+      if (!/HAS_AGENT/.test(out) || !/HAS_INSTALLER/.test(out)) {
+        pushLog('warn', `${side.label} 上还缺守卫脚本：真切换时第 2 步会先推一次代码把它们带过去`);
+      }
+    },
+
+    async snapshot(ctx) {
+      // 真跑只读链路：源侧 VACUUM INTO → scp 回本机 → 校验完整性/schema/行数（看完删掉临时文件）
+      const snap = await takeSnapshot(ctx.src, 'dry');
+      ctx.srcSnapshot = snap;
+      try {
+        ctx.details.snapshot = `${(snap.size / 1024 / 1024).toFixed(2)} MB · 完整性 OK · schema v${snap.info.userVersion} · users=${snap.info.stable.users ?? '?'} · holdings=${snap.info.stable.portfolio_holdings ?? '?'}`;
+        pushLog('info', `快照校验通过：${ctx.details.snapshot}`);
+      } finally {
+        try { fs.unlinkSync(snap.local); } catch { /* 临时文件删不掉不影响 */ }
+      }
+    },
+
+    async 'stop-active'(ctx) {
+      const side = sides[ctx.src];
+      const info = ctx.facts[ctx.src] || await probeSide(ctx.src, { force: true });
+      ctx.details['stop-active'] = `将停 ${side.label}：隧道 ${info.tunnel.state}、应用 ${info.app.state}`;
+      if (info.tunnel.state !== 'running') {
+        pushLog('warn', `${side.label} 的隧道当前不是 running：公网本来就不由它承接，切换窗口会更短，请确认这是你要的状态`);
+      }
+      if (info.app.state !== 'up') {
+        pushLog('warn', `${side.label} 的应用当前不是 up，真切换时第 6 步的行数核对以快照为准`);
+      }
+      const can = await ssh(ctx.src, side.kind === 'darwin'
+        ? 'launchctl print gui/$(id -u) >/dev/null 2>&1 && echo CAN_STOP || echo NO_STOP'
+        : 'command -v systemctl >/dev/null 2>&1 && echo CAN_STOP || echo NO_STOP', { timeoutMs: 30000 });
+      if (!/CAN_STOP/.test(String(can.output || ''))) {
+        pushLog('warn', `${side.label} 上无法确认进程管理器可用（真执行时停隧道/应用可能失败）`);
+      }
+    },
+
+    async 'install-db'(ctx) {
+      const side = sides[ctx.target];
+      const snapBytes = ctx.srcSnapshot ? ctx.srcSnapshot.size : 2 * 1024 * 1024;
+      const needBytes = snapBytes * 3 + 200 * 1024 * 1024; // 新库 + 旧库备份 + 余量
+      const probe = await ssh(ctx.target, [
+        `test -w ${side.dataDir} && echo DATA_WRITABLE`,
+        'test -w /tmp && echo TMP_WRITABLE',
+        `test -f ${side.dataDir}/gp.sqlite && echo HAS_DB`,
+        `df -k ${side.dataDir} | tail -1`,
+      ].join('; '), { timeoutMs: 30000 });
+      const out = String(probe.output || '');
+      if (!/DATA_WRITABLE/.test(out)) throw new Error(`${side.label} 的数据目录不可写：${side.dataDir}`);
+      if (!/TMP_WRITABLE/.test(out)) throw new Error(`${side.label} 的 /tmp 不可写（scp 落点）`);
+      if (!/HAS_DB/.test(out)) throw new Error(`${side.label} 上没有 ${side.dataDir}/gp.sqlite（不是 SQLite 存储模式？）`);
+      const dfRow = out.split(/\r?\n/).find((l) => /\d+%/.test(l) && /\d{3,}/.test(l)) || '';
+      const parts = dfRow.trim().split(/\s+/);
+      const availKb = parts.length >= 4 ? Number(parts[3]) : 0;
+      if (availKb && availKb * 1024 < needBytes) {
+        throw new Error(`${side.label} 可用空间不足：需要约 ${Math.round(needBytes / 1024 / 1024)} MB，实际 ${Math.round((availKb * 1024) / 1024 / 1024)} MB`);
+      }
+      ctx.details['install-db'] = `目录与 /tmp 可写，可用空间 ${availKb ? `${(availKb / 1024).toFixed(0)} MB` : '未知'}；真执行时先把现有库备份成 gp.sqlite.bak-switch-*`;
+    },
+
+    async 'verify-db'(ctx) {
+      const side = sides[ctx.target];
+      const probe = await ssh(ctx.target, [
+        `test -f ${side.gpDir}/scripts/migrate.mjs && echo HAS_MIGRATE`,
+        `test -f ${side.gpDir}/scripts/check-schema.mjs && echo HAS_SCHEMA`,
+        `test -f ${side.gpDir}/scripts/db-counts.mjs && echo HAS_COUNTS`,
+        `${side.node} -v`,
+      ].join('; '), { timeoutMs: 30000 });
+      const out = String(probe.output || '');
+      const missing = [];
+      if (!/HAS_MIGRATE/.test(out)) missing.push('migrate.mjs');
+      if (!/HAS_SCHEMA/.test(out)) missing.push('check-schema.mjs');
+      if (!/HAS_COUNTS/.test(out)) missing.push('db-counts.mjs');
+      if (missing.length) throw new Error(`${side.label} 上缺少 ${missing.join('、')}：第 6 步没法核对结构与行数`);
+      const ver = /v(\d+\.\d+\.\d+)/.exec(out);
+      const targetCounts = await ssh(ctx.target, `cd ${side.gpDir} && ${side.node} scripts/db-counts.mjs --db=${side.dataDir}/gp.sqlite`, { timeoutMs: 60000 });
+      const parsed = extractJsonObject(targetCounts.output);
+      const srcSchema = ctx.srcSnapshot ? ctx.srcSnapshot.info.userVersion : null;
+      const tgtSchema = parsed && Number.isFinite(Number(parsed.user_version)) ? Number(parsed.user_version) : null;
+      if (srcSchema != null && tgtSchema != null && tgtSchema > srcSchema) {
+        throw new Error(`目标库 schema v${tgtSchema} 比源侧快照 v${srcSchema} 新：装库后 migrate 不会降级，接口可能报错，请先对齐两侧代码`);
+      }
+      ctx.details['verify-db'] = `脚本齐全（node ${ver ? ver[1] : '?'}）；源 schema v${srcSchema ?? '?'}、目标 v${tgtSchema ?? '?'}${tgtSchema === srcSchema ? '（一致，migrate 会跳过）' : '（不一致，真执行时会跑 migrate）'}`;
+    },
+
+    async promote(ctx) {
+      const side = sides[ctx.target];
+      const probe = await ssh(ctx.target, [
+        `test -f ${side.gpDir}/scripts/role-agent.mjs && echo HAS_AGENT`,
+        `test -f ${side.gpDir}/scripts/install-role-guards.sh && echo HAS_INSTALLER`,
+        side.kind === 'darwin'
+          ? 'test -f $HOME/Library/LaunchAgents/com.gp.tunnel.plist && echo HAS_TUNNEL'
+          : 'test -f /etc/systemd/system/gp-tunnel.service && echo HAS_TUNNEL',
+      ].join('; '), { timeoutMs: 30000 });
+      const out = String(probe.output || '');
+      if (!/HAS_AGENT/.test(out) || !/HAS_INSTALLER/.test(out)) {
+        throw new Error(`${side.label} 缺少守卫脚本（role-agent.mjs / install-role-guards.sh）：第 2 步会先推送代码，若版本一致请手动部署一次`);
+      }
+      if (!/HAS_TUNNEL/.test(out)) throw new Error(`${side.label} 上找不到隧道单元/plist：第 7 步没法拉起隧道`);
+      const info = ctx.facts[ctx.target];
+      ctx.details.promote = `将写 role=active 并拉起 ${side.label} 的隧道（当前角色 ${info ? info.role : '?'}）`;
+    },
+
+    async public(ctx) {
+      const pub = await probePublic({ force: true });
+      if (pub.ok && pub.instance && pub.instance !== ctx.src && pub.instance !== ctx.target) {
+        pushLog('warn', `公网当前由 ${pub.instance} 在服务（既不是源侧也不是目标侧）`);
+      }
+      ctx.details.public = pub.ok
+        ? `当前公网由 ${pub.instance || '旧版本（没有 instance 字段）'} 服务 v${pub.version}；真切换后会要求 instance=${ctx.target}`
+        : `当前公网不可用（${pub.error || '超时'}）；真切换成功后应恢复为 instance=${ctx.target}`;
+    },
+
+    async guards(ctx) {
+      const missing = SCRIPT_FILES.filter((f) => !fs.existsSync(path.join(rootDir, f)));
+      if (missing.length) throw new Error(`本机缺少守卫脚本：${missing.join('、')}`);
+      for (const name of ['imac', 'nas']) {
+        const side = sides[name];
+        const probe = await ssh(name, [
+          `test -w ${side.gpDir}/scripts && echo SCRIPTS_WRITABLE`,
+          `test -w ${side.dataDir} && echo DATA_WRITABLE`,
+          side.kind === 'darwin'
+            ? 'test -w $HOME/Library/LaunchAgents && echo UNITS_WRITABLE'
+            : 'test -w /etc/systemd/system && echo UNITS_WRITABLE',
+        ].join('; '), { timeoutMs: 30000 });
+        const out = String(probe.output || '');
+        if (!/SCRIPTS_WRITABLE/.test(out) || !/UNITS_WRITABLE/.test(out)) {
+          throw new Error(`${side.label} 上没有写权限（${side.kind === 'darwin' ? '~/Library/LaunchAgents' : '/etc/systemd/system'} 或 scripts/），守卫装不上`);
+        }
+      }
+      ctx.details.guards = '两侧 scripts/ 与 launchd/systemd 目录可写，守卫可安装（本机脚本齐全）';
+    },
+  };
+
   const STEP_IMPL = {
     preflight: stepPreflight,
     code: stepCode,
@@ -1256,8 +1416,15 @@ function createSwitchover(options = {}) {
         const impl = STEP_IMPL[step.id];
         if (!impl) continue;
         if (ctx.dryRun && step.id !== 'preflight') {
-          pushLog('info', `[预检模式] 跳过 ${step.label}（真执行时这里会动远端）`);
-          setStep(step.id, 'done', '预检跳过');
+          const dryImpl = DRY_IMPL[step.id];
+          if (!dryImpl) {
+            pushLog('info', `[预检] ${step.label}：真执行时才动作`);
+            setStep(step.id, 'done', '预检跳过（写操作）');
+            continue;
+          }
+          pushLog('info', `[预检] ${step.label}：只读检查…`);
+          await dryImpl(ctx);
+          setStep(step.id, 'done', ctx.details[step.id] ? String(ctx.details[step.id]) : '只读检查通过');
           continue;
         }
         await impl(ctx);
@@ -1271,7 +1438,8 @@ function createSwitchover(options = {}) {
     } catch (err) {
       job.status = 'failed';
       job.error = (err && err.message) || String(err);
-      pushLog('error', `切换失败：${job.error}`);
+      if (ctx.dryRun) job.error = `预检失败（未改动线上）：${job.error}`;
+      pushLog('error', `${ctx.dryRun ? '预检' : '切换'}失败：${job.error}`);
       const failed = job.steps.find((s) => s.status === 'running');
       if (failed) failed.status = 'failed';
       try {

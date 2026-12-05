@@ -1543,7 +1543,7 @@ function renderSwitch(data) {
   } else if (data.public && data.public.ok === false) {
     hint = '公网健康检查当前失败：建议先点「预检（不动线上）」看清楚卡在哪一步，再决定是否切换。';
   } else {
-    hint = '切换前建议先点「预检（不动线上）」：只读检查版本、隧道、数据库新鲜度与守卫，不会改动任何一侧。';
+    hint = '切换前建议先点「预检（不动线上）」：会逐项做只读检查（版本、隧道、快照完整性+行数、目标侧空间/权限、迁移脚本、schema 方向、守卫可装性），其中「取快照并校验」是真跑一遍（源侧只写 /tmp 临时文件，校验完即删），不会停任何服务、不改数据库。';
   }
   const hintBox = swEl('Hint');
   if (hintBox) hintBox.textContent = hint;
