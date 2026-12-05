@@ -1,10 +1,10 @@
 {
-  "at": 1796444897497,
+  "at": 1796454041824,
   "ok": false,
-  "fromVersion": "2.20.0",
+  "fromVersion": "2.22.0",
   "imacVersion": "",
   "previousImacVersion": "2.20.0",
-  "image": "gp-terminal:2.20.0",
-  "durationMs": 329,
+  "image": "gp-terminal:2.22.0",
+  "durationMs": 417,
   "error": "iMac 上找不到 gp-terminal 容器，无法确定回滚目标，请先手工恢复容器"
 }
