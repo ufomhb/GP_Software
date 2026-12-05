@@ -476,13 +476,10 @@ function createSwitchover(options = {}) {
   }
 
   function parseHealth(text) {
-    const raw = String(text || '').trim();
-    if (!raw) return decision.normalizeHealth(null);
-    try {
-      return decision.normalizeHealth(JSON.parse(raw));
-    } catch {
-      return decision.normalizeHealth(null);
-    }
+    // 远端 curl 的输出理论上只有 JSON，但 ssh 会把 stderr 一起带回来（例如 Node 的
+    // ExperimentalWarning），所以用 extractJsonObject 抠出对象，避免误判「健康检查失败」。
+    const parsed = extractJsonObject(text);
+    return decision.normalizeHealth(parsed);
   }
 
   function asNum(v) {
@@ -676,12 +673,60 @@ function createSwitchover(options = {}) {
     }
   }
 
+  /**
+   * 从可能混入杂音的文本里抠出一个 JSON 对象。
+   * 背景（2026-12-05 线上踩到）：run() 把子进程的 stdout 和 stderr 写进**同一个文件**
+   * （DSH 沙箱下不能用管道），而 Node 24 首次 require('node:sqlite') 会往 stderr 打
+   * `ExperimentalWarning: SQLite is an experimental feature…`。于是「JSON + 警告」
+   * 拼在一起，JSON.parse 整段就会报 "Unexpected non-whitespace character"。
+   * 这里改成：先整段试；不行就从第一个 '{' 开始做括号配平，抠出第一个完整对象。
+   * 字符串里的括号与转义会被跳过，所以不会把 JSON 内容截断。
+   */
+  function extractJsonObject(text) {
+    const raw = String(text || '');
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try { return JSON.parse(trimmed); } catch { /* 继续按括号配平找 */ }
+    const start = raw.indexOf('{');
+    if (start < 0) return null;
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    for (let i = start; i < raw.length; i += 1) {
+      const ch = raw[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') inStr = true;
+      else if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          try { return JSON.parse(raw.slice(start, i + 1)); } catch { return null; }
+        }
+      }
+    }
+    return null;
+  }
+
   /* ---------------- 数据库快照 / 校验 / 安装 ---------------- */
 
-  /** 本机校验一个 sqlite 快照：完整性 + 版本 + 逐表行数 */
+  /**
+   * 本机校验一个 sqlite 快照：完整性 + 版本 + 逐表行数。
+   *
+   * 结果**写到文件**再读（不依赖 stdout）：node:sqlite 的 ExperimentalWarning 走 stderr，
+   * 而 stderr 与 stdout 共用同一个捕获文件，直接从 stdout 解析必然被污染。
+   * 写文件 + extractJsonObject 双保险：警告出现在前面、后面、还是同一行都不影响。
+   */
   async function verifyLocalDb(file) {
+    const outFile = path.join(getTmpDir(), `verify-${Date.now()}-${(seqLog += 1)}.json`);
+    try { fs.unlinkSync(outFile); } catch { /* 不存在 */ }
     // 用 node -e 内联一段只读检查：不依赖 scripts/db-counts.mjs 是否已部署到目标侧
     const code = [
+      'const fs=require("fs");',
       'const{DatabaseSync}=require("node:sqlite");',
       'const d=new DatabaseSync(process.argv[1],{readOnly:true});',
       'const one=(s)=>{try{return d.prepare(s).get()}catch(e){return null}};',
@@ -690,15 +735,21 @@ function createSwitchover(options = {}) {
       'const tables={};',
       'const list=d.prepare("SELECT name FROM sqlite_master WHERE type = ? AND name NOT LIKE ?").all("table","sqlite_%");',
       'for(const row of list){try{tables[row.name]=d.prepare("SELECT COUNT(*) AS c FROM \\""+row.name+"\\"").get().c}catch(e){tables[row.name]=-1}}',
-      'process.stdout.write(JSON.stringify({integrity,user_version,tables}));',
+      'fs.writeFileSync(process.argv[2], JSON.stringify({integrity,user_version,tables}));',
     ].join('');
-    const res = await run([process.execPath, '-e', code, file], { timeoutMs: 60000 });
-    if (!res.ok) throw new Error(`本机校验快照失败：${tailLines(res.output, 2).join(' / ')}`);
-    let parsed;
+    const res = await run([process.execPath, '-e', code, file, outFile], { timeoutMs: 60000 });
+
+    let parsed = null;
     try {
-      parsed = JSON.parse(String(res.output || '').trim());
+      parsed = JSON.parse(fs.readFileSync(outFile, 'utf8'));
     } catch {
-      throw new Error('本机校验快照失败：输出不是 JSON');
+      parsed = extractJsonObject(res.output);
+    }
+    try { fs.unlinkSync(outFile); } catch { /* 忽略 */ }
+
+    if (!parsed) {
+      const why = res.ok ? '输出不是 JSON' : `子进程退出码 ${res.code}`;
+      throw new Error(`本机校验快照失败：${why}${res.output ? `（${tailLines(res.output, 2).join(' / ')}）` : ''}`);
     }
     if (parsed.integrity !== 'ok') throw new Error(`快照完整性检查未通过（${parsed.integrity}）`);
     const stable = {};
@@ -709,14 +760,16 @@ function createSwitchover(options = {}) {
   /** 在源侧生成一份一致性快照并拉回本机（VACUUM INTO，运行中也安全） */
   async function takeSnapshot(sideName, tag) {
     const side = sides[sideName];
-    const remote = `/tmp/gp-switch-${job.id}-${tag}.sqlite`;
+    // 任务外调用（自检 / 排查）时没有 job，用一个临时 id，避免解引用空对象
+    const jobId = job ? job.id : `probe-${Date.now().toString(36)}`;
+    const remote = `/tmp/gp-switch-${jobId}-${tag}.sqlite`;
     const cmd = `cd ${side.gpDir} && ${side.node} scripts/backup-sqlite.mjs ${remote} && echo SNAP_OK`;
     pushLog('info', `${side.label}：生成数据库快照（${tag}）…`);
     const made = await ssh(sideName, cmd, { timeoutMs: 240000 });
     if (!/SNAP_OK/.test(String(made.output || ''))) {
       throw new Error(`${side.label} 生成数据库快照失败：${tailLines(made.output, 2).join(' / ') || '脚本退出异常'}`);
     }
-    const local = path.join(getTmpDir(), `${job.id}-${tag}.sqlite`);
+    const local = path.join(getTmpDir(), `${jobId}-${tag}.sqlite`);
     try { fs.unlinkSync(local); } catch { /* 上次残留 */ }
     const down = await scp(sideName, `${side.user}@${side.host}:${remote}`, local, {
       onLine: (line) => { if (/%/.test(line)) pushLog('info', line); },
@@ -853,10 +906,9 @@ function createSwitchover(options = {}) {
 
     let targetStable = null;
     const counts = await ssh(sideName, `cd ${side.gpDir} && ${side.node} scripts/db-counts.mjs --db=${side.dataDir}/gp.sqlite`, { timeoutMs: 120000 });
-    try {
-      const parsed = JSON.parse(String(counts.output || '').trim().split(/\r?\n/).filter(Boolean).pop() || '{}');
-      if (parsed.ok) targetStable = parsed.stable || null;
-    } catch { targetStable = null; }
+    // 同样别整段 parse：Node 的 ExperimentalWarning 会跟着一起回来
+    const parsedCounts = extractJsonObject(counts.output);
+    if (parsedCounts && parsedCounts.ok) targetStable = parsedCounts.stable || null;
     if (!targetStable) {
       pushLog('warn', '目标侧行数核对跳过（db-counts.mjs 不可用 / 输出不可解析），结构与健康已通过');
       return { health, stable: null };

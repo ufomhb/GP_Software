@@ -75,8 +75,12 @@ test('切换步骤表：双向各 10 步、权重合计 100、顺序不变量成
   assert.equal(switchover.STEPS_INSTALL.reduce((sum, s) => sum + s.weight, 0), 100);
 });
 
-test('切换引擎：快照结构（不发 SSH、不产生任务）', () => {
-  const engine = switchover.createSwitchover({ rootDir: ROOT, version: 'test-version', env: OFFLINE });
+test('切换引擎：快照结构（不发 SSH、不产生任务）', (t) => {
+  // 用临时 rootDir：本机 data/switch-config.json 里可能已经有真实容错配置，
+  // 断言「默认关闭」必须跑在空目录上，否则会随本机状态飘。
+  const tmpRoot = mkdtempSync(join(tmpdir(), 'gp-switch-root-'));
+  t.after(() => rmSync(tmpRoot, { recursive: true, force: true }));
+  const engine = switchover.createSwitchover({ rootDir: tmpRoot, version: 'test-version', env: OFFLINE });
   const snap = engine.snapshot();
   assert.equal(snap.ok, true);
   assert.equal(snap.localVersion, 'test-version');
@@ -86,6 +90,26 @@ test('切换引擎：快照结构（不发 SSH、不产生任务）', () => {
   assert.equal(snap.config.failover.enabled, false, '容错默认关闭');
   assert.equal(snap.targets.nas.host, '192.168.31.175');
   assert.equal(snap.targets.imac.host, '192.168.31.59');
+});
+
+test('快照校验：stdout 与 stderr 混在一起（含 node:sqlite 的 ExperimentalWarning）也能解析', async (t) => {
+  // 回归 2026-12-05 线上问题：切换流水线第 3 步报「本机校验快照失败：输出不是 JSON」。
+  // 根因是 run() 把子进程 stdout/stderr 写进同一个捕获文件，Node 24 的
+  // `ExperimentalWarning: SQLite is an experimental feature…` 与 JSON 粘在一起，
+  // 整段 JSON.parse 必然失败。现在改成「结果写文件 + 括号配平兜底」。
+  const dir = mkdtempSync(join(tmpdir(), 'gp-verify-'));
+  const dbFile = join(dir, 'snapshot.sqlite');
+  const { DatabaseSync } = require('node:sqlite');
+  const d = new DatabaseSync(dbFile);
+  d.exec('CREATE TABLE users(a INTEGER); INSERT INTO users VALUES(1),(2); CREATE TABLE push_config(k TEXT);');
+  d.close();
+
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const engine = switchover.createSwitchover({ rootDir: ROOT, version: 'test-version', env: OFFLINE });
+  const info = await engine._internals.verifyLocalDb(dbFile);
+  assert.equal(info.integrity, 'ok');
+  assert.equal(info.stable.users, 2, '应能读出 users 行数');
+  assert.equal(info.stable.push_config, 0);
 });
 
 /* ---------------- 纯决策核心 ---------------- */
