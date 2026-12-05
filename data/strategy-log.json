@@ -16,7 +16,11 @@
     "addTrendConfirm": true,
     "cutMaxDip": 3,
     "maxActionsPerDay": 3,
-    "volNormalize": false
+    "volNormalize": false,
+    "quantWeight": 0.35,
+    "quantAddProb": 0.55,
+    "quantCutProb": 0.55,
+    "quantVeto": "soft"
   },
   "bands": {
     "addBand": 0.3,
@@ -41943,5 +41947,363 @@
     "maxChanges": 2,
     "lastTuneDate": "2026-12-04"
   },
-  "updatedAt": 1796390501805
+  "quant": {
+    "enabled": true,
+    "autoTrain": true,
+    "days": 120,
+    "vetoMode": "soft",
+    "trainedAt": 1796514987811,
+    "usable": true,
+    "reason": "",
+    "sample": {
+      "days": 120,
+      "from": "2026-06-11",
+      "to": "2026-12-03",
+      "rows": 713,
+      "codes": 6,
+      "counts": {
+        "up": 306,
+        "flat": 50,
+        "down": 357
+      },
+      "skipped": 7
+    },
+    "metrics": {
+      "auc": 0.555724,
+      "brier": 0.24298,
+      "ece": 0.051798,
+      "calibration": [
+        {
+          "index": 0,
+          "lo": 0,
+          "hi": 0.2,
+          "n": 0,
+          "avgPred": 0,
+          "actual": 0
+        },
+        {
+          "index": 1,
+          "lo": 0.2,
+          "hi": 0.4,
+          "n": 132,
+          "avgPred": 0.354008,
+          "actual": 0.340909
+        },
+        {
+          "index": 2,
+          "lo": 0.4,
+          "hi": 0.6,
+          "n": 324,
+          "avgPred": 0.486668,
+          "actual": 0.416667
+        },
+        {
+          "index": 3,
+          "lo": 0.6,
+          "hi": 0.8,
+          "n": 23,
+          "avgPred": 0.626164,
+          "actual": 0.608696
+        },
+        {
+          "index": 4,
+          "lo": 0.8,
+          "hi": 1,
+          "n": 0,
+          "avgPred": 0,
+          "actual": 0
+        }
+      ],
+      "directionAccuracy": 0.505219,
+      "predictions": 479,
+      "folds": 2
+    },
+    "factors": [
+      {
+        "key": "ma20Dist",
+        "label": "距 MA20",
+        "group": "trend",
+        "desc": "(收盘/MA20-1)×100，正数=站上中期均线",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "trendAligned",
+        "label": "均线排列",
+        "group": "trend",
+        "desc": "MA5>MA10>MA20 记 +1，反向记 -1，其余 0",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "ma20Slope",
+        "label": "MA20 斜率",
+        "group": "trend",
+        "desc": "MA20 相对 5 个交易日前的变化率（%）",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "rsi14",
+        "label": "RSI14",
+        "group": "momentum",
+        "desc": "14 日相对强弱，50 为多空分界",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "macdHistPct",
+        "label": "MACD 柱",
+        "group": "momentum",
+        "desc": "MACD 柱 / 收盘价 ×100，红柱为正",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "ret1Atr",
+        "label": "当日涨跌(ATR)",
+        "group": "reversion",
+        "desc": "当日涨跌 ÷ ATR%，衡量波动倍数下的超跌/超涨",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "ret5",
+        "label": "5 日动量",
+        "group": "momentum",
+        "desc": "近 5 个交易日累计涨跌（%）",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "ret20",
+        "label": "20 日动量",
+        "group": "momentum",
+        "desc": "近 20 个交易日累计涨跌（%）",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "dd20",
+        "label": "距 20 日高",
+        "group": "reversion",
+        "desc": "(收盘/20 日最高-1)×100，越负越接近回撤",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "consec",
+        "label": "连涨连跌",
+        "group": "reversion",
+        "desc": "连续同向天数，涨为正、跌为负（上限 ±10）",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "volRatio",
+        "label": "量比",
+        "group": "volume",
+        "desc": "当日量 ÷ 前 5 日均量；场外基金无量，返回 null",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "atrPct",
+        "label": "波动率 ATR%",
+        "group": "risk",
+        "desc": "ATR14 / 收盘 ×100，衡量自身波动",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "rel20",
+        "label": "相对大盘 20 日",
+        "group": "cross",
+        "desc": "20 日动量 − 上证 20 日动量（%）",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "mktMa20Dist",
+        "label": "大盘距 MA20",
+        "group": "cross",
+        "desc": "上证收盘距 MA20（%），刻画市场位置",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      },
+      {
+        "key": "mktRet1",
+        "label": "大盘当日",
+        "group": "cross",
+        "desc": "上证当日涨跌（%）",
+        "ic": null,
+        "icir": null,
+        "days": 0,
+        "selected": false
+      }
+    ],
+    "model": {
+      "k": 3,
+      "mean": [
+        -1.480274,
+        -0.192146,
+        -0.850735,
+        45.909401,
+        -0.216233,
+        -0.005569,
+        -0.303243,
+        -2.506541,
+        -10.169329,
+        -0.232819,
+        0,
+        2.530093,
+        -1.671041,
+        0.3699,
+        -1.2372
+      ],
+      "std": [
+        8.244954,
+        0.769572,
+        3.291017,
+        11.906678,
+        2.366113,
+        1.304472,
+        7.995356,
+        14.213357,
+        7.902231,
+        2.495601,
+        0.037477,
+        0.91501,
+        14.213357,
+        0.037477,
+        0.037477
+      ],
+      "W": [
+        [
+          0.170054,
+          0.045921,
+          -0.274474,
+          0.109503,
+          -0.070704,
+          -0.077644,
+          -0.084879,
+          0.102302,
+          -0.142632,
+          -0.073201,
+          0,
+          0.100988,
+          0.102302,
+          0,
+          0
+        ],
+        [
+          0.007129,
+          -0.03446,
+          -0.138592,
+          -0.004097,
+          0.059058,
+          0.032057,
+          0.009576,
+          -0.110475,
+          0.21929,
+          0.025859,
+          0,
+          -0.142778,
+          -0.110475,
+          0,
+          0
+        ],
+        [
+          -0.177184,
+          -0.011461,
+          0.413067,
+          -0.105406,
+          0.011646,
+          0.045587,
+          0.075302,
+          0.008172,
+          -0.076658,
+          0.047343,
+          0,
+          0.04179,
+          0.008172,
+          0,
+          0
+        ]
+      ],
+      "b": [
+        0.579972,
+        -1.315151,
+        0.735179
+      ],
+      "iterations": 400,
+      "trainLoss": 0.868548,
+      "valLoss": 0.899232,
+      "samples": 713,
+      "version": "q1",
+      "classMean": {
+        "up": 2.9228,
+        "flat": 0.0312,
+        "down": -2.6602
+      },
+      "features": [
+        "ma20Dist",
+        "trendAligned",
+        "ma20Slope",
+        "rsi14",
+        "macdHistPct",
+        "ret1Atr",
+        "ret5",
+        "ret20",
+        "dd20",
+        "consec",
+        "volRatio",
+        "atrPct",
+        "rel20",
+        "mktMa20Dist",
+        "mktRet1"
+      ]
+    },
+    "history": [
+      {
+        "at": 1796514987811,
+        "rows": 713,
+        "days": 120,
+        "auc": 0.555724,
+        "brier": 0.24298,
+        "usable": true,
+        "reason": ""
+      }
+    ],
+    "live": null
+  },
+  "updatedAt": 1796515081996
 }
