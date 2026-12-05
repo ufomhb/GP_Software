@@ -30,6 +30,9 @@
  *   （避免过拟合、越调越松）。
  * - 每次调参写入 tunes 历史（含前后值、命中率、样本数），页面可一键回滚上一次。
  */
+const { buildFactors } = require('../../lib/quant/factors');
+const quantService = require('./strategy-quant');
+
 const DEFAULT_BANDS = {
   addBand: 0.3,   // 加仓：次日涨 ≥ 0.3% 算对，跌 ≤ -0.3% 算错
   cutBand: 0.3,   // 减仓：次日跌 ≤ -0.3% 算对，涨 ≥ 0.3% 算错
@@ -215,6 +218,7 @@ function createStrategyLog(deps) {
       records: [],
       tunes: [],
       autoTune: { ...DEFAULT_AUTOTUNE },
+      quant: quantService.clampQuantConfig(null),
     };
     let meta = {};
     try { meta = strategyStore.loadMeta() || {}; } catch { meta = {}; }
@@ -224,6 +228,8 @@ function createStrategyLog(deps) {
     store.bands = clampBands(meta.bands);
     store.tunes = Array.isArray(meta.tunes) ? meta.tunes : [];
     store.autoTune = clampAutoTune(meta.autoTune);
+    // v2.23.0：量化增强状态（模型 / 因子 / 样本外指标）。旧记录没有该字段 → 默认关闭。
+    store.quant = quantService.clampQuantConfig(meta.quant);
     // v2.9.0：最近一次历史回测的元信息（区间/条数/跳过），只用于页面展示
     store.backfill = meta.backfill && typeof meta.backfill === 'object' ? meta.backfill : null;
     store.records = records
@@ -240,6 +246,7 @@ function createStrategyLog(deps) {
       bands: store.bands,
       tunes: (store.tunes || []).slice(-MAX_TUNES),
       autoTune: store.autoTune,
+      ...(store.quant ? { quant: store.quant } : {}),
       ...(store.backfill ? { backfill: store.backfill } : {}),
     });
   }
@@ -321,7 +328,30 @@ function createStrategyLog(deps) {
       atrPct: it.atrPct === undefined ? null : it.atrPct,
       // v2.9.1：判定「不变」时用的自适应阈值（ATR 校准），事后评价按它复现
       holdBandUsed: it.action === 'hold' ? holdBandFor(it.atrPct, bands) : null,
+      // v2.23.0：量化概率（没有量化或未启用时为 null，历史记录渲染会自动回退）
+      quant: mapQuant(it.quant),
       reason: it.reason,
+    };
+  }
+
+  /** 量化预测落到记录里的字段（只留必要项，控制库体积） */
+  function mapQuant(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+    const pUp = num(raw.pUp);
+    const pFlat = num(raw.pFlat);
+    const pDown = num(raw.pDown);
+    if (pUp === null && pDown === null) return null;
+    const round4 = (v) => (v === null ? null : Math.round(v * 10000) / 10000);
+    return {
+      pUp: round4(pUp),
+      pFlat: round4(pFlat),
+      pDown: round4(pDown),
+      expRet: round4(num(raw.expRet)),
+      score: round4(num(raw.score)),
+      confidence: String(raw.confidence || ''),
+      vetoed: raw.vetoed === true,
+      model: String(raw.model || ''),
     };
   }
 
@@ -719,6 +749,8 @@ function createStrategyLog(deps) {
 
     // 三大指数日线 → 市场氛围（涨跌家数 / 成交额历史不可得，按缺失计 0，与实盘缺数据时一致）
     const indexPct = new Map();
+    // v2.23.0：量化因子需要的指数 bar（跨市场因子用上证）
+    const indexBars = new Map();
     if (typeof getKline === 'function' && typeof buildMarketContext === 'function') {
       for (const [key, secid] of [['sh', '1.000001'], ['sz', '0.399001'], ['cyb', '0.399006']]) {
         try {
@@ -728,6 +760,16 @@ function createStrategyLog(deps) {
             .filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.d) && c.c > 0);
           for (let i = 1; i < cs.length; i += 1) m.set(cs[i].d, round4(((cs[i].c - cs[i - 1].c) / cs[i - 1].c) * 100));
           indexPct.set(key, m);
+          if (typeof getKline === 'function' && key === 'sh') {
+            const shBars = ((k && k.candles) || [])
+              .map((c) => ({
+                d: String(c.d || '').slice(0, 10),
+                o: Number(c.o), h: Number(c.h), l: Number(c.l), c: Number(c.c), v: Number(c.v) || 0,
+              }))
+              .filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.d) && c.c > 0)
+              .sort((a, b) => a.d.localeCompare(b.d));
+            if (shBars.length) indexBars.set('sh', shBars);
+          }
         } catch { /* 指数缺失 → 该日市场氛围记不可用 */ }
       }
     }
@@ -805,9 +847,13 @@ function createStrategyLog(deps) {
     let skipped = 0;
     const rowsByDate = new Map();
     const estimateKinds = new Map();
+    // v2.23.0：逐日因子快照（date → Map(code → {ready, values})），供量化训练与回测复用
+    const factorsByDate = new Map();
+    const shBars = indexBars.get('sh') || null;
     for (const date of plan) {
       const rows = [];
       const kinds = new Set();
+      const factorMap = new Map();
       for (const r of held) {
         const code = String(r.code);
         const shares = Number(r.shares) || 0;
@@ -819,6 +865,7 @@ function createStrategyLog(deps) {
         let navDate = '';
         let navPct = null;
         let advice = null;
+        let barsForFactors = null;
 
         if (etfSet.has(code)) {
           const candles = etfHistoryOf(code, date);
@@ -829,6 +876,7 @@ function createStrategyLog(deps) {
           pctKind = pct === null ? 'stale' : 'market';
           navDate = lastBar.d;
           navPct = pct;
+          barsForFactors = candles;
           if (pct !== null && typeof stockAdvice === 'function' && candles.length >= 20) {
             try {
               advice = stockAdvice({ name: r.name || code, price, pct }, candles, { risk: 'balanced' });
@@ -850,22 +898,28 @@ function createStrategyLog(deps) {
             price = prev.nav;
             pct = null;
             pctKind = 'stale';
+            barsForFactors = openHistoryOf(code, date, null, price);
           } else {
             price = round4(prev.nav * (1 + estPct / 100));
             pct = estPct;
             pctKind = estKind || 'holdings';
             kinds.add(estKind || 'holdings');
-            if (typeof stockAdvice === 'function') {
-              const bars = openHistoryOf(code, date, estPct, price);
-              if (bars.length >= 20) {
-                try {
-                  advice = stockAdvice({ name: r.name || code, price, pct: estPct }, bars, { risk: 'balanced' });
-                } catch { advice = null; }
-              }
+            // v2.23.0：因子的 bar 序列和评分共用同一份（含当日 15:00 估值那根）
+            barsForFactors = openHistoryOf(code, date, estPct, price);
+            if (typeof stockAdvice === 'function' && barsForFactors.length >= 20) {
+              try {
+                advice = stockAdvice({ name: r.name || code, price, pct: estPct }, barsForFactors, { risk: 'balanced' });
+              } catch { advice = null; }
             }
           }
         }
         if (!(price > 0)) { skipped += 1; continue; }
+        // v2.23.0：量化因子（只用决策日及之前的数据）
+        try {
+          factorMap.set(code, buildFactors({ bars: barsForFactors || [], marketBars: shBars }));
+        } catch {
+          factorMap.set(code, { ready: false, values: {}, bars: 0 });
+        }
         rows.push({
           code,
           name: r.name || code,
@@ -888,7 +942,7 @@ function createStrategyLog(deps) {
           advice,
         });
       }
-      if (!rows.length) { rowsByDate.set(date, []); continue; }
+      if (!rows.length) { rowsByDate.set(date, []); factorsByDate.set(date, factorMap); continue; }
       const marketValue = rows.reduce((s, x) => s + x.marketValue, 0);
       let costValue = 0;
       let dayProfit = 0;
@@ -915,6 +969,7 @@ function createStrategyLog(deps) {
         covered: rows.filter((x) => x.pct !== null).length,
       };
       estimateKinds.set(date, [...kinds]);
+      factorsByDate.set(date, factorMap);
       marketOf(date);
     }
 

@@ -1,0 +1,376 @@
+'use strict';
+/**
+ * 策略量化增强（v2.23.0，2026-12-05）
+ *
+ * 定位：**不替换规则，做证据层**。
+ * 规则（`classifyPortfolio`）仍然决定「加/减/不变」；量化只回答两件事：
+ *   1) 这只标的下个交易日上涨 / 震荡 / 下跌的概率是多少；
+ *   2) 这条规则信号值不值得信（概率不达标就否决，进「观察」而不是硬做）。
+ *
+ * 三个不变量：
+ * - 关闭即等价：`enabled=false` 或模型不可用时，`classifyPortfolio` 走原路径，结果与 v2.22.0 完全一致；
+ * - 样本外说话：所有对外指标来自 walk-forward（第 i 段只用前面所有段训练），不用「同批样本既调又评」；
+ * - 失败即降级：训练失败保留旧模型，实时预测失败就当作没有量化，绝不影响推送与记录。
+ *
+ * 依赖的行情数据全部由 strategy-log 的 buildHistory / server.js 的实时抓取提供，
+ * 本模块只做纯计算（数据集、训练、预测、快照），不直接访问网络，便于单测。
+ */
+
+const { FACTOR_DEFS, FACTOR_KEYS, QUANT_MODEL_VERSION, buildFactors } = require('../../lib/quant/factors');
+const {
+  trainSoftmax, predictOne, auc, brier, ece, accuracy, factorStats, walkForward,
+} = require('../../lib/quant/model');
+
+/** 量化配置默认值（存在 strategy_meta.quant 里；权重与门槛在 rules 里） */
+const DEFAULT_QUANT = {
+  enabled: false,     // 总开关：关闭时完全不影响决策
+  autoTrain: true,    // 每周一自动重训一次（失败静默）
+  days: 120,          // 训练窗口（场外基金净值历史约 120 个交易日）
+};
+
+/** 可用性门槛：达不到就不参与决策，页面如实说明「数据不支持」 */
+const QUANT_GATES = {
+  minSamples: 60,     // 总样本行数
+  minPerClass: 10,    // 每一类至少几条
+  minAuc: 0.55,       // 样本外 ROC AUC
+  maxEce: 0.12,       // 校准误差
+  minPredictions: 30, // 样本外预测条数
+};
+
+const CLASS_ORDER = ['up', 'flat', 'down'];
+const CLASS_LABEL = { up: '上涨', flat: '震荡', down: '下跌' };
+const MAX_HISTORY = 10;
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const round4 = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 10000) / 10000 : null);
+
+function clampQuantConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const veto = String(src.vetoMode || 'soft').toLowerCase();
+  return {
+    enabled: src.enabled === true || src.enabled === '1' || src.enabled === 1,
+    autoTrain: src.autoTrain !== false && src.autoTrain !== '0',
+    days: Math.round(clamp(Number(src.days) || DEFAULT_QUANT.days, 60, 180)),
+    vetoMode: ['off', 'soft', 'hard'].includes(veto) ? veto : 'soft',
+    trainedAt: Number(src.trainedAt) || 0,
+    usable: src.usable === true,
+    reason: String(src.reason || ''),
+    sample: src.sample && typeof src.sample === 'object' ? src.sample : null,
+    metrics: src.metrics && typeof src.metrics === 'object' ? src.metrics : null,
+    factors: Array.isArray(src.factors) ? src.factors : [],
+    model: src.model && typeof src.model === 'object' ? src.model : null,
+    history: Array.isArray(src.history) ? src.history.slice(-MAX_HISTORY) : [],
+    live: src.live && typeof src.live === 'object' ? src.live : null,
+  };
+}
+
+/** 把次日涨跌按现有 bands 分成三类（与 judge() 同口径） */
+function classOfPct(pct, bands = {}) {
+  const p = Number(pct);
+  if (!Number.isFinite(p)) return null;
+  const addBand = Number.isFinite(Number(bands.addBand)) ? Number(bands.addBand) : 0.3;
+  const cutBand = Number.isFinite(Number(bands.cutBand)) ? Number(bands.cutBand) : 0.3;
+  if (p >= addBand) return 'up';
+  if (p <= -cutBand) return 'down';
+  return 'flat';
+}
+
+/**
+ * 从 buildHistory 的历史行构造监督学习数据集。
+ * @param {object} history buildHistory 的返回值（需含 dates / factorsByDate / navByCode）
+ * @param {object} opts { bands, minPerClass }
+ * @returns {{ samples:Array, factorRows:Array, dates:Array, skipped:number, counts:object }}
+ */
+function buildDataset(history, { bands = {} } = {}) {
+  const out = { samples: [], factorRows: [], dates: [], skipped: 0, counts: { up: 0, flat: 0, down: 0 } };
+  if (!history || !history.dates || !history.factorsByDate || !history.navByCode) return out;
+  // 每只标的的日期序列（升序），用于找「决策日之后的第一个可用净值日」
+  const seriesDates = new Map();
+  for (const [code, m] of history.navByCode) {
+    if (m && typeof m.keys === 'function') seriesDates.set(String(code), [...m.keys()].sort());
+  }
+  const nextPctOf = (code, date) => {
+    const ds = seriesDates.get(String(code)) || [];
+    const m = history.navByCode.get(String(code));
+    for (const d of ds) {
+      if (d <= date) continue;
+      const row = m.get(d);
+      if (row && row.pct !== null && row.pct !== undefined && Number.isFinite(Number(row.pct))) {
+        return { date: d, pct: Number(row.pct) };
+      }
+    }
+    return null;
+  };
+
+  for (const date of history.dates) {
+    const map = history.factorsByDate.get(date);
+    if (!map || !map.size) continue;
+    for (const [code, fac] of map) {
+      if (!fac || !fac.ready) { out.skipped += 1; continue; }
+      const next = nextPctOf(code, date);
+      if (!next) { out.skipped += 1; continue; }
+      const cls = classOfPct(next.pct, bands);
+      if (!cls) { out.skipped += 1; continue; }
+      const x = FACTOR_KEYS.map((k) => (fac.values[k] === undefined ? null : fac.values[k]));
+      out.samples.push({
+        date, code, x, y: CLASS_ORDER.indexOf(cls), cls, nextPct: next.pct, nextDate: next.date,
+      });
+      out.factorRows.push({ date, code, values: fac.values, ret: next.pct });
+      out.counts[cls] += 1;
+      if (!out.dates.includes(date)) out.dates.push(date);
+    }
+  }
+  out.samples.sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.code).localeCompare(String(b.code)));
+  out.dates.sort();
+  return out;
+}
+
+/** 各类别的平均次日收益（用于把概率折算成「预期次日收益 %」） */
+function classMeans(samples) {
+  const acc = { up: [], flat: [], down: [] };
+  for (const s of samples) {
+    if (acc[s.cls]) acc[s.cls].push(Number(s.nextPct));
+  }
+  const mean = (arr) => (arr.length ? arr.reduce((s, v) => s + v, 0) / arr.length : 0);
+  // 夹在 ±8%，防止个别极端值把预期收益拉飞
+  return {
+    up: round4(clamp(mean(acc.up), -8, 8)),
+    flat: round4(clamp(mean(acc.flat), -8, 8)),
+    down: round4(clamp(mean(acc.down), -8, 8)),
+  };
+}
+
+/** 概率 → 对外预测对象（分数与既有技术评分同尺度 0~100，便于融合展示） */
+function predictionOf(probs, { classMean = { up: 0, flat: 0, down: 0 }, version = QUANT_MODEL_VERSION } = {}) {
+  if (!Array.isArray(probs) || probs.length < 3) return null;
+  const pUp = round4(probs[0]);
+  const pFlat = round4(probs[1]);
+  const pDown = round4(probs[2]);
+  const expRet = round4((pUp * classMean.up) + (pFlat * classMean.flat) + (pDown * classMean.down));
+  const score = round4(clamp(50 + (50 * (pUp - pDown)), 0, 100));
+  const max = Math.max(pUp, pFlat, pDown);
+  const confidence = max >= 0.6 ? 'high' : max >= 0.45 ? 'medium' : 'low';
+  return { pUp, pFlat, pDown, expRet, score, confidence, model: version };
+}
+
+/**
+ * 训练：构造数据集 → walk-forward 样本外评估 → 全样本重训 → 因子诊断。
+ * 纯计算，不落盘（落盘由 strategy-log 负责）。
+ */
+function trainQuant({ history, bands = {}, config = {} } = {}) {
+  const cfg = clampQuantConfig(config);
+  const ds = buildDataset(history, { bands });
+  const base = {
+    usable: false,
+    reason: '',
+    sample: {
+      days: (history && history.days) || 0,
+      from: ds.dates[0] || '',
+      to: ds.dates[ds.dates.length - 1] || '',
+      rows: ds.samples.length,
+      codes: history && history.codes ? history.codes.length : 0,
+      counts: ds.counts,
+      skipped: ds.skipped,
+    },
+    metrics: null,
+    factors: [],
+    model: null,
+    trainedAt: Date.now(),
+  };
+  if (ds.samples.length < QUANT_GATES.minSamples) {
+    return { ...base, reason: `样本不足：只有 ${ds.samples.length} 行（至少需要 ${QUANT_GATES.minSamples} 行）；先积累持仓净值历史或多持仓几只` };
+  }
+  const thin = CLASS_ORDER.filter((c) => ds.counts[c] < QUANT_GATES.minPerClass);
+  if (thin.length) {
+    return { ...base, reason: `「${thin.map((c) => CLASS_LABEL[c]).join('、')}」样本太少（每类至少 ${QUANT_GATES.minPerClass} 条），模型会偏向多数类` };
+  }
+
+  const wf = walkForward(ds.samples, { k: 3, folds: Math.min(6, Math.max(3, Math.floor(ds.dates.length / 40))) });
+  const predictions = wf.predictions || [];
+  if (predictions.length < QUANT_GATES.minPredictions) {
+    return { ...base, reason: `样本外预测只有 ${predictions.length} 条（至少需要 ${QUANT_GATES.minPredictions} 条），历史还不够切分训练/验证` };
+  }
+
+  const pUpList = predictions.map((p) => (p.p ? p.p[0] : null));
+  const upLabel = predictions.map((p) => (p.y === 0 ? 1 : 0));
+  const accVal = accuracy(predictions.map((p) => p.p), predictions.map((p) => p.y));
+  const cal = ece(pUpList, upLabel, 5);
+  const metrics = {
+    auc: auc(pUpList, upLabel),
+    brier: brier(pUpList, upLabel),
+    ece: cal.ece,
+    calibration: cal.buckets,
+    directionAccuracy: accVal,
+    predictions: predictions.length,
+    folds: wf.folds,
+  };
+
+  // 因子诊断：按日截面的 RankIC（正 = 因子越大次日越容易涨）
+  const fstats = factorStats(ds.factorRows);
+  const factors = FACTOR_DEFS.map((def) => {
+    const s = fstats[def.key] || {};
+    return {
+      key: def.key,
+      label: def.label,
+      group: def.group,
+      desc: def.desc,
+      ic: s.ic === undefined ? null : s.ic,
+      icir: s.icir === undefined ? null : s.icir,
+      days: s.days || 0,
+      selected: Number.isFinite(Number(s.ic)) && Math.abs(Number(s.ic)) >= 0.01,
+    };
+  });
+
+  const model = trainSoftmax({
+    X: ds.samples.map((s) => s.x),
+    y: ds.samples.map((s) => s.y),
+    opts: { k: 3 },
+  });
+  if (!model) return { ...base, reason: '模型训练失败（样本类别或特征异常），本次不启用量化' };
+
+  const cm = classMeans(ds.samples);
+  const enriched = { ...model, version: QUANT_MODEL_VERSION, classMean: cm, features: FACTOR_KEYS.slice() };
+  const gateFail = [];
+  if (!Number.isFinite(Number(metrics.auc)) || Number(metrics.auc) < QUANT_GATES.minAuc) {
+    gateFail.push(`样本外 AUC ${metrics.auc === null ? '--' : Number(metrics.auc).toFixed(3)} < ${QUANT_GATES.minAuc}`);
+  }
+  if (Number.isFinite(Number(metrics.ece)) && Number(metrics.ece) > QUANT_GATES.maxEce) {
+    gateFail.push(`校准误差 ${(Number(metrics.ece) * 100).toFixed(1)}% > ${(QUANT_GATES.maxEce * 100).toFixed(0)}%`);
+  }
+  const usable = gateFail.length === 0;
+  return {
+    ...base,
+    usable,
+    reason: usable ? '' : `样本外不达标：${gateFail.join('；')}`,
+    metrics,
+    factors,
+    model: enriched,
+    trainedAt: Date.now(),
+    days: cfg.days,
+  };
+}
+
+/** 全样本模型对历史逐日预测（回测对比用）：Map(date → Map(code → prediction)) */
+function predictForHistory({ history, model, bands = {} } = {}) {
+  const out = new Map();
+  if (!history || !history.factorsByDate || !model) return out;
+  const ds = buildDataset(history, { bands });
+  const opt = { classMean: model.classMean || { up: 0, flat: 0, down: 0 }, version: model.version || QUANT_MODEL_VERSION };
+  for (const s of ds.samples) {
+    const pred = predictionOf(predictOne(model, s.x), opt);
+    if (!pred) continue;
+    if (!out.has(s.date)) out.set(s.date, new Map());
+    out.get(s.date).set(s.code, pred);
+  }
+  return out;
+}
+
+/**
+ * 实时预测：给持仓行挂 `quant`（没有模型/数据不足就原样返回，不改变任何字段）。
+ * @param {object} input
+ * @param {Array} input.rows 持仓行（须含 code / held）
+ * @param {Function} input.barsOf async (code) => bars（决策日及之前，含当日）
+ * @param {Array} [input.marketBars] 上证日线
+ * @param {object} input.model 已训练模型
+ */
+async function predictLive({ rows = [], barsOf, marketBars = null, model } = {}) {
+  if (!model || typeof barsOf !== 'function') return rows;
+  const out = [];
+  for (const row of rows) {
+    if (!row) { out.push(row); continue; }
+    if (!row.held) { out.push(row); continue; }
+    let factors = null;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const bars = await barsOf(String(row.code));
+      factors = buildFactors({ bars: bars || [], marketBars });
+    } catch {
+      factors = null;
+    }
+    if (!factors || !factors.ready) { out.push(row); continue; }
+    const x = FACTOR_KEYS.map((k) => (factors.values[k] === undefined ? null : factors.values[k]));
+    const pred = predictionOf(predictOne(model, x), {
+      classMean: model.classMean || { up: 0, flat: 0, down: 0 },
+      version: model.version || QUANT_MODEL_VERSION,
+    });
+    out.push(pred ? { ...row, quant: pred } : row);
+  }
+  return out;
+}
+
+/** 实盘校准（次日评价后调用）：把已评价记录里的量化概率与实际结果对账 */
+function liveCalibration(records, { bands = {} } = {}) {
+  const probs = [];
+  const labels = [];
+  for (const rec of records || []) {
+    const items = (rec && rec.eval && Array.isArray(rec.eval.items)) ? rec.eval.items : [];
+    for (const it of items) {
+      if (!it || !it.quant || !Number.isFinite(Number(it.quant.pUp))) continue;
+      if (it.evalPct === null || it.evalPct === undefined || !Number.isFinite(Number(it.evalPct))) continue;
+      probs.push(Number(it.quant.pUp));
+      labels.push(Number(it.evalPct) >= Number(bands.addBand || 0.3) ? 1 : 0);
+    }
+  }
+  if (!probs.length) return null;
+  const cal = ece(probs, labels, 5);
+  return {
+    n: probs.length,
+    brier: brier(probs, labels),
+    ece: cal.ece,
+    calibration: cal.buckets,
+    updatedAt: Date.now(),
+  };
+}
+
+/** 对外快照：模型系数全给（透明可审计），但裁掉多余字段控制体积 */
+function snapshotOf(raw) {
+  const cfg = clampQuantConfig(raw);
+  const model = cfg.model
+    ? {
+      version: cfg.model.version || QUANT_MODEL_VERSION,
+      features: Array.isArray(cfg.model.features) ? cfg.model.features : FACTOR_KEYS.slice(),
+      W: cfg.model.W || [],
+      b: cfg.model.b || [],
+      mean: cfg.model.mean || [],
+      std: cfg.model.std || [],
+      classMean: cfg.model.classMean || null,
+      iterations: cfg.model.iterations || 0,
+      samples: cfg.model.samples || 0,
+    }
+    : null;
+  return {
+    enabled: cfg.enabled,
+    usable: cfg.usable === true && Boolean(model),
+    autoTrain: cfg.autoTrain,
+    days: cfg.days,
+    vetoMode: cfg.vetoMode,
+    trainedAt: cfg.trainedAt,
+    reason: cfg.reason,
+    gate: { ...QUANT_GATES },
+    sample: cfg.sample,
+    metrics: cfg.metrics,
+    factors: cfg.factors,
+    model,
+    history: cfg.history,
+    live: cfg.live,
+    modelVersion: QUANT_MODEL_VERSION,
+    classLabel: CLASS_LABEL,
+    featureDefs: FACTOR_DEFS,
+  };
+}
+
+module.exports = {
+  DEFAULT_QUANT,
+  QUANT_GATES,
+  CLASS_ORDER,
+  CLASS_LABEL,
+  clampQuantConfig,
+  classOfPct,
+  buildDataset,
+  trainQuant,
+  predictForHistory,
+  predictLive,
+  predictionOf,
+  liveCalibration,
+  snapshotOf,
+};
