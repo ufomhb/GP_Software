@@ -73,7 +73,7 @@ const PORT = Number(
 const HOST =
   (process.argv.find((a) => a.startsWith('--host=')) || '').split('=')[1] || process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '2.21.0';
+const VERSION = '2.22.0';
 
 /* =========================================================
    P0 安全基线的运行配置（纯函数实现已抽到 src/lib/security.js）
@@ -11772,15 +11772,23 @@ function localSystemStatus() {
   return status;
 }
 
-/** 取某一侧的完整事实；拿不到（备机 / 连不上 / 未开启远端）时返回 null */
+/**
+ * 取「实际要展示的那一侧」的完整事实；拿不到时返回 null。
+ * - 开发机后台：SSH 到当前线上那一侧；
+ * - 线上后台自己：只报自己这一侧（对端没有凭据，也不该跨机读；备机页面就显示本机备机状态）；
+ * - 未开启远端（测试）：不碰网络。
+ */
 async function systemSideFacts(side, { selfSide, localOnly, fresh }) {
-  if (side === 'nas') return nasSystemStatus({ self: selfSide === 'nas', force: fresh });
-  if (side === 'imac') {
-    if (selfSide === 'imac') {
-      // iMac 容器内：读宿主机每 60 秒写出的状态文件
-      return readHostStatusFile();
-    }
-    if (selfSide === 'dev' && !localOnly) return imacSystemStatus({ force: fresh });
+  if (selfSide === 'dev') {
+    if (localOnly) return null;
+    if (side === 'nas') return nasSystemStatus({ self: false, force: fresh });
+    if (side === 'imac') return imacSystemStatus({ force: fresh });
+    return null;
+  }
+  if (selfSide === 'nas') return nasSystemStatus({ self: true, force: fresh });
+  if (selfSide === 'imac') {
+    // iMac 容器内：读宿主机每 60 秒写出的状态文件
+    return readHostStatusFile();
   }
   return null;
 }
@@ -11805,6 +11813,9 @@ async function getSystemStatus({ fresh = false } = {}) {
         ...host,
         ok: true,
         activeSide: 'imac',
+        activeLabel: sideLabel('imac'),
+        activeHost: sideHost('imac'),
+        shownSide: 'imac',
         sideLabel: sideLabel('imac'),
         sideHost: sideHost('imac'),
         selfSide,
@@ -11832,6 +11843,9 @@ async function getSystemStatus({ fresh = false } = {}) {
   const base = {
     ok: true,
     activeSide: side,
+    activeLabel: side ? sideLabel(side) : '',
+    activeHost: side ? sideHost(side) : '',
+    shownSide: '',        // 本页实际展示的是哪一侧（备机页面显示本机时 ≠ 线上侧）
     sideLabel: side ? sideLabel(side) : '本机',
     sideHost: side ? sideHost(side) : '',
     selfSide,
@@ -11861,6 +11875,8 @@ async function getSystemStatus({ fresh = false } = {}) {
     return {
       ...local,
       ...base,
+      shownSide: selfSide === 'nas' || selfSide === 'imac' ? selfSide : '',
+      sideLabel: selfSide === 'nas' || selfSide === 'imac' ? sideLabel(selfSide) : '本机',
       source: selfSide === 'nas' || selfSide === 'imac' ? 'self' : 'local',
       stats,
       statsFileBytes: stats.fileBytes,
@@ -11869,10 +11885,14 @@ async function getSystemStatus({ fresh = false } = {}) {
     };
   }
 
-  const sameSide = side === selfSide;
+  const shownSide = facts.source === 'nas' || facts.source === 'imac' ? facts.source : '';
+  const sameSide = shownSide ? shownSide === selfSide : false;
   const stats = mergeStats(facts.stats, local.stats, { sameSide });
   const out = {
     ...base,
+    shownSide,
+    sideLabel: shownSide ? sideLabel(shownSide) : base.sideLabel,
+    sideHost: shownSide ? sideHost(shownSide) : base.sideHost,
     source: facts.source || side,
     fetchMode: facts.fetchMode || (selfSide === 'dev' ? 'ssh' : 'self-command'),
     host: facts.host || '',

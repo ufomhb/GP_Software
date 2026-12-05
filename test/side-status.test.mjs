@@ -94,7 +94,9 @@ const NAS_OUT = [
   'STATSF=4500',
   'DBSZ=1572864',
   'DF=/dev/mapper/data_sec  9.7G  1.1G  8.2G   12% /data',
-  'BK=gp-20261205.sqlite gp-20261201.sqlite gp-20261130.sqlite',
+  'BK=/data/backup/gp-data/gp-20261205.sqlite',
+  'BK=/data/backup/gp-data/gp-20261201.sqlite',
+  'BK=/data/backup/gp-data/gp-20261130.sqlite',
   'SYS_END',
 ].join('\n');
 
@@ -119,7 +121,7 @@ test('parseNasFacts：服务 / 定时任务 / 备份 / 磁盘 / 统计存储都�
 test('parseNasFacts：备机（服务停着）判成 stopped/inactive，不是 unknown', () => {
   const f = side.parseNasFacts([
     'SYS_OK', 'APP=inactive', 'APPD=dead', 'TUN=inactive', 'FAILT=inactive',
-    'SNAPT=inactive', 'BKT=inactive', 'BK=', 'SYS_END',
+    'SNAPT=inactive', 'BKT=inactive', 'SYS_END',
   ].join('\n'));
   assert.equal(f.services['gp-terminal（systemd 服务）'], 'stopped');
   assert.equal(f.services['cloudflared 隧道（gp-tunnel）'], 'inactive');
@@ -132,10 +134,10 @@ const IMAC_OUT = [
   '  "version": "2.20.0",',
   '}',
   'MT=1796400000',
-  'APP=Up 3 hours|gp-terminal:current',
+  'APP=Up 3 hours',
   'IMG=gp-terminal:current',
   '123  0  com.gp.watchdog',
-  '-    0  com.gp.tunnel',
+  '999  0  com.gp.tunnel',
   '-    0  com.gp.backup',
   '-    0  com.gp.nas-sync',
   '456  0  com.gp.failover',
@@ -143,9 +145,20 @@ const IMAC_OUT = [
   'STATSF=0',
   'DBSZ=4194304',
   'DF=/dev/disk1s1  234Gi  120Gi  100Gi  55% /',
-  'BK=gp-20261203230000.sqlite gp-20261203225000.sqlite',
+  'BK=/Users/meng-haibo/gp/backup/gp-20261203230000.sqlite',
+  'BK=/Users/meng-haibo/gp/backup/gp-20261203225000.sqlite',
   'SYS_END',
 ].join('\n');
+
+test('parseImacFacts：备机容器停着判成 stopped（不是 unknown）', () => {
+  const f = side.parseImacFacts([
+    'SYS_OK', 'APP=Exited (0) 2 hours ago', 'IMG=gp-terminal:2.20.0',
+    '-    0  com.gp.tunnel', '-    0  com.gp.failover', 'SYS_END',
+  ].join('\n'));
+  assert.equal(f.services['gp-terminal（Docker 容器）'], 'stopped');
+  assert.equal(f.services['cloudflared 隧道（launchd）'], 'inactive');
+  assert.equal(f.container.image, 'gp-terminal:2.20.0');
+});
 
 test('parseImacFacts：Docker 容器 / launchd 任务 / 备份都取到', () => {
   const f = side.parseImacFacts(IMAC_OUT, { host: '192.168.31.59', now: 2000 });
@@ -192,7 +205,7 @@ test('日志：NAS 走 journalctl / 文件，iMac 走 docker logs / 文件，id 
 
 test('mergeStats：看的是对端时统计天数留空，不拿本机天数冒充', () => {
   const local = { mode: 'json', days: 14, keepDays: 120, loginLimit: 2000, onlineWindowMin: 5 };
-  const remote = side.mergeStats({ mode: 'sqlite', dbBytes: 1572864, fileBytes: 1572864 }, local, { sameSide: false });
+  const remote = side.mergeStats({ mode: 'sqlite', dbBytes: 1572864, fileBytes: 1572864, days: null }, local, { sameSide: false });
   assert.equal(remote.mode, 'sqlite');
   assert.equal(remote.fileBytes, 1572864);
   assert.equal(remote.days, null);

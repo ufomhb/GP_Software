@@ -130,7 +130,8 @@ function nasFactsCommand() {
     'echo STATSF=$(stat -c %s /data/gp/data/stats.json 2>/dev/null)',
     'echo DBSZ=$(stat -c %s /data/gp/data/gp.sqlite 2>/dev/null)',
     'echo DF=$(df -h /data 2>/dev/null | tail -1)',
-    'echo BK=$(ls -1t /data/backup/gp-data/gp-2*.sqlite 2>/dev/null | head -7 | tr "\\n" " ")',
+    // 备份按行输出并打上 BK= 前缀：BusyBox 的 tr 在 SSH 里容易被引号转义吃坏，sed 前缀最稳
+    'ls -1t /data/backup/gp-data/gp-2*.sqlite 2>/dev/null | head -7 | sed "s/^/BK=/"',
     'echo SYS_END',
   ].join('; ');
 }
@@ -138,6 +139,16 @@ function nasFactsCommand() {
 function _kv(out, key) {
   const m = new RegExp(`^${key}=(.*)$`, 'm').exec(String(out || ''));
   return m ? m[1].trim() : '';
+}
+
+/** 采集输出里所有 `BK=<路径>` 行 → 备份文件名列表 */
+function _backupsFrom(text) {
+  const out = [];
+  for (const m of String(text || '').matchAll(/^BK=(.+)$/gm)) {
+    const name = String(m[1]).trim().split('/').pop();
+    if (/^gp-\d+\.sqlite$/.test(name)) out.push(name);
+  }
+  return out;
 }
 
 function _versionFrom(text) {
@@ -162,7 +173,7 @@ function parseNasFacts(out, { host = SIDE_META.nas.host, now = Date.now() } = {}
   const dbBytes = Number(_kv(text, 'DBSZ')) || 0;
   const statsJsonBytes = Number(_kv(text, 'STATSF')) || 0;
   const appActive = /^active$/i.test(app);
-  const backups = _kv(text, 'BK').split(/\s+/).filter((x) => /^gp-\d+\.sqlite$/.test(x));
+  const backups = _backupsFrom(text);
   return {
     source: 'nas',
     host,
@@ -204,13 +215,14 @@ function imacFactsCommand() {
     'echo SYS_OK',
     'head -8 ~/gp/package.json 2>/dev/null',
     'echo MT=$(stat -f %m ~/gp/server.js 2>/dev/null)',
-    "echo APP=$(PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin /usr/local/bin/docker ps --filter name='^gp-terminal$' --format '{{.Status}}' 2>/dev/null | head -1)",
+    // -a：备机容器本来就停着，用 -a 才能拿到 Exited 状态；否则备机只显示 unknown，看着像探测失败
+    "echo APP=$(PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin /usr/local/bin/docker ps -a --filter name='^gp-terminal$' --format '{{.Status}}' 2>/dev/null | head -1)",
     "echo IMG=$(PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin /usr/local/bin/docker inspect -f '{{.Config.Image}}' gp-terminal 2>/dev/null)",
     'launchctl list 2>/dev/null | grep "com.gp." || true',
     'echo STATSF=$(stat -f %z ~/gp/data/stats.json 2>/dev/null)',
     'echo DBSZ=$(stat -f %z ~/gp/data/gp.sqlite 2>/dev/null)',
     'echo DF=$(df -h ~ 2>/dev/null | tail -1)',
-    'echo BK=$(ls -1t ~/gp/backup/gp-2*.sqlite 2>/dev/null | head -7 | tr "\\n" " ")',
+    'ls -1t ~/gp/backup/gp-2*.sqlite 2>/dev/null | head -7 | sed "s/^/BK=/"',
     'echo SYS_END',
   ].join('; ');
 }
@@ -250,8 +262,10 @@ function parseImacFacts(out, { host = SIDE_META.imac.host, now = Date.now() } = 
   }
   const dbBytes = Number(_kv(text, 'DBSZ')) || 0;
   const statsJsonBytes = Number(_kv(text, 'STATSF')) || 0;
+  // 隧道是常驻进程：只有拿到 PID（running(x)）才算在跑；'-' 只代表 job 已加载（备机就是这种）
+  const tunnelRunning = Boolean(tunnel) && /^running/.test(launch[tunnel] || '');
   const up = /^Up\b/i.test(containerStatus);
-  const backups = _kv(text, 'BK').split(/\s+/).filter((x) => /^gp-\d+\.sqlite$/.test(x));
+  const backups = _backupsFrom(text);
   return {
     source: 'imac',
     host,
@@ -262,7 +276,7 @@ function parseImacFacts(out, { host = SIDE_META.imac.host, now = Date.now() } = 
     deployedAt: mt ? new Date(mt * 1000).toISOString() : null,
     services: {
       'gp-terminal（Docker 容器）': up ? 'active' : (containerStatus ? 'stopped' : 'unknown'),
-      'cloudflared 隧道（launchd）': tunnel ? 'active' : 'inactive',
+      'cloudflared 隧道（launchd）': tunnelRunning ? 'active' : 'inactive',
     },
     serviceDetail: {
       'gp-terminal（Docker 容器）': [containerStatus, containerImage].filter(Boolean).join(' · '),
@@ -296,12 +310,16 @@ function mergeStats(sideStats, localStats, { sameSide = false } = {}) {
   const dbBytes = Number(s.dbBytes) || 0;
   const statsJsonBytes = Number(s.statsJsonBytes) || 0;
   const mode = s.mode || (dbBytes > 0 ? 'sqlite' : statsJsonBytes > 0 ? 'json' : l.mode || '');
+  // 注意：s.days 可能是显式 null（对端的采集结果），Number(null)=0 不能当成「0 天」
+  const sideDays = s.days == null || s.days === '' ? null : Number(s.days);
   return {
     mode,
     fileBytes: Number(s.fileBytes) || dbBytes || statsJsonBytes || 0,
     dbBytes,
     statsJsonBytes,
-    days: sameSide && Number.isFinite(Number(l.days)) ? Number(l.days) : (Number.isFinite(Number(s.days)) ? Number(s.days) : null),
+    days: sameSide
+      ? (Number.isFinite(Number(l.days)) ? Number(l.days) : null)
+      : (Number.isFinite(sideDays) ? sideDays : null),
     keepDays: Number(l.keepDays) || 0,
     loginLimit: Number(l.loginLimit) || 0,
     onlineWindowMin: Number(l.onlineWindowMin) || 0,

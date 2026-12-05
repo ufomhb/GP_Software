@@ -236,3 +236,67 @@ test('DOM：更新履历渲染成一览表，点「详细」在弹窗里展开�
     ui.window.close();
   }
 });
+
+test('DOM：系统状态显示当前线上侧（NAS）的服务 / 定时任务 / 备份 / 统计存储', async () => {
+  const ui = mountAdmin();
+  try {
+    const systemPayload = {
+      ok: true,
+      activeSide: 'nas',
+      activeLabel: 'NAS',
+      activeHost: '192.168.31.175',
+      shownSide: 'nas',
+      sideLabel: 'NAS',
+      sideHost: '192.168.31.175',
+      selfSide: 'dev',
+      selfRole: 'unknown',
+      activeSource: 'public-health',
+      fetchMode: 'ssh',
+      version: '2.22.0',
+      platform: 'linux（NAS systemd）',
+      host: '192.168.31.175',
+      reachable: true,
+      deployedAt: '2026-12-05T02:39:07.000Z',
+      disk: '/dev/mapper/data_sec 9.7G 1.1G 8.2G 12% /data',
+      services: { 'gp-terminal（systemd 服务）': 'active', 'cloudflared 隧道（gp-tunnel）': 'active' },
+      serviceDetail: { 'gp-terminal（systemd 服务）': 'SubState=running' },
+      timers: { 'gp-failover.timer（容错代理 · 每 60 秒）': 'active' },
+      backups: ['gp-20261205.sqlite', 'gp-20261201.sqlite'],
+      stats: { mode: 'sqlite', fileBytes: 1572864, days: null, keepDays: 120, loginLimit: 2000, onlineWindowMin: 5 },
+      note: '线上在 NAS（192.168.31.175）；本机后台通过部署私钥 SSH 读取该侧状态，15 秒内复用缓存。',
+      repo: 'https://github.com/ufomhb/GP_Software',
+    };
+    ui.window.fetch = async (url) => {
+      if (String(url).includes('/api/admin/system')) {
+        return { ok: true, status: 200, json: async () => systemPayload };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    };
+    ui.nav('system');
+    await ui.tick();
+
+    assert.equal(ui.title(), '系统状态');
+    assert.equal(ui.d.querySelector('#sysSideLabel').textContent, 'NAS', '卡片标题带当前线上侧');
+    assert.match(ui.d.querySelector('#sysSource').textContent, /数据来源：NAS/, '数据来源也要标出线上侧');
+    const sysInfo = ui.d.querySelector('#sysInfo').textContent;
+    assert.match(sysInfo, /线上侧/);
+    assert.match(sysInfo, /本页显示/);
+    assert.match(sysInfo, /NAS · 192\.168\.31\.175/);
+    assert.match(sysInfo, /SSH 读取对端/);
+    assert.match(sysInfo, /开发机（本机）/);
+
+    const stats = ui.d.querySelector('#sysStats').textContent;
+    assert.match(stats, /SQLite/);
+    assert.match(stats, /120 天/);
+    assert.match(stats, /2000 条/);
+
+    const services = ui.d.querySelector('#sysServices').textContent;
+    assert.match(services, /gp-terminal（systemd 服务）/);
+    assert.match(services, /gp-failover\.timer/);
+    assert.match(services, /gp-20261205\.sqlite/);
+    assert.match(services, /线上在 NAS/, '说明文案要写清为什么显示的是 NAS');
+    assert.equal(ui.errors.length, 0, `不应有脚本错误：${ui.errors.join(' / ')}`);
+  } finally {
+    ui.window.close();
+  }
+});

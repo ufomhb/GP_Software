@@ -690,12 +690,19 @@ async function loadSystem(fresh = false) {
       explicit: '指定状态文件',
       self: '本机',
     }[sys.activeSource] || '未知';
-    const sideInfo = side ? `${sideText}${onSelf ? '（本机）' : ` · ${sys.sideHost || ''}`}` : '判断不出（公网不可达）';
-    if ($('#sysSource')) $('#sysSource').textContent = `数据来源：${sideInfo} · ${fetchModeText} · 判定依据：${judgedBy}`;
+    // 线上侧 = 现在真正在接公网的那一侧；本页显示侧 = 这一页的数据实际来自哪侧。
+    // 开发机后台两者相同；线上备机（例如 iMac 待命）看后台时，本页显示的是本机备机状态，
+    // 标题也必须标成「iMac」而不是「NAS」，否则又是拿别的机器冒充。
+    const shownSide = sys.shownSide || '';
+    const activeLabelText = sys.activeLabel || '';
+    const shownInfo = shownSide ? `${sideText}${onSelf ? '（本机）' : ` · ${sys.sideHost || ''}`}` : '判断不出（公网不可达）';
+    const activeInfo = activeLabelText ? `${activeLabelText}${sys.activeSide === selfSide ? '（本机）' : ` · ${sys.activeHost || ''}`}` : '判断不出';
+    if ($('#sysSource')) $('#sysSource').textContent = `数据来源：${shownInfo} · ${fetchModeText} · 线上：${activeInfo} · 判定依据：${judgedBy}`;
 
     const info = [
       ['服务版本', `v${sys.version || '-'}`],
-      ['线上侧', sideInfo],
+      ['线上侧', activeInfo],
+      ['本页显示', shownInfo],
       ['本机角色', `${SYS_SELF_LABELS[selfSide] || '本机'} · ${roleText}`],
       ['数据方式', fetchModeText],
       ['容器 / 服务', sys.container && sys.container.status ? `${sys.container.status}${sys.container.image ? ` · ${sys.container.image}` : ''}` : '-'],

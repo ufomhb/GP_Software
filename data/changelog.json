@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.22.0",
+    "date": "2026-12-05",
+    "title": "系统状态 / 系统日志跟随当前线上侧（NAS / iMac）",
+    "adminOnly": true,
+    "items": [
+      "后台「系统状态」的运行状态、统计存储、服务 / 定时任务 / 备份，以及「系统日志」，不再固定显示 iMac：先判定当前线上是哪一侧，再按那一侧取数。",
+      "线上侧判定顺序：本机 data/switch/role.json（自己是某一侧时最权威）→ 公网 /api/health 的 instance → 最近一次切换记录的目标侧；10 秒缓存。切换成功后自动失效（切完立刻重取 + 进入页面 fresh=1 + 系统状态页 60 秒自动刷新）。",
+      "NAS 侧取数：systemctl is-active gp-terminal / gp-tunnel，定时器 gp-failover.timer / gp-snapshot.timer / gp-data-backup.timer，备份 /data/backup/gp-data/gp-YYYYMMDD.sqlite，磁盘 df /data，版本与 server.js 修改时间。线上后台自己就在 NAS 时直接跑本地命令（root），Windows 开发机后台走部署私钥 SSH（15 秒缓存）。",
+      "iMac 侧取数：容器状态改用 docker ps -a（备机停着显示 stopped，不再显示 unknown），launchd 任务含 com.gp.watchdog / backup / nas-sync / failover / status；iMac 容器内仍读 com.gp.status 每 60 秒写的 data/host-status.json，host-status.mjs 同步补了 stats 与 failover 任务。",
+      "统计存储卡片：按线上侧报存储方式（SQLite / JSON）与统计文件大小；看的是对端时「统计天数」显示「—」，不再拿本机数字冒充；保留上限 120 天 / 登录日志 2000 条 / 在线判定 5 分钟照旧。",
+      "系统日志：NAS 读 journalctl -u gp-terminal / gp-snapshot / gp-data-backup / gp-failover 与 /data/gp/logs/server.log、data/crash.log；iMac 保持 docker logs + 宿主机 ~/gp/logs；卡片标题与 meta 标出当前线上侧，取不到时回退本机日志并说明原因。",
+      "实现：新增 src/lib/side-status.js（侧判定 / 两侧采集命令 / 解析 / 日志源 / 统计合并全部纯逻辑，便于单测），server.js 只注入 SSH 与本地命令；/api/admin/system 支持 fresh=1，/api/admin/logs 改走 getSystemLogs。",
+      "测试：新增 test/side-status.test.mjs（12 项：侧判定顺序、NAS/iMac 采集解析、备机 stopped、日志源、统计合并、说明文案）；扩展 system-status（线上侧字段、统计存储、禁止远端时不冒充线上、日志 sideLabel）与 admin-menu 的 jsdom 用例（系统状态卡片渲染 NAS 数据）。"
+    ],
+    "clientItems": []
+  },
+  {
     "version": "2.21.0",
     "date": "2026-12-05",
     "title": "后台菜单合并为 9 项 + 分组子页 tab + 更新履历改一览表",
