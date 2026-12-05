@@ -12016,13 +12016,6 @@ async function getSystemLogs({ id = 'app', lines = 200, filter = '', fresh = fal
   return localLogView({ id, lines, filter, side });
 }
 
-/** 切换 / 部署完成后，让下一次「系统状态 / 系统日志」一定重新取数 */
-function invalidateSystemStatus() {
-  activeSideCache = { at: 0, data: null };
-  imacSystemCache = { at: 0, data: null };
-  nasSystemCache = { at: 0, data: null };
-  sideLogCache.clear();
-}
 
 
 

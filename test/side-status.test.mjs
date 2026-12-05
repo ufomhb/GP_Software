@@ -167,9 +167,9 @@ test('parseImacFacts：Docker 容器 / launchd 任务 / 备份都取到', () => 
   assert.equal(f.services['gp-terminal（Docker 容器）'], 'active');
   assert.equal(f.services['cloudflared 隧道（launchd）'], 'active');
   assert.match(f.serviceDetail['gp-terminal（Docker 容器）'], /Up 3 hours/);
-  assert.equal(f.timers['com.gp.watchdog（看护任务（每 5 分钟））'], 'active');
-  assert.equal(f.timers['com.gp.backup（数据库快照（每 10 分钟））'], 'active');
-  assert.equal(f.timers['com.gp.failover（容错代理（每 60 秒））'], 'active');
+  assert.equal(f.timers['com.gp.watchdog（看护任务 · 每 5 分钟）'], 'active');
+  assert.equal(f.timers['com.gp.backup（数据库快照 · 每 10 分钟）'], 'active');
+  assert.equal(f.timers['com.gp.failover（容错代理 · 每 60 秒）'], 'active');
   assert.deepEqual(f.backups, ['gp-20261203230000.sqlite', 'gp-20261203225000.sqlite']);
   assert.equal(f.stats.mode, 'sqlite');
   assert.equal(f.stats.dbBytes, 4194304);

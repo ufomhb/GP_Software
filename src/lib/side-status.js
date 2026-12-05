@@ -241,11 +241,11 @@ function parseLaunchctl(out) {
 }
 
 const IMAC_TIMER_LABELS = [
-  ['com.gp.watchdog', '看护任务（每 5 分钟）'],
-  ['com.gp.backup', '数据库快照（每 10 分钟）'],
+  ['com.gp.watchdog', '看护任务 · 每 5 分钟'],
+  ['com.gp.backup', '数据库快照 · 每 10 分钟'],
   ['com.gp.nas-sync', '异地同步'],
-  ['com.gp.failover', '容错代理（每 60 秒）'],
-  ['com.gp.status', '状态采集（每 60 秒）'],
+  ['com.gp.failover', '容错代理 · 每 60 秒'],
+  ['com.gp.status', '状态采集 · 每 60 秒'],
 ];
 
 /** 解析 iMac 采集输出 → 统一结构 */
