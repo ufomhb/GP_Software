@@ -29,6 +29,18 @@ MIN_AGE=60          # 跳过 60 秒内刚生成的文件，避免拷到写了一
 
 log() { echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 
+# 本机是备机时不推（2026-12-05 加）：备机的库是上一次切走时的旧数据，
+# 但文件 mtime 是"刚刚"——推到异地镜像里会让对方接管时按 mtime 选到「新时间戳、旧内容」的快照。
+# 角色文件由 role-agent 维护，切回 active 后自动恢复同步。
+ROLE_FILE="$GP/data/switch/role.json"
+if [ -f "$ROLE_FILE" ]; then
+  ROLE_NOW=$(sed -n 's/.*"role"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p' "$ROLE_FILE" 2>/dev/null | head -1)
+  if [ -n "$ROLE_NOW" ] && [ "$ROLE_NOW" != "active" ]; then
+    log "本机角色是 ${ROLE_NOW}（不是 active），跳过异地同步"
+    exit 0
+  fi
+fi
+
 # 日志超过 256KB 截断，避免无限增长
 if [ -f "$LOG" ] && [ "$(stat -f%z "$LOG" 2>/dev/null || echo 0)" -gt 262144 ]; then
   tail -200 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"

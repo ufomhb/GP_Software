@@ -24,7 +24,18 @@ set -u
 export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 
 GP_DIR="${GP_DIR:-$HOME/gp}"
-CRED="${NAS_CRED:-$HOME/.nas-cred}"
+# 凭据文件跟 sync-nas.sh 用同一份：~/gp/.nas-cred（不是 ~/.nas-cred）
+# 2026-12-05 修：原默认值指向 ~/.nas-cred，且只认 SMB_USER/SMB_PASS，
+# 而实际文件里的变量是 NAS_USER/NAS_PASS/NAS_HOST/NAS_SHARE，
+# 于是 com.gp.pull 每 15 分钟都只写一行「没有读到 NAS 凭据」，
+# iMac 备机永远没有可用快照（NAS 挂了也接管不了）。
+if [ -n "${NAS_CRED:-}" ]; then
+  CRED="$NAS_CRED"
+elif [ -f "$GP_DIR/.nas-cred" ]; then
+  CRED="$GP_DIR/.nas-cred"
+else
+  CRED="$HOME/.nas-cred"
+fi
 MNT="${NAS_MNT:-$GP_DIR/.nas-mnt}"
 DST="${NAS_SNAPSHOT_DIR:-$GP_DIR/backup/from-nas}"
 LOG="${PULL_LOG:-$GP_DIR/logs/pull-snapshots.log}"
@@ -68,14 +79,29 @@ trap cleanup EXIT
 rotate_log
 
 # 1) 凭据：先 sed 容错解析，值可能带引号或 Windows 换行
+#    两种变量名都认：NAS_USER/NAS_PASS（sync-nas.sh / .nas-cred 实际格式）与 SMB_USER/SMB_PASS（旧格式）
+read_var() {
+  sed -n "s/^$1=//p" "$CRED" 2>/dev/null | head -1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+}
 SMB_USER=""
 SMB_PASS=""
+CRED_HOST=""
+CRED_SHARE=""
 if [ -f "$CRED" ]; then
-  SMB_USER=$(sed -n 's/^SMB_USER=//p' "$CRED" 2>/dev/null | head -1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
-  SMB_PASS=$(sed -n 's/^SMB_PASS=//p' "$CRED" 2>/dev/null | head -1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
+  SMB_USER=$(read_var NAS_USER)
+  [ -n "$SMB_USER" ] || SMB_USER=$(read_var SMB_USER)
+  SMB_PASS=$(read_var NAS_PASS)
+  [ -n "$SMB_PASS" ] || SMB_PASS=$(read_var SMB_PASS)
+  CRED_HOST=$(read_var NAS_HOST)
+  CRED_SHARE=$(read_var NAS_SHARE)
+  [ -n "$CRED_HOST" ] || CRED_HOST="$HOST"
+  [ -n "$CRED_SHARE" ] || CRED_SHARE="$SHARE"
 fi
+HOST="$CRED_HOST"
+SHARE="$CRED_SHARE"
+SRC="${NAS_SNAPSHOT_SRC:-$MNT/gp/data/switch/snapshots}"
 if [ -z "$SMB_USER" ] || [ -z "$SMB_PASS" ]; then
-  log_line "skip: 没有读到 NAS 凭据（$CRED 需要 SMB_USER= / SMB_PASS=）"
+  log_line "skip: 没有读到 NAS 凭据（$CRED 需要 NAS_USER= / NAS_PASS=，兼容 SMB_USER= / SMB_PASS=）"
   exit 0
 fi
 
