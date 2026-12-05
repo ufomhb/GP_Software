@@ -18,9 +18,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scryptSync } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -302,6 +302,23 @@ test('冲突检测：双隧道 / 无隧道 / 版本不一致 / 守卫缺失 / �
   assert.ok(none.includes('VERSION_MISMATCH'));
   assert.ok(none.includes('BACKUP_TIMER_DOWN'));
   assert.ok(none.includes('NO_ROLE'));
+});
+
+test('远端写 JSON 命令：参数顺序正确（回归「保存容错配置」崩在 Buffer.from(undefined)）', (t) => {
+  // 2026-12-05 线上现象：后台把容错切到 auto 保存后提示
+  // 「配置已保存，但 iMac：} / Node.js v24.23.0；NAS：} / Node.js v24.22.3」。
+  // 根因是内联 node 脚本把 base64 当成目标文件名、argv[3] 是 undefined 直接抛错，
+  // 于是配置只写在本机、从来没推到两侧（自动容错实际没生效）。
+  const dir = mkdtempSync(join(tmpdir(), 'gp-wjson-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const target = join(dir, 'switch', 'config.json');
+  const payload = { schema: 1, failover: { enabled: true, mode: 'auto', failureThreshold: 3 }, sync: { keep: 24 } };
+  const { js, b64 } = switchover.buildWriteJsonCommand('node', target, payload);
+  const res = spawnSync(process.execPath, ['-e', js, `${target}.tmp`, b64], { encoding: 'utf8' });
+  assert.equal(res.status, 0, `node -e 应正常退出：${res.stderr}`);
+  const wrote = JSON.parse(readFileSync(`${target}.tmp`, 'utf8'));
+  assert.deepEqual(wrote, payload, '写出来的内容必须和传入对象一致');
+  assert.ok(b64.length > 0);
 });
 
 /* ---------------- 接口闸门 ---------------- */

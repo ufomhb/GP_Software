@@ -101,6 +101,27 @@ function httpError(message, status) {
   return Object.assign(new Error(message), { status });
 }
 
+/**
+ * 构造「用 node -e 把 JSON 原子写到远端」的命令。
+ *
+ * 2026-12-05 的 bug：内联脚本把 argv 用错（把 base64 当成目标文件名、
+ * `Buffer.from(undefined)` 直接抛 TypeError），于是「保存容错配置」只写了本机、
+ * 推不到两侧 —— 界面上那句 `… / Node.js v24.23.0` 就是它崩溃的尾巴。
+ * 现在参数顺序固定：argv[1] = 目标文件（先写 .tmp 再 mv），argv[2] = base64 内容。
+ * 抽成模块级纯函数是为了能用本机 node 直接跑一遍做回归测试（见 test/switchover.test.mjs）。
+ */
+function buildWriteJsonCommand(nodePath, remotePath, data) {
+  const b64 = Buffer.from(`${JSON.stringify(data, null, 2)}\n`, 'utf8').toString('base64');
+  const js = 'const fs=require("fs"),path=require("path");const out=process.argv[1];'
+    + 'fs.mkdirSync(path.dirname(out),{recursive:true});'
+    + 'fs.writeFileSync(out,Buffer.from(process.argv[2],"base64"))';
+  return {
+    b64,
+    js,
+    cmd: `${nodePath} -e '${js}' ${remotePath}.tmp '${b64}' && mv ${remotePath}.tmp ${remotePath} && echo JSON_OK`,
+  };
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -337,12 +358,14 @@ function createSwitchover(options = {}) {
    */
   async function writeRemoteJson(sideName, remotePath, data) {
     const side = sides[sideName];
-    const b64 = Buffer.from(`${JSON.stringify(data, null, 2)}\n`, 'utf8').toString('base64');
-    const js = 'const fs=require("fs");fs.mkdirSync(require("path").dirname(process.argv[1]),{recursive:true});'
-      + 'fs.writeFileSync(process.argv[2],Buffer.from(process.argv[3],"base64"))';
-    const cmd = `${side.node} -e '${js}' ${remotePath}.tmp '${b64}' && mv ${remotePath}.tmp ${remotePath} && echo JSON_OK`;
+    const { cmd } = buildWriteJsonCommand(side.node, remotePath, data);
     const res = await ssh(sideName, cmd, { timeoutMs: 30000 });
-    return { ok: /JSON_OK/.test(String(res.output || '')), output: String(res.output || '') };
+    const ok = /JSON_OK/.test(String(res.output || ''));
+    return {
+      ok,
+      output: String(res.output || ''),
+      message: ok ? '已写入' : (tailLines(res.output, 2).join(' / ') || '写入失败（node 执行异常）'),
+    };
   }
 
   /* ---------------- 任务日志 / 步骤 ---------------- */
@@ -1696,21 +1719,41 @@ function createSwitchover(options = {}) {
     const before = loadConfig();
     const cfg = saveConfig({ failover, sync });
     const applied = await pushConfig(cfg);
-    // 从「关」变「开」时顺手把两侧代理/定时器装起来：
-    // 否则用户先在后台点开 auto，代理却没被 launchd/systemd 加载，容错等于没开。
-    // 失败不算保存失败，只在 applied 里说明（可以在「安装/修复两侧守卫」里重试）。
-    const turnedOn = !before.failover.enabled && cfg.failover.enabled;
-    if (turnedOn && String(env.GP_SWITCH_DISABLE || '') !== '1') {
+    /**
+     * 从「关」变「开」时顺手把两侧代理/定时器装起来；
+     * 另外：如果已经是「开」但某侧代理没加载（例如上次安装失败），也补一次，避免
+     * 「后台显示 auto、实际没有代理在跑」这种假生效。
+     * 失败不算保存失败，只在 applied 里说明（可点「安装/修复两侧守卫」重试）。
+     */
+    const switched = !before.failover.enabled && cfg.failover.enabled;
+    let needInstall = switched && cfg.failover.enabled;
+    if (cfg.failover.enabled && !needInstall && String(env.GP_SWITCH_DISABLE || '') !== '1') {
+      // 已开着：只补装「代理没加载」的那一侧，避免每次保存都重载两侧守护
+      for (const name of ['imac', 'nas']) {
+        try {
+          const info = await probeSide(name, { force: true });
+          if (info.reachable && !info.guards.agent) needInstall = true;
+        } catch { /* 探测不到就不强装 */ }
+      }
+    }
+    if (needInstall && String(env.GP_SWITCH_DISABLE || '') !== '1') {
       for (const name of ['imac', 'nas']) {
         try {
           const line = await installGuards(name, { role: '', enableFailover: true, reload: false });
-          applied[name] = { ok: true, message: `配置已写入，容错代理已加载（${line}）` };
+          const pushMsg = applied[name] && applied[name].ok === false ? `（配置推送异常：${applied[name].message}）` : '';
+          applied[name] = { ok: true, message: `配置已写入${pushMsg}，容错代理已加载（${line}）` };
         } catch (err) {
+          const pushMsg = applied[name] && applied[name].ok === false ? `配置推送失败：${applied[name].message}；` : '配置已写入；';
           applied[name] = {
             ok: false,
-            message: `配置已写入，但容错代理没装起来：${(err && err.message) || err}（请点「安装/修复两侧守卫」重试）`,
+            message: `${pushMsg}容错代理没装起来：${(err && err.message) || err}（请点「安装/修复两侧守卫」重试）`,
           };
         }
+      }
+    } else if (cfg.failover.enabled) {
+      // 不需要补装时，把推送结果原样保留（成功的显示已写入，失败的显示原因）
+      for (const name of ['imac', 'nas']) {
+        if (applied[name] && applied[name].ok) applied[name] = { ok: true, message: '配置已写入并生效' };
       }
     }
     infoCache = { imac: { at: 0, data: null }, nas: { at: 0, data: null } };
@@ -1808,6 +1851,7 @@ function createSwitchover(options = {}) {
 
 module.exports = {
   createSwitchover,
+  buildWriteJsonCommand,
   STEPS_BY_TARGET,
   STEPS_INSTALL,
   STABLE_TABLES,
