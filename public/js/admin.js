@@ -1188,7 +1188,7 @@ function bindDeploy() {
 function loadDeployNas() { return loadDeploy(DEP_TARGETS.deploy); }
 function loadDeployImac() { return loadDeploy(DEP_TARGETS.deployImac); }
 
-/* ---------------- 线上切换（v2.19.0） ----------------
+/* ---------------- 线上切换（v2.20.0） ----------------
    线上在 iMac / NAS 两侧之间切换：同一时刻只有一侧连隧道。
    前端只负责展示两侧角色 / 守卫 / 数据新鲜度，并发起切换、修复与容错配置；
    代码对齐、数据库覆盖、隧道收敛都由服务端编排。

@@ -920,13 +920,19 @@ function createSwitchover(options = {}) {
     return `/tmp/gp-guards-${job.id}/scripts/install-role-guards.sh`;
   }
 
-  async function installGuards(sideName, { role, enableFailover }) {
+  /**
+   * 装/刷新一侧守卫。
+   * --reload=0：只落文件 + 角色/enable 状态，不 bootout/bootstrap。
+   * 切换流水线里 guards 步排在 public 之后，此时目标侧隧道已经在跑，
+   * 无条件重载会制造 2–5 秒公网抖动；新守卫在下次自然重启时生效即可。
+   */
+  async function installGuards(sideName, { role, enableFailover, reload = false }) {
     const side = sides[sideName];
     const installer = await uploadScripts(sideName);
     const cfg = loadConfig();
     const cfgJson = JSON.stringify(cfg).replace(/'/g, ' ');
     const cmd = `sh ${installer} --instance=${sideName} --role=${role} `
-      + `--gp-dir=${side.gpDir} --data-dir=${side.dataDir} `
+      + `--gp-dir=${side.gpDir} --data-dir=${side.dataDir} --reload=${reload ? 1 : 0} `
       + `--enable-failover=${enableFailover ? 1 : 0} --public-url=${cfg.failover.publicUrl} `
       + `--config-json='${cfgJson}'`;
     const res = await ssh(sideName, cmd, { timeoutMs: 180000 });
@@ -1138,7 +1144,7 @@ function createSwitchover(options = {}) {
     const cfg = loadConfig();
     for (const [name, role] of [[ctx.target, 'active'], [ctx.src, 'standby']]) {
       pushLog('info', `${sides[name].label}：安装守卫（role=${role}）…`);
-      const line = await installGuards(name, { role, enableFailover: cfg.failover.enabled });
+      const line = await installGuards(name, { role, enableFailover: cfg.failover.enabled, reload: false });
       pushLog('info', line);
     }
     // NAS 每日备份：迁回 NAS（NAS 成为 active）时顺手拉起；备机不做每日备份（备的是旧库）
@@ -1268,7 +1274,8 @@ function createSwitchover(options = {}) {
       const cfg = loadConfig();
       for (const name of ['imac', 'nas']) {
         const role = name === active ? 'active' : 'standby';
-        const line = await installGuards(name, { role, enableFailover: cfg.failover.enabled });
+        // 独立安装任务要「立刻生效」，所以允许重载（active 侧隧道会抖 2–5 秒）
+        const line = await installGuards(name, { role, enableFailover: cfg.failover.enabled, reload: true });
         pushLog('info', line);
       }
     },

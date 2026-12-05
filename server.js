@@ -11309,33 +11309,32 @@ const switchover = createSwitchover({ rootDir: __dirname, version: VERSION, depl
    每侧都从公网读出「现在是谁在服务、它什么时候变成 active」，不需要读对方文件。
    这里读本地 data/switch/role.json（守卫/代理写的），5 秒缓存；
    文件缺失或损坏一律降级成空值，绝不能因为健康检查抛错。
+
+   注意：/api/health 是**公开**接口（不需要登录），所以只暴露这 4 个字段，
+   而且都是「角色标记」级别的信息（不含主机名、路径、账号、库大小）。
+   test/security.test.mjs 里有一条「health 只暴露状态与版本」的白名单断言，
+   加字段必须同步更新那里 —— 这是故意留的闸门，防止以后往健康检查里塞东西。
    --------------------------------------------------------- */
 const ROLE_FILE_FOR_HEALTH = path.join(__dirname, 'data', 'switch', 'role.json');
-let healthExtraCache = { at: 0, role: null, dbAt: 0 };
+let healthExtraCache = { at: 0, data: null };
 const HEALTH_EXTRA_TTL = 5000;
 
 function healthExtra() {
   const now = Date.now();
-  if (now - healthExtraCache.at < HEALTH_EXTRA_TTL) {
-    return { ...healthExtraCache.role, store: STORE_MODE, dbAt: healthExtraCache.dbAt };
-  }
-  let role = { instance: '', role: 'unknown', switchAt: 0, priority: 0 };
+  if (healthExtraCache.data && now - healthExtraCache.at < HEALTH_EXTRA_TTL) return healthExtraCache.data;
+  const data = { instance: '', role: 'unknown', switchAt: 0, priority: 0 };
   try {
     const raw = JSON.parse(fs.readFileSync(ROLE_FILE_FOR_HEALTH, 'utf8'));
     const inst = String(raw.instance || '').toLowerCase();
-    role = {
-      instance: inst === 'imac' || inst === 'nas' ? inst : '',
-      role: ['active', 'standby', 'unknown'].includes(String(raw.role || '').toLowerCase())
-        ? String(raw.role).toLowerCase()
-        : 'unknown',
-      switchAt: Number(raw.switchAt) > 0 ? Math.round(Number(raw.switchAt)) : 0,
-      priority: Number.isFinite(Number(raw.priority)) && Number(raw.priority) >= 0 ? Math.round(Number(raw.priority)) : 0,
-    };
+    data.instance = inst === 'imac' || inst === 'nas' ? inst : '';
+    data.role = ['active', 'standby', 'unknown'].includes(String(raw.role || '').toLowerCase())
+      ? String(raw.role).toLowerCase()
+      : 'unknown';
+    data.switchAt = Number(raw.switchAt) > 0 ? Math.round(Number(raw.switchAt)) : 0;
+    data.priority = Number.isFinite(Number(raw.priority)) && Number(raw.priority) >= 0 ? Math.round(Number(raw.priority)) : 0;
   } catch { /* 没有 role.json（还没装守卫）时保持 unknown，老版本兼容 */ }
-  let dbAt = 0;
-  try { dbAt = Math.round(fs.statSync(dataStore.DB_FILE).mtimeMs); } catch { dbAt = 0; }
-  healthExtraCache = { at: now, role, dbAt };
-  return { ...role, store: STORE_MODE, dbAt };
+  healthExtraCache = { at: now, data };
+  return data;
 }
 
 /* v2.10.0：基金页新增子页的取数服务（涨跌分布 / 板块总览 / 场外基金榜 / 当日组合分时） */

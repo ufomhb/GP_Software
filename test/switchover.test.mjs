@@ -18,7 +18,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scryptSync } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -370,11 +370,24 @@ test('/api/health 带 instance / role 字段（没有 role.json 时为 unknown�
 
 const AGENT = join(ROOT, 'scripts', 'role-agent.mjs');
 
-function runAgent(args, env = {}) {
-  return spawnSync(process.execPath, [AGENT, ...args], {
-    encoding: 'utf8',
-    timeout: 30000,
-    env: { ...process.env, ...env },
+/**
+ * 异步跑守卫 CLI。
+ * 必须用异步 spawn：有的用例要在父进程里起一个 HTTP 桩服务，
+ * spawnSync 会把父进程事件循环卡住，子进程的 fetch 等不到响应只能超时，
+ * 会误判成「公网不可用」。
+ */
+function runAgentAsync(args, env = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [AGENT, ...args], {
+      env: { ...process.env, ...env },
+      windowsHide: true,
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (c) => { stdout += c; });
+    child.stderr.on('data', (c) => { stderr += c; });
+    child.on('error', (err) => resolve({ status: -1, stdout, stderr: `${stderr}${err && err.message}` }));
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
   });
 }
 
@@ -383,12 +396,12 @@ test('守卫 CLI：备机拒绝连隧道、active + 公网不可用时放行', {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const roleFile = join(dir, 'role.json');
   writeFileSync(roleFile, JSON.stringify({ schema: 1, instance: 'nas', role: 'standby', priority: 20 }));
-  const denied = runAgent(['--decide', 'tunnel', '--role-file', roleFile, '--data-dir', dir]);
+  const denied = await runAgentAsync(['--decide', 'tunnel', '--role-file', roleFile, '--data-dir', dir]);
   assert.equal(denied.status, 1, `备机应被拒绝：${denied.stdout} ${denied.stderr}`);
   assert.match(String(denied.stdout), /"allow":false/);
 
   writeFileSync(roleFile, JSON.stringify({ schema: 1, instance: 'nas', role: 'active', priority: 20 }));
-  const allowed = runAgent(['--decide', 'tunnel', '--role-file', roleFile, '--data-dir', dir, '--public-url', 'http://127.0.0.1:9/api/health']);
+  const allowed = await runAgentAsync(['--decide', 'tunnel', '--role-file', roleFile, '--data-dir', dir, '--public-url', 'http://127.0.0.1:9/api/health']);
   assert.equal(allowed.status, 0, `公网不可用时 active 应放行：${allowed.stdout} ${allowed.stderr}`);
   assert.match(String(allowed.stdout), /"allow":true/);
 });
@@ -407,7 +420,7 @@ test('守卫 CLI：公网报的是对方时拒绝连隧道', { skip: !existsSync
     await new Promise((resolve) => srv.close(resolve));
     rmSync(dir, { recursive: true, force: true });
   });
-  const res = runAgent(['--decide', 'tunnel', '--role-file', roleFile, '--data-dir', dir, '--public-url', `http://127.0.0.1:${port}/api/health`]);
+  const res = await runAgentAsync(['--decide', 'tunnel', '--role-file', roleFile, '--data-dir', dir, '--public-url', `http://127.0.0.1:${port}/api/health`]);
   assert.equal(res.status, 1, `公网是 iMac 在服务时 NAS 不应连隧道：${res.stdout} ${res.stderr}`);
   assert.match(String(res.stdout), /peer-serving/);
 });

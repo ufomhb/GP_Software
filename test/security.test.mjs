@@ -16,11 +16,16 @@ test('安全：每个响应都带安全响应头，且不再有 ACAO:*', async (
   assert.equal(res.headers.get('strict-transport-security'), null, 'http 下不应发 HSTS');
 });
 
-test('安全：health 只暴露状态与版本', async (t) => {
+test('安全：health 只暴露固定白名单字段', async (t) => {
   const app = await startApp();
   t.after(() => app.stop());
   const res = await app.client().get('/api/health');
-  assert.deepEqual(Object.keys(res.body).sort(), ['ok', 'time', 'version']);
+  // v2.20.0：容错靠公网 health 的 instance/switchAt 仲裁，所以白名单增加了
+  // 4 个「角色标记」字段；这里仍然断言「只暴露固定字段」，防止以后往健康检查里塞东西。
+  assert.deepEqual(Object.keys(res.body).sort(), ['instance', 'ok', 'priority', 'role', 'switchAt', 'time', 'version']);
+  for (const forbidden of ['host', 'path', 'dir', 'user', 'users', 'db', 'dbFile', 'token', 'secret']) {
+    assert.equal(forbidden in res.body, false, `health 不应暴露 ${forbidden}`);
+  }
 });
 
 test('安全：未登录时页面跳登录、接口 401', async (t) => {

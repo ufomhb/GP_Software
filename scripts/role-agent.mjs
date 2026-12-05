@@ -936,7 +936,9 @@ async function cmdDecide() {
   let publicHealth = {};
   if (role.role === 'active') {
     const { cfg } = readConfig();
-    publicHealth = await probePublicHealth(cfg);
+    // 注意：decideTunnel 内部会对入参做 normalizeHealth，这里必须先转成 health 结构，
+    // 否则 probe 包装对象（{ok,status,json,...}）会被当成「老版本 health」而丢掉 instance。
+    publicHealth = healthFromProbe(await probePublicHealth(cfg));
   }
   const d = decision.decideTunnel({ role, publicHealth });
   outLine({ allow: Boolean(d.allow), reason: d.reason || '', detail: d.detail || '' });
