@@ -462,6 +462,49 @@
           <p class="admin-note" id="stCheckNote">目标函数 = 方向性命中率 × √覆盖率；前 70% 训练选参、后 30% 验证确认，验证改善不足就不建议改。</p>
         </article>
 
+        <!-- v2.23.0 量化增强：不替换规则，给「加/减/不变」加一层概率证据 -->
+        <article class="admin-card" id="stQuantCard">
+          <div class="admin-card-head">
+            <h2>量化增强</h2>
+            <span class="muted small" id="stQuantMeta">未训练</span>
+          </div>
+          <div class="st-quant-grid">
+            <label class="st-quant-check"><input type="checkbox" id="stQuantEnabled"><span>启用量化（关闭即完全回到纯规则）</span></label>
+            <label class="st-quant-check"><input type="checkbox" id="stQuantAutoTrain"><span>每周自动重训</span></label>
+            <label><span>训练窗口（交易日）</span><input type="number" id="stQuantDays" min="60" max="180" step="10"></label>
+            <label><span>量化权重 β（0=纯规则）</span><input type="number" id="ruleQuantWeight" min="0" max="1" step="0.05"></label>
+            <label><span>加仓概率门槛</span><input type="number" id="ruleQuantAddProb" min="0.5" max="0.95" step="0.01"></label>
+            <label><span>减仓概率门槛</span><input type="number" id="ruleQuantCutProb" min="0.5" max="0.95" step="0.01"></label>
+            <label><span>否决模式</span>
+              <select id="ruleQuantVeto">
+                <option value="off">只标注（不改建议）</option>
+                <option value="soft">进「观察」（默认）</option>
+                <option value="hard">直接不出现</option>
+              </select>
+            </label>
+          </div>
+          <div class="admin-actions">
+            <button type="button" class="admin-btn primary" id="stQuantTrain">训练模型</button>
+            <button type="button" class="admin-btn" id="stQuantSave">保存量化设置</button>
+          </div>
+          <div id="stQuantBody" class="admin-table-wrap"><div class="admin-empty">还没有训练过：先点「训练模型」用近 120 个交易日的持仓历史训练并做样本外验证</div></div>
+          <p class="admin-note" id="stQuantNote">
+            量化只做「证据层」：规则仍决定加/减/不变，量化给的是<b>次日上涨 / 震荡 / 下跌的概率</b>。
+            所有指标都是<b>样本外</b>（滚动训练，只用当天之前的数据）；不达标（AUC &lt; 0.55 / 校准误差 &gt; 12% / 样本不足）就不参与决策，页面会如实说明。
+            关闭开关后行为与未加量化时完全一致。
+          </p>
+        </article>
+
+        <article class="admin-card">
+          <div class="admin-card-head">
+            <h2>因子诊断</h2>
+            <span class="muted small" id="stFactorMeta">训练后展示</span>
+          </div>
+          <div id="stFactorBody" class="admin-table-wrap"><div class="admin-empty">还没有因子诊断：训练一次后给出每个因子的 RankIC / ICIR</div></div>
+          <p class="admin-note">RankIC = 当天横截面上「因子值」与「次日涨跌」的秩相关（取每日 IC 的均值）；ICIR = IC 均值 / IC 标准差。
+            绝对值越大越有区分度，但 IC 不等于收益，也不构成投资建议。</p>
+        </article>
+
         <article class="admin-card">
           <div class="admin-card-head">
             <h2>历史记录</h2>

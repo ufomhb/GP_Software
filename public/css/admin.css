@@ -787,3 +787,33 @@ body.admin-modal-open { overflow: hidden; }
 .sw-cfg input[type="checkbox"] { width: 18px; height: 18px; accent-color: #38bdf8; }
 @media (max-width: 720px) { .sw-cfg input[type="number"] { width: 100%; } }
 
+
+/* ---- 量化增强（v2.23.0） ---- */
+.st-quant-grid {
+  display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  margin-bottom: 10px;
+}
+.st-quant-grid > label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); }
+.st-quant-grid > label.st-quant-check {
+  flex-direction: row; align-items: center; gap: 8px;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: rgba(148, 163, 184, 0.05); color: var(--text-2); font-size: 12px;
+}
+.st-quant-grid input[type="number"],
+.st-quant-grid select {
+  width: 100%; box-sizing: border-box; padding: 8px 10px;
+  color: var(--text); font: inherit; font-size: 13px;
+  background: rgba(7, 11, 18, 0.72); border: 1px solid var(--line-strong); border-radius: 8px; outline: none;
+}
+.st-quant-grid input[type="number"]:focus,
+.st-quant-grid select:focus { border-color: rgba(56, 189, 248, 0.62); }
+.st-quant-grid input[type="checkbox"] { width: 17px; height: 17px; accent-color: #38bdf8; }
+.st-tag.ok { color: #22c55e; background: rgba(34, 197, 94, 0.12); }
+.st-tag.warn { color: var(--gold); background: rgba(235, 190, 80, 0.12); }
+.st-quant-reason { margin: 8px 0 0; color: var(--gold); }
+.st-quant-off td { opacity: 0.55; }
+.st-quant-off td:last-child { opacity: 1; }
+@media (max-width: 720px) {
+  .st-quant-grid { grid-template-columns: 1fr; }
+}

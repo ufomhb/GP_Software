@@ -300,3 +300,131 @@ test('DOM：系统状态显示当前线上侧（NAS）的服务 / 定时任务 /
     ui.window.close();
   }
 });
+
+/* ---------------------------------------------------------
+   v2.23.0：量化增强卡片（DOM 真跑）
+   --------------------------------------------------------- */
+
+/** 策略快照的最小可用载荷（含量化段），字段与 /api/admin/strategy 对齐 */
+function strategyPayload(overrides = {}) {
+  return {
+    ok: true,
+    today: '2026-12-05',
+    isWeekday: true,
+    clockMinutes: 900,
+    rules: { addScore: 65, quantWeight: 0.35, quantAddProb: 0.55, quantCutProb: 0.55, quantVeto: 'soft' },
+    bands: { addBand: 0.3, cutBand: 0.3, holdBand: 1.5, evalWindow: 3 },
+    autoTune: { enabled: true, minSamples: 20 },
+    tunes: [],
+    stats: { days: 0, items: 0, overall: {}, byAction: {}, byScore: {}, byMarket: {} },
+    statsLive: { days: 0 },
+    statsBackfill: { days: 0 },
+    backfill: null,
+    suggestions: [],
+    records: [],
+    todayRecord: null,
+    quant: {
+      enabled: true,
+      usable: true,
+      autoTrain: true,
+      days: 120,
+      vetoMode: 'soft',
+      weight: 0.35,
+      addProb: 0.55,
+      cutProb: 0.55,
+      trainedAt: Date.now(),
+      reason: '',
+      gate: { minAuc: 0.55, maxEce: 0.12, minSamples: 60 },
+      sample: { from: '2026-06-10', to: '2026-12-04', rows: 512, codes: 5, days: 118 },
+      metrics: { auc: 0.582, brier: 0.241, ece: 0.061, directionAccuracy: 0.41, predictions: 300, folds: 4 },
+      compare: {
+        baseline: { hitRate: 0.52, coverageRate: 0.61 },
+        quant: { hitRate: 0.57, coverageRate: 0.55 },
+        hitRateDelta: 0.05,
+        from: '2026-06-10',
+        to: '2026-12-04',
+      },
+      factors: [
+        { key: 'ret1Atr', label: '当日涨跌(ATR)', desc: '波动倍数下的超跌', ic: 0.052, icir: 0.31, days: 110, selected: true },
+        { key: 'volRatio', label: '量比', desc: '场外基金无量', ic: 0.001, icir: 0.01, days: 12, selected: false },
+      ],
+      live: null,
+      training: false,
+      modelVersion: 'q1',
+      ...overrides,
+    },
+  };
+}
+
+test('DOM：量化增强卡片显示状态 / 指标 / 与规则基线对比，因子表按 |IC| 排序', async () => {
+  const ui = mountAdmin();
+  try {
+    ui.window.fetch = async (url) => {
+      if (String(url).includes('/api/admin/strategy')) {
+        return { ok: true, status: 200, json: async () => strategyPayload() };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    };
+    ui.nav('strategy');
+    await ui.tick();
+
+    const meta = ui.d.querySelector('#stQuantMeta').textContent;
+    assert.match(meta, /可用/, '已达标时状态标签应为「可用」');
+    assert.match(meta, /512 行/, '要显示样本行数');
+
+    const body = ui.d.querySelector('#stQuantBody').textContent;
+    assert.match(body, /0\.582/, '要显示样本外 AUC');
+    assert.match(body, /6\.1%/, '要显示校准误差');
+    assert.match(body, /\+5\.0 pp/, '要显示相对规则基线的提升');
+    assert.match(body, /52\.0% → 57\.0%/, '要显示规则→量化的命中率');
+
+    // 表单回填
+    assert.equal(ui.d.querySelector('#stQuantEnabled').checked, true);
+    assert.equal(ui.d.querySelector('#stQuantDays').value, '120');
+    assert.equal(ui.d.querySelector('#ruleQuantVeto').value, 'soft');
+    assert.equal(ui.d.querySelector('#ruleQuantWeight').value, '0.35');
+
+    // 因子表：|IC| 大的排前面，偏弱的标记为「偏弱」
+    const rows = [...ui.d.querySelectorAll('#stFactorBody tbody tr')];
+    assert.equal(rows.length, 2);
+    assert.match(rows[0].textContent, /ret1Atr/);
+    assert.match(rows[0].textContent, /入选/);
+    assert.match(rows[1].textContent, /volRatio/);
+    assert.match(rows[1].textContent, /偏弱/);
+    assert.equal(ui.errors.length, 0, `不应有脚本错误：${ui.errors.join(' / ')}`);
+  } finally {
+    ui.window.close();
+  }
+});
+
+test('DOM：量化未训练 / 不达标时如实说明，不假装可用', async () => {
+  const ui = mountAdmin();
+  try {
+    ui.window.fetch = async (url) => {
+      if (String(url).includes('/api/admin/strategy')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => strategyPayload({
+            usable: false,
+            trainedAt: 0,
+            sample: null,
+            metrics: null,
+            compare: null,
+            factors: [],
+            reason: '',
+          }),
+        };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    };
+    ui.nav('strategy');
+    await ui.tick();
+    assert.match(ui.d.querySelector('#stQuantMeta').textContent, /未训练/);
+    assert.match(ui.d.querySelector('#stQuantBody').textContent, /还没有训练过/);
+    assert.match(ui.d.querySelector('#stFactorBody').textContent, /还没有因子诊断/);
+    assert.equal(ui.errors.length, 0, `不应有脚本错误：${ui.errors.join(' / ')}`);
+  } finally {
+    ui.window.close();
+  }
+});

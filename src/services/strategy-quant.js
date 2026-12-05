@@ -47,9 +47,12 @@ const round4 = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 10000
 function clampQuantConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const veto = String(src.vetoMode || 'soft').toLowerCase();
+  const auto = src.autoTrain === undefined
+    ? DEFAULT_QUANT.autoTrain
+    : !(src.autoTrain === false || src.autoTrain === '0' || src.autoTrain === 0);
   return {
     enabled: src.enabled === true || src.enabled === '1' || src.enabled === 1,
-    autoTrain: src.autoTrain !== false && src.autoTrain !== '0',
+    autoTrain: auto,
     days: Math.round(clamp(Number(src.days) || DEFAULT_QUANT.days, 60, 180)),
     vetoMode: ['off', 'soft', 'hard'].includes(veto) ? veto : 'soft',
     trainedAt: Number(src.trainedAt) || 0,
@@ -150,7 +153,7 @@ function predictionOf(probs, { classMean = { up: 0, flat: 0, down: 0 }, version 
   const score = round4(clamp(50 + (50 * (pUp - pDown)), 0, 100));
   const max = Math.max(pUp, pFlat, pDown);
   const confidence = max >= 0.6 ? 'high' : max >= 0.45 ? 'medium' : 'low';
-  return { pUp, pFlat, pDown, expRet, score, confidence, model: version };
+  return { pUp, pFlat, pDown, expRet, score, confidence, vetoed: false, model: version };
 }
 
 /**

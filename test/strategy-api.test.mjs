@@ -73,3 +73,61 @@ test('策略接口：快照字段完整，参数保存后可回读', async (t) =
   assert.ok(clamped.body?.rules?.addScore <= 100);
   assert.ok(clamped.body?.bands?.evalWindow <= 10);
 });
+
+/* ---------------- v2.23.0 量化增强接口 ---------------- */
+
+test('量化接口：未登录访问训练 / 配置端点返回 401', async (t) => {
+  const app = await startApp();
+  t.after(() => app.stop());
+  const anon = app.client();
+  for (const path of ['/api/admin/strategy/quant/train', '/api/admin/strategy/quant/config']) {
+    const res = await anon.req(path, { method: 'POST', json: {} });
+    assert.equal(res.status, 401, `${path} 未登录应 401，实际 ${res.status}`);
+  }
+});
+
+test('量化接口：训练必须带确认位（防止误触/路由探测真训练）', async (t) => {
+  const { app, client } = await loginSuper('quantapi', 'quantpass1');
+  t.after(() => app.stop());
+  const res = await client.req('/api/admin/strategy/quant/train', { method: 'POST', json: {} });
+  assert.equal(res.status, 400, '缺 confirm 应 400');
+  assert.match(String(res.body.error || ''), /confirm/);
+});
+
+test('量化接口：配置保存后可回读，越界值被夹取，快照带量化段', async (t) => {
+  const { app, client } = await loginSuper('quantcfg', 'quantpass2');
+  t.after(() => app.stop());
+
+  const snap = await client.req('/api/admin/strategy');
+  assert.equal(snap.status, 200);
+  assert.ok(snap.body.quant, '快照应含量化段');
+  assert.equal(typeof snap.body.quant.usable, 'boolean');
+  assert.equal(snap.body.quant.enabled, false, '默认关闭');
+  assert.ok(Array.isArray(snap.body.quant.factors));
+
+  const empty = await client.req('/api/admin/strategy/quant/config', { method: 'POST', json: {} });
+  assert.equal(empty.status, 400, '空配置应 400，不能静默成功');
+
+  const saved = await client.req('/api/admin/strategy/quant/config', {
+    method: 'POST',
+    json: { enabled: true, autoTrain: false, days: 999 },
+  });
+  assert.equal(saved.status, 200, `保存失败：${saved.text}`);
+  assert.equal(saved.body.quant.enabled, true);
+  assert.equal(saved.body.quant.autoTrain, false);
+  assert.ok(saved.body.quant.days <= 180, 'days 应被夹取');
+
+  const again = await client.req('/api/admin/strategy');
+  assert.equal(again.body.quant.enabled, true, '开关应持久化');
+
+  // 量化参数（权重/门槛/否决模式）走策略参数接口，且不能被其它字段保存重置
+  const cfg = await client.req('/api/admin/strategy/config', {
+    method: 'POST',
+    json: { rules: { addScore: 68, quantWeight: 5, quantAddProb: 0.2, quantCutProb: 0.6, quantVeto: '乱填' } },
+  });
+  assert.equal(cfg.status, 200);
+  assert.ok(cfg.body.rules.quantWeight <= 1, 'quantWeight 应夹到 0~1');
+  assert.ok(cfg.body.rules.quantAddProb >= 0.5, 'quantAddProb 应夹到 0.5~0.95');
+  assert.equal(cfg.body.rules.quantVeto, 'soft', '非法否决模式回落到 soft');
+  assert.equal(cfg.body.rules.addScore, 68);
+});

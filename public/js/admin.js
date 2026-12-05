@@ -1923,6 +1923,8 @@ const ST_RULE_FIELDS = [
   ['ruleWeakScore', 'weakScore'],
   ['ruleConcPct', 'concentrationPct'], ['ruleConcTarget', 'concentrationTargetPct'],
   ['ruleBaseRatio', 'baseRatio'], ['ruleStrongRatio', 'strongRatio'], ['ruleMarketWeight', 'marketWeight'],
+  // v2.23.0：量化融合参数（输入框在「量化增强」卡片里，保存走同一套参数接口）
+  ['ruleQuantWeight', 'quantWeight'], ['ruleQuantAddProb', 'quantAddProb'], ['ruleQuantCutProb', 'quantCutProb'],
 ];
 const ST_BAND_FIELDS = [
   ['bandAdd', 'addBand'], ['bandCut', 'cutBand'], ['bandHold', 'holdBand'], ['bandWindow', 'evalWindow'],
@@ -1932,7 +1934,10 @@ const ST_DEFAULT_RULES = {
   cutScore: 45, cutRise: 0.8, cutDip: 1.2, weakScore: 35,
   concentrationPct: 40, concentrationTargetPct: 30,
   baseRatio: 10, strongRatio: 20, marketWeight: 1,
+  quantWeight: 0.35, quantAddProb: 0.55, quantCutProb: 0.55,
 };
+const ST_QUANT_VETO_LABEL = { off: '只标注', soft: '进观察', hard: '直接剔除' };
+const ST_CONFIDENCE_LABEL = { high: '高', medium: '中', low: '低' };
 const ST_DEFAULT_BANDS = { addBand: 0.3, cutBand: 0.3, holdBand: 0.8, evalWindow: 3 };
 
 const ST_ACTION_LABEL = { add: '加仓', cut: '减仓', hold: '不变' };
@@ -2299,6 +2304,17 @@ function renderStrategyToday(data) {
     const mv = rec.snapshot && rec.snapshot.marketValue;
     if (mv) rows.push(['当时市值', `${n(mv).toLocaleString('zh-CN')} 元 · 当日 ${rec.snapshot.portfolioPct === null ? '—' : `${Number(rec.snapshot.portfolioPct).toFixed(2)}%`}`]);
   }
+  // v2.23.0：量化状态与当天被否决的条数（没有训练/关闭时只显示状态）
+  const q = data.quant || {};
+  if (q.trainedAt || q.enabled) {
+    const items = (rec && rec.items) || [];
+    const observes = (rec && rec.observe) || [];
+    const withQ = items.filter((it) => it && it.quant).length;
+    const vetoed = observes.filter((it) => it && it.rule === 'quant-veto').length;
+    rows.push(['量化', `${stQuantStatusTag(q)}${q.usable ? ` · 模型 ${esc(q.modelVersion || 'q1')}` : ''}`
+      + `${withQ ? ` · 带概率建议 ${withQ} 条` : ''}${vetoed ? ` · 量化否决 ${vetoed} 条` : ''}`
+      + `<span class="muted small"> · ${esc(ST_QUANT_VETO_LABEL[q.vetoMode] || '进观察')}</span>`]);
+  }
   // 「市场氛围」放最上面：先看大环境，再看当天动作
   $('#stToday').innerHTML = stMarketRowHtml(data, rec) + rows.map(([label, value]) => `
     <div class="admin-kv"><span>${label}</span><b>${value}</b></div>`).join('');
@@ -2645,8 +2661,163 @@ async function stCheckApply() {
   }
 }
 
-function renderStrategyTune(data) {
-  const cfg = data.autoTune || {};
+/* ---- 量化增强（v2.23.0）：开关 / 训练 / 指标 / 因子诊断 ---- */
+
+function stQuantStatusTag(q) {
+  if (!q) return '<span class="st-tag skip">未训练</span>';
+  if (q.training) return '<span class="st-tag hold">训练中</span>';
+  if (!q.trainedAt) return '<span class="st-tag skip">未训练</span>';
+  if (!q.enabled) return '<span class="st-tag skip">已关闭</span>';
+  if (q.usable) return '<span class="st-tag ok">可用</span>';
+  return '<span class="st-tag warn">不达标</span>';
+}
+
+function stPctText2(v, digits = 1) {
+  const x = stNum(v);
+  return x === null ? '--' : `${(x * 100).toFixed(digits)}%`;
+}
+
+function stNumText2(v, digits = 3) {
+  const x = stNum(v);
+  return x === null ? '--' : Number(x).toFixed(digits);
+}
+
+function renderStrategyQuant(q) {
+  const cfg = q || {};
+  const en = $('#stQuantEnabled');
+  if (en) en.checked = cfg.enabled === true;
+  const at = $('#stQuantAutoTrain');
+  if (at) at.checked = cfg.autoTrain !== false;
+  if ($('#stQuantDays')) $('#stQuantDays').value = cfg.days || 120;
+  const veto = $('#ruleQuantVeto');
+  if (veto) veto.value = ['off', 'soft', 'hard'].includes(cfg.vetoMode) ? cfg.vetoMode : 'soft';
+  if ($('#ruleQuantWeight')) $('#ruleQuantWeight').value = cfg.weight === undefined ? 0.35 : cfg.weight;
+  if ($('#ruleQuantAddProb')) $('#ruleQuantAddProb').value = cfg.addProb === undefined ? 0.55 : cfg.addProb;
+  if ($('#ruleQuantCutProb')) $('#ruleQuantCutProb').value = cfg.cutProb === undefined ? 0.55 : cfg.cutProb;
+
+  const meta = $('#stQuantMeta');
+  if (meta) {
+    const s = cfg.sample || {};
+    meta.innerHTML = `${stQuantStatusTag(cfg)}${cfg.trainedAt ? ` · 训练于 ${esc(fmtDateTime(cfg.trainedAt))}` : ''}`
+      + (s.rows ? ` · ${n(s.rows)} 行 / ${n(s.codes)} 只 / ${esc(s.from || '--')} → ${esc(s.to || '--')}` : '');
+  }
+
+  const body = $('#stQuantBody');
+  if (!body) return;
+  if (!cfg.trainedAt) {
+    body.innerHTML = '<div class="admin-empty">还没有训练过：先点「训练模型」用近 120 个交易日的持仓历史训练并做样本外验证</div>';
+    return;
+  }
+  const m = cfg.metrics || {};
+  const cmp = cfg.compare || null;
+  const live = cfg.live || null;
+  const kv = (label, value) => `<div class="admin-kv"><span>${label}</span><b>${value}</b></div>`;
+  const rows = [];
+  rows.push(kv('样本外 AUC', `${stNumText2(m.auc)} <span class="muted small">（≥ ${cfg.gate ? cfg.gate.minAuc : 0.55} 可用）</span>`));
+  rows.push(kv('Brier / 校准误差', `${stNumText2(m.brier)} / ${stPctText2(m.ece)}`));
+  rows.push(kv('方向准确率', stPctText2(m.directionAccuracy)));
+  rows.push(kv('样本外预测 / 折数', `${n(m.predictions)} 条 / ${n(m.folds)} 折`));
+  if (cmp) {
+    const base = cmp.baseline || {};
+    const qt = cmp.quant || {};
+    const delta = (v) => (v === null || v === undefined ? '--' : `${v > 0 ? '+' : ''}${(Number(v) * 100).toFixed(1)} pp`);
+    rows.push(kv('同区间：规则 → 量化', `${stPctText2(base.hitRate)} → ${stPctText2(qt.hitRate)} <span class="${(cmp.hitRateDelta || 0) >= 0 ? 'ok' : 'bad'}">${delta(cmp.hitRateDelta)}</span>`));
+    rows.push(kv('覆盖率（可判定/全部）', `${stPctText2(base.coverageRate)} → ${stPctText2(qt.coverageRate)}`));
+  }
+  if (live && live.n) {
+    rows.push(kv('实盘校准（次日已公布净值）', `${n(live.n)} 条 · Brier ${stNumText2(live.brier)} · ECE ${stPctText2(live.ece)}`));
+  }
+  const reason = cfg.reason
+    ? `<p class="admin-note st-quant-reason">${esc(cfg.reason)}</p>`
+    : '';
+  body.innerHTML = `<div class="admin-kv-list">${rows.join('')}</div>${reason}`;
+}
+
+function renderStrategyFactors(q) {
+  const box = $('#stFactorBody');
+  const meta = $('#stFactorMeta');
+  if (!box) return;
+  const list = (q && q.factors) || [];
+  if (!list.length) {
+    if (meta) meta.textContent = '训练后展示';
+    box.innerHTML = '<div class="admin-empty">还没有因子诊断：训练一次后给出每个因子的 RankIC / ICIR</div>';
+    return;
+  }
+  if (meta) meta.textContent = `${list.length} 个因子 · 按 |RankIC| 排序`;
+  const sorted = list.slice().sort((a, b) => Math.abs(Number(b.ic) || 0) - Math.abs(Number(a.ic) || 0));
+  const rows = sorted.map((f) => {
+    const ic = stNum(f.ic);
+    const cls = ic === null ? '' : ic > 0 ? 'st-up' : ic < 0 ? 'st-down' : '';
+    return `<tr class="${f.selected ? '' : 'st-quant-off'}">
+      <td><code>${esc(f.key)}</code><div class="t-sub">${esc(f.label || '')}</div></td>
+      <td class="st-reason">${esc(f.desc || '')}</td>
+      <td class="num ${cls}">${stNumText2(f.ic)}</td>
+      <td class="num">${stNumText2(f.icir, 2)}</td>
+      <td class="num">${n(f.days)}</td>
+      <td>${f.selected ? '<span class="st-tag ok">入选</span>' : '<span class="st-tag skip">偏弱</span>'}</td>
+    </tr>`;
+  }).join('');
+  box.innerHTML = `<table class="admin-table st-table">
+    <thead><tr><th>因子</th><th>口径</th><th>RankIC</th><th>ICIR</th><th>有效天数</th><th>状态</th></tr></thead>
+    <tbody>${rows}</tbody></table>`;
+  return undefined;
+}
+
+async function stQuantTrain() {
+  const btn = $('#stQuantTrain');
+  if (!btn) return;
+  if (!window.confirm('训练会重放最近 120 个交易日（需要持仓净值历史），约 20~60 秒；期间不影响现有建议与推送。开始吗？')) return;
+  btn.disabled = true;
+  const oldText = btn.textContent;
+  btn.textContent = '训练中（约 20~60 秒）…';
+  try {
+    const days = Number($('#stQuantDays').value) || 120;
+    const data = await apiPost('/api/admin/strategy/quant/train', { confirm: true, days, refresh: true }, 180000);
+    if (data.usable) {
+      toast(`训练完成：样本外 AUC ${stNumText2(data.metrics && data.metrics.auc)}，可以打开量化开关试用`, 'ok', 8000);
+    } else {
+      toast(`训练完成但未达标：${data.reason || '样本外指标不足'}`, 'warn', 9000);
+    }
+    await loadStrategy();
+  } catch (err) {
+    toast(`训练失败：${err.message}`, 'err', 8000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldText;
+  }
+}
+
+async function stQuantSave() {
+  const btn = $('#stQuantSave');
+  if (!btn) return;
+  btn.disabled = true;
+  try {
+    const rules = {
+      quantWeight: Number($('#ruleQuantWeight').value),
+      quantAddProb: Number($('#ruleQuantAddProb').value),
+      quantCutProb: Number($('#ruleQuantCutProb').value),
+      quantVeto: String($('#ruleQuantVeto').value || 'soft'),
+    };
+    const enabled = $('#stQuantEnabled').checked;
+    const autoTrain = $('#stQuantAutoTrain').checked;
+    const days = Number($('#stQuantDays').value) || 120;
+    await apiPost('/api/admin/strategy/config', { rules }, 30000);
+    const res = await apiPost('/api/admin/strategy/quant/config', { enabled, autoTrain, days }, 30000);
+    const q = (res && res.quant) || {};
+    if (enabled && !q.usable) {
+      toast('已保存，但模型还没达到可用门槛：暂时不会参与决策，先训练一次', 'warn', 9000);
+    } else {
+      toast(`量化已${enabled ? '开启' : '关闭'}${autoTrain ? '，每周自动重训' : ''}${enabled ? `（β ${rules.quantWeight}）` : ''}`, 'ok', 6000);
+    }
+    await loadStrategy();
+  } catch (err) {
+    toast(`保存失败：${err.message}`, 'err', 8000);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderStrategyTune(data) {  const cfg = data.autoTune || {};
   const enabled = $('#stTuneEnabled');
   if (enabled) enabled.value = cfg.enabled === false ? '0' : '1';
   if ($('#stTuneMinSamples')) $('#stTuneMinSamples').value = cfg.minSamples === undefined ? 5 : cfg.minSamples;
@@ -2680,6 +2851,8 @@ function renderStrategy(data) {
   renderStrategyTune(data);
   renderStrategyBackfill(data);
   renderStrategyCheck(state.strategyCheck);
+  renderStrategyQuant(data.quant);
+  renderStrategyFactors(data.quant);
   renderStrategyHistory(data);
 }
 
@@ -2737,6 +2910,9 @@ function stCollectParams() {
     const el = $(`#${id}`);
     if (el) rules[key] = Number(el.value);
   }
+  // 否决模式是枚举字符串，不能走 Number()
+  const veto = $('#ruleQuantVeto');
+  if (veto) rules.quantVeto = String(veto.value || 'soft');
   for (const [id, key] of ST_BAND_FIELDS) {
     const el = $(`#${id}`);
     if (el) bands[key] = Number(el.value);
@@ -2852,6 +3028,11 @@ function bindStrategy() {
   }));
   const moreToggle = $('#stMoreToggle');
   if (moreToggle) moreToggle.addEventListener('click', stToggleMore);
+  // v2.23.0 量化增强
+  const qTrain = $('#stQuantTrain');
+  if (qTrain) qTrain.addEventListener('click', stQuantTrain);
+  const qSave = $('#stQuantSave');
+  if (qSave) qSave.addEventListener('click', stQuantSave);
   // 明细展开/收起（列表是动态渲染的，用事件委托）
   $('#stHistory').addEventListener('click', (ev) => {
     const btn = ev.target.closest('[data-st-toggle]');
