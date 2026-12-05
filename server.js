@@ -73,7 +73,7 @@ const PORT = Number(
 const HOST =
   (process.argv.find((a) => a.startsWith('--host=')) || '').split('=')[1] || process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '2.22.0';
+const VERSION = '2.23.0';
 
 /* =========================================================
    P0 安全基线的运行配置（纯函数实现已抽到 src/lib/security.js）
@@ -7302,7 +7302,7 @@ strategyLogRef = strategyLog;
    量化实时预测（v2.23.0）
    ---------------------------------------------------------
    只有「用户打开量化 + 模型样本外达标」时 strategyLog.getQuantModel() 才返回模型；
-   否则 quantEnrichRows 直接原样返回持仓行，策略行为与 v2.22.0 完全一致。
+   否则 quantEnrichRows 直接原样返回持仓行，策略行为与 v2.23.0 完全一致。
 
    bar 口径与回测一致：
    - 场内 ETF：真实日线（含当日）；
@@ -11659,7 +11659,7 @@ function shellOut(cmd, timeout = 6000) {
 }
 
 /* ---------------------------------------------------------
-   系统状态 / 系统日志（v2.22.0：跟随当前线上侧 NAS / iMac）
+   系统状态 / 系统日志（v2.23.0：跟随当前线上侧 NAS / iMac）
    ---------------------------------------------------------
    线上可能在两种机器上，同一页后台必须跟着切：
      - NAS（192.168.31.175）：裸 systemd。服务 gp-terminal / gp-tunnel；

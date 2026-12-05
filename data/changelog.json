@@ -1,5 +1,24 @@
 [
   {
+    "version": "2.23.0",
+    "date": "2026-12-05",
+    "title": "策略与回测加入量化增强：概率化加/减建议 + 样本外验证 + 因子诊断",
+    "adminOnly": true,
+    "items": [
+      "需求：把「手工规则分」升级成可验证的概率模型——回答两件事：这只标的次日上涨/震荡/下跌的概率是多少；这条规则信号值不值得信（概率不达标就否决，而不是硬做）。",
+      "新增 lib/quant/factors.js：15 个可历史重建的因子（距 MA20、均线排列、MA20 斜率、RSI14、MACD 柱、ATR 归一涨跌、5/20 日动量、距 20 日高、连涨连跌、量比、ATR%、相对大盘 20 日、大盘距 MA20、大盘当日）。缺失统一返回 null（场外基金无量 → 量比为 null，不假装缩量）；所有窗口右端都是决策日，不用未来数据。",
+      "新增 lib/quant/model.js：三项逻辑回归（softmax）+ L2 正则 + 时间顺序早停 + walk-forward 滚动验证；输出 AUC / Brier / ECE（校准误差）/ 方向准确率 / RankIC / ICIR。初值全 0、不用随机数，同一份数据两次训练结果完全一致。",
+      "新增 src/services/strategy-quant.js：数据集构造（次日净值做标签，与 judge 同口径）、训练、逐日预测、实盘概率校准、对外快照。可用门槛：样本 ≥ 60 行、每类 ≥ 10 条、样本外 AUC ≥ 0.55、ECE ≤ 12%；不达标就不参与决策并在页面说明原因。",
+      "strategy-log：buildHistory 顺带产出逐日因子；新增 trainQuantNow / saveQuantConfig / quantState / getQuantModel；replay 支持挂「量化预测」做同区间对比（量化 vs 纯规则的命中率/覆盖率/目标函数）；量化状态进 strategy_meta（整块 payload，无需改表结构）；次日评价后自动刷新实盘校准。",
+      "push.classifyPortfolio：综合评分 = (1-β)×技术评分 + β×量化分；加仓要 P(涨) ≥ 门槛、减仓要 P(跌) ≥ 门槛；否决模式 off（只标注）/ soft（进「观察」，默认）/ hard（直接不出现）；集中度强制减仓属风控，不受量化影响。关闭量化时建议对象与 v2.22.0 完全一致（连字段都不多）。",
+      "接口：GET /api/admin/strategy 增加 quant 段（开关/样本/指标/因子/对比/训练记录）；POST /api/admin/strategy/quant/train（必须带 confirm:true，防止路由探测误触发训练）；POST /api/admin/strategy/quant/config（开关 / 每周自动重训 / 训练窗口）。",
+      "后台「策略与回测」新增两张卡：「量化增强」（开关、β、加减仓概率门槛、否决模式、训练按钮、样本外指标、与规则基线对比、实盘校准）与「因子诊断」（RankIC/ICIR/有效天数/入选状态）；今日建议显示量化状态与当天被否决条数；策略参数弹窗支持量化字段（β=0 即纯规则）。",
+      "顺手修复：保存「策略参数」改为与现有值合并，不再把没提交的字段（趋势确认 / 每日最大调仓数 / 跌幅保护 / 量化权重）悄悄重置成默认值。",
+      "测试：新增 quant-factors（8）、quant-model（8）、strategy-quant（12）与策略接口量化用例（3）、后台量化卡片 jsdom 用例（2）；npm test 全绿。"
+    ],
+    "clientItems": []
+  },
+  {
     "version": "2.22.0",
     "date": "2026-12-05",
     "title": "系统状态 / 系统日志跟随当前线上侧（NAS / iMac）",

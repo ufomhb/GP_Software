@@ -307,6 +307,7 @@ function createStrategyLog(deps) {
 
   /** 单条建议的落库字段（实盘记录与历史回测共用，避免两套结构漂移） */
   function mapRecordItem(it, bands = DEFAULT_BANDS) {
+    const q = mapQuant(it.quant);
     return {
       code: it.code,
       name: it.name,
@@ -330,7 +331,7 @@ function createStrategyLog(deps) {
       holdBandUsed: it.action === 'hold' ? holdBandFor(it.atrPct, bands) : null,
       reason: it.reason,
       // v2.23.0：量化概率（没有量化时**不写这个键**，保证旧记录结构与比对不受影响）
-      ...(mapQuant(it.quant) ? { quant: mapQuant(it.quant) } : {}),
+      ...(q ? { quant: q } : {}),
     };
   }
 

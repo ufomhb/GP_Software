@@ -8,8 +8,8 @@
   <meta name="robots" content="noindex,nofollow">
   <title>寰球智投 · 后台管理</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1320'/%3E%3Cpath d='M14 42 26 26l9 10 15-18' stroke='%2338bdf8' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/css/app.css?v=2.22.0">
-  <link rel="stylesheet" href="/css/admin.css?v=2.22.0">
+  <link rel="stylesheet" href="/css/app.css?v=2.23.0">
+  <link rel="stylesheet" href="/css/admin.css?v=2.23.0">
 </head>
 <body class="admin-body">
   <!-- 登录 -->
@@ -193,7 +193,7 @@
           </div>
           <pre class="admin-log" id="logsBody">加载中…</pre>
           <p class="admin-note">
-            日志跟着「当前线上」走（v2.22.0）：线上在 NAS 时读 <code>journalctl -u gp-terminal / gp-snapshot / gp-data-backup / gp-failover</code>
+            日志跟着「当前线上」走（v2.23.0）：线上在 NAS 时读 <code>journalctl -u gp-terminal / gp-snapshot / gp-data-backup / gp-failover</code>
             与 <code>/data/gp/logs/*.log</code>；线上在 iMac 时读 <code>docker logs gp-terminal</code>、宿主机 <code>~/gp/logs/*.log</code>。
             后台自己就跑在线上那一侧时直接读本地，跑在开发机时通过部署私钥 SSH 读取，8 秒内复用缓存；切换完成后自动换成新的一侧。
           </p>
@@ -812,6 +812,6 @@
       <div class="admin-modal-body" id="clBody"></div>
     </div>
   </div>
-  <script src="/js/admin.js?v=2.22.0"></script>
+  <script src="/js/admin.js?v=2.23.0"></script>
 </body>
 </html>

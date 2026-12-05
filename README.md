@@ -898,6 +898,24 @@ node server.js --port=8091
 
 > 板块确认、资金异动、连板梯队与时间轴都基于最近一个交易日的收盘数据；盘中打开页面会继续累积增量。所有分数都是规则映射，不构成投资建议。
 
+### 3.5 量化增强（v2.23.0）
+
+定位：**规则决定「做什么」，量化决定「值不值得做」**。量化不替换 `classifyPortfolio`，只加一层概率证据，并且可一键退回纯规则。
+
+| 环节 | 口径 |
+| --- | --- |
+| 因子 | 15 个可历史重建的因子：距 MA20、均线排列、MA20 斜率、RSI14、MACD 柱、ATR 归一涨跌、5/20 日动量、距 20 日高、连涨连跌、量比（仅场内 ETF）、ATR%、相对大盘 20 日、大盘距 MA20、大盘当日。缺失一律 `null`，场外基金没有成交量就不给量比，不用 0 冒充 |
+| 标签 | 次日**已公布净值**（与 `judge()` 同一窗口与同一阈值），分 up / flat / down 三类 |
+| 模型 | 三项逻辑回归（softmax）+ L2 正则；特征按训练集标准化并截断 ±3；初值全 0、无随机数 → 同一份数据两次训练结果完全一致 |
+| 验证 | walk-forward 滚动：第 i 段只用它之前的所有段训练，得到的是**样本外**预测；指标 AUC / Brier / ECE（校准误差）/ 方向准确率 / RankIC / ICIR |
+| 可用门槛 | 样本 ≥ 60 行、每类 ≥ 10 条、样本外 AUC ≥ 0.55、ECE ≤ 12%；任一不达标就 `usable=false`，**不参与决策**并在页面写明原因 |
+| 融合 | 综合评分 = `(1-β)×技术评分 + β×量化分`，β 默认 0.35（0 = 纯规则）；加仓要 `P(涨) ≥ 0.55`，减仓要 `P(跌) ≥ 0.55` |
+| 否决模式 | `off` 只在建议里标注；`soft` 进「观察」组、不计建议（默认）；`hard` 直接不出现。集中度强制减仓属风控，永不被否决 |
+| 回退 | 关闭开关 → `classifyPortfolio` 走原路径，建议对象与 v2.22.0 完全一致（连字段都不多，有单测锁死） |
+| 入口 | 后台「持仓策略 → 策略与回测 → 量化增强 / 因子诊断」；接口 `GET /api/admin/strategy`（含 `quant` 段）、`POST /api/admin/strategy/quant/train`、`POST /api/admin/strategy/quant/config` |
+
+**局限（写在前面）**：免费公开数据、场外基金净值历史约 120 个交易日、单只基金次日涨跌本身信噪比很低。量化在这里的现实收益主要是「把方向性命中率与覆盖率显性化」和「过滤低置信度信号」，不是点位预测；数据不达标时页面会明确显示「当前数据不支持量化增强」，不会给出假概率。
+
 ---
 
 ## 4. 数据源与降级策略
@@ -1011,6 +1029,9 @@ node server.js --port=8091
 ├─ lib/
 │  ├─ store.js                # 存储层：json / sqlite 双后端 + 迁移与快照
 │  ├─ indicators.js           # MA / EMA / RSI / MACD / ATR
+│  ├─ quant/
+│  │  ├─ factors.js           # 量化因子库（15 个，纯函数、无未来函数）
+│  │  └─ model.js             # softmax 回归 + walk-forward + AUC/Brier/ECE/RankIC
 │  ├─ engine.js               # 技术评分、个股建议、市场复盘/明日策略
 │  ├─ source.js               # 数据源注册、优先级、健康度/冷却与切换
 │  └─ marketdata.js           # 东方财富 / 腾讯 / 新浪的行情、板块、资金流实现
@@ -1021,6 +1042,7 @@ node server.js --port=8091
 │  ├─ lib/nas-deploy.js       # 推送到 NAS 的引擎：10 步流程、进度事件、失败回滚
 │  ├─ services/push.js        # 推送子系统：配置归一、持仓聚合、报告生成、渠道发送、时段调度、/api/push/*
 │  ├─ services/strategy-log.js # 持仓策略：按天记录、次日评价、命中率统计、自动调参
+│  ├─ services/strategy-quant.js # 量化增强：数据集、训练、预测、实盘校准、快照
 │  └─ http/routes.js          # HTTP 路由分发：handleAuth / handleAdmin / handleApi
 ├─ test/
 │  ├─ helpers/app.mjs         # 测试脚手架（临时目录 + 探测空闲端口起隔离实例）
@@ -1145,6 +1167,9 @@ node server.js --port=8091
 | `GET /api/ui/config` | 界面模块显隐配置（公开只读） |
 | `POST /api/admin/ui/config` | 保存基金子页显隐 `{fundModules}`（管理员） |
 | `POST /api/portfolio/groups` | 多份持仓组合：`{action: create\|rename\|delete, id, name}` |
+| `GET /api/admin/strategy` | 持仓策略快照：规则/口径/统计/回测/调参/**量化段 `quant`** |
+| `POST /api/admin/strategy/quant/train` | 训练量化模型（重放历史 + walk-forward），需 `{confirm:true}` |
+| `POST /api/admin/strategy/quant/config` | 量化开关 / 每周自动重训 / 训练窗口 `{enabled, autoTrain, days}` |
 
 ---
 
