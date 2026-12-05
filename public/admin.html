@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
@@ -48,23 +48,16 @@
         <span class="admin-brand-mark small">寰</span>
         <span><b>寰球智投</b><small>GLOBAL PULSE ADMIN</small></span>
       </a>
+      <!-- 12/05 菜单合并：17 项 → 9 项；分组内的子页由顶部 tab 切换（见 admin.js SEC_GROUPS） -->
       <nav class="admin-nav" id="adminNav" aria-label="后台导航">
         <button type="button" data-sec="overview" class="is-active">概览</button>
         <button type="button" data-sec="users">用户管理</button>
-        <button type="button" data-sec="logins">登录记录</button>
-        <button type="button" data-sec="stats">使用统计</button>
         <button type="button" data-sec="system">系统状态</button>
-        <button type="button" data-sec="logs">系统日志</button>
-        <button type="button" data-sec="deploy">部署到 NAS</button>
-        <button type="button" data-sec="deployImac">部署到 iMac</button>
-        <button type="button" data-sec="switch">线上切换</button>
+        <button type="button" data-sec="deploy">系统部署</button>
         <button type="button" data-sec="strategy">持仓策略</button>
-        <button type="button" data-sec="dataops">持仓数据</button>
         <button type="button" data-sec="paper">模拟交易</button>
         <button type="button" data-sec="push">定时推送</button>
-        <button type="button" data-sec="source">数据源</button>
         <button type="button" data-sec="ui">界面管理</button>
-        <button type="button" data-sec="net">手机访问</button>
         <button type="button" data-sec="changelog">更新履历</button>
       </nav>
       <div class="admin-side-foot">
@@ -86,6 +79,9 @@
         </div>
       </header>
 
+      <!-- 分组子页 tab：只在「用户管理 / 系统状态 / 系统部署 / 持仓策略」里出现，由 switchSection 渲染 -->
+      <div class="admin-tabs" id="adminTabs" role="tablist" aria-label="子页" hidden></div>
+
       <!-- 概览 -->
       <section class="admin-section is-active" id="sec-overview">
         <div class="admin-cards" id="ovCards"></div>
@@ -106,7 +102,7 @@
       </section>
 
       <!-- 用户管理 -->
-      <section class="admin-section" id="sec-users">
+      <section class="admin-section" id="sec-users" data-group="users" data-tab="users">
         <article class="admin-card">
           <div class="admin-card-head">
             <h2>账号与权限</h2>
@@ -117,7 +113,7 @@
       </section>
 
       <!-- 登录记录 -->
-      <section class="admin-section" id="sec-logins">
+      <section class="admin-section" id="sec-logins" data-group="users" data-tab="logins">
         <article class="admin-card">
           <div class="admin-card-head">
             <h2>登录与账号操作记录</h2>
@@ -145,7 +141,7 @@
       </section>
 
       <!-- 使用统计 -->
-      <section class="admin-section" id="sec-stats">
+      <section class="admin-section" id="sec-stats" data-group="users" data-tab="stats">
         <article class="admin-card">
           <div class="admin-card-head">
             <h2>每日流量与使用情况</h2>
@@ -166,7 +162,7 @@
       </section>
 
       <!-- 系统状态 -->
-      <section class="admin-section" id="sec-system">
+      <section class="admin-section" id="sec-system" data-group="system" data-tab="system">
         <div class="admin-grid2">
           <article class="admin-card"><div class="admin-card-head"><h2>运行状态</h2><button type="button" class="admin-link" data-goto-sec="logs">查看日志 →</button></div><div id="sysInfo" class="admin-kv-list"><div class="admin-empty">加载中…</div></div></article>
           <article class="admin-card"><div class="admin-card-head"><h2>统计存储</h2></div><div id="sysStats" class="admin-kv-list"><div class="admin-empty">加载中…</div></div></article>
@@ -176,7 +172,7 @@
       </section>
 
       <!-- 系统日志 -->
-      <section class="admin-section" id="sec-logs">
+      <section class="admin-section" id="sec-logs" data-group="system" data-tab="logs">
         <article class="admin-card">
           <div class="admin-card-head">
             <h2>服务与错误日志（iMac）</h2>
@@ -204,7 +200,7 @@
       </section>
 
       <!-- 部署到 NAS：本机验证通过后，手动把最新代码推上去 -->
-      <section class="admin-section" id="sec-deploy">
+      <section class="admin-section" id="sec-deploy" data-group="deploy" data-tab="deploy">
         <div class="admin-deploy-grid">
           <article class="admin-card">
             <div class="admin-card-head">
@@ -238,7 +234,7 @@
       </section>
 
       <!-- 部署到 iMac：线上迁到 iMac 的 Docker 之后新增的推送目标（与上面的 NAS 版并存） -->
-      <section class="admin-section" id="sec-deployImac">
+      <section class="admin-section" id="sec-deployImac" data-group="deploy" data-tab="deployImac">
         <div class="admin-deploy-grid">
           <article class="admin-card">
             <div class="admin-card-head">
@@ -273,7 +269,7 @@
       </section>
 
       <!-- 线上切换（v2.20.0）：iMac / NAS 双活角色切换 + 容错守卫 -->
-      <section class="admin-section" id="sec-switch">
+      <section class="admin-section" id="sec-switch" data-group="deploy" data-tab="switch">
         <div class="admin-deploy-grid">
           <article class="admin-card">
             <div class="admin-card-head">
@@ -379,7 +375,7 @@
       </section>
 
       <!-- 持仓策略：按天记录建议 + 次日净值评价 + 调参改进 -->
-      <section class="admin-section" id="sec-strategy">
+      <section class="admin-section" id="sec-strategy" data-group="strategy" data-tab="strategy">
         <div class="st-toolbar">
           <button type="button" class="admin-btn" id="stOpenParams">策略参数</button>
           <button type="button" class="admin-btn" id="stOpenTune">自动调参</button>
@@ -465,7 +461,7 @@
       <!-- 持仓数据（v2.9.3）：持仓保存快照 / 回滚 / 本机 ⇄ NAS 互通。
            从「模拟交易」移出——这两张卡操作的是持仓存储本身（data/portfolio-*），
            与模拟盘账户、排行榜无关，单独一页更好找。 -->
-      <section class="admin-section" id="sec-dataops">
+      <section class="admin-section" id="sec-dataops" data-group="strategy" data-tab="dataops">
         <article class="admin-card">
           <div class="admin-card-head">
             <h2>持仓删除历史</h2>
@@ -628,7 +624,7 @@
       </section>
 
       <!-- 数据源 -->
-      <section class="admin-section" id="sec-source">
+      <section class="admin-section" id="sec-source" data-group="system" data-tab="source">
         <article class="admin-card">
           <div class="admin-card-head"><h2>行情数据源</h2><span class="muted small" id="sourceModeNote"></span></div>
           <div class="seg admin-source-seg" id="srcMode">
