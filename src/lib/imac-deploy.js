@@ -619,7 +619,10 @@ function createDeployToImac(options = {}) {
       // 6. extract
       setStep('extract', 'running');
       const extract = await ssh(
-        `cd ${gpDir} && tar xzf ${REMOTE_PKG} && echo EXTRACT_OK && grep -m1 version package.json`,
+        // 2026-12-05：代码包从 Windows 打包，解压后 scripts/*.sh 没有 +x 位，
+        // 会把安装器 chmod 出来的可执行位覆盖掉（NAS 上 systemd 直接执行脚本会 203/EXEC）。
+        // 解压后统一补回来，保证部署不破坏守卫脚本的可执行性。
+        `cd ${gpDir} && tar xzf ${REMOTE_PKG} && chmod +x scripts/*.sh 2>/dev/null; echo EXTRACT_OK && grep -m1 version package.json`,
         { timeoutMs: 180000 },
       );
       if (!/EXTRACT_OK/.test(extract.output || '')) {

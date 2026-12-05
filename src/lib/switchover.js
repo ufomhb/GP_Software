@@ -1179,7 +1179,19 @@ function createSwitchover(options = {}) {
     });
     pushLog('info', `${side.label}：拉起隧道…`);
     const on = await startTunnel(ctx.target);
-    if (!on) throw new Error(`${side.label} 隧道没起来（守卫可能因为角色/公网判断拒绝放行）`);
+    if (!on) {
+      // 失败时把管理器的日志带回来：2026-12-05 的真实原因是脚本缺 +x 位
+      // （systemd 直接执行 → status=203/EXEC），但表面只看到「隧道没起来」。
+      const diag = await ssh(ctx.target, side.kind === 'darwin'
+        ? 'tail -n 12 $HOME/gp/logs/tunnel.err.log 2>/dev/null; echo ---; tail -n 6 $HOME/gp/logs/tunnel.log 2>/dev/null'
+        : 'journalctl -u gp-tunnel -n 15 --no-pager 2>/dev/null', { timeoutMs: 30000 });
+      const lines = tailLines(diag.output, 12);
+      for (const line of lines) pushLog('warn', `隧道诊断：${line}`);
+      const execBroken = lines.some((l) => /203\/EXEC|Permission denied|Exec format/i.test(l));
+      throw new Error(`${side.label} 隧道没起来${execBroken
+        ? '：systemd 报 203/EXEC（脚本没有可执行位或解释器不对），请重跑「安装/修复两侧守卫」或手工 chmod +x'
+        : '（守卫可能因为角色/公网判断拒绝放行，诊断日志见上）'}`);
+    }
     const pubNow = await probePublic({ force: true });
     if (pubNow.ok && pubNow.instance && pubNow.instance !== ctx.target) {
       throw new Error(`拉起隧道后公网仍是 ${pubNow.instance} 在服务（源侧没停干净？）`);

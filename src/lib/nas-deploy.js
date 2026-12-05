@@ -427,7 +427,10 @@ function createDeployToNas(options = {}) {
 
       // 5. extract
       setStep('extract', 'running');
-      const extract = await ssh(`cd ${NAS_DIR} && tar xzf ${REMOTE_PKG} && echo EXTRACT_OK && grep -m1 version package.json`, { timeoutMs: 180000, sshVersion });
+      // 2026-12-05：代码包从 Windows 打包，解压后 scripts/*.sh 没有 +x 位，
+      // 会把守卫安装器 chmod 出来的可执行位覆盖掉（gp-tunnel.service 直接执行
+      // tunnel-guard.sh，缺 +x 就是 status=203/EXEC）。解压后统一补回来。
+      const extract = await ssh(`cd ${NAS_DIR} && tar xzf ${REMOTE_PKG} && chmod +x scripts/*.sh 2>/dev/null; echo EXTRACT_OK; grep -m1 version package.json`, { timeoutMs: 180000, sshVersion });
       if (!/EXTRACT_OK/.test(extract.output || '')) {
         throw new Error(`解压失败：${String(extract.output || '').trim().split(/\r?\n/).slice(-3).join(' / ')}`);
       }

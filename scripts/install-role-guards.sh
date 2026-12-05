@@ -520,7 +520,11 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=$GP_DIR/scripts/tunnel-guard.sh
+# 注意：用 /bin/sh 显式解释执行，不依赖脚本的 +x 位。
+# 2026-12-05 踩过：代码部署的 tar 从 Windows 打包，所有文件都是 666，
+# 每次部署都会把安装器 chmod 出来的 +x 覆盖掉，于是 systemd 直接执行脚本时报
+# status=203/EXEC，隧道起不来。用解释器启动从根上避免这类回归。
+ExecStart=/bin/sh $GP_DIR/scripts/tunnel-guard.sh
 Restart=on-failure
 RestartSec=5
 Environment=GP_DATA_DIR=$DATA_DIR
