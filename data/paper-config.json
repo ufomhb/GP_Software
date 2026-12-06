@@ -16,5 +16,29 @@
       "onlyTraded": false
     }
   ],
-  "updatedAt": 1795441938322
+  "fees": {
+    "rate": 0.00025,
+    "min": 5,
+    "taxRate": 0.0005,
+    "slippageBps": 0,
+    "transferRate": 0
+  },
+  "trading": {
+    "t1": true,
+    "limitCheck": true,
+    "suspend": true,
+    "hoursCheck": true,
+    "gridMaxSteps": 2,
+    "priceCage": false,
+    "auction": false,
+    "volumeCap": false,
+    "volumeCapPct": 10,
+    "limitQueue": false,
+    "slippageScale": false,
+    "orderLimit": true
+  },
+  "order": {
+    "validDays": 1
+  },
+  "updatedAt": 1796546379301
 }
