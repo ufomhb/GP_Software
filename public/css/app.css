@@ -3921,3 +3921,93 @@ tr.is-dim td { opacity: .62; }
   opacity: .82;
 }
 .paper-export-row .text-link:hover { opacity: 1; }
+/* v2.26.0：委托状态筛选（全部 / 未结 / 已成交 / 已撤 / 已失效）与「全部撤单」 */
+.paper-order-filter { margin-right: auto; }
+.paper-export-row { flex-wrap: wrap; align-items: center; }
+
+/* =========================================================
+   v2.26.0：手机端下单体验包
+   ---------------------------------------------------------
+   1) 触控目标 ≥ 40~44px（持仓买卖、限价 ▲▼、关闭钮、seg、? 图标、复选框）
+   2) 输入框 16px：避免 iOS 聚焦时把整页放大
+   3) 下单弹窗底部操作栏 sticky：键盘弹起时「确认买入」不被挡住
+   4) toast 贴底部居中 + 安全区；弹窗滚动不穿透
+   ========================================================= */
+.modal { overscroll-behavior: contain; }
+
+@media (max-width: 780px) {
+  /* 输入框 16px：iOS Safari 只在这个字号以上才不会自动放大 */
+  .input-wrap input,
+  .input-wrap select,
+  .paper-limit-field input,
+  .paper-auto-form input,
+  .paper-auto-form select,
+  .paper-symbol-wrap input,
+  #paperNote { font-size: 16px; }
+
+  /* 通用触控目标 */
+  .text-link,
+  .btn.small,
+  .table button,
+  .push-slot-row button { min-height: 40px; }
+  .modal-close { width: 40px; height: 40px; font-size: 19px; }
+  .seg button { min-height: 36px; }
+  .seg-sm button { min-height: 32px; }
+
+  /* 持仓行「买入 / 卖出」：以前只有 26px，手指经常点不到 */
+  .paper-pos-actions { gap: 10px; }
+  .paper-pos-actions .text-link { min-height: 44px; min-width: 44px; padding: 4px 6px; font-size: 13px; }
+
+  /* 限价 ▲▼ 竖排按钮 */
+  .paper-limit-stepper { gap: 4px; }
+  .paper-limit-step { width: 38px; height: 28px; font-size: 12px; }
+
+  /* 「?」说明：视觉不变，命中区扩大 */
+  .hint-tip { padding: 8px 4px; margin-left: 2px; }
+  .hint-q { width: 16px; height: 16px; }
+
+  /* 复选框（自动交易 / 预警 / 批量）：扩大可点区域 */
+  .paper-toggle input[type="checkbox"],
+  .paper-auto-form input[type="checkbox"] { width: 18px; height: 18px; }
+
+  /* 下单弹窗：底部操作栏固定，键盘弹起也点得到「确认」 */
+  .paper-trade-modal .modal-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    margin: 10px -12px -10px;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: linear-gradient(180deg, rgba(10, 17, 29, .82), #0a111d 55%);
+    backdrop-filter: blur(8px);
+  }
+  .paper-trade-modal .modal-actions .btn { flex: 1 1 0; min-height: 44px; }
+
+  /* 快捷标的一行横向滑动（以前是换行 + 纵向滚动，和「可左右滑动」的提示不一致） */
+  .paper-picks {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    max-height: none;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .paper-picks::-webkit-scrollbar { display: none; }
+  .paper-pick { flex: 0 0 auto; min-height: 36px; }
+
+  /* toast 贴底部居中，别被键盘 / 底部安全区挡 */
+  .toasts {
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    max-width: none;
+    justify-items: center;
+  }
+  .toast { max-width: 100%; }
+}
+
+/* 横屏手机（高度很矮）：弹窗尽量占满高度，避免只剩 370px 可用 */
+@media (max-height: 460px) and (max-width: 1100px) {
+  .modal, .modal-sm { max-height: 96vh; }
+  .paper-trade-modal .paper-intraday { height: 120px; }
+}

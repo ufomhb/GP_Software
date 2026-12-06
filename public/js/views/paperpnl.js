@@ -268,6 +268,8 @@ export function renderPaperPnlCalendar() {
 export function renderPaperRealized() {
   const box = $('#paperRealizedTable');
   if (!box) return;
+  // v2.26.0：这张表每 15 秒重绘一次，先记住横向滚动位置，重绘后还原
+  const prevScroll = [...box.querySelectorAll('.table-scroll')].map((el) => ({ top: el.scrollTop, left: el.scrollLeft }));
   const meta = $('#paperRealizedMeta');
   const note = $('#paperRealizedNote');
   const rows = ((state.paper && state.paper.realized) || []).slice();
@@ -305,4 +307,10 @@ export function renderPaperRealized() {
   if (note) {
     setNoteTip(note, '已实现 =（卖出金额 − 佣金 − 印花税）− 卖出股数 × 移动加权成本（买入佣金已摊进成本）；累计收益率 = 累计已实现 / 累计已卖出成本。「含浮盈总盈亏」只对仍持仓的标的显示，= 累计已实现 + 当前浮盈。');
   }
+  [...box.querySelectorAll('.table-scroll')].forEach((el, i) => {
+    const s = prevScroll[i];
+    if (!s) return;
+    el.scrollTop = s.top;
+    el.scrollLeft = s.left;
+  });
 }

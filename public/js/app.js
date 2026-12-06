@@ -4319,6 +4319,8 @@ function pctCellHtml(v) {
 function renderPaperRanking() {
   const el = $('#paperRankBody');
   if (!el) return;
+  // v2.26.0：排行榜每 15 秒重绘一次，横向滚动位置要保住（以前会被拉回最左）
+  const uiSnap = paperCaptureUi(el);
   const d = state.paperRank;
   if (!d) { el.innerHTML = '<div class="empty small">加载排行榜…</div>'; return; }
   if (d.error) { el.innerHTML = `<div class="empty small">排行榜加载失败：${esc(d.error)}</div>`; return; }
@@ -4401,6 +4403,7 @@ function renderPaperRanking() {
   $$('[data-paper-detail]', el).forEach((btn) => {
     btn.addEventListener('click', () => loadPaperDetail(btn.dataset.paperDetail));
   });
+  paperRestoreUi(el, uiSnap);
 }
 
 /* ---------------------------------------------------------
@@ -4609,6 +4612,18 @@ function paperNewClientOrderId() {
    模拟交易页每 15 秒自动刷新一次，以前整块 innerHTML 重绘会把滚动条拉回顶部、
    把自动交易子窗口里正在填的输入框 / 下拉框清空。这里在重绘前快照、重绘后还原。
    --------------------------------------------------------- */
+/** 给「重绘后要还原焦点」的元素生成稳定选择器（优先 id，其次第一个 data-* 属性） */
+function paperElementSelector(el) {
+  if (!el || !el.tagName) return '';
+  if (el.id) return `#${el.id}`;
+  const ds = el.dataset || {};
+  const keys = Object.keys(ds);
+  if (!keys.length) return '';
+  const k = keys[0];
+  const attr = k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+  return `${el.tagName.toLowerCase()}[data-${attr}="${String(ds[k]).replace(/"/g, '\\"')}"]`;
+}
+
 function paperCaptureUi(root) {
   if (!root || typeof document === 'undefined') return null;
   const scrolls = [];
@@ -4631,7 +4646,11 @@ function paperCaptureUi(root) {
       end,
     });
   });
-  return { scrolls, fields, winY: typeof window !== 'undefined' ? window.scrollY : 0 };
+  // v2.26.0：按钮焦点（seg / 导出 / 排序）也记下来，重绘后还原
+  const activeEl = document.activeElement;
+  const activeKey = (activeEl && activeEl !== document.body && root.contains(activeEl))
+    ? paperElementSelector(activeEl) : '';
+  return { scrolls, fields, activeKey, winY: typeof window !== 'undefined' ? window.scrollY : 0 };
 }
 
 function paperRestoreUi(root, snap) {
@@ -4650,7 +4669,8 @@ function paperRestoreUi(root, snap) {
     if (!el || !root.contains(el)) return;
     if (el.tagName === 'SELECT') {
       if ([...el.options].some((o) => o.value === f.value)) el.value = f.value;
-    } else if (f.value !== '') {
+    } else {
+      // v2.26.0：空值也要还原 —— 以前只写回非空值，用户清空输入框后会被默认值顶回去
       el.value = f.value;
     }
     if (f.checked !== undefined) el.checked = f.checked;
@@ -4664,6 +4684,12 @@ function paperRestoreUi(root, snap) {
       focusEl.el.focus({ preventScroll: true });
       if (focusEl.start !== null && focusEl.end !== null) focusEl.el.setSelectionRange(focusEl.start, focusEl.end);
     } catch { /* 部分 input 类型不支持 selection API */ }
+  } else if (snap.activeKey) {
+    // 输入框没抢到焦点时，把焦点还给原来的按钮（键盘用户连续点 seg 不会跳回页首）
+    try {
+      const btn = root.querySelector(snap.activeKey);
+      if (btn && typeof btn.focus === 'function') btn.focus({ preventScroll: true });
+    } catch { /* 选择器失效就跳过 */ }
   }
 }
 
@@ -5290,6 +5316,16 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
   if (!form) return;
   // v2.26.0：弹窗开着的时候每 5 秒刷新一次报价（以前只在选标的时取一次，长开弹窗价格是旧的）
   startPaperQuotePoll();
+  // v2.26.0：手机上聚焦输入框时把它滚到可视区中间，键盘弹起后「确认买入」不会被挡住
+  if (ov) {
+    ov.addEventListener('focusin', (e) => {
+      const el = e.target;
+      if (!el || !/^(INPUT|SELECT|TEXTAREA)$/.test(String(el.tagName || ''))) return;
+      setTimeout(() => {
+        try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch { try { el.scrollIntoView(); } catch { /* 忽略 */ } }
+      }, 280);
+    });
+  }
   // v2.16.0：从持仓行旁边的「买入 / 卖出」按钮进来时，标的已经带好，
   // 用户希望光标直接落在「股数」输入框里（以前总是聚焦标的搜索框）。
   const preferSharesFocus = Boolean(preset.secid);
@@ -5772,6 +5808,10 @@ async function runPaperBatch() {
     const total = plan.reduce((s, r) => s + r.amount + r.fee, 0);
     if (total > paperAvailableCash(state.paper) + 0.005) { toast('预计占用超过可用资金，请降低比例', 'warn'); return; }
   }
+  // v2.26.0：批量执行前二次确认（逐笔真实落账，不能一点就全跑）
+  const batchSum = plan.reduce((s, r) => s + r.amount + r.fee, 0);
+  const batchTip = `将${paperBatchState.side === 'buy' ? '买入' : '卖出'} ${plan.length} 只，预计${paperBatchState.side === 'buy' ? '占用' : '回笼'} ${nf(batchSum, 2)} 元，确认执行？`;
+  if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(batchTip)) return;
   paperBatchState.running = true;
   const btn = $('#paperBatchSubmit');
   if (btn) { btn.disabled = true; btn.textContent = '执行中…'; }

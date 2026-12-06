@@ -11,6 +11,17 @@ import { $, $$, toast } from '../dom.js?v=2.25.0';
 import { api, apiPost } from '../api.js?v=2.25.0';
 import { fundPnlAreaChart } from '../charts.js?v=2.25.0';
 
+/** v2.26.0：自动交易 5 个表单的提交防重复（以前连点两次会建两条一样的规则） */
+const paperSubmitBusy = new Set();
+function guardSubmit(key) {
+  if (paperSubmitBusy.has(key)) return false;
+  paperSubmitBusy.add(key);
+  return true;
+}
+function releaseSubmit(key) {
+  paperSubmitBusy.delete(key);
+}
+
 /** v2.24.0：把服务端给的 CSV 文本触发成下载（带 BOM，Excel 直接打开） */
 async function downloadPaperCsv(type, label = '数据') {
   try {
@@ -282,7 +293,8 @@ function restoreAutoUi(box, snap) {
     if (!el || !box.contains(el)) return;
     if (el.tagName === 'SELECT') {
       if ([...el.options].some((o) => o.value === f.value)) el.value = f.value;
-    } else if (f.value !== '') {
+    } else {
+      // v2.26.0：空值也还原，避免用户清空输入框后被默认值顶回去
       el.value = f.value;
     }
     if (f.checked !== undefined) el.checked = f.checked;
@@ -339,8 +351,8 @@ function renderPaperAutoInner(opts = {}) {
           <option value="sell">卖出</option>
           <option value="buy">买入</option>
         </select></label>
-        <label class="input-wrap"><span>触发值</span><input id="paperCondValue" type="number" min="0" step="0.01" placeholder="如 8（% ）或 1500（元）"></label>
-        <label class="input-wrap"><span>股数（0=全部）</span><input id="paperCondShares" type="number" min="0" step="100" value="0"></label>
+        <label class="input-wrap"><span>触发值</span><input id="paperCondValue" type="number" min="0" step="0.01" inputmode="decimal" placeholder="如 8（% ）或 1500（元）"></label>
+        <label class="input-wrap"><span>股数（0=全部）</span><input id="paperCondShares" type="number" min="0" step="100" inputmode="numeric" value="0"></label>
         <button class="btn small primary" type="submit">新增条件单</button>
       </form>`;
     $$('[data-paper-cancel-cond]', box).forEach((btn) => btn.addEventListener('click', async () => {
@@ -370,6 +382,7 @@ function renderPaperAutoInner(opts = {}) {
     syncSideByKind();
     if (form) form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      if (!guardSubmit('condition')) return;
       const symbol = $('#paperCondSymbol');
       const opt = symbol && symbol.selectedOptions ? symbol.selectedOptions[0] : null;
       const secid = symbol ? symbol.value : '';
@@ -391,7 +404,7 @@ function renderPaperAutoInner(opts = {}) {
         await apiPost('/api/paper/condition', body);
         toast('条件单已保存', 'ok');
         if (opts.reload) opts.reload();
-      } catch (err) { toast(`保存失败：${err.message}`, 'err'); }
+      } catch (err) { toast(`保存失败：${err.message}`, 'err'); } finally { releaseSubmit('condition'); }
     });
     return;
   }
@@ -407,23 +420,23 @@ function renderPaperAutoInner(opts = {}) {
         <form class="paper-auto-form" id="paperGridForm" autocomplete="off">
           <div class="modal-section-title">新建网格</div>
           <label class="input-wrap"><span>标的</span><select id="paperGridSymbol">${holdingOptions() || '<option value="">先买入一只股票</option>'}</select></label>
-          <label class="input-wrap"><span>下界</span><input id="paperGridLower" type="number" min="0" step="0.01" placeholder="如 10"></label>
-          <label class="input-wrap"><span>上界</span><input id="paperGridUpper" type="number" min="0" step="0.01" placeholder="如 20"></label>
-          <label class="input-wrap"><span>格数</span><input id="paperGridGrids" type="number" min="2" max="30" step="1" value="6"></label>
-          <label class="input-wrap"><span>每格股数</span><input id="paperGridShares" type="number" min="100" step="100" value="100"></label>
-          <label class="input-wrap"><span>建底仓份数（0=只记位置）</span><input id="paperGridBase" type="number" min="0" max="30" step="1" value="0"></label>
+          <label class="input-wrap"><span>下界</span><input id="paperGridLower" type="number" min="0" step="0.01" inputmode="decimal" placeholder="如 10"></label>
+          <label class="input-wrap"><span>上界</span><input id="paperGridUpper" type="number" min="0" step="0.01" inputmode="decimal" placeholder="如 20"></label>
+          <label class="input-wrap"><span>格数</span><input id="paperGridGrids" type="number" min="2" max="30" step="1" inputmode="numeric" value="6"></label>
+          <label class="input-wrap"><span>每格股数</span><input id="paperGridShares" type="number" min="100" step="100" inputmode="numeric" value="100"></label>
+          <label class="input-wrap"><span>建底仓份数（0=只记位置）</span><input id="paperGridBase" type="number" min="0" max="30" step="1" inputmode="numeric" value="0"></label>
           <button class="btn small primary" type="submit">创建网格</button>
         </form>
         <form class="paper-auto-form" id="paperDcaForm" autocomplete="off">
           <div class="modal-section-title">新建定投</div>
           <label class="input-wrap"><span>标的</span><select id="paperDcaSymbol">${holdingOptions() || '<option value="">先买入一只股票</option>'}</select></label>
-          <label class="input-wrap"><span>每期金额（元，≥1000）</span><input id="paperDcaAmount" type="number" min="1000" step="1000" value="5000"></label>
+          <label class="input-wrap"><span>每期金额（元，≥1000）</span><input id="paperDcaAmount" type="number" min="1000" step="1000" inputmode="numeric" value="5000"></label>
           <label class="input-wrap"><span>周期</span><select id="paperDcaFreq">
             <option value="weekly">每周</option>
             <option value="monthly">每月</option>
             <option value="daily">每个交易日</option>
           </select></label>
-          <label class="input-wrap"><span>周几 / 每月几号</span><input id="paperDcaDay" type="number" min="1" max="28" step="1" value="1"></label>
+          <label class="input-wrap"><span>周几 / 每月几号</span><input id="paperDcaDay" type="number" min="1" max="28" step="1" inputmode="numeric" value="1"></label>
           <button class="btn small primary" type="submit">创建定投</button>
         </form>
       </div>`;
@@ -447,6 +460,7 @@ function renderPaperAutoInner(opts = {}) {
     const gridForm = $('#paperGridForm');
     if (gridForm) gridForm.addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      if (!guardSubmit('grid')) return;
       const sel = $('#paperGridSymbol');
       const opt = sel && sel.selectedOptions ? sel.selectedOptions[0] : null;
       const body = {
@@ -476,11 +490,12 @@ function renderPaperAutoInner(opts = {}) {
         await apiPost('/api/paper/plan', body);
         toast('网格已创建', 'ok');
         if (opts.reload) opts.reload();
-      } catch (err) { toast(`创建失败：${err.message}`, 'err'); }
+      } catch (err) { toast(`创建失败：${err.message}`, 'err'); } finally { releaseSubmit('grid'); }
     });
     const dcaForm = $('#paperDcaForm');
     if (dcaForm) dcaForm.addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      if (!guardSubmit('dca')) return;
       const sel = $('#paperDcaSymbol');
       const opt = sel && sel.selectedOptions ? sel.selectedOptions[0] : null;
       const freq = $('#paperDcaFreq').value;
@@ -501,7 +516,7 @@ function renderPaperAutoInner(opts = {}) {
         await apiPost('/api/paper/plan', body);
         toast('定投已创建', 'ok');
         if (opts.reload) opts.reload();
-      } catch (err) { toast(`创建失败：${err.message}`, 'err'); }
+      } catch (err) { toast(`创建失败：${err.message}`, 'err'); } finally { releaseSubmit('dca'); }
     });
     return;
   }
@@ -521,7 +536,7 @@ function renderPaperAutoInner(opts = {}) {
             <option value="0.3">30%</option>
             <option value="0.2">20%</option>
           </select></label>
-          <label class="input-wrap"><span>单笔股数上限（0=不限）</span><input id="paperFollowMax" type="number" min="0" step="100" value="0"></label>
+          <label class="input-wrap"><span>单笔股数上限（0=不限）</span><input id="paperFollowMax" type="number" min="0" step="100" inputmode="numeric" value="0"></label>
           <button class="btn small primary" type="submit">开始跟单</button>
         </form>
         <div class="paper-auto-form">
@@ -543,6 +558,7 @@ function renderPaperAutoInner(opts = {}) {
       ev.preventDefault();
       const name = ($('#paperFollowName').value || '').trim();
       if (!name) { toast('输入要跟单的用户名', 'warn'); return; }
+      if (!guardSubmit('follow')) return;
       try {
         await apiPost('/api/paper/follow', {
           username: name,
@@ -551,7 +567,7 @@ function renderPaperAutoInner(opts = {}) {
         });
         toast(`已开始跟单 ${name}`, 'ok');
         if (opts.reload) opts.reload();
-      } catch (err) { toast(`跟单失败：${err.message}`, 'err'); }
+      } catch (err) { toast(`跟单失败：${err.message}`, 'err'); } finally { releaseSubmit('follow'); }
     });
     const allow = $('#paperAllowFollow');
     if (allow) allow.addEventListener('change', async () => {
@@ -580,7 +596,7 @@ function renderPaperAutoInner(opts = {}) {
         <option value="above">高于 / 突破</option>
         <option value="below">低于 / 跌破</option>
       </select></label>
-      <label class="input-wrap"><span>阈值</span><input id="paperAlertValue" type="number" step="0.01" placeholder="如 8 或 -5"></label>
+      <label class="input-wrap"><span>阈值</span><input id="paperAlertValue" type="number" step="0.01" inputmode="decimal" placeholder="如 8 或 -5"></label>
       <button class="btn small primary" type="submit">新增预警</button>
     </form>` : '<p class="muted small">先勾上上面的开关，才能新增预警规则。</p>'}`;
 
@@ -604,6 +620,7 @@ function renderPaperAutoInner(opts = {}) {
   const alertForm = $('#paperAlertForm');
   if (alertForm) alertForm.addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    if (!guardSubmit('alert')) return;
     const sel = $('#paperAlertSymbol');
     const opt = sel && sel.selectedOptions ? sel.selectedOptions[0] : null;
     const kind = $('#paperAlertKind').value;
@@ -623,7 +640,7 @@ function renderPaperAutoInner(opts = {}) {
       await apiPost('/api/paper/alerts', { enabled: true, items });
       toast('预警已保存', 'ok');
       if (opts.reload) opts.reload();
-    } catch (err) { toast(`保存失败：${err.message}`, 'err'); }
+    } catch (err) { toast(`保存失败：${err.message}`, 'err'); } finally { releaseSubmit('alert'); }
   });
 }
 
@@ -636,6 +653,8 @@ function reviewCard(label, main, sub = '', tone = '') {
 export function renderPaperReview() {
   const box = $('#paperReviewBody');
   if (!box) return;
+  // v2.26.0：复盘表每 15 秒重绘一次，滚动位置要保住
+  const snap = captureAutoUi(box);
   const meta = $('#paperReviewMeta');
   const note = $('#paperReviewNote');
   const chart = $('#paperReviewChart');
@@ -724,4 +743,5 @@ export function renderPaperReview() {
   if (note) {
     setNoteTip(note, '胜率 = 盈利的卖出笔数 / 全部卖出笔数；盈亏比 = 平均盈利单 / 平均亏损单（亏损取绝对值）；利润因子 = 总盈利 / 总亏损；最大回撤按「剔除入金后」的日终权益曲线算；集中度 = 单一最大持仓市值 / 总资产。');
   }
+  restoreAutoUi(box, snap);
 }
