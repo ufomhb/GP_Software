@@ -3231,3 +3231,80 @@ test('DOM：预警中心渲染三类开关与规则列表，恶意名称被转�
   assert.equal(document.querySelectorAll('#alertCenterList [data-ac-del]').length, 3, '每条规则都要有删除按钮');
   assert.match(document.querySelector('#acFund').innerHTML, /110022/);
 });
+
+/* ---------------------------------------------------------
+   v2.26.0：周期收益卡 / 成交费用拆分 / 委托筛选与全部撤单
+   --------------------------------------------------------- */
+
+test('DOM：v2.26.0 主面板显示今日/本周与本月/今年收益、最大回撤', () => {
+  const prev = app.state.paper;
+  app.state.paper = {
+    ...paperFixture(1),
+    periods: { todayPct: 1.23, weekPct: 4.56, monthPct: -2.34, yearPct: 8.9, mdd: 12.5, equityDays: 30 },
+  };
+  app.renderPaper();
+  const kpis = document.querySelector('#paperPanel .paper-kpis').textContent;
+  assert.match(kpis, /今日 \/ 本周/, '要有今日 / 本周收益卡');
+  assert.match(kpis, /\+1\.23%/, '今日收益率');
+  assert.match(kpis, /本周 \+4\.56%/, '本周收益率');
+  assert.match(kpis, /本月 \/ 今年/, '要有本月 / 今年收益卡');
+  assert.match(kpis, /-2\.34%/, '本月收益率');
+  assert.match(kpis, /今年 \+8\.90%/, '今年收益率');
+  assert.match(kpis, /最大回撤 -12\.50%/, '最大回撤');
+  assert.match(kpis, /快照 30 天/, '快照天数');
+  // 没有 periods 时不编数字
+  app.state.paper = paperFixture(1);
+  app.renderPaper();
+  const kpis2 = document.querySelector('#paperPanel .paper-kpis').textContent;
+  assert.match(kpis2, /--/, '缺数据时显示 --');
+  app.state.paper = prev;
+});
+
+test('DOM：v2.26.0 成交表拆分佣金 / 印花税并显示备注', () => {
+  const prev = app.state.paper;
+  app.state.paper = {
+    ...paperFixture(1),
+    trades: [{
+      id: 't1', ts: Date.now(), secid: '1.600519', code: '600519', name: '贵州茅台',
+      side: 'sell', price: 12, shares: 100, amount: 1200, fee: 5.6,
+      commission: 5, tax: 0.6, realized: 189.4, realizedPct: 18.85,
+      note: '回踩 MA20 卖出', signal: null,
+    }],
+  };
+  app.renderPaper();
+  const row = document.querySelector('#paperPanel .paper-trade-table tbody tr');
+  assert.match(row.textContent, /佣 5\.00/, '要显示佣金');
+  assert.match(row.textContent, /税 0\.60/, '要显示印花税');
+  assert.match(row.textContent, /回踩 MA20 卖出/, '要显示备注');
+  app.state.paper = prev;
+});
+
+test('DOM：v2.26.0 委托面板有状态筛选、全部撤单与成交明细', () => {
+  const prev = app.state.paper;
+  const prevFilter = app.state.paperOrderFilter;
+  app.state.paperOrderFilter = 'all';
+  const base = Date.now();
+  app.state.paper = {
+    ...paperFixture(1),
+    orders: [
+      { id: 'o1', secid: '1.600519', code: '600519', name: '贵州茅台', side: 'buy', type: 'limit', limitPrice: 1500, shares: 200, filledShares: 100, status: 'partial', createdAt: base, expiresAt: base + 3600000, expiresDate: '2026-12-07', avgPrice: 1499, fills: [{ ts: base, shares: 100, price: 1499, fee: 5, tax: 0 }] },
+      { id: 'o2', secid: '0.300750', code: '300750', name: '宁德时代', side: 'buy', type: 'limit', limitPrice: 180, shares: 100, filledShares: 0, status: 'pending', createdAt: base, expiresAt: base + 3600000, expiresDate: '2026-12-07' },
+      { id: 'o3', secid: '0.300750', code: '300750', name: '宁德时代', side: 'sell', type: 'market', shares: 100, filledShares: 100, status: 'filled', createdAt: base, avgPrice: 190 },
+    ],
+  };
+  app.renderPaperOrders();
+  const box = document.querySelector('#paperOrderBody');
+  assert.ok(box.querySelectorAll('[data-paper-order-filter]').length === 5, '五个状态筛选按钮');
+  assert.ok(box.querySelector('[data-paper-cancel-all]'), '多于 1 笔未结时给「全部撤单」');
+  assert.match(box.textContent, /1,499\.000/, '成交明细要显示成交价');
+  // 切到「未结」只剩 2 笔
+  box.querySelector('[data-paper-order-filter="active"]').click();
+  const box2 = document.querySelector('#paperOrderBody');
+  assert.equal(box2.querySelectorAll('tbody tr').length, 2, '未结筛选取未结委托');
+  // 切到「已成交」只剩 1 笔
+  box2.querySelector('[data-paper-order-filter="filled"]').click();
+  const box3 = document.querySelector('#paperOrderBody');
+  assert.equal(box3.querySelectorAll('tbody tr').length, 1, '已成交筛选');
+  app.state.paper = prev;
+  app.state.paperOrderFilter = prevFilter;
+});
