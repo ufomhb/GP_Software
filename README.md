@@ -288,7 +288,7 @@ Environment=TRUST_PROXY=cloudflare
 
 ```bash
 npm install                               # 只装测试依赖 jsdom（运行时仍然零依赖）
-npm test                                  # 单元 + 集成 + DOM + 路由表 + 日志 + 策略 + 部署 + 指标 + 数据中心 + 基金分析/多组合/持仓删除历史（306 项，起隔离实例，不碰 data/）
+npm test                                  # 单元 + 集成 + DOM + 路由表 + 日志 + 策略 + 部署 + 指标 + 数据中心 + 基金分析/多组合/持仓删除历史（555 项，起隔离实例，不碰 data/）
 npm run selfcheck                         # 安全基线 39 项 + 存储层 23 项
 ```
 
@@ -298,6 +298,25 @@ npm run selfcheck                         # 安全基线 39 项 + 存储层 23 �
 - 前端已拆出 `public/js/util.js`（格式化/转义）、`public/js/dom.js`（选择器 `$` / `$$`、`toast`、`debounce`）、`public/js/api.js`（`api` / `apiPost` / 401 跳登录）、`public/js/core.js`（版本号、存储键、账号命名空间、预警 v2 结构、本地存储、全局 `state`），以及两个视图模块 `public/js/views/funds.js`（基金页渲染）与 `public/js/views/market.js`（全景页行情渲染 + 只读行情索引）；v2.11.0 又加了 `views/paperpnl.js`（模拟盘盈亏日历 / 累计收益）与 `views/pnlcalendar.js`（基金与模拟盘共用的日历网格 DOM）。`app.js` 从 7,285 行降到 **6,828 行**，剩余视图（策略 / 自选 / 板块 / 美股等）按同一模式继续拆。视图模块的边界约定：**只做 state → DOM 的纯渲染**，取数（`load*`）与交互仍留在 `app.js`。
 - 前端渲染约定：**外部文本进 `innerHTML` 前必须 `esc()`；进 `href`/`src` 前必须再过 `safeUrl()`**（`esc` 挡不住 `javascript:` 协议）。2026-11-15 审计了 225 处模板插值，35 处文本型全部安全，并补了 `safeUrl` 覆盖快讯链接等 2 处 href。
 - CI：`.github/workflows/test.yml` 在 push / PR 时跑语法检查 + `npm test` + 两个 selfcheck。
+
+### v2.25.0 更新（2026-12-06）
+
+> 模拟交易全面补强：修掉服务端撮合「幽灵成交」（委托显示成交但现金/持仓/流水没动），条件单支持买入方向并新增移动止损，网格可建底仓与跳空补格，复盘新增「跑赢大盘」与按大盘评级分组，成交/委托/条件单可导出 CSV。**只在本地 8090 验证，未推送线上。**
+
+- **B1 幽灵成交（高危修复）**：`paperSweepAccount` 的撮合循环以前只取 `matchOrder` 返回的 `order` / `trade`，把 `account` 丢掉 —— 限价单在服务端 60 秒 tick 里成交后，委托状态变「已成交」，但现金不扣、持仓不加、成交流水不记，冻结同时释放，同一笔钱还能再用一次。新增 `paper-automation.matchOrders`（逐笔撮合 + 每笔成交写回账户 + 只把「其它未结委托的冻结」从可用资金里扣掉），sweep 改为调用它；`test/paper-api.test.mjs` 有一条端到端回归（挂单 → `/api/paper/sweep` → 断言持仓/现金/流水）。
+- **条件单方向**：价格条件可选买入（跌到某价建仓）或卖出（涨到某价减仓）；止盈/止损/移动止损强制卖出且要求持仓，服务端在创建期就校验（不再等到触发时才 `lastError`）。
+- **移动止损（trailingStop）**：持仓新增 `peakPrice`（只抬不降），按「距峰值回撤 ≥ X%」触发；比较带 1e-6 容差，`18.4 / 20` 这种正好 8% 的边界不会因浮点误差漏触发。
+- **网格增强**：新增纯函数 `gridTick`；跳空跨多格时按 `trading.gridMaxSteps`（后台可配，默认 2）补格；新增「建底仓份数」（创建时按「每格股数 × 份数」买入）；网格/定投按 `planId` 统计成交笔数与已实现，界面上能直接看到「这个网格赚了多少」。
+- **定投加固**：新增纯函数 `dcaTick`；每个交易日最多执行一期；排期跳过休市日。
+- **复盘增强**：`GET /api/paper/review` 新增 `basis`（沪深300 / 上证同区间涨跌 + 超额收益，6 小时缓存，取不到为 `null`）与 `signalStats`（按成交时的大盘评级分组：笔数 / 买卖 / 已实现 / 胜率 / 均分）—— `trades.signal` 从 v2.11.0 起一直在记，此前没有任何页面消费。
+- **CSV 导出**：`GET /api/paper/export?type=trades|orders|conditions`，返回带 BOM 的 CSV（`{ filename, csv, count }`，前端用 Blob 触发下载，Excel 打开不乱码）。
+- **推送**：推送配置新增 `paperNotify`（后台勾选），限价委托成交 / 部分成交 / 到期失效 / 自动交易成交时即时推送；调用不 `await`，不占用账户写锁。
+- **休市日清单**：`data/paper-holidays.json` + `GET/POST /api/admin/paper/holidays`，交易时段状态、下次开盘提示、定投排期都会跳过清单里的日期。**不预置任何法定节假日**（宁可留空，也不写错日期），由管理员按需填写；清单为空时行为与旧版一致。
+- **体验与口径小修**：排行榜/后台的持仓只数不再把「清仓当天 0 股行」算进去；条件单与网格的标的下拉过滤 0 股；卖出快捷入口按市值排序并支持横向滑动到 24 只；盈亏日历明确标注「按当前费率回放重建」；`sanitizeOrders` 未结超上限时告警并保留最新 30 笔（不再静默丢弃）。
+- **缓存命中修复**：只有「权益快照 / 移动止损峰值 / 委托 `lastCheck` 文案」这类软变化时不再推进 `updatedAt` —— 以前有挂单的用户每分钟都会被顶一次，逐日盈亏（60 秒缓存键）等于永久未命中。
+- **容错写保护**：本机明确是 `standby` 时模拟盘写操作返回 503、tick 不撮合，避免切换窗口两台机器重复成交；身份状态由 60 秒 tick 缓存，**不在下单路径上打公网探测**。`GP_PAPER_ALLOW_STANDBY=1` 可关闭。
+- **幽灵成交修复工具**：`POST /api/admin/paper/repair-fills`（默认 `dryRun` 预演），按委托 `fills` 核对成交流水并补记缺失的成交；资金/份额不够的不硬补，列出原因。
+- **测试**：新增 `matchOrders`（3）、`gridTick`（3）、`dcaTick`（2）、移动止损（2）、休市日（2）、信号复盘（1）、撮合 tick 落账端到端（1）、休市日接口 / CSV 导出 / 复盘基准 / 幽灵成交修复（4）等；`npm test` 555 项全绿（1 项按设计跳过）。
 
 ### v2.20.0 更新（2026-12-05）
 
