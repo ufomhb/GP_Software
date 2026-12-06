@@ -51,6 +51,8 @@ import {
 // DOM 小工具与 HTTP 封装（见 dom.js / api.js）
 import { $, $$, toast, debounce } from './dom.js?v=2.28.0';
 import { redirectToLogin, api, apiPost } from './api.js?v=2.28.0';
+// 弹层挂载（见 overlay.js）：v2.29.0 起与视图模块共用，视图里也能开弹窗
+import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.28.0';
 
 // 版本号、存储键、本地存储与全局状态（见 core.js）
 import {
@@ -316,41 +318,11 @@ async function getKlineCached(secid, klt = 101, limit = 140, fqt = null) {
 
 /* =========================================================
    提示 / 弹层 / 声音
+   ---------------------------------------------------------
+   v2.29.0：mountOverlay / pushOverlay / topLayer 搬到 public/js/overlay.js，
+   与视图模块共用一份实现（视图模块以前拿不到它们，改单按钮就是这样挂的）。
+   closeOverlay 仍在这里：它要清 state、退 hash、放滚动锁。
    ========================================================= */
-
-function mountOverlay(html, className = '') {
-  const root = $('#overlayRoot');
-  // 新建基座会顶掉之前的所有叠加层（例如多个弹窗互跳时），避免残留挡视线
-  root.innerHTML = `<div class="overlay ${className}">${html}</div>`;
-  document.body.style.overflow = 'hidden';
-  return $('.overlay', root);
-}
-
-/**
- * 在当前弹窗之上叠一层，**不销毁下层**。
- * v2.7.0 修复：个股详情里点「基本面 / 龙虎榜」「个股资讯」原来走 mountOverlay，
- * 会直接把 #overlayRoot 的 innerHTML 换掉——个股详情被销毁，关掉抽屉后回不到个股。
- * 改成叠加层后，上层关闭只移除自己，下层（个股详情/基金详情…）原样保留。
- * 返回上层元素，调用方应基于它做作用域查询（如 overlay.querySelector('.drawer')），
- * 否则 $('.drawer') 之类可能命中下层。
- */
-function pushOverlay(html, className = '') {
-  const root = $('#overlayRoot');
-  const el = document.createElement('div');
-  el.className = `overlay overlay-layer ${className}`.trim();
-  el.innerHTML = html;
-  root.appendChild(el);
-  document.body.style.overflow = 'hidden';
-  return el;
-}
-
-/** 当前最上层的叠加层（没有则返回 null） */
-function topLayer() {
-  const root = $('#overlayRoot');
-  if (!root) return null;
-  const layers = $$('.overlay-layer', root);
-  return layers.length ? layers[layers.length - 1] : null;
-}
 
 function closeOverlay() {
   const root = $('#overlayRoot');

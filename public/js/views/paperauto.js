@@ -9,7 +9,12 @@ import {
 } from '../util.js?v=2.28.0';
 import { $, $$, toast } from '../dom.js?v=2.28.0';
 import { api, apiPost } from '../api.js?v=2.28.0';
+import { pushOverlay } from '../overlay.js?v=2.28.0';
 import { fundPnlAreaChart } from '../charts.js?v=2.28.0';
+
+/** v2.29.0：委托列表默认只显示前 6 条（面板标题右侧「展开全部 / 收起」） */
+const PAPER_ORDERS_PREVIEW = 6;
+let paperOrdersToggleBound = false;
 
 /** v2.27.0：自动交易 5 个表单的提交防重复（以前连点两次会建两条一样的规则） */
 const paperSubmitBusy = new Set();
