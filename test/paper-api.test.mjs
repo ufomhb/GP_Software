@@ -729,3 +729,124 @@ test('v2.26.0 费率：过户费可配并夹取到 0~1%（默认 0，历史账�
     assert.equal(reset.body.config.fees.transferRate, 0);
   });
 });
+
+/* ---------------- v2.27.0：仿真度开关 / 改单 / 资金流水 / 交割单 / 导出 ---------------- */
+
+test('v2.27.0 仿真度开关：默认全关（行为与上一版一致），能开启并被夹取', async () => {
+  await withUsers(async (admin) => {
+    const paper0 = await admin.get('/api/paper');
+    assert.equal(paper0.status, 200);
+    const t0 = paper0.body.rules.trading;
+    for (const key of ['priceCage', 'auction', 'volumeCap', 'limitQueue', 'slippageScale']) {
+      assert.equal(t0[key], false, `${key} 默认关闭`);
+    }
+    assert.equal(t0.orderLimit, true, '单笔申报上限默认开（只收紧已有的 100 万股上限）');
+    assert.equal(t0.volumeCapPct, 10);
+    assert.equal(paper0.body.tradingSession.auctionOn, false);
+    assert.ok(paper0.body.tradingSession.auction, '集合竞价阶段信息始终下发');
+
+    const on = await admin.post('/api/admin/paper/config', {
+      trading: { priceCage: true, auction: true, volumeCap: true, volumeCapPct: 25, limitQueue: true, slippageScale: true, orderLimit: false },
+    });
+    assert.equal(on.status, 200);
+    assert.equal(on.body.config.trading.priceCage, true);
+    assert.equal(on.body.config.trading.volumeCapPct, 25);
+    assert.equal(on.body.config.trading.orderLimit, false);
+
+    // 夹取：0 / 空值按默认 10，负数抬到 1，超上限压到 100
+    const lo = await admin.post('/api/admin/paper/config', { trading: { volumeCapPct: 0 } });
+    assert.equal(lo.body.config.trading.volumeCapPct, 10);
+    const neg = await admin.post('/api/admin/paper/config', { trading: { volumeCapPct: -5 } });
+    assert.equal(neg.body.config.trading.volumeCapPct, 1);
+    const hi = await admin.post('/api/admin/paper/config', { trading: { volumeCapPct: 999 } });
+    assert.equal(hi.body.config.trading.volumeCapPct, 100);
+    // 关回去，避免影响同一实例的后续用例
+    await admin.post('/api/admin/paper/config', {
+      trading: { priceCage: false, auction: false, volumeCap: false, limitQueue: false, slippageScale: false, orderLimit: true },
+    });
+  });
+});
+
+test('v2.27.0 改单：限价委托改价改量走 /api/paper/order/replace，撤单后不能再改', async () => {
+  await withUsers(async (admin) => {
+    const q = await liveQuote(admin);
+    if (!q) return; // 取不到实时价就跳过（不把网络当测试前提）
+    // 挂一个远离现价的限价买单，保证不会被立即撮合
+    const low = Math.max(0.01, Math.round(Number(q.price) * 0.5 * 100) / 100);
+    const created = await admin.post('/api/paper/trade', {
+      secid: q.secid, side: 'buy', orderType: 'limit', limitPrice: low, shares: 100, validDays: 1,
+    });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    const id = created.body.order && created.body.order.id;
+    assert.ok(id, '拿到委托 id');
+
+    const rep = await admin.post('/api/paper/order/replace', { id, limitPrice: low + 0.01, shares: 200 });
+    assert.equal(rep.status, 200, JSON.stringify(rep.body));
+    assert.equal(rep.body.order.id, id, '改单不换 id');
+    assert.equal(rep.body.order.shares, 200);
+    assert.ok(Math.abs(Number(rep.body.order.limitPrice) - (low + 0.01)) < 0.011);
+
+    // 已成交股数不能被改小
+    const bad = await admin.post('/api/paper/order/replace', { id, shares: 0 });
+    assert.equal(bad.status, 400);
+
+    const cancel = await admin.post('/api/paper/order/cancel', { orderId: id });
+    assert.equal(cancel.status, 200);
+    const after = await admin.post('/api/paper/order/replace', { id, shares: 100 });
+    assert.equal(after.status, 400, '已结束的委托不能改单');
+    assert.match(String(JSON.stringify(after.body)), /已结束/);
+  });
+});
+
+test('v2.27.0 资金流水 / 交割单：口径自洽，未登录 401', async () => {
+  await withUsers(async (admin, _clients, app) => {
+    const anon = app.client();
+    assert.equal((await anon.get('/api/paper/flow')).status, 401);
+    assert.equal((await anon.get('/api/paper/statement')).status, 401);
+
+    const flow = await admin.get('/api/paper/flow');
+    assert.equal(flow.status, 200);
+    assert.ok(Array.isArray(flow.body.rows));
+    assert.ok(flow.body.summary && typeof flow.body.summary.inflow === 'number');
+    assert.equal(flow.body.initial, 1000000, '默认初始资金');
+    // 新账户没有任何流水，余额就等于初始资金
+    assert.equal(flow.body.computedCash, flow.body.cashNow);
+    assert.equal(flow.body.mismatch, 0);
+
+    const stmt = await admin.get('/api/paper/statement');
+    assert.equal(stmt.status, 200);
+    assert.ok(Array.isArray(stmt.body.days));
+    assert.equal(stmt.body.count, 0);
+  });
+});
+
+test('v2.27.0 导出：新增持仓 / 资金流水 / 交割单 / 权益曲线四类', async () => {
+  await withUsers(async (admin) => {
+    const types = ['positions', 'flow', 'statement', 'equity'];
+    for (const type of types) {
+      const r = await admin.get(`/api/paper/export?type=${type}`);
+      assert.equal(r.status, 200, `${type} 导出失败：${JSON.stringify(r.body)}`);
+      assert.equal(r.body.ok, true);
+      assert.ok(String(r.body.filename || '').endsWith('.csv'), `${type} 要给出文件名`);
+      assert.equal(typeof r.body.csv, 'string');
+      assert.equal(typeof r.body.count, 'number');
+    }
+    // 未知类型回退成成交导出，不会 500
+    const fallback = await admin.get('/api/paper/export?type=nonsense');
+    assert.equal(fallback.status, 200);
+    assert.match(String(fallback.body.filename), /成交/);
+  });
+});
+
+test('v2.27.0 持仓分析：/api/paper 下发仓位占比与行业分布', async () => {
+  await withUsers(async (admin) => {
+    const paper = await admin.get('/api/paper');
+    assert.equal(paper.status, 200);
+    const analysis = paper.body.analysis;
+    assert.ok(analysis, '要有 analysis 字段');
+    assert.ok(Array.isArray(analysis.positions));
+    assert.ok(Array.isArray(analysis.industries));
+    assert.ok(analysis.concentration && typeof analysis.concentration.top1 === 'number');
+    assert.equal(analysis.positions.length, 0, '新账户没有持仓');
+  });
+});

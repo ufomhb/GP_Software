@@ -3310,3 +3310,161 @@ test('DOM：v2.26.0 委托面板有状态筛选、全部撤单与成交明细', 
   app.state.paper = prev;
   app.state.paperOrderFilter = prevFilter;
 });
+/* =========================================================
+   v2.27.0（P2-1 / P2-4 / P2-6 / P2-7 / P2-9）
+   ========================================================= */
+
+test('DOM：v2.27.0 五档盘口渲染 5 档买卖，点档位切限价并填价', () => {
+  const prev = app.state.paper;
+  app.state.paper = paperFixture(1);
+  const q = {
+    secid: '1.600519', code: '600519', name: '贵州茅台',
+    price: 1600, prevClose: 1580, pct: 1.27, open: 1585, high: 1610, low: 1578,
+    volume: 50000, industry: '白酒', priceMode: 'live',
+  };
+  const book = app.paperOrderBookOf(q, '1.600519');
+  assert.ok(book, '能算出盘口');
+  assert.equal(book.bids.length, 5);
+  assert.equal(book.asks.length, 5);
+  assert.equal(book.bids[0].price, 1599.99, '买一 = 最新价 − 一档');
+  assert.equal(book.asks[0].price, 1600.01, '卖一 = 最新价 + 一档');
+  assert.equal(book.bids[1].price, 1599.98);
+  assert.ok(book.bids[0].qty > 0, '挂单量是示意值（按成交量分摊）');
+  assert.ok(book.ratio !== null, '给出委比');
+
+  // 渲染到弹窗里，点「买三」应该把限价填成买三价
+  app.state.paperTrade = {
+    side: 'buy', target: { secid: '1.600519', code: '600519', name: '贵州茅台' },
+    quote: q, orderType: 'market', limitPrice: null, validDays: 1,
+  };
+  app.openPaperTrade('buy', { secid: '1.600519', code: '600519', name: '贵州茅台' });
+  const box = document.querySelector('#paperQuote');
+  assert.ok(box, '报价卡存在');
+  app.renderPaperQuote();
+  const rows = document.querySelectorAll('#paperBook .paper-book-row');
+  assert.equal(rows.length, 10, '五档买卖共 10 行');
+  const bidRows = document.querySelectorAll('#paperBook .paper-book-row.bid');
+  assert.equal(bidRows.length, 5);
+  assert.match(document.querySelector('#paperBook').textContent, /五档盘口/);
+
+  // 点第三档买入价
+  const target = Number(bidRows[2].dataset.paperLevel);
+  app.paperPickLevel(target);
+  const lp = document.querySelector('#paperLimitPrice');
+  assert.equal(Number(lp.value), target, '点档位把价格填进限价框');
+  assert.equal(app.state.paperTrade.orderType, 'limit', '点档位自动切到限价');
+  assert.equal(document.querySelector('#paperLimitWrap').hidden, false, '限价行要露出来');
+  app.closeOverlay();
+  app.state.paperTrade = null;
+  app.state.paper = prev;
+});
+
+test('DOM：v2.27.0 持仓分析渲染行业分布与集中度，持仓表带仓位列', () => {
+  const prev = app.state.paper;
+  const fx = paperFixture(1);
+  fx.positions[0].industry = '白酒';
+  fx.analysis = {
+    total: 1010000,
+    positions: [{ secid: '1.600519', code: '600519', name: '贵州茅台', industry: '白酒', marketValue: 160000, weight: 15.84 }],
+    industries: [
+      { name: '白酒', value: 160000, count: 1, weight: 15.84 },
+      { name: '银行', value: 40000, count: 1, weight: 3.96 },
+    ],
+    concentration: { top1: 15.84, top3: 19.8, top5: 19.8, count: 1, industries: 2, overWeight: [] },
+  };
+  app.state.paper = fx;
+  app.renderPaper();
+  const box = document.querySelector('#paperPanel');
+  const mix = box.querySelector('.paper-mix');
+  assert.ok(mix, '要有行业分布卡片');
+  assert.match(mix.textContent, /白酒/);
+  assert.match(mix.textContent, /银行/);
+  assert.match(mix.textContent, /第一大 15\.8%/);
+  assert.equal(mix.querySelectorAll('.paper-mix-row').length, 2);
+  // 仓位列有百分比
+  assert.match(box.querySelector('.paper-weight').parentElement.textContent, /15\.8%/);
+  app.state.paper = prev;
+});
+
+test('DOM：v2.27.0 消息中心统计未读（成交 / 委托结束 / 分红），标为已读后清零', () => {
+  const prev = app.state.paper;
+  const fx = paperFixture(2);
+  const base = Date.now();
+  fx.orders = [
+    { id: 'o1', secid: '1.600519', code: '600519', name: '贵州茅台', side: 'buy', type: 'limit', limitPrice: 1500, shares: 100, filledShares: 0, status: 'cancelled', createdAt: base - 90000, updatedAt: base - 80000, cancelReason: '手动撤单' },
+    { id: 'o2', secid: '1.600519', code: '600519', name: '贵州茅台', side: 'buy', type: 'limit', limitPrice: 1500, shares: 100, filledShares: 0, status: 'pending', createdAt: base - 70000, updatedAt: base - 70000 },
+  ];
+  fx.corporate = [{ at: base - 10000, secid: '1.600519', exDate: '2026-11-20', recordDate: '2026-11-19', entitled: 100, cash: 320, sharesBefore: 100, sharesAfter: 100 }];
+  app.state.paper = fx;
+  localStorage.removeItem('gp.paperMsgRead.v1');
+  const events = app.paperMsgEvents();
+  assert.ok(events.length >= 4, '两笔成交 + 一笔撤单 + 一笔分红');
+  assert.ok(events.some((e) => e.kind === 'corporate' && /分红/.test(e.title)));
+  assert.ok(events.some((e) => e.kind === 'order' && /已撤单/.test(e.title)));
+  assert.ok(!events.some((e) => e.kind === 'order' && /挂单中/.test(e.title)), '未结委托不进消息');
+  assert.equal(app.paperMsgUnread(), events.length, '未读 = 全部（没标过已读）');
+
+  app.paperMsgMarkRead();
+  assert.equal(app.paperMsgUnread(), 0, '标为已读后清零');
+  localStorage.removeItem('gp.paperMsgRead.v1');
+  app.state.paper = prev;
+});
+
+test('DOM：v2.27.0 底部 Tab 有 5 个入口，切换视图时高亮跟着走', () => {
+  const nav = document.querySelector('#mobileTabs');
+  assert.ok(nav, '底部 Tab 存在');
+  const tabs = [...nav.querySelectorAll('[data-mtab]')].map((b) => b.dataset.mtab);
+  assert.deepEqual(tabs, ['dashboard', 'market', 'funds', 'paper', 'more']);
+  assert.equal(app.MOBILE_TAB_OF_VIEW.china, 'market', 'A股归到「行情」');
+  assert.equal(app.MOBILE_TAB_OF_VIEW.fundwatch, 'funds', '自选基金归到「基金」');
+  assert.equal(app.MOBILE_TAB_OF_VIEW.paper, 'paper');
+  app.syncMobileTabs('china');
+  assert.equal(nav.querySelector('.mtab.is-active').dataset.mtab, 'market');
+  app.syncMobileTabs('paper');
+  assert.equal(nav.querySelector('.mtab.is-active').dataset.mtab, 'paper');
+  app.syncMobileTabs('stockwatch');
+  assert.equal(nav.querySelector('.mtab.is-active').dataset.mtab, 'more', '自选股票归到「更多」');
+});
+
+test('DOM：v2.27.0 主题与字号写到 html[data-theme]/[data-font]', () => {
+  const root = document.documentElement;
+  app.applyTheme('light');
+  assert.equal(root.dataset.theme, 'light');
+  app.applyTheme('dark');
+  assert.equal(root.dataset.theme, 'dark');
+  app.applyTheme('auto');
+  assert.ok(['light', 'dark'].includes(root.dataset.theme), 'auto 落到具体主题');
+  assert.equal(root.dataset.themeMode, 'auto');
+  app.applyFontSize('l');
+  assert.equal(root.dataset.font, 'l');
+  app.applyFontSize('nonsense');
+  assert.equal(root.dataset.font, 'm', '非法字号回退标准');
+  assert.equal(app.shellThemeOf('nope'), 'dark');
+  assert.equal(app.shellFontOf(''), 'm');
+});
+
+test('DOM：v2.27.0 导出入口覆盖六类，资金流水/交割单面板能渲染', () => {
+  const flow = {
+    rows: [{
+      at: Date.now(), date: '2026-12-04', time: '2026-12-04 10:00:00', kind: 'buy', kindLabel: '买入',
+      side: 'buy', code: '600519', name: '贵州茅台', shares: 100, price: 1500, amount: 150000,
+      fee: 37.5, commission: 37.5, tax: 0, transferFee: 0, cash: -150037.5, balance: 849962.5,
+      source: 'manual', sourceLabel: '手动', note: '',
+    }],
+    summary: { count: 1, inflow: 0, outflow: 150037.5, net: -150037.5, fees: 37.5 },
+    initial: 1000000, cashNow: 849962.5, computedCash: 849962.5, mismatch: 0,
+  };
+  const html = app.paperFlowTableHtml(flow);
+  assert.match(html, /资金流水|买入/);
+  assert.match(html, /150,037\.50|-150,037\.50/);
+  assert.match(html, /当前现金/);
+  const stmt = app.paperStatementHtml({
+    days: [{
+      date: '2026-12-04', openCash: 1000000, closeCash: 849962.5, inflow: 0, outflow: 150037.5,
+      fee: 37.5, count: 1, rows: flow.rows,
+    }],
+  });
+  assert.match(stmt, /2026-12-04/);
+  assert.match(stmt, /期初/);
+  assert.match(stmt, /期末/);
+});

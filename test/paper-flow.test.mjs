@@ -89,7 +89,7 @@ test('v2.27.0 流水：历史费用口径变化导致的对账差额会显式给
 
 test('v2.27.0 交割单：按交易日分组，期初 / 期末现金首尾相接', () => {
   const account = acc({
-    cash: 100000 - 5005 + 6070,
+    cash: 100000 - 5005 + 1095 + 4775,
     trades: [
       { ts: T1, secid: '1.600519', code: '600519', name: '贵州茅台', side: 'buy', price: 10, shares: 500, amount: 5000, fee: 5 },
       { ts: T1 + 3600000, secid: '1.600519', code: '600519', name: '贵州茅台', side: 'sell', price: 11, shares: 100, amount: 1100, fee: 5 },
@@ -99,7 +99,6 @@ test('v2.27.0 交割单：按交易日分组，期初 / 期末现金首尾相接
   const days = F.statementDays(account);
   assert.equal(days.length, 2, '两天两页');
   assert.equal(days[0].date, '2026-11-25', '最新的一天排在最前');
-  assert.equal(days[0].openCash, days[0].openCash); // 占位，下面做连续性断言
   // 后一页（11-24）的期末 = 前一页（11-25）的期初
   assert.equal(days[1].closeCash, days[0].openCash, '跨日现金连续');
   assert.equal(days[1].openCash, 100000, '第一天期初 = 初始资金');
