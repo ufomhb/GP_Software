@@ -426,6 +426,15 @@ function renderPaperAutoInner(opts = {}) {
       if (!body.secid) { toast('先选一个持仓标的', 'warn'); return; }
       if (!(body.lower > 0) || !(body.upper > body.lower)) { toast('下界必须小于上界', 'warn'); return; }
       if (!(body.sharesPerGrid > 0)) { toast('每格股数必须大于 0', 'warn'); return; }
+      // v2.24.0：现价不在区间内时先提示（网格会从区间外的位置起算，第一次触及边界才动作）
+      const pos = ((state.paper && state.paper.positions) || []).find((x) => x.secid === body.secid);
+      const cur = pos ? Number(pos.price) : 0;
+      if (cur > 0 && (cur < body.lower || cur > body.upper)) {
+        const tip = cur < body.lower
+          ? `现价 ${nf(cur, 3)} 低于下界 ${nf(body.lower, 3)}：网格会先记位置，回到区间内才按格买卖`
+          : `现价 ${nf(cur, 3)} 高于上界 ${nf(body.upper, 3)}：网格会先记位置，回到区间内才按格买卖`;
+        toast(tip, 'warn', 6500);
+      }
       try {
         await apiPost('/api/paper/plan', body);
         toast('网格已创建', 'ok');

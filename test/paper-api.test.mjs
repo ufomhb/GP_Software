@@ -554,8 +554,72 @@ test('v2.24.0 复盘：带指数基准字段与按评级分组的统计（没有
   });
 });
 
-/* ---------------- v2.24.0：幽灵成交修复 ---------------- */
+/* ---------------- v2.24.0：识别「按评级复盘」字段；撮合 tick 必须落账（B1 集成回归） ---------------- */
 
+test('v2.24.0 撮合 tick 落账：休市前挂的限价单被 /api/paper/sweep 成交后，现金与持仓都要变（无行情则跳过）', async (t) => {
+  const app = await startApp({ env: { ALLOW_REGISTER: '1' } });
+  try {
+    const c = app.client();
+    const reg = await c.post('/api/auth/register', { username: 'sweep1', password: 'sweep-pw-100' });
+    assert.ok([200, 201].includes(reg.status), JSON.stringify(reg.body));
+    const overview = await c.get('/api/admin/paper');
+    const id = (overview.body.users[0] || {}).id;
+    const q = await liveQuote(c);
+    if (!q) { t.diagnostic('跳过：需要实时行情'); return; }
+
+    // 造一个「已经到价、等着 tick 撮合」的限价买单（比现价高 1%，创建时直接撮合不到的场景用 sweep 覆盖）
+    const limitPrice = Math.round(Number(q.price) * 1.01 * 100) / 100;
+    const now = Date.now();
+    const seed = {
+      initial: 1000000,
+      cash: 1000000,
+      positions: {},
+      trades: [],
+      realized: {},
+      capital: { injected: 0, events: [] },
+      orders: [{
+        id: 'o-tick-1',
+        secid: '1.600519',
+        code: '600519',
+        name: '贵州茅台',
+        side: 'buy',
+        type: 'limit',
+        limitPrice,
+        shares: 100,
+        filledShares: 0,
+        status: 'pending',
+        createdAt: now - 60000,
+        updatedAt: now - 60000,
+        expiresAt: now + 3600000,
+        note: '',
+        source: 'manual',
+        fills: [],
+      }],
+    };
+    const { writeFileSync, mkdirSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    mkdirSync(join(app.dataDir, 'userdata'), { recursive: true });
+    writeFileSync(
+      join(app.dataDir, 'userdata', `${String(id).replace(/[^a-zA-Z0-9_-]/g, '')}.extras.json`),
+      JSON.stringify({ paper: seed }, null, 2),
+    );
+
+    const sweep = await c.post('/api/paper/sweep', {});
+    assert.equal(sweep.status, 200, JSON.stringify(sweep.body));
+    const paper = await c.get('/api/paper');
+    // B1 回归断言：委托已成交、持仓真的加了、现金真的扣了、成交流水有记录
+    assert.equal(paper.body.orders.find((o) => o.id === 'o-tick-1').status, 'filled', '委托应已成交');
+    const pos = paper.body.positions.find((p) => p.secid === '1.600519');
+    assert.ok(pos && pos.shares === 100, 'tick 撮合后持仓必须加 100 股（幽灵成交会在这里失败）');
+    assert.ok(paper.body.cash < 1000000, 'tick 撮合后现金必须扣掉');
+    assert.ok(paper.body.trades.some((tr) => tr.orderId === 'o-tick-1'), '成交流水必须落账');
+  } finally {
+    await app.stop();
+  }
+});
+
+
+/* ---------------- v2.24.0：幽灵成交修复 ---------------- */
 test('v2.24.0 修复幽灵成交：预演不写盘；有幽灵委托时能补记成交流水', async () => {
   await withUsers(async (admin, clients, app) => {
     const overview = await admin.get('/api/admin/paper');
