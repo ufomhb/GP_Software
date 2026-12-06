@@ -46,6 +46,8 @@ const paperLedger = require('./src/services/paper-ledger');
 const paperAuto = require('./src/services/paper-automation');
 // v2.27.0：资金流水 / 交割单 / 持仓分析（纯逻辑）
 const paperFlow = require('./src/services/paper-flow');
+// v2.30.0：个股行业查询（腾讯 / 新浪的行情不带行业字段，不能用行情当唯一来源）
+const industryBook = require('./src/lib/industry');
 const portfolioTransfer = require('./src/lib/portfolio-transfer');
 const { createLogFiles } = require('./src/lib/log-files');
 
@@ -10069,6 +10071,33 @@ function paperWorkState(account) {
   return { hasOrders, hasCond, hasPlan, any: hasOrders || hasCond || hasPlan };
 }
 
+/**
+ * 持仓行业表（v2.30.0）
+ * ---------------------------------------------------------------
+ * 行情里能带 industry 的只有东方财富（f100）；数据源降级到腾讯 / 新浪后
+ * 这个字段就没了，以前的所有持仓会一起落到「未分类」。这里对缺行业的标的
+ * 走独立的行业查询（本地缓存 → 东财 f127 → datacenter EM2016），
+ * 查不到才记「未分类」，行情源切换不再影响行业分布。
+ */
+async function resolvePaperIndustries(secids, qmap) {
+  const out = new Map();
+  const need = [];
+  for (const secid of secids || []) {
+    const fromQuote = industryBook.normalizeIndustry((qmap && qmap.get(secid) || {}).industry);
+    if (fromQuote) out.set(secid, fromQuote);
+    else need.push(secid);
+  }
+  if (!need.length) return out;
+  try {
+    const got = await industryBook.lookup(need.map((secid) => ({ secid, code: String(secid).split('.')[1] || '' })));
+    for (const secid of need) {
+      const name = got && got[secid];
+      if (name) out.set(secid, name);
+    }
+  } catch { /* 行业查不到就按未分类，不影响账户数据 */ }
+  return out;
+}
+
 /** 模拟交易看板：账户 + 持仓（带现价/当日盈亏/已实现/可卖）+ 委托 + 条件单 + 网格定投 + 跟单 */
 async function getPaper(user) {
   const account = getPaperAccount(user);
@@ -10083,6 +10112,8 @@ async function getPaper(user) {
     }
   }
   const qmap = new Map((quotes || []).map((q) => [q.secid, q]));
+  // v2.30.0：行业与行情解耦（腾讯 / 新浪行情没有行业字段，不能让整个行业分布掉进「未分类」）
+  const industryOf = await resolvePaperIndustries(secids, qmap);
   const totals = paperLedger.accountTotals(account, qmap);
   const realized = paperLedger.realizedRows(account, qmap);
   const capital = account.capital || { injected: 0, events: [] };
@@ -10105,8 +10136,8 @@ async function getPaper(user) {
       frozenShares,
       limitUp: lim.limitUp,
       limitDown: lim.limitDown,
-      // v2.27.0：持仓分析要按行业分组（行情里有 industry 就带上，没有就归「未分类」）
-      industry: String((qmap.get(p.secid) || {}).industry || '') || '未分类',
+      // v2.27.0：持仓分析要按行业分组（v2.30.0 起行业来自 resolvePaperIndustries，不再只看行情源）
+      industry: industryOf.get(p.secid) || '未分类',
     };
   });
   // v2.27.0：持仓分析（仓位占比 / 行业分布 / 集中度）
@@ -11622,7 +11653,12 @@ async function paperExportPositions(user) {
   }
   const qmap = new Map((quotes || []).map((q) => [q.secid, q]));
   const totals = paperLedger.accountTotals(account, qmap);
-  const mix = paperFlow.positionMix(totals.positions, totals.total);
+  // v2.30.0：导出里的「行业」列和面板同一口径（行情没带行业时查行业缓存）
+  const industryOf = await resolvePaperIndustries(secids, qmap);
+  const mix = paperFlow.positionMix(
+    totals.positions.map((p) => ({ ...p, industry: industryOf.get(p.secid) || '' })),
+    totals.total,
+  );
   const weightOf = new Map(mix.positions.map((p) => [p.secid, p.weight]));
   const industryOf = new Map(mix.positions.map((p) => [p.secid, p.industry]));
   const rows = totals.positions.map((p) => [

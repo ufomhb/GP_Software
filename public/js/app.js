@@ -4689,14 +4689,27 @@ function pctCellHtml(v) {
   return `<span class="${toneClass(n)}">${n > 0 ? '+' : ''}${n.toFixed(2)}%</span>`;
 }
 
-function renderPaperRanking() {
-  const el = $('#paperRankBody');
-  if (!el) return;
-  // v2.27.0：排行榜每 15 秒重绘一次，横向滚动位置要保住（以前会被拉回最左）
-  const uiSnap = paperCaptureUi(el);
+/** 排行榜排序口径（v2.30.0：改成下拉框，默认「本周」） */
+const PAPER_RANK_SORTS = [
+  ['total', '总资产'],
+  ['profit', '累计收益率'],
+  ['today', '今日'],
+  ['week', '本周'],
+  ['month', '本月'],
+  ['year', '今年'],
+  ['mdd', '回撤'],
+];
+
+/**
+ * 排行榜正文 HTML（v2.30.0 抽出）
+ * ---------------------------------------------------------------
+ * 整块重绘时直接把排行榜正文内联进 #paperPanel：以前先放「加载排行榜…」占位、
+ * 再异步替换成表格，页面会瞬间变矮，停在底部时浏览器会把滚动位置夹小（见 paperCaptureUi 注释）。
+ */
+function paperRankBodyHtml() {
   const d = state.paperRank;
-  if (!d) { el.innerHTML = '<div class="empty small">加载排行榜…</div>'; return; }
-  if (d.error) { el.innerHTML = `<div class="empty small">排行榜加载失败：${esc(d.error)}</div>`; return; }
+  if (!d) return '<div class="empty small">加载排行榜…</div>';
+  if (d.error) return `<div class="empty small">排行榜加载失败：${esc(d.error)}</div>`;
   const items = (d.items || []).slice();
   const sort = state.paperRankSort || 'week';
   const numOf = (v) => (isNum(v) ? Number(v) : null);
@@ -4710,7 +4723,7 @@ function renderPaperRanking() {
     // 回撤从小到大（回撤小的排前面），没有数据的排最后
     mdd: (a, b) => (numOf(a.mdd) ?? 1e9) - (numOf(b.mdd) ?? 1e9),
   };
-  items.sort(sorters[sort] || sorters.total);
+  items.sort(sorters[sort] || sorters.week);
   const me = state.auth && state.auth.username;
   const rankRows = items.map((item, i) => {
     const heldItems = (item.positions || []).slice(0, 3);
@@ -4742,33 +4755,36 @@ function renderPaperRanking() {
       <td><button class="text-link paper-detail-btn" data-paper-detail="${esc(item.username)}">看持仓</button></td>
     </tr>`;
   }).join('');
-  const sortOptions = [
-    ['total', '总资产'],
-    ['profit', '累计收益率'],
-    ['today', '今日'],
-    ['week', '本周'],
-    ['month', '本月'],
-    ['year', '今年'],
-    ['mdd', '回撤'],
-  ];
-  el.innerHTML = `
-    <div class="row-between mt8">
-      <div class="seg paper-rank-sort" id="paperRankSortSeg">
-        ${sortOptions.map(([k, label]) => `<button class="${sort === k ? 'is-active' : ''}" data-rank-sort="${k}">${label}</button>`).join('')}
-      </div>
-      <span class="muted small">${items.length} 个账号${d.estimated ? ' · 部分持仓按成本价估算' : ''}${d.truncated ? ' · 仅显示前 200 个账号' : ''}${d.updatedAt ? ` · 截至 ${esc(timeText(d.updatedAt))}` : ''}${items.some((x) => [x.todayPct, x.weekPct, x.monthPct, x.yearPct].some((v) => !isNum(v))) ? ' · 周期收益按日终快照累积，快照不足两天的账户显示 --；从未成交的现金账户按 0.00%' : ''}</span>
+  const sortLabel = (PAPER_RANK_SORTS.find(([k]) => k === sort) || PAPER_RANK_SORTS[3])[1];
+  return `
+    <div class="row-between paper-rank-sort-bar mt8">
+      <label class="paper-rank-sort-field">
+        <span>排序</span>
+        <select id="paperRankSortSelect" aria-label="排行榜排序口径">
+          ${PAPER_RANK_SORTS.map(([k, label]) => `<option value="${k}"${sort === k ? ' selected' : ''}>${label}</option>`).join('')}
+        </select>
+      </label>
+      <span class="muted small">按${esc(sortLabel)}排序 · ${items.length} 个账号${d.estimated ? ' · 部分持仓按成本价估算' : ''}${d.truncated ? ' · 仅显示前 200 个账号' : ''}${d.updatedAt ? ` · 截至 ${esc(timeText(d.updatedAt))}` : ''}${items.some((x) => [x.todayPct, x.weekPct, x.monthPct, x.yearPct].some((v) => !isNum(v))) ? ' · 周期收益按日终快照累积，快照不足两天的账户显示 --；从未成交的现金账户按 0.00%' : ''}</span>
     </div>
     <div class="paper-rank-scroll-hint only-mobile muted small">表格可左右滑动查看全部列；「排名 / 用户 / 总资产」不再固定，滑动时整表一起移动。</div>
     <div class="table-scroll tall-table paper-rank-scroll mt8"><table class="table paper-rank-table">
       <thead><tr><th>排名</th><th>用户</th><th>总资产</th><th>累计盈亏</th><th>累计收益率</th><th>今日</th><th>本周</th><th>本月</th><th>今年</th><th>回撤</th><th>持仓（前 3）</th><th>详情</th></tr></thead>
       <tbody>${rankRows || '<tr><td colspan="12"><div class="empty">还没有账号</div></td></tr>'}</tbody>
     </table></div>`;
-  const seg = $('#paperRankSortSeg');
-  if (seg) {
-    seg.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-rank-sort]');
-      if (!btn) return;
-      state.paperRankSort = btn.dataset.rankSort;
+}
+
+function renderPaperRanking() {
+  const el = $('#paperRankBody');
+  if (!el) return;
+  // v2.27.0：排行榜每 15 秒重绘一次，横向滚动位置要保住（以前会被拉回最左）
+  const uiSnap = paperCaptureUi(el);
+  el.innerHTML = paperRankBodyHtml();
+  // v2.30.0：排序方式改成下拉框，选中即按该口径重排（默认本周）
+  const select = $('#paperRankSortSelect');
+  if (select) {
+    select.addEventListener('change', () => {
+      const next = PAPER_RANK_SORTS.some(([k]) => k === select.value) ? select.value : 'week';
+      state.paperRankSort = next;
       renderPaperRanking();
     });
   }
@@ -4985,7 +5001,75 @@ function paperNewClientOrderId() {
    ---------------------------------------------------------
    模拟交易页每 15 秒自动刷新一次，以前整块 innerHTML 重绘会把滚动条拉回顶部、
    把自动交易子窗口里正在填的输入框 / 下拉框清空。这里在重绘前快照、重绘后还原。
+
+   v2.30.0：页面纵向位置单独管（以前每个重绘函数各自抓 window.scrollY 再写回）
+   ---------------------------------------------------------
+   现象：停在页面底部时，每次自动刷新页面都往上跳一截（240px 左右）。
+   根因：整块重绘时 #paperRankBody 先被替换成「加载排行榜…」占位，页面瞬间变矮，
+   浏览器把 scrollY 夹小；紧接着嵌套的排行榜重绘读到的已经是「被夹小」的值，
+   又把它当作用户位置写回去（html{scroll-behavior:smooth} 还会把这一次写成动画），
+   于是外层真正的还原判据（差值 > 4px）也被这次动画绕过，位置一次比一次高。
+   修法：纵向位置只在最外层重绘开始时记一次（pin），嵌套重绘复用、不读 window.scrollY；
+   结束时用 instant 方式写回（绕开全局 smooth），并在下一帧再校准一次。
    --------------------------------------------------------- */
+const paperScroll = { pin: null, depth: 0 };
+
+function paperWinScrollY() {
+  if (typeof window === 'undefined') return 0;
+  const y = Number(window.scrollY);
+  if (Number.isFinite(y)) return y;
+  return Number((document.documentElement && document.documentElement.scrollTop) || 0) || 0;
+}
+
+/** 写回滚动位置：临时关掉 html{scroll-behavior:smooth}，保证是即时定位而不是动画 */
+function paperScrollToInstant(top) {
+  if (typeof window === 'undefined') return;
+  const target = Math.max(0, Number(top) || 0);
+  const root = document.documentElement;
+  const prev = root ? root.style.scrollBehavior : '';
+  if (root) root.style.scrollBehavior = 'auto';
+  try {
+    if (typeof window.scrollTo === 'function') window.scrollTo(Number(window.scrollX) || 0, target);
+  } catch { /* 某些环境不支持 scrollTo，忽略 */ } finally {
+    if (root) root.style.scrollBehavior = prev || '';
+  }
+}
+
+/** 页面纵向位置是否值得还原（只在模拟交易页可见时动手，切走页面后别乱滚） */
+function paperScrollPinned() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return false;
+  const view = document.querySelector('#view-paper');
+  return Boolean(view && view.classList.contains('is-active'));
+}
+
+function paperScrollApplyPin() {
+  if (paperScroll.pin === null || !paperScrollPinned()) return;
+  const target = paperScroll.pin;
+  const apply = () => {
+    if (!paperScrollPinned()) return;
+    if (Math.abs(paperWinScrollY() - target) > 0.5) paperScrollToInstant(target);
+  };
+  apply();
+  // 内容替换后浏览器可能在同一帧末尾再夹一次 / 走滚动锚定，下一帧补一次
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      apply();
+      requestAnimationFrame(apply);
+    });
+  }
+}
+
+function paperScrollPinBegin() {
+  paperScroll.depth += 1;
+  if (paperScroll.depth === 1) paperScroll.pin = paperWinScrollY();
+  return paperScroll.pin;
+}
+
+function paperScrollPinEnd() {
+  paperScroll.depth = Math.max(0, paperScroll.depth - 1);
+  if (paperScroll.depth === 0) paperScrollApplyPin();
+}
+
 /** 给「重绘后要还原焦点」的元素生成稳定选择器（优先 id，其次第一个 data-* 属性） */
 function paperElementSelector(el) {
   if (!el || !el.tagName) return '';
@@ -5000,6 +5084,7 @@ function paperElementSelector(el) {
 
 function paperCaptureUi(root) {
   if (!root || typeof document === 'undefined') return null;
+  paperScrollPinBegin();
   const scrolls = [];
   root.querySelectorAll('.table-scroll').forEach((box, i) => {
     if (!box.scrollTop && !box.scrollLeft) return;
@@ -5025,7 +5110,7 @@ function paperCaptureUi(root) {
   const activeEl = document.activeElement;
   const activeKey = (activeEl && activeEl !== document.body && root.contains(activeEl))
     ? paperElementSelector(activeEl) : '';
-  return { scrolls, fields, activeKey, winY: typeof window !== 'undefined' ? window.scrollY : 0 };
+  return { scrolls, fields, activeKey };
 }
 
 function paperRestoreUi(root, snap) {
@@ -5051,9 +5136,8 @@ function paperRestoreUi(root, snap) {
     if (f.checked !== undefined) el.checked = f.checked;
     if (f.focused) focusEl = { el, start: f.start, end: f.end };
   });
-  if (typeof snap.winY === 'number' && typeof window !== 'undefined' && Math.abs(window.scrollY - snap.winY) > 4) {
-    window.scrollTo(window.scrollX, snap.winY);
-  }
+  // v2.30.0：页面纵向位置只在最外层重绘结束时统一还原（嵌套重绘不碰）
+  paperScrollPinEnd();
   if (focusEl) {
     try {
       focusEl.el.focus({ preventScroll: true });
