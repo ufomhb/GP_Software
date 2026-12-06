@@ -21,7 +21,7 @@ const L = require('./paper-ledger');
 
 const {
   round2, round3, round4, roundPct, num, feeOf, taxOf, maxBuyShares, lotOf,
-  shanghaiDateKey, normalizeFees, slippagePrice, availableShares,
+  shanghaiDateKey, normalizeFees, slippagePrice, availableShares, frozenOf,
 } = L;
 
 const PAPER_ORDER_ACTIVE_MAX = 30;
@@ -31,7 +31,7 @@ const PAPER_PLAN_MAX = 12;
 const PAPER_EQUITY_KEEP = 1500;
 const PAPER_CORPORATE_KEEP = 200;
 const PAPER_FOLLOW_MAX = 5;
-const CONDITION_KINDS = ['takeProfit', 'stopLoss', 'priceAbove', 'priceBelow'];
+const CONDITION_KINDS = ['takeProfit', 'stopLoss', 'priceAbove', 'priceBelow', 'trailingStop'];
 const PLAN_KINDS = ['grid', 'dca'];
 const DCA_FREQS = ['daily', 'weekly', 'monthly'];
 const ORDER_STATUSES = ['pending', 'partial', 'filled', 'cancelled', 'expired', 'rejected'];
@@ -256,6 +256,12 @@ function sanitizeOrders(raw) {
   const list = (Array.isArray(raw) ? raw : []).map(sanitizeOrder).filter(Boolean).slice(-400);
   const active = list.filter((o) => o.status === 'pending' || o.status === 'partial');
   const settled = list.filter((o) => !(o.status === 'pending' || o.status === 'partial'));
+  // v2.24.0：数据漂移导致未结超过上限时，丢弃最老的并留一条告警（正常路径下单前已限制，不会走到这里）
+  if (active.length > PAPER_ORDER_ACTIVE_MAX) {
+    const dropped = active.slice(0, active.length - PAPER_ORDER_ACTIVE_MAX);
+    // eslint-disable-next-line no-console
+    console.warn(`[paper] 未结委托超上限：${active.length} > ${PAPER_ORDER_ACTIVE_MAX}，丢弃最老 ${dropped.length} 笔（${dropped.map((o) => o.id).join(', ')}）`);
+  }
   return [...settled.slice(-PAPER_ORDER_HISTORY_KEEP), ...active.slice(-PAPER_ORDER_ACTIVE_MAX)];
 }
 
@@ -482,6 +488,44 @@ function matchOrder({ account, order, quote, ctx = {} } = {}) {
   return { order: o, account: res.account, trade: res.trade, filled: filledNow };
 }
 
+/**
+ * 逐笔撮合未结委托（v2.24.0 从 server.js sweep 抽出）。
+ * ---------------------------------------------------------------
+ * 修复「服务端 tick 成交不落账」：此前 server.js 的循环只取每笔的 order/trade，
+ * 丢掉 matchOrder 返回的新账户，导致限价单在服务端撮合后委托显示已成交，
+ * 但现金 / 持仓 / 流水 / 已实现全都没变（幽灵成交）。
+ * 这里每笔成交后把新账户作为下一笔的输入，同一 tick 多笔成交依次落账。
+ * ctxFor(order, quote) 可选：按标的算撮合上下文（如涨跌幅限制）；不传就用同一个 ctx。
+ * 返回 lastCheckOnly=true 表示本轮只有「最后检查」提示文案变化（调用方可据此不推 updatedAt）。
+ */
+function matchOrders({ account, orders, quoteMap, ctx = {}, ctxFor = null } = {}) {
+  let acc = account;
+  const qmap = quoteMap instanceof Map ? quoteMap : new Map(Object.entries(quoteMap || {}));
+  const next = [];
+  const trades = [];
+  let changed = false;
+  let lastCheckOnly = true;
+  for (const o of (Array.isArray(orders) ? orders : [])) {
+    if (!o || !(o.status === 'pending' || o.status === 'partial')) { next.push(o); continue; }
+    const q = qmap.get(String(o.secid || '')) || null;
+    const orderCtx = typeof ctxFor === 'function' ? (ctxFor(o, q) || ctx) : ctx;
+    const r = matchOrder({ account: acc, order: o, quote: q, ctx: orderCtx });
+    next.push(r.order);
+    if (r.trade) {
+      trades.push(r.trade);
+      acc = r.account; // 成交写回账户（B1 修复）
+      changed = true;
+      lastCheckOnly = false;
+    } else if (r.expired || r.order.status !== o.status) {
+      changed = true;
+      lastCheckOnly = false;
+    } else if (r.order.lastCheck && (!o.lastCheck || o.lastCheck.reason !== r.order.lastCheck.reason)) {
+      changed = true; // 只有提示文案变化，lastCheckOnly 保持 true
+    }
+  }
+  return { account: acc, orders: sanitizeOrders(next), trades, changed, lastCheckOnly };
+}
+
 /** 委托视图（给前端）：剩余股数、进度、到期日、能否撤单 */
 function orderView(order, { todayKey = shanghaiDateKey() } = {}) {
   const o = order || {};
@@ -518,8 +562,8 @@ function sanitizeCondition(raw) {
     code: String(raw.code || secid.split('.')[1] || '').slice(0, 16),
     name: String(raw.name || '').slice(0, 40),
     kind,
-    // 止盈/止损的 value 是收益率百分数（8 = +8%），价格条件 value 是价格
-    value: kind === 'takeProfit' || kind === 'stopLoss' ? round2(value) : round3(value),
+    // 止盈/止损/移动止损的 value 是收益率百分数（8 = +8%），价格条件 value 是价格
+    value: kind === 'takeProfit' || kind === 'stopLoss' || kind === 'trailingStop' ? round2(value) : round3(value),
     side: raw.side === 'buy' ? 'buy' : 'sell',
     shares: Math.max(0, Math.floor(num(raw.shares))),
     status,
@@ -542,6 +586,7 @@ function conditionLabel(cond) {
   const v = Number(cond.value);
   if (cond.kind === 'takeProfit') return `止盈：浮盈 ≥ ${v}%`;
   if (cond.kind === 'stopLoss') return `止损：浮亏 ≥ ${v}%`;
+  if (cond.kind === 'trailingStop') return `移动止损：距峰值回撤 ≥ ${v}%`;
   if (cond.kind === 'priceAbove') return `价格 ≥ ${v} 元`;
   if (cond.kind === 'priceBelow') return `价格 ≤ ${v} 元`;
   return String(cond.kind || '');
@@ -566,6 +611,19 @@ function evalCondition({ cond, quote, pos, todayKey } = {}) {
       price,
       pct: round2(pct),
       reason: `现价 ${round3(price)}，持仓收益率 ${round2(pct)}%（成本 ${round3(cost)}）`,
+    };
+  }
+  if (cond.kind === 'trailingStop') {
+    if (!(held > 0) || !(cost > 0)) return { hit: false, reason: '当前没有该标的持仓' };
+    // 峰值优先用持仓记录的 peakPrice（服务端 sweep 逐 tick 只抬不降），老数据回退成本价
+    const peak = num(pos && pos.peakPrice) > 0 ? num(pos.peakPrice) : cost;
+    const dd = ((price - peak) / peak) * 100;
+    const hit = dd <= -Math.abs(Number(cond.value));
+    return {
+      hit,
+      price,
+      pct: round2(dd),
+      reason: `现价 ${round3(price)}，距峰值 ${round3(peak)} 回撤 ${round2(dd)}%（成本 ${round3(cost)}）`,
     };
   }
   if (cond.kind === 'priceAbove') {
@@ -629,6 +687,8 @@ function sanitizePlan(raw) {
     const upper = round3(num(raw.upper));
     const grids = Math.max(2, Math.min(30, Math.floor(num(raw.grids, 6))));
     const sharesPerGrid = Math.floor(num(raw.sharesPerGrid));
+    // v2.24.0：建底仓份数（初始化时按「每格股数 × 份数」一次买入，0 = 只记位置不买）
+    const baseLots = Math.max(0, Math.min(30, Math.floor(num(raw.baseLots, 0))));
     if (!(lower > 0) || !(upper > lower) || !(sharesPerGrid > 0)) return null;
     return {
       ...base,
@@ -636,6 +696,7 @@ function sanitizePlan(raw) {
       upper,
       grids,
       sharesPerGrid,
+      baseLots,
       gridIndex: Number.isFinite(Number(raw.gridIndex)) ? Math.max(-1, Math.min(grids, Math.floor(Number(raw.gridIndex)))) : null,
     };
   }
@@ -685,9 +746,10 @@ function gridIndexFor(plan, price) {
 
 /**
  * 网格动作：跌破一格买一份、涨过一格卖一份（一次 tick 只做一格）。
+ * catchUp > 1 时允许一次补多格（价格跳空跨过多格时按「格数 × 每格股数」追）。
  * 返回 { action: 'init'|'buy'|'sell'|'hold', index, newIndex, shares, message }
  */
-function gridAction({ plan, price, pos, cash = 0, fees, t1, todayKey, available } = {}) {
+function gridAction({ plan, price, pos, cash = 0, fees, t1, todayKey, available, catchUp = 1 } = {}) {
   const levels = gridLevels(plan);
   const p = num(price);
   if (!levels.length || !(p > 0)) return { action: 'hold', message: '价格不可用' };
@@ -697,18 +759,29 @@ function gridAction({ plan, price, pos, cash = 0, fees, t1, todayKey, available 
     ? null : (Number.isFinite(Number(rawIdx)) ? Number(rawIdx) : null);
   if (prev === null) return { action: 'init', index: idx, newIndex: idx, shares: 0, message: `初始化网格位置（第 ${idx + 1} 段）` };
   const step = Math.max(0, Math.floor(num(plan.sharesPerGrid)));
+  const maxSteps = Math.max(1, Math.floor(num(catchUp)));
   if (idx < prev) {
+    const gap = Math.min(maxSteps, prev - idx);
     const need = maxBuyShares({ price: p, cash, lot: lotOf(plan.secid), fees });
-    const shares = Math.min(step, need.shares);
+    const shares = Math.min(step * gap, need.shares);
     if (!(shares > 0)) return { action: 'hold', index: idx, newIndex: prev, shares: 0, message: '可用资金不足，等下一次' };
-    return { action: 'buy', index: idx, newIndex: idx, shares, message: `跌到第 ${idx + 1} 段，买入 ${shares} 股` };
+    const newIndex = prev - Math.ceil(shares / step);
+    return {
+      action: 'buy', index: idx, newIndex, shares,
+      message: gap > 1 ? `跳空跌破 ${gap} 格，买入 ${shares} 股` : `跌到第 ${idx + 1} 段，买入 ${shares} 股`,
+    };
   }
   if (idx > prev) {
+    const gap = Math.min(maxSteps, idx - prev);
     const held = Math.max(0, Math.floor(num(pos && pos.shares)));
     const sellable = Number.isFinite(Number(available)) ? Number(available) : held;
-    const shares = Math.min(step, sellable);
+    const shares = Math.min(step * gap, sellable);
     if (!(shares > 0)) return { action: 'hold', index: idx, newIndex: prev, shares: 0, message: '没有可卖持仓（T+1 锁仓中）' };
-    return { action: 'sell', index: idx, newIndex: idx, shares, message: `涨到第 ${idx + 1} 段，卖出 ${shares} 股` };
+    const newIndex = prev + Math.ceil(shares / step);
+    return {
+      action: 'sell', index: idx, newIndex, shares,
+      message: gap > 1 ? `跳空涨过 ${gap} 格，卖出 ${shares} 股` : `涨到第 ${idx + 1} 段，卖出 ${shares} 股`,
+    };
   }
   return { action: 'hold', index: idx, newIndex: prev, shares: 0, message: '' };
 }
@@ -741,6 +814,178 @@ function dcaDue({ plan, todayKey } = {}) {
   if (!isWorkday(tk)) return false;
   const due = dateKeyOf(plan.nextDateKey);
   return !due || tk >= due;
+}
+
+/**
+ * 单次网格推进（v2.24.0 从 server.js sweep 抽出，可单测）。
+ * - 初始化只记位置；baseLots > 0 时按「每格股数 × 份数」建底仓（受可用资金约束）；
+ * - 跌破买入 / 涨过卖出，catchUp = maxSteps 允许一次补多格；
+ * - 冻结口径与手动下单一致：可用资金扣未结买单冻结、可卖份额扣未结卖单冻结；
+ * - 账户在多次成交之间传递（同一 tick 补多格也逐笔落账）。
+ * 返回 { account, plan, trades, changed, message }；plan 是新的计划对象。
+ */
+function gridTick({ plan, account, quote, ctx = {}, at = Date.now(), maxSteps = 1 } = {}) {
+  const fees = normalizeFees(ctx.fees);
+  const todayKey = ctx.todayKey || shanghaiDateKey(at);
+  const t1 = ctx.t1 !== false;
+  let acc = account;
+  let p = plan;
+  const trades = [];
+  const secid = String(p && p.secid);
+  const price = num(quote && quote.price);
+  const fz = () => frozenOf(acc, fees);
+  const usableCash = () => Math.max(0, round2(num(acc.cash) - num(fz().cash)));
+  const sellable = () => Math.max(0, Math.floor(
+    (t1 ? availableShares(acc, secid, todayKey) : Math.floor(num((acc.positions || {})[secid] && (acc.positions || {})[secid].shares)))
+    - Math.floor(num(fz().shares[secid] || 0)),
+  ));
+  if (!p || p.kind !== 'grid' || !secid || !(price > 0)) {
+    return { account: acc, plan: p, trades, changed: false, message: '价格不可用' };
+  }
+  const lot = lotOf(secid);
+  const act = gridAction({
+    plan: p, price, pos: (acc.positions || {})[secid] || null, cash: usableCash(), fees, t1, todayKey,
+    available: sellable(), catchUp: Math.max(1, Math.floor(num(maxSteps))),
+  });
+  if (act.action === 'init') {
+    const baseShares = Math.max(0, Math.floor(num(p.baseLots))) * Math.max(0, Math.floor(num(p.sharesPerGrid)));
+    if (baseShares > 0) {
+      const max = maxBuyShares({ price, cash: usableCash(), lot, fees });
+      const shares = Math.min(baseShares, max.shares);
+      const guard = tradeGuard({ quote, side: 'buy', ctx });
+      if (guard.blocked || !(shares > 0)) {
+        p = { ...p, lastError: guard.blocked ? guard.message : '建底仓资金不足，只记录网格位置', lastErrorAt: at, gridIndex: act.index, updatedAt: at };
+        return { account: acc, plan: p, trades, changed: true, message: p.lastError };
+      }
+      const fillPrice = round3(slippagePrice(price, 'buy', fees));
+      const res = L.applyBuy(acc, {
+        quote: { ...(quote || {}), secid, price: fillPrice }, shares, note: `网格·建底仓 ${shares} 股`,
+        fees, at, today: todayKey, source: 'grid', planId: p.id,
+      });
+      if (res.error) {
+        p = { ...p, lastError: res.error.message, lastErrorAt: at, gridIndex: act.index, updatedAt: at };
+        return { account: acc, plan: p, trades, changed: true, message: res.error.message };
+      }
+      acc = res.account;
+      trades.push(res.trade);
+      p = { ...p, gridIndex: act.index, runs: (num(p.runs) || 0) + 1, lastAction: `建底仓买入 ${shares} 股`, lastError: '', updatedAt: at };
+      return { account: acc, plan: p, trades, changed: true, message: p.lastAction };
+    }
+    p = { ...p, gridIndex: act.index, updatedAt: at };
+    return { account: acc, plan: p, trades, changed: p.gridIndex !== plan.gridIndex, message: act.message };
+  }
+  if (act.action !== 'buy' && act.action !== 'sell') {
+    return { account: acc, plan: p, trades, changed: false, message: act.message };
+  }
+  const side = act.action === 'buy' ? 'buy' : 'sell';
+  const guard = tradeGuard({ quote, side, ctx });
+  if (guard.blocked) {
+    p = { ...p, lastError: guard.message, lastErrorAt: at, updatedAt: at };
+    return { account: acc, plan: p, trades, changed: true, message: guard.message };
+  }
+  const fillPrice = round3(slippagePrice(price, side, fees));
+  const res = side === 'buy'
+    ? L.applyBuy(acc, {
+      quote: { ...(quote || {}), secid, price: fillPrice }, shares: act.shares, note: `网格·第 ${act.index + 1} 段`,
+      fees, at, today: todayKey, source: 'grid', planId: p.id,
+    })
+    : L.applySell(acc, {
+      quote: { ...(quote || {}), secid, price: fillPrice }, shares: act.shares, note: `网格·第 ${act.index + 1} 段`,
+      fees, at, today: todayKey, t1, source: 'grid', planId: p.id,
+    });
+  if (res.error) {
+    p = { ...p, lastError: res.error.message, lastErrorAt: at, updatedAt: at };
+    return { account: acc, plan: p, trades, changed: true, message: res.error.message };
+  }
+  acc = res.account;
+  trades.push(res.trade);
+  p = {
+    ...p,
+    gridIndex: act.newIndex,
+    runs: (num(p.runs) || 0) + 1,
+    lastAction: act.message,
+    lastError: '',
+    updatedAt: at,
+  };
+  return { account: acc, plan: p, trades, changed: true, message: act.message };
+}
+
+/**
+ * 单次定投推进（v2.24.0 从 server.js sweep 抽出，可单测）。
+ * 每个交易日最多买一期（防 nextDateKey 异常导致一天多买）；到期未买到也顺延。
+ * 返回 { account, plan, trades, changed }。
+ */
+function dcaTick({ plan, account, quote, ctx = {}, at = Date.now() } = {}) {
+  const fees = normalizeFees(ctx.fees);
+  const todayKey = ctx.todayKey || shanghaiDateKey(at);
+  const acc = account;
+  const p = plan;
+  const trades = [];
+  if (!p || p.kind !== 'dca' || !dcaDue({ plan: p, todayKey })) {
+    return { account: acc, plan: p, trades, changed: false };
+  }
+  // v2.24.0：每交易日最多一期
+  if (p.todayKey === todayKey && num(p.todayRuns) >= 1) {
+    return { account: acc, plan: p, trades, changed: false };
+  }
+  const nextDate = dcaNextDate({ freq: p.freq, weekday: p.weekday, dayOfMonth: p.dayOfMonth, fromKey: todayKey });
+  const price = num(quote && quote.price);
+  const usableCash = Math.max(0, round2(num(acc.cash) - num(frozenOf(acc, fees).cash)));
+  if (!(price > 0)) {
+    return {
+      account: acc, trades, changed: true,
+      plan: { ...p, lastError: '取不到行情，顺延到下一个交易日', nextDateKey: nextDate, updatedAt: at },
+    };
+  }
+  const guard = tradeGuard({ quote, side: 'buy', ctx });
+  if (guard.blocked) {
+    return {
+      account: acc, trades, changed: true,
+      plan: { ...p, lastError: guard.message, nextDateKey: nextDate, updatedAt: at },
+    };
+  }
+  const fillPrice = round3(slippagePrice(price, 'buy', fees));
+  const lot = lotOf(p.secid);
+  let shares = Math.floor(num(p.amount) / (fillPrice * (1 + fees.rate)) / lot) * lot;
+  const max = maxBuyShares({ price: fillPrice, cash: usableCash, lot, fees });
+  if (shares > max.shares) shares = max.shares;
+  if (!(shares > 0)) {
+    return {
+      account: acc, trades, changed: true,
+      plan: {
+        ...p,
+        lastError: `每期 ${Math.round(num(p.amount))} 元买不到一手（现价 ${round3(fillPrice)} 元），本期跳过`,
+        nextDateKey: nextDate, updatedAt: at,
+      },
+    };
+  }
+  const res = L.applyBuy(acc, {
+    quote: { ...(quote || {}), secid: p.secid, price: fillPrice }, shares,
+    note: `定投 ${p.freq === 'daily' ? '每日' : p.freq === 'weekly' ? '每周' : '每月'} ${Math.round(num(p.amount))} 元`,
+    fees, at, today: todayKey, source: 'dca', planId: p.id,
+  });
+  if (res.error) {
+    return {
+      account: acc, trades, changed: true,
+      plan: { ...p, lastError: res.error.message, nextDateKey: nextDate, updatedAt: at },
+    };
+  }
+  return {
+    account: res.account,
+    trades: [res.trade],
+    changed: true,
+    plan: {
+      ...p,
+      runs: (num(p.runs) || 0) + 1,
+      todayRuns: p.todayKey === todayKey ? (num(p.todayRuns) || 0) + 1 : 1,
+      todayKey,
+      lastRun: at,
+      nextDateKey: nextDate,
+      lastAction: `定投买入 ${shares} 股`,
+      lastError: '',
+      updatedAt: at,
+    },
+  };
 }
 
 /* ---------------- 公司行为（分红除权） ---------------- */
@@ -1183,6 +1428,7 @@ module.exports = {
   cancelOrder,
   expireOrders,
   matchOrder,
+  matchOrders,
   orderView,
   sanitizeCondition,
   sanitizeConditions,
@@ -1194,8 +1440,10 @@ module.exports = {
   gridLevels,
   gridIndexFor,
   gridAction,
+  gridTick,
   dcaNextDate,
   dcaDue,
+  dcaTick,
   sanitizeCorporateEvent,
   sanitizeCorporateEvents,
   sanitizeCorporateApplied,

@@ -180,6 +180,7 @@ function sanitizePositions(raw) {
         lockedShares: 0,
         lockedDate: '',
         clearedDate,
+        peakPrice: 0,
       };
       continue;
     }
@@ -192,6 +193,8 @@ function sanitizePositions(raw) {
       // 隔日自动解锁 —— 不改历史数据，老持仓没有这两个字段时视为全部可卖。
       lockedShares: Math.min(shares, Math.max(0, Math.floor(num(p.lockedShares)))),
       lockedDate: /^\d{4}-\d{2}-\d{2}$/.test(String(p.lockedDate || '')) ? String(p.lockedDate) : '',
+      // v2.24.0：持仓峰值价（移动止损用），老数据没有时为 0（判定时回退成本价）
+      peakPrice: Math.max(0, round3(p.peakPrice)),
     };
   }
   return out;
@@ -403,7 +406,7 @@ function newLedgerEntry(secid, code, name, rounds = 1) {
  * 买入（调用方已取到 live 报价并校验过 lot / shares）。
  * 资金不足返回 { error }，绝不修改入参账户。
  */
-function applyBuy(account, { quote, shares: rawShares, note = '', signal = null, ratio, clientOrderId, fees, at, orderId, source, today } = {}) {
+function applyBuy(account, { quote, shares: rawShares, note = '', signal = null, ratio, clientOrderId, fees, at, orderId, source, today, planId } = {}) {
   const acc = cloneAccount(account);
   const secid = String((quote && quote.secid) || '');
   const price = num(quote && quote.price);
@@ -444,6 +447,8 @@ function applyBuy(account, { quote, shares: rawShares, note = '', signal = null,
     acc.positions[secid] = {
       ...pos, code: code || pos.code, name: name || pos.name, shares: newShares, cost: round4(newCost),
       lockedShares: Math.min(newShares, lockedShares), lockedDate: todayKey,
+      // v2.24.0：持仓峰值价（移动止损用）：加仓只抬不降
+      peakPrice: round3(Math.max(num(pos.peakPrice) || 0, price)),
     };
   } else {
     // 新仓，或「当天清仓后 0 股残留行」重新建仓：都按一轮新仓记成本
@@ -455,6 +460,7 @@ function applyBuy(account, { quote, shares: rawShares, note = '', signal = null,
       lockedShares: shares,
       lockedDate: todayKey,
       clearedDate: '',
+      peakPrice: round3(price),
     };
     // 重新建仓：保留历史已实现账本（累计收益跨轮次累计），只把轮次 +1
     const ledger = acc.realized[secid];
@@ -490,6 +496,7 @@ function applyBuy(account, { quote, shares: rawShares, note = '', signal = null,
     ...(clientOrderId ? { clientOrderId: String(clientOrderId).slice(0, 64) } : {}),
     ...(orderId ? { orderId: String(orderId).slice(0, 64) } : {}),
     ...(source ? { source: String(source).slice(0, 20) } : {}),
+    ...(planId ? { planId: String(planId).slice(0, 64) } : {}),
     signal: signal && typeof signal === 'object' ? signal : null,
   };
   acc.trades = [...acc.trades, trade].slice(-PAPER_TRADES_KEEP);
@@ -501,7 +508,7 @@ function applyBuy(account, { quote, shares: rawShares, note = '', signal = null,
  * 卖出（调用方已校验持仓与整手规则）。
  * 已实现写进成交记录 + 按标的累计账本；清仓保留账本，重买继续累计。
  */
-function applySell(account, { quote, shares: rawShares, note = '', signal = null, ratio, clientOrderId, fees, at, t1 = false, today, orderId, source } = {}) {
+function applySell(account, { quote, shares: rawShares, note = '', signal = null, ratio, clientOrderId, fees, at, t1 = false, today, orderId, source, planId } = {}) {
   const acc = cloneAccount(account);
   const secid = String((quote && quote.secid) || '');
   const price = num(quote && quote.price);
@@ -585,6 +592,7 @@ function applySell(account, { quote, shares: rawShares, note = '', signal = null
     ...(clientOrderId ? { clientOrderId: String(clientOrderId).slice(0, 64) } : {}),
     ...(orderId ? { orderId: String(orderId).slice(0, 64) } : {}),
     ...(source ? { source: String(source).slice(0, 20) } : {}),
+    ...(planId ? { planId: String(planId).slice(0, 64) } : {}),
     signal: signal && typeof signal === 'object' ? signal : null,
   };
   acc.trades = [...acc.trades, trade].slice(-PAPER_TRADES_KEEP);
