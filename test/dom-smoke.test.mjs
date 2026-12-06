@@ -3332,14 +3332,20 @@ test('DOM：v2.27.0 五档盘口渲染 5 档买卖，点档位切限价并填价
   assert.ok(book.bids[0].qty > 0, '挂单量是示意值（按成交量分摊）');
   assert.ok(book.ratio !== null, '给出委比');
 
-  // 渲染到弹窗里，点「买三」应该把限价填成买三价
+  // 渲染到弹窗里：手工搭一个最小骨架（不调 openPaperTrade，避免它启动 5 秒报价轮询把进程挂住）
+  document.querySelector('#overlayRoot').innerHTML = `<div class="overlay"><div class="modal">
+    <div class="paper-quote" id="paperQuote"></div>
+    <div id="paperIntraday"></div>
+    <div class="seg" id="paperOrderTypeSeg"><button data-paper-order-type="market" class="is-active">市价</button><button data-paper-order-type="limit">限价</button></div>
+    <div id="paperLimitWrap" hidden><input id="paperLimitPrice" value=""><em id="paperLimitPct">--</em></div>
+    <div id="paperValidWrap" hidden></div>
+    <input id="paperShares" value="100">
+    <div id="paperPreview"></div>
+  </div></div>`;
   app.state.paperTrade = {
     side: 'buy', target: { secid: '1.600519', code: '600519', name: '贵州茅台' },
-    quote: q, orderType: 'market', limitPrice: null, validDays: 1,
+    quote: q, orderType: 'market', limitPrice: null, validDays: 1, intraday: null,
   };
-  app.openPaperTrade('buy', { secid: '1.600519', code: '600519', name: '贵州茅台' });
-  const box = document.querySelector('#paperQuote');
-  assert.ok(box, '报价卡存在');
   app.renderPaperQuote();
   const rows = document.querySelectorAll('#paperBook .paper-book-row');
   assert.equal(rows.length, 10, '五档买卖共 10 行');
@@ -3354,7 +3360,8 @@ test('DOM：v2.27.0 五档盘口渲染 5 档买卖，点档位切限价并填价
   assert.equal(Number(lp.value), target, '点档位把价格填进限价框');
   assert.equal(app.state.paperTrade.orderType, 'limit', '点档位自动切到限价');
   assert.equal(document.querySelector('#paperLimitWrap').hidden, false, '限价行要露出来');
-  app.closeOverlay();
+  document.querySelector('#overlayRoot').innerHTML = '';
+  document.body.style.overflow = '';
   app.state.paperTrade = null;
   app.state.paper = prev;
 });
