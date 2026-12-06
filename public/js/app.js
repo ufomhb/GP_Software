@@ -98,6 +98,8 @@ import {
   renderFundTopMovers,
   renderFundPnlCalendar,
   renderFundVsIndex,
+  renderPortfolioHealth,
+  renderStrategyPerformance,
   activePortfolio,
   activeHoldings,
 } from './views/fundwatch.js?v=2.19.0';
@@ -3772,6 +3774,148 @@ async function saveCloudAlerts(enabled, items) {
 }
 
 /* =========================================================
+   预警中心（v2.24.0）：自选股 / 模拟盘 / 基金三类云端预警统一管理
+   ========================================================= */
+
+const AC_SCOPES = [
+  { key: 'stock', label: '自选股', endpoint: '/api/alerts' },
+  { key: 'paper', label: '模拟盘持仓', endpoint: '/api/paper/alerts' },
+  { key: 'fund', label: '自选基金', endpoint: '/api/fund-alerts' },
+];
+
+async function loadAlertCenter(force = false) {
+  if (!force && state.alertCenter && Date.now() - (state.alertCenterAt || 0) < 60 * 1000) {
+    renderAlertCenter();
+    return;
+  }
+  try {
+    const data = await api('/api/alerts/all', 20000);
+    state.alertCenter = data;
+    state.alertCenterAt = Date.now();
+    renderAlertCenter();
+  } catch {
+    const box = $('#alertCenterList');
+    if (box) box.innerHTML = '<div class="empty">预警中心读取失败（需要登录）</div>';
+  }
+}
+
+function renderAlertCenter() {
+  const panel = $('#alertCenterPanel');
+  if (!panel) return;
+  const d = state.alertCenter;
+  const meta = $('#alertCenterMeta');
+  if (meta) meta.textContent = d ? `监控中 ${d.totalActive || 0} 条 · 三类规则统一管理` : '--';
+  const tbox = $('#alertCenterToggles');
+  if (tbox) {
+    tbox.innerHTML = AC_SCOPES.map((s) => {
+      const box = (d && d[s.key]) || { enabled: false, total: 0, active: 0 };
+      return `<label class="ac-scope" title="开启后这类规则存在服务端，关掉页面也会继续盯，命中走推送">
+        <input type="checkbox" data-ac-toggle="${s.key}" ${box.enabled ? 'checked' : ''}>
+        <b>${s.label}</b><span class="muted">${box.active || 0} 监控中 / ${box.total || 0} 条</span>
+      </label>`;
+    }).join('');
+  }
+  const list = $('#alertCenterList');
+  if (list) {
+    const rows = [];
+    for (const s of AC_SCOPES) {
+      const box = (d && d[s.key]) || { items: [] };
+      for (const a of (box.items || [])) {
+        rows.push(`<div class="alert-center-row">
+          <span class="ac-scope-tag ${s.key}">${esc(s.label)}</span>
+          <b>${esc(cleanName(a.name || a.code || a.secid || '模拟账户'))}</b>
+          <span class="muted small">${esc(alertConditionText(a))}</span>
+          ${a.triggerNote ? `<span class="muted small">· ${esc(a.triggerNote)}</span>` : ''}
+          <span class="ac-state ${a.active ? '' : 'hit'}">${a.active ? '监控中' : '已触发'}</span>
+          <button class="ac-del" data-ac-del="${esc(a.id)}" data-ac-scope="${s.key}" title="删除该条预警">×</button>
+        </div>`);
+      }
+    }
+    list.innerHTML = rows.length
+      ? rows.join('')
+      : '<div class="empty">还没有云端预警。可以在下方添加基金预警，或在个股详情 / 模拟盘里添加规则。</div>';
+  }
+  const sel = $('#acFund');
+  if (sel) {
+    const cur = sel.value;
+    const funds = state.fundWatchlist || [];
+    sel.innerHTML = funds.map((f) => `<option value="${esc(f.code)}">${esc(cleanName(f.name || f.code))} · ${esc(f.code)}</option>`).join('');
+    if (cur && funds.some((f) => String(f.code) === String(cur))) sel.value = cur;
+  }
+}
+
+async function saveScopeAlerts(key, patch) {
+  const def = AC_SCOPES.find((s) => s.key === key);
+  if (!def) return null;
+  const payload = {};
+  if (patch.enabled !== undefined) payload.enabled = patch.enabled;
+  if (patch.items !== undefined) payload.items = patch.items;
+  const res = await apiPost(def.endpoint, payload, 20000);
+  await loadAlertCenter(true);
+  return res;
+}
+
+async function onAcToggle(ev) {
+  const cb = ev.target.closest('[data-ac-toggle]');
+  if (!cb) return;
+  const key = cb.dataset.acToggle;
+  try {
+    await saveScopeAlerts(key, { enabled: cb.checked });
+    const label = (AC_SCOPES.find((s) => s.key === key) || {}).label || key;
+    toast(`${label}云端预警已${cb.checked ? '开启' : '关闭'}`, cb.checked ? 'ok' : 'info');
+  } catch (err) {
+    cb.checked = !cb.checked;
+    toast(`设置失败：${err.message}`, 'err');
+  }
+}
+
+async function onAcDelete(ev) {
+  const btn = ev.target.closest('[data-ac-del]');
+  if (!btn) return;
+  const scope = btn.dataset.acScope;
+  const id = btn.dataset.acDel;
+  const box = ((state.alertCenter || {})[scope]) || { items: [] };
+  const items = (box.items || []).filter((a) => String(a.id) !== String(id));
+  try {
+    await saveScopeAlerts(scope, { items });
+    toast('已删除该条预警', 'info');
+  } catch (err) {
+    toast(`删除失败：${err.message}`, 'err');
+  }
+}
+
+async function onAcSubmit(ev) {
+  ev.preventDefault();
+  const code = $('#acFund') ? $('#acFund').value : '';
+  const kind = $('#acKind') ? $('#acKind').value : 'fundPct';
+  const op = $('#acOp') ? $('#acOp').value : 'above';
+  const value = Number($('#acValue') ? $('#acValue').value : NaN);
+  if (!code || !Number.isFinite(value)) {
+    toast('请先选择基金并填写阈值', 'warn');
+    return;
+  }
+  const fund = (state.fundWatchlist || []).find((f) => String(f.code) === String(code)) || {};
+  const box = ((state.alertCenter || {}).fund) || { enabled: false, items: [] };
+  const items = [...(box.items || []), {
+    id: `fund-${Date.now()}`,
+    code,
+    name: fund.name || code,
+    kind,
+    op,
+    value,
+    active: true,
+    createdAt: Date.now(),
+  }];
+  try {
+    await apiPost('/api/fund-alerts', { enabled: true, items }, 20000);
+    await loadAlertCenter(true);
+    toast('已添加基金预警，关掉页面也会继续监控', 'ok');
+  } catch (err) {
+    toast(`添加失败：${err.message}`, 'err');
+  }
+}
+
+/* =========================================================
    模拟交易（阶段 3.3）
    ========================================================= */
 
@@ -6338,6 +6482,56 @@ function renderFundwatchPanels() {
   renderFundPnlCalendar();
   renderFundVsIndex();
   renderFundPnl();
+  // v2.24.0：组合体检与策略成绩单（缓存优先，节流刷新）
+  renderPortfolioHealth(state.fundHealth || null);
+  renderStrategyPerformance(state.strategyPerf || null);
+  refreshFundExtras();
+}
+
+/** 体检 / 策略成绩单的加载节流：体检 5 分钟、成绩单 60 秒，避免自动刷新时反复打接口 */
+function refreshFundExtras(force = false) {
+  const now = Date.now();
+  if (force || !state.fundHealth || now - (state.fundHealthAt || 0) > 5 * 60 * 1000) {
+    loadFundHealth(state.fundHealthDays || 60, force);
+  }
+  if (force || !state.strategyPerf || now - (state.strategyPerfAt || 0) > 60 * 1000) {
+    loadStrategyPerformance(force);
+  }
+  if (force || !state.alertCenter || now - (state.alertCenterAt || 0) > 60 * 1000) {
+    loadAlertCenter(force);
+  }
+}
+
+async function loadFundHealth(days = 60, force = false) {
+  state.fundHealthDays = Number(days) === 120 ? 120 : 60;
+  if (state.loading.has('fundhealth') && !force) return;
+  state.loading.add('fundhealth');
+  try {
+    const data = await api(`/api/portfolio/health?days=${state.fundHealthDays}`, 60000);
+    state.fundHealth = data;
+    state.fundHealthAt = Date.now();
+    renderPortfolioHealth(data);
+  } catch (err) {
+    renderPortfolioHealth({ empty: true, reason: `持仓体检读取失败：${err.message}` });
+  } finally {
+    state.loading.delete('fundhealth');
+  }
+}
+
+async function loadStrategyPerformance(force = false) {
+  if (!force && state.strategyPerf && Date.now() - (state.strategyPerfAt || 0) < 60 * 1000) {
+    renderStrategyPerformance(state.strategyPerf);
+    return;
+  }
+  try {
+    const data = await api('/api/strategy/performance', 20000);
+    state.strategyPerf = data;
+    state.strategyPerfAt = Date.now();
+    renderStrategyPerformance(data);
+  } catch {
+    // 未登录 / 无记录：渲染空态，不影响页面其它部分
+    renderStrategyPerformance(state.strategyPerf || null);
+  }
 }
 
 async function loadFundPnl(force = false) {
@@ -9681,6 +9875,8 @@ async function loadScreener() {
   try {
     const data = await api(`/api/screener?${qs.toString()}`, 90000);
     state.screener = data;
+    state.screenerScored = false;
+    state.screenerSortByScore = false;
     renderScreener();
   } catch (err) {
     handleLoadError('条件选股', err);
@@ -10361,6 +10557,16 @@ function bindEvents() {
       navigate(goto.dataset.goto);
       return;
     }
+    // v2.24.0：条件选股的「+自选」必须抢在个股详情之前处理（按钮在可点行里面）
+    const scrAdd = e.target.closest('[data-scr-add]');
+    if (scrAdd) {
+      e.preventDefault();
+      e.stopPropagation();
+      const secid = scrAdd.dataset.scrAdd;
+      const item = ((state.screener || {}).items || []).find((x) => x.secid === secid);
+      if (item) addWatch({ secid: item.secid, code: item.code, name: item.name });
+      return;
+    }
     const stock = e.target.closest('[data-stock-secid]');
     if (stock) {
       e.preventDefault();
@@ -10543,6 +10749,11 @@ function bindEvents() {
     loadCalendar(btn.dataset.calType);
   });
   $('#scrRun') && $('#scrRun').addEventListener('click', () => loadScreener());
+  $('#scrScore') && $('#scrScore').addEventListener('click', scoreScreener);
+  $('#scrScoreSort') && $('#scrScoreSort').addEventListener('click', () => {
+    state.screenerSortByScore = !state.screenerSortByScore;
+    renderScreener();
+  });
   $('#scrReset') && $('#scrReset').addEventListener('click', () => {
     for (const id of ['scrPctMin', 'scrPctMax', 'scrTurnMin', 'scrAmtMin', 'scrCapMin', 'scrCapMax', 'scrPeMax', 'scrPbMax', 'scrPriceMin']) {
       const el = $(`#${id}`);
@@ -10942,6 +11153,26 @@ function bindEvents() {
       renderPaperPnlCalendar();
     }
   });
+
+  // v2.24.0：持仓体检（近 60 / 120 日）与策略成绩单
+  $('#fundHealthRangeSeg') && $('#fundHealthRangeSeg').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-health-days]');
+    if (!btn) return;
+    const days = Number(btn.dataset.healthDays) === 120 ? 120 : 60;
+    state.fundHealthDays = days;
+    $$('#fundHealthRangeSeg button').forEach((b) => b.classList.toggle('is-active', b === btn));
+    loadFundHealth(days, true);
+  });
+  $('#fundStrategyRefresh') && $('#fundStrategyRefresh').addEventListener('click', () => loadStrategyPerformance(true));
+
+  // v2.24.0：预警中心（三类云端预警的统一开关 / 列表 / 基金规则表单）
+  const acPanel = $('#alertCenterPanel');
+  if (acPanel) {
+    acPanel.addEventListener('change', onAcToggle);
+    acPanel.addEventListener('click', onAcDelete);
+    acPanel.addEventListener('submit', onAcSubmit);
+  }
+  $('#alertCenterRefresh') && $('#alertCenterRefresh').addEventListener('click', () => loadAlertCenter(true));
 
   $('#fundRangeSeg') && $('#fundRangeSeg').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-fund-range]');

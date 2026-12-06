@@ -3849,3 +3849,62 @@ tr.is-dim td { opacity: .62; }
   .paper-order-type #paperValidWrap { flex: 1 1 100%; }
   .sort-mode-bar { font-size: 11px; }
 }
+
+/* ---- 组合体检 / 策略表现（v2.24.0） ---- */
+.fund-health-body { display: grid; gap: 12px; }
+.health-kpis { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.health-kpi {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px;
+  background: rgba(148, 163, 184, 0.05);
+}
+.health-kpi > span { font-size: 11.5px; color: var(--muted); }
+.health-kpi > b { font-size: 18px; line-height: 1.25; }
+.health-kpi > small { font-size: 11px; color: var(--muted); }
+.health-cols { display: grid; gap: 14px; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+.health-col-title { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.health-table td, .health-table th { font-size: 12px; }
+.health-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.health-list li { padding: 7px 10px; border-radius: 8px; font-size: 12px; line-height: 1.65; background: rgba(148, 163, 184, 0.07); border-left: 3px solid var(--muted); }
+.health-list li.warn { border-left-color: var(--gold); background: rgba(235, 190, 80, 0.1); }
+.health-list li.info { border-left-color: #38bdf8; background: rgba(56, 189, 248, 0.08); }
+.health-warn.warn { border-left-color: var(--gold); }
+.health-list li.up { color: var(--up); }
+.health-list li.tone-down { color: var(--down); }
+.health-list li.warn.tone-down { color: var(--down); }
+.scr-score { font-weight: 600; }
+.scr-score.hot { color: var(--up); }
+.scr-score.cold { color: var(--down); }
+@media (max-width: 900px) {
+  .health-cols { grid-template-columns: 1fr; }
+}
+
+/* ---- 预警中心 / 条件选股评分（v2.24.0） ---- */
+.alert-center-toggles { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+.alert-center-toggles .ac-scope {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 11px; border: 1px solid var(--line); border-radius: 8px;
+  background: rgba(148, 163, 184, 0.05); font-size: 12px;
+}
+.alert-center-toggles .ac-scope b { font-weight: 600; }
+.alert-center-toggles .ac-scope span.muted { font-size: 11px; }
+.alert-center-toggles input[type="checkbox"] { width: 16px; height: 16px; accent-color: #38bdf8; }
+.alert-center-list { display: grid; gap: 6px; }
+.alert-center-row {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px;
+  background: rgba(148, 163, 184, 0.05); font-size: 12.5px;
+}
+.alert-center-row .ac-scope-tag { font-size: 11px; padding: 1px 7px; border-radius: 6px; background: rgba(56, 189, 248, 0.14); color: #7dd3fc; }
+.alert-center-row .ac-scope-tag.paper { background: rgba(235, 190, 80, 0.14); color: var(--gold); }
+.alert-center-row .ac-scope-tag.fund { background: rgba(34, 197, 94, 0.14); color: #4ade80; }
+.alert-center-row .ac-state { margin-left: auto; font-size: 11.5px; color: var(--muted); }
+.alert-center-row .ac-state.hit { color: var(--gold); }
+.alert-center-row .ac-del { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; }
+.alert-center-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 12px; }
+.alert-center-form label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); }
+.alert-center-form select, .alert-center-form input {
+  padding: 7px 9px; color: var(--text); font: inherit; font-size: 12.5px;
+  background: rgba(7, 11, 18, 0.72); border: 1px solid var(--line-strong); border-radius: 8px; outline: none;
+}
+.alert-center-form input { width: 100px; }

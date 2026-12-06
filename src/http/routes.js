@@ -43,6 +43,9 @@ function createHttpRoutes(deps) {
     saveAlertBox,
     getPaperAlertBox,
     savePaperAlertBox,
+    getFundAlertBox,
+    saveFundAlertBox,
+    getAlertCenter,
     getPaper,
     getPaperAdminOverview,
     getPaperPnl,
@@ -121,6 +124,7 @@ function createHttpRoutes(deps) {
     getNews,
     getOpenFundFlow,
     getOverview,
+    getPortfolioHealth,
     getRank,
     getScreener,
     scoreScreenerStocks,
@@ -1225,6 +1229,22 @@ async function handleApi(req, res, url) {
     };
   }
   // 自选基金 / 持仓：按当前登录账号隔离。主账号的数据同时是推送用的那一份。
+  /* 组合体检（v2.24.0）：集中度 / 相关性 / 回撤归因，只返回计算结果，不返回净值原始序列 */
+  if (p === '/api/portfolio/health') {
+    const user = currentUser(req);
+    if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+    if (typeof getPortfolioHealth !== 'function') {
+      throw Object.assign(new Error('体检服务不可用'), { status: 503 });
+    }
+    const days = Math.max(20, Math.min(250, Math.trunc(Number(q.get('days')) || 60)));
+    return getPortfolioHealth(user, { days });
+  }
+  /* 我的策略表现（v2.24.0）：只给聚合数字，任何登录用户可看，不含持仓代码/金额 */
+  if (p === '/api/strategy/performance') {
+    const user = currentUser(req);
+    if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+    return strategyLog.performance();
+  }
   if (p === '/api/portfolio' && req.method === 'GET') {
     const user = currentUser(req);
     const portfolio = loadPortfolio(user);
@@ -1554,6 +1574,27 @@ async function handleApi(req, res, url) {
       return { ok: true, enabled: merged.enabled, items: merged.items, updatedAt: merged.updatedAt };
     }
     return getAlertBox(currentUser(req));
+  }
+  /* 统一预警中心（v2.24.0）：一次拿回自选股 / 模拟盘 / 基金三类云端预警的只读视图 */
+  if (p === '/api/alerts/all') {
+    const user = currentUser(req);
+    if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+    return getAlertCenter(user);
+  }
+  /* 基金云端预警（v2.24.0）：规则与自选股同一套模型，单独存 fund_alerts */
+  if (p === '/api/fund-alerts') {
+    const user = currentUser(req);
+    if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+    if (req.method === 'POST') {
+      const body = req.body || {};
+      const current = getFundAlertBox(user);
+      const merged = saveFundAlertBox(user, {
+        enabled: body.enabled === undefined ? current.enabled : body.enabled === true,
+        items: body.items === undefined ? current.items : body.items,
+      });
+      return { ok: true, enabled: merged.enabled, items: merged.items, updatedAt: merged.updatedAt };
+    }
+    return getFundAlertBox(user);
   }
   /* 模拟盘持仓条件预警（v2.12.0）：规则存在 user_extras['paper_alerts']，
      与自选股预警同一套评估与推送，只是独立存放，互不覆盖。 */

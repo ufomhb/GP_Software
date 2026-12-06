@@ -1685,6 +1685,60 @@ function createStrategyLog(deps) {
 
   /* ---------------- 对外快照 ---------------- */
 
+  /**
+   * 客户端「我的策略表现」（v2.24.0）：只给聚合数字，不含任何持仓代码 / 原因 / 金额，
+   * 避免把后台的仓位明细暴露成"人人可见"。
+   */
+  function performance() {
+    const store = readStore();
+    const all = buildStats(store, { source: 'all' });
+    const live = buildStats(store, { source: 'live' });
+    const bf = buildStats(store, { source: 'backfill' });
+    const pick = (s) => ({
+      days: s.days,
+      items: s.items,
+      right: s.overall.right,
+      wrong: s.overall.wrong,
+      flat: s.overall.flat,
+      skipped: s.overall.skipped,
+      decided: s.overall.decided,
+      total: s.overall.total,
+      hitRate: s.overall.hitRate,
+      coverageRate: s.overall.coverageRate,
+    });
+    const byAction = {};
+    for (const k of ['add', 'cut', 'hold']) {
+      const x = all.byAction[k] || {};
+      byAction[k] = {
+        n: x.n || 0,
+        right: x.right || 0,
+        wrong: x.wrong || 0,
+        flat: x.flat || 0,
+        hitRate: x.hitRate === undefined ? null : x.hitRate,
+      };
+    }
+    const q = store.quant;
+    return {
+      ok: true,
+      scope: '主账号持仓（系统级口径）',
+      updatedAt: Date.now(),
+      all: pick(all),
+      live: pick(live),
+      backfill: pick(bf),
+      byAction,
+      lastEvaluated: all.lastEvaluated,
+      bands: store.bands,
+      quant: {
+        enabled: Boolean(q && q.enabled),
+        usable: Boolean(q && q.usable && q.model),
+        trainedAt: q ? q.trainedAt : 0,
+        auc: q && q.metrics ? q.metrics.auc : null,
+        compare: q && q.compare ? q.compare : null,
+      },
+      note: '口径：每个交易日 14:30 给出加/减/不变建议并落库，次日用已公布净值回评；方向性命中率 = 对 / (对 + 错)。不构成投资建议。',
+    };
+  }
+
   function snapshot({ limit = 60, source = 'all', ...extra } = {}) {
     const store = readStore();
     const today = dateKeyOf();
@@ -1828,6 +1882,7 @@ function createStrategyLog(deps) {
   return {
     getRules,
     snapshot,
+    performance,
     marketContext: () => safeMarketContext(),
     recordNow,
     evaluateNow,

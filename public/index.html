@@ -1493,10 +1493,68 @@
         <p class="muted small mt12" id="fundPnlNote">还没有录入持仓。在下方「我的自选基金」表格里点「仓」填写份额与成本净值，就能看到盈亏曲线。</p>
       </article>
 
+      <!-- v2.24.0 组合体检：集中度 / 相关性 / 回撤归因 -->
+      <article class="panel" id="fundHealthPanel">
+        <div class="panel-head">
+          <div>
+            <div class="eyebrow">PORTFOLIO HEALTH</div>
+            <h3>持仓体检</h3>
+            <span class="muted small" id="fundHealthMeta">--</span>
+          </div>
+          <div class="seg" id="fundHealthRangeSeg">
+            <button class="is-active" data-health-days="60">近60日</button>
+            <button data-health-days="120">近120日</button>
+          </div>
+        </div>
+        <div id="fundHealthBody" class="fund-health-body"><div class="empty">正在计算…</div></div>
+        <p class="muted small mt12" id="fundHealthNote">权重按当前市值占比近似；回撤归因是「按当前权重」的近似，不是逐日真实权重。只陈述事实，不构成买卖建议。</p>
+      </article>
+
+      <!-- v2.24.0 我的策略表现：后台持仓策略的样本外成绩单（聚合，不含持仓明细） -->
+      <article class="panel" id="fundStrategyPanel">
+        <div class="panel-head">
+          <div>
+            <div class="eyebrow">STRATEGY TRACK RECORD</div>
+            <h3>我的策略表现</h3>
+            <span class="muted small" id="fundStrategyMeta">--</span>
+          </div>
+          <button class="text-link" id="fundStrategyRefresh">刷新</button>
+        </div>
+        <div id="fundStrategyBody" class="fund-strategy-body"><div class="empty">正在读取…</div></div>
+        <p class="muted small mt12">口径：每个交易日 14:30 给出「加仓 / 减仓 / 不变」建议并落库，次日用<b>已公布净值</b>回评；方向性命中率 = 对 / (对 + 错)。
+          展示的是主账号持仓口径的系统级统计，不含个人信息，也不构成投资建议。</p>
+      </article>
+
+      <!-- v2.24.0 预警中心：自选股 / 模拟盘 / 基金三类云端预警统一管理 -->
+      <article class="panel" id="alertCenterPanel">
+        <div class="panel-head">
+          <div>
+            <div class="eyebrow">ALERT CENTER</div>
+            <h3>云端预警中心</h3>
+            <span class="muted small" id="alertCenterMeta">--</span>
+          </div>
+          <button class="text-link" id="alertCenterRefresh">刷新</button>
+        </div>
+        <div class="alert-center-toggles" id="alertCenterToggles"></div>
+        <div id="alertCenterList" class="alert-center-list"><div class="empty">正在读取…</div></div>
+        <form class="alert-center-form" id="alertCenterForm">
+          <label><span>基金</span><select id="acFund"></select></label>
+          <label><span>条件</span>
+            <select id="acKind">
+              <option value="fundPct">当日涨跌（估值 / 净值）</option>
+              <option value="fundProfitPct">持仓收益率（需录入成本）</option>
+            </select>
+          </label>
+          <label><span>方向</span><select id="acOp"><option value="above">高于</option><option value="below">低于</option></select></label>
+          <label><span>阈值 %</span><input type="number" id="acValue" step="0.1" value="2" min="-20" max="50"></label>
+          <button type="submit" class="btn primary small">添加基金预警</button>
+        </form>
+        <p class="muted small mt12">三类预警共用一套规则模型与推送通道（自选股 / 模拟盘持仓 / 基金）：开启后规则存服务端，关掉页面也会继续盯；命中一次即置为「已触发」，不重复轰炸。</p>
+      </article>
+
       <article class="panel">
         <div class="panel-head">
-          <div><h3>我的自选基金</h3><span class="muted small" id="fundWatchCount">0 只</span><span class="muted small" style="margin-left:10px">拖动行或点击 ↑↓ 排序（手机可进「排序」模式）</span></div>
-          <div class="table-tools"><select id="watchFundSort" title="自选基金排序"><option value="manual">手动顺序</option><option value="day">按日涨跌</option><option value="name">按名称</option></select>
+          <div><h3>我的自选基金</h3><span class="muted small" id="fundWatchCount">0 只</span><span class="muted small" style="margin-left:10px">拖动行或点击 ↑↓ 排序（手机可进「排序」模式）</span></div>          <div class="table-tools"><select id="watchFundSort" title="自选基金排序"><option value="manual">手动顺序</option><option value="day">按日涨跌</option><option value="name">按名称</option></select>
             <button class="text-link" id="fundSortBtn" title="手机端排序模式：进入后点大号 ↑↓ 调整顺序">排序</button>
             <button class="text-link" id="fundSync" title="以服务端为准恢复自选基金与持仓（本机有未同步改动时会先确认）">从服务端恢复</button>
             <button class="text-link" id="fundExport">导出 JSON</button>

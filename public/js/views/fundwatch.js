@@ -271,3 +271,137 @@ function vsIndexKpis(myPct, indexPct, excess, baseDate, indexName = '上证指�
     <div class="summary-card"><div class="sc-label">超额收益</div><div class="sc-value ${excessTone}">${excessText}</div><div class="sc-sub">${beat ? `${beat}上证 ${Math.abs(Number(excess)).toFixed(2)} 个百分点` : '缺少对比数据'}</div></div>
     <div class="summary-card"><div class="sc-label">口径</div><div class="sc-value">逐日盈亏</div><div class="sc-sub">不含申赎费 · 静态份额</div></div>`;
 }
+
+/* =========================================================
+   组合体检 / 策略表现（v2.24.0）
+   ========================================================= */
+
+/** 组合体检：集中度 + 相关性 + 回撤归因（数据由 /api/portfolio/health 提供） */
+export function renderPortfolioHealth(data) {
+  const box = $('#fundHealthBody');
+  const meta = $('#fundHealthMeta');
+  if (!box) return;
+  if (!data) {
+    box.innerHTML = '<div class="empty">正在计算…</div>';
+    if (meta) meta.textContent = '--';
+    return;
+  }
+  if (data.empty) {
+    if (meta) meta.textContent = '未录入持仓';
+    box.innerHTML = `<div class="empty">${esc(data.reason || '还没有录入持仓份额')}</div>`;
+    return;
+  }
+  if (data.notEnough) {
+    if (meta) meta.textContent = '样本不足';
+    box.innerHTML = `<div class="empty">${esc(data.reason || '净值历史不足，暂时算不出相关性与回撤')}</div>`;
+    return;
+  }
+  const t = data.totals || {};
+  const p = data.portfolio || {};
+  if (meta) {
+    meta.textContent = `${data.from || '--'} → ${data.to || '--'} · ${data.sampleDays || 0} 个交易日 · ${t.count || 0} 只`
+      + (data.truncated ? ` · 另有 ${data.truncated} 只未纳入（最多 12 只）` : '');
+  }
+  const kpi = (label, value, sub) => `<div class="health-kpi"><span>${label}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const hitCls = (v, good, bad) => (v === null || v === undefined ? '' : v <= bad ? 'tone-down' : v >= good ? 'up' : '');
+  const corrCls = (v) => (v === null || v === undefined ? '' : v >= 0.85 ? 'tone-down' : v >= 0.6 ? 'warn' : '');
+  const rows = (data.holdings || []).map((h) => `
+    <tr>
+      <td><span class="t-name">${esc(cleanName(h.name))}</span><span class="t-sub">${esc(h.code)} · ${esc(h.category || '')}</span></td>
+      <td>${isNum(h.weight) ? `${nf(h.weight, 1)}%` : '--'}</td>
+      <td>${isNum(h.vol) ? `${nf(h.vol, 1)}%` : '--'}</td>
+      <td class="${toneClass(h.contribPct)}">${isNum(h.contribPct) ? signedFmt(h.contribPct, 2) : '--'}</td>
+      <td>${isNum(h.mddShare) ? `${nf(h.mddShare * 100, 0)}%` : '--'}</td>
+    </tr>`).join('');
+  const pairs = (data.pairs || []).slice(0, 3).map((x) => {
+    const an = ((data.holdings || []).find((h) => h.code === x.a) || {}).name || x.a;
+    const bn = ((data.holdings || []).find((h) => h.code === x.b) || {}).name || x.b;
+    return `<li class="${corrCls(x.corr)}">${esc(cleanName(an))} × ${esc(cleanName(bn))}：<b>${nf(x.corr, 2)}</b></li>`;
+  }).join('');
+  const warns = (data.warnings || []).map((w) => `<li class="health-warn ${w.level === 'warn' ? 'warn' : 'info'}">${esc(w.text)}</li>`).join('');
+  box.innerHTML = `
+    <div class="health-kpis">
+      ${kpi('第一大持仓', isNum(t.top1Weight) ? `${nf(t.top1Weight, 1)}%` : '--', isNum(t.effectiveN) ? `有效只数 ${nf(t.effectiveN, 2)}` : '')}
+      ${kpi('前三大合计', isNum(t.top3Weight) ? `${nf(t.top3Weight, 1)}%` : '--', isNum(t.hhi) ? `HHI ${nf(t.hhi, 3)}` : '')}
+      ${kpi('最大回撤', isNum(p.mdd) ? `${pctFmt(p.mdd)}` : '--', p.mddFrom ? `${p.mddFrom} → ${p.mddTo}` : '')}
+      ${kpi('年化波动', isNum(p.vol) ? `${nf(p.vol, 1)}%` : '--', '按日收益标准差 × √244')}
+      ${kpi('平均相关性', isNum(p.avgCorr) ? nf(p.avgCorr, 2) : '--', isNum(p.maxCorr) ? `最高 ${nf(p.maxCorr, 2)}` : '')}
+    </div>
+    <div class="health-cols">
+      <div>
+        <div class="health-col-title">持仓明细 · 回撤贡献</div>
+        <div class="table-scroll"><table class="table health-table">
+          <thead><tr><th>基金</th><th>权重</th><th>年化波动</th><th>回撤期贡献</th><th>占跌幅</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="5"><div class="empty">没有可计算的持仓</div></td></tr>'}</tbody>
+        </table></div>
+      </div>
+      <div>
+        <div class="health-col-title">相关性最高的三对</div>
+        <ul class="health-list">${pairs || '<li class="muted small">至少 2 只基金才能算相关性</li>'}</ul>
+        <div class="health-col-title mt12">风险提示</div>
+        <ul class="health-list">${warns || '<li class="muted small">暂无异常</li>'}</ul>
+      </div>
+    </div>`;
+  const note = $('#fundHealthNote');
+  if (note && data.notes && data.notes.length) setNoteTip(note, data.notes.join('；'));
+}
+
+/** 我的策略表现：后台持仓策略的聚合成绩单（不含持仓明细） */
+export function renderStrategyPerformance(data) {
+  const box = $('#fundStrategyBody');
+  const meta = $('#fundStrategyMeta');
+  if (!box) return;
+  if (!data || data.ok === false) {
+    box.innerHTML = '<div class="empty">暂时读取不到策略成绩（需要登录）</div>';
+    if (meta) meta.textContent = '--';
+    return;
+  }
+  const a = data.all || {};
+  const live = data.live || {};
+  const bf = data.backfill || {};
+  const rate = (v) => (isNum(v) ? `${nf(v * 100, 1)}%` : '--');
+  const q = data.quant || {};
+  const cmp = q.compare || null;
+  if (meta) {
+    meta.textContent = data.lastEvaluated
+      ? `最近评价 ${data.lastEvaluated} · 累计 ${a.days || 0} 个交易日 / ${a.items || 0} 条建议`
+      : '还没有可评价的记录（积累 2 个交易日后开始出成绩）';
+  }
+  if (!a.items) {
+    box.innerHTML = '<div class="empty">还没有记录：后台「持仓策略」每天 14:35 自动记录，次日净值公布后自动评价。</div>';
+    return;
+  }
+  const kpi = (label, value, sub) => `<div class="health-kpi"><span>${label}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const actionRows = ['add', 'cut', 'hold'].map((k) => {
+    const x = (data.byAction || {})[k] || {};
+    const label = { add: '加仓', cut: '减仓', hold: '不变' }[k];
+    return `<tr><td>${label}</td><td>${x.n || 0}</td><td class="ok">${x.right || 0}</td><td class="bad">${x.wrong || 0}</td><td>${rate(x.hitRate)}</td></tr>`;
+  }).join('');
+  box.innerHTML = `
+    <div class="health-kpis">
+      ${kpi('方向性命中率', rate(a.hitRate), `对 ${a.right || 0} / 错 ${a.wrong || 0}`)}
+      ${kpi('覆盖率', rate(a.coverageRate), `可判定 ${a.decided || 0} / 共 ${a.total || 0}`)}
+      ${kpi('实盘 / 回测', `${live.days || 0} / ${bf.days || 0} 天`, '实盘记录与历史回放分开统计')}
+      ${kpi('量化模型', q.usable ? '可用' : q.enabled ? '未达标' : '未启用', q.usable && isNum(q.auc) ? `样本外 AUC ${nf(q.auc, 3)}` : '后台可训练')}
+    </div>
+    <div class="health-cols">
+      <div>
+        <div class="health-col-title">按动作拆分</div>
+        <table class="table health-table">
+          <thead><tr><th>动作</th><th>条数</th><th>对</th><th>错</th><th>方向命中率</th></tr></thead>
+          <tbody>${actionRows}</tbody>
+        </table>
+      </div>
+      <div>
+        <div class="health-col-title">量化 vs 规则（同区间）</div>
+        <ul class="health-list">${cmp && cmp.baseline && cmp.quant
+          ? `<li>规则：命中 ${rate(cmp.baseline.hitRate)} · 覆盖 ${rate(cmp.baseline.coverageRate)}</li>
+             <li>量化：命中 ${rate(cmp.quant.hitRate)} · 覆盖 ${rate(cmp.quant.coverageRate)}</li>
+             <li>命中率变化：<b class="${isNum(cmp.hitRateDelta) && cmp.hitRateDelta >= 0 ? 'up' : 'tone-down'}">${isNum(cmp.hitRateDelta) ? `${cmp.hitRateDelta >= 0 ? '+' : ''}${nf(cmp.hitRateDelta * 100, 1)} 个百分点` : '--'}</b></li>`
+          : '<li class="muted small">量化还没训练或未达标；在后台「持仓策略 → 策略与回测」可以训练</li>'}
+        </ul>
+        <div class="health-col-title mt12">说明</div>
+        <ul class="health-list"><li class="muted small">${esc(data.note || '')}</li></ul>
+      </div>
+    </div>`;
+}

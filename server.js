@@ -9213,7 +9213,7 @@ async function scoreScreenerStocks(secids) {
    评估频率跟着主进程的 60 秒 tick 走；量比与趋势类才拉 K 线，且每轮最多 8 条，
    避免一个用户挂几十条均线预警把上游打爆。
    ========================================================= */
-const ALERT_KINDS = ['price', 'pct', 'volume', 'ma', 'macd', 'holdingPct', 'accountPct'];
+const ALERT_KINDS = ['price', 'pct', 'volume', 'ma', 'macd', 'holdingPct', 'accountPct', 'fundPct', 'fundProfitPct'];
 const ALERT_KIND_LABEL = {
   price: '价格',
   pct: '涨跌幅',
@@ -9223,10 +9223,14 @@ const ALERT_KIND_LABEL = {
   // v2.12.0：模拟盘持仓条件预警（复用同一套规则盒子 / 同一条推送通道）
   holdingPct: '持仓收益率',
   accountPct: '账户收益率',
+  // v2.24.0：基金云端预警（当日估值涨跌 / 基金持仓收益率）
+  fundPct: '基金当日涨跌',
+  fundProfitPct: '基金持仓收益率',
 };
 const ALERT_OP_LABEL = { above: '突破', below: '跌破', golden: '金叉', dead: '死叉', up: '高于', down: '低于' };
 const ALERT_KLINE_BUDGET = 8;
 const PAPER_ALERT_KINDS = ['holdingPct', 'accountPct'];
+const FUND_ALERT_KINDS = ['fundPct', 'fundProfitPct'];
 
 function isTrendAlert(kind) {
   return kind === 'ma' || kind === 'macd';
@@ -9239,8 +9243,10 @@ function normalizeServerAlerts(list) {
   (Array.isArray(list) ? list : []).forEach((raw, i) => {
     if (!raw) return;
     // v2.12.0：账户级预警（accountPct）没有标的，允许 secid 为空
+    // v2.24.0：基金预警用 code（6 位基金代码）而不是 secid，也允许为空
     const kindRaw = raw.kind;
-    if (!raw.secid && kindRaw !== 'accountPct') return;
+    if (!raw.secid && kindRaw !== 'accountPct' && !FUND_ALERT_KINDS.includes(kindRaw)) return;
+    if (FUND_ALERT_KINDS.includes(kindRaw) && !String(raw.code || raw.secid || '').trim()) return;
     let kind = ALERT_KINDS.includes(kindRaw) ? kindRaw : 'price';
     let op = raw.op;
     let value = raw.value;
@@ -9257,14 +9263,18 @@ function normalizeServerAlerts(list) {
       if (!Number.isFinite(value)) return;
     }
     const secid = String(raw.secid || '');
-    const scope = raw.scope === 'paper' || PAPER_ALERT_KINDS.includes(kind) ? 'paper' : 'stock';
+    // v2.24.0：基金预警没有 secid，用 code（6 位基金代码）做标识
+    const fundCode = FUND_ALERT_KINDS.includes(kind) ? String(raw.code || raw.secid || '') : '';
+    const scope = FUND_ALERT_KINDS.includes(kind)
+      ? 'fund'
+      : (raw.scope === 'paper' || PAPER_ALERT_KINDS.includes(kind) ? 'paper' : 'stock');
     let id = raw.id ? String(raw.id) : `alert-${Date.now()}-${i}`;
     if (seen.has(id)) id = `${id}-${i}`;
     seen.add(id);
     out.push({
       id,
       secid,
-      code: raw.code ? String(raw.code) : '',
+      code: fundCode || (raw.code ? String(raw.code) : ''),
       name: raw.name ? String(raw.name) : '',
       kind,
       op,
@@ -9280,12 +9290,12 @@ function normalizeServerAlerts(list) {
 }
 
 function alertConditionText(a) {
-  const paper = PAPER_ALERT_KINDS.includes(a.kind);
-  const op = paper
+  const pctLike = PAPER_ALERT_KINDS.includes(a.kind) || FUND_ALERT_KINDS.includes(a.kind);
+  const op = pctLike
     ? (a.op === 'below' ? '低于' : '高于')
     : (ALERT_OP_LABEL[a.op] || a.op);
   if (isTrendAlert(a.kind)) return `${ALERT_KIND_LABEL[a.kind]} ${op}`;
-  const unit = a.kind === 'pct' || paper ? '%' : a.kind === 'volume' ? ' 倍' : '';
+  const unit = a.kind === 'pct' || pctLike ? '%' : a.kind === 'volume' ? ' 倍' : '';
   return `${ALERT_KIND_LABEL[a.kind]} ${op} ${Number(a.value).toFixed(2)}${unit}`;
 }
 
@@ -9330,6 +9340,50 @@ function savePaperAlertBox(user, box) {
     items: normalizeServerAlerts((box.items || []).map((a) => ({ ...a, scope: 'paper' }))),
     lastPush: box.lastPush || null,
   }, PAPER_ALERT_KEY);
+}
+
+/* v2.24.0：基金云端预警（当日估值涨跌 / 基金持仓收益率）
+   —— 与自选股、模拟盘预警共用同一套规则模型、评估循环与推送通道，只是单独存一份。 */
+const FUND_ALERT_KEY = 'fund_alerts';
+
+function getFundAlertBox(user) {
+  const box = getAlertBox(user, FUND_ALERT_KEY);
+  return { ...box, items: box.items.map((a) => ({ ...a, scope: 'fund' })) };
+}
+
+function saveFundAlertBox(user, box) {
+  return saveAlertBox(user, {
+    enabled: box.enabled === true,
+    items: normalizeServerAlerts((box.items || []).map((a) => ({ ...a, scope: 'fund' }))),
+    lastPush: box.lastPush || null,
+  }, FUND_ALERT_KEY);
+}
+
+/** 统一预警中心：一次把三类预警（自选股 / 模拟盘 / 基金）交回前端，只读视图 */
+function getAlertCenter(user) {
+  const stock = getAlertBox(user);
+  const paper = getPaperAlertBox(user);
+  const fund = getFundAlertBox(user);
+  const brief = (box, scope) => ({
+    scope,
+    enabled: box.enabled === true,
+    updatedAt: box.updatedAt || null,
+    lastPush: box.lastPush || null,
+    total: box.items.length,
+    active: box.items.filter((a) => a.active).length,
+    items: box.items,
+  });
+  return {
+    ok: true,
+    stock: brief(stock, 'stock'),
+    paper: brief(paper, 'paper'),
+    fund: brief(fund, 'fund'),
+    totalActive: stock.items.filter((a) => a.active).length
+      + paper.items.filter((a) => a.active).length
+      + fund.items.filter((a) => a.active).length,
+    kindLabel: ALERT_KIND_LABEL,
+    updatedAt: Date.now(),
+  };
 }
 
 /** 单条规则判定：与前端 evalAlertRule 同口径（服务端要独立一份，不能 import 前端模块） */
@@ -9394,9 +9448,11 @@ function evalAlertRule(alert, quote, kline) {
 async function evaluateUserAlerts(user, opts = {}) {
   const stockBox = getAlertBox(user);
   const paperBox = getPaperAlertBox(user);
+  const fundBox = getFundAlertBox(user);
   const active = [
     ...(stockBox.enabled ? stockBox.items.filter((a) => a.active) : []),
     ...(paperBox.enabled ? paperBox.items.filter((a) => a.active) : []),
+    ...(fundBox.enabled ? fundBox.items.filter((a) => a.active) : []),
   ];
   if (!active.length) return 0;
 
@@ -9405,12 +9461,32 @@ async function evaluateUserAlerts(user, opts = {}) {
     .filter((s) => /^\d+\.[0-9A-Za-z]+$/.test(String(s || ''))))]
     .slice(0, 60);
   let quotes = [];
-  try {
-    quotes = await fetchQuoteList(secids, 'stock');
-  } catch {
-    return 0; // 行情取不到就等下一轮，不做误判
+  if (secids.length) {
+    try {
+      quotes = await fetchQuoteList(secids, 'stock');
+    } catch {
+      return 0; // 行情取不到就等下一轮，不做误判
+    }
   }
   const qmap = new Map((quotes || []).map((q) => [q.secid, q]));
+
+  /* v2.24.0：基金预警的数据准备（自选基金报价 + 当前持仓成本） */
+  let fundMap = new Map();
+  let fundHoldings = {};
+  if (active.some((a) => FUND_ALERT_KINDS.includes(a.kind))) {
+    const codes = [...new Set(active
+      .filter((a) => FUND_ALERT_KINDS.includes(a.kind))
+      .map((a) => String(a.code || ''))
+      .filter(Boolean))]
+      .slice(0, 40);
+    try {
+      const w = await getFundWatch(codes, 'balanced');
+      fundMap = new Map(((w && w.items) || []).map((i) => [String(i.code), i]));
+    } catch { fundMap = new Map(); }
+    try {
+      fundHoldings = loadPortfolio(user).holdings || {};
+    } catch { fundHoldings = {}; }
+  }
   // v2.12.0：持仓条件预警复用同一条推送通道，判定口径来自模拟盘账户（持仓收益率 / 账户收益率）
   let paperAccount = null;
   let paperTotals = null;
@@ -9423,11 +9499,35 @@ async function evaluateUserAlerts(user, opts = {}) {
   let triggered = 0;
   let stockDirty = false;
   let paperDirty = false;
+  let fundDirty = false;
   for (const alert of active) {
     const q = qmap.get(alert.secid) || null;
     let kline = null;
     let res = null;
-    if (alert.kind === 'holdingPct') {
+    if (alert.kind === 'fundPct' || alert.kind === 'fundProfitPct') {
+      const it = fundMap.get(String(alert.code || ''));
+      if (!it) continue;
+      if (alert.kind === 'fundPct') {
+        // 只认「今天」的涨跌（估值 / 场内价 / 官方净值），拿不到就等下一轮
+        if (it.pctKind === 'stale') continue;
+        const pct = Number(it.pct);
+        if (!Number.isFinite(pct)) continue;
+        res = {
+          hit: alert.op === 'below' ? pct <= Number(alert.value) : pct >= Number(alert.value),
+          note: `当日 ${nf(pct, 2)}%（${it.pctLabel || it.pctKind || '估值'}，净值/估值日 ${it.navDate || it.date || '--'}）`,
+        };
+      } else {
+        const h = fundHoldings[String(alert.code || '')];
+        const cost = Number(h && h.cost);
+        const price = Number(it.price);
+        if (!(cost > 0) || !(price > 0)) continue;
+        const pct = ((price - cost) / cost) * 100;
+        res = {
+          hit: alert.op === 'below' ? pct <= Number(alert.value) : pct >= Number(alert.value),
+          note: `基金持仓收益率 ${nf(pct, 2)}%（现价 ${nf(price, 3)} / 成本 ${nf(cost, 3)}）`,
+        };
+      }
+    } else if (alert.kind === 'holdingPct') {
       const pos = (paperAccount && paperAccount.positions[alert.secid]) || null;
       const price = Number(q && q.price);
       if (!pos || !(price > 0) || !(Number(pos.cost) > 0)) continue;
@@ -9461,18 +9561,20 @@ async function evaluateUserAlerts(user, opts = {}) {
     alert.triggeredAt = Date.now();
     alert.triggerNote = res.note || '';
     triggered += 1;
-    const srcBox = alert.scope === 'paper' ? paperBox : stockBox;
+    const srcBox = alert.scope === 'paper' ? paperBox : (alert.scope === 'fund' ? fundBox : stockBox);
     if (alert.scope === 'paper') paperDirty = true;
+    else if (alert.scope === 'fund') fundDirty = true;
     else stockDirty = true;
 
     if (opts.push !== false) {
       const paper = alert.scope === 'paper' || PAPER_ALERT_KINDS.includes(alert.kind);
+      const fund = alert.scope === 'fund' || FUND_ALERT_KINDS.includes(alert.kind);
       const msg = `${alert.name || alert.code || '模拟账户'} ${alertConditionText(alert)}${res.note ? ` · ${res.note}` : ''}`;
       try {
         await pushService.sendPushMessage({
-          title: `${paper ? '模拟持仓预警' : '预警'}触发 · ${alert.name || alert.code || '模拟账户'}`,
+          title: `${paper ? '模拟持仓预警' : fund ? '基金预警' : '预警'}触发 · ${alert.name || alert.code || '模拟账户'}`,
           content: [
-            `### ${paper ? '模拟持仓条件预警触发' : '条件预警触发'}`,
+            `### ${paper ? '模拟持仓条件预警触发' : fund ? '基金云端预警触发' : '条件预警触发'}`,
             `- 标的：${alert.name || ''} ${alert.code || ''}`,
             `- 条件：${alertConditionText(alert)}`,
             `- ${res.note || ''}`,
@@ -9495,6 +9597,10 @@ async function evaluateUserAlerts(user, opts = {}) {
     paperBox.items = normalizeServerAlerts(paperBox.items);
     savePaperAlertBox(user, paperBox);
   }
+  if (fundDirty) {
+    fundBox.items = normalizeServerAlerts(fundBox.items);
+    saveFundAlertBox(user, fundBox);
+  }
   return triggered;
 }
 
@@ -9506,7 +9612,7 @@ async function alertsTick() {
   try {
     // v2.12.0：自选股预警 + 模拟盘持仓预警各存一份，这里取并集一起评估
     const ownerSet = new Set();
-    for (const key of ['alerts', PAPER_ALERT_KEY]) {
+    for (const key of ['alerts', PAPER_ALERT_KEY, FUND_ALERT_KEY]) {
       for (const id of dataStore.listUserExtraOwners(key)) ownerSet.add(String(id));
     }
     if (!ownerSet.size) return;
@@ -9518,8 +9624,10 @@ async function alertsTick() {
       if (!user) continue;
       const stockBox = getAlertBox(user);
       const paperBox = getPaperAlertBox(user);
-      if (!stockBox.enabled && !paperBox.enabled) continue;
-      if (!stockBox.items.some((a) => a.active) && !paperBox.items.some((a) => a.active)) continue;
+      const fundBox = getFundAlertBox(user);
+      if (!stockBox.enabled && !paperBox.enabled && !fundBox.enabled) continue;
+      if (!stockBox.items.some((a) => a.active) && !paperBox.items.some((a) => a.active)
+        && !fundBox.items.some((a) => a.active)) continue;
       try {
         await evaluateUserAlerts(user);
       } catch {
@@ -11471,8 +11579,64 @@ async function getFundPnlSeries(codes, days = 400, options = {}) {
   return { ok: true, items, index, missing, updatedAt: Date.now() };
 }
 
-const deployToNas = createDeployToNas({ rootDir: __dirname, version: VERSION });
-const deployToImac = createDeployToImac({ rootDir: __dirname, version: VERSION });
+/* ---------------------------------------------------------
+   组合体检（v2.24.0）：集中度 / 相关性 / 回撤归因
+   ---------------------------------------------------------
+   数据全部来自现成接口：持仓（loadPortfolio）+ 最新报价与名称（getFundWatch）
+   + 净值序列（getFundPnlSeries，上限 12 只）。计算在 src/services/portfolio-health.js，
+   这里只负责取数，保证「体检」不会因为某只基金净值缺失而整块失败。
+   --------------------------------------------------------- */
+const { computeHealth } = require('./src/services/portfolio-health');
+
+async function getPortfolioHealth(user, { days = 60 } = {}) {
+  const port = loadPortfolio(user) || {};
+  const holdings = Object.entries(port.holdings || {})
+    .map(([code, h]) => ({
+      code: String(code),
+      shares: Number(h && h.shares) || 0,
+      cost: Number(h && h.cost) || 0,
+    }))
+    .filter((h) => h.shares > 0);
+  if (!holdings.length) {
+    return { ok: true, empty: true, reason: '还没有录入持仓份额：在「自选基金」表格里点「仓」填写份额与成本', holdings: [] };
+  }
+  let items = [];
+  try {
+    const w = await getFundWatch(holdings.map((h) => h.code), 'balanced');
+    items = (w && w.items) || [];
+  } catch { /* 报价取不到就用成本价近似市值，体检仍可给出相关性 */ }
+  const info = new Map(items.map((i) => [String(i.code), i]));
+  const rows = holdings.map((h) => {
+    const it = info.get(h.code) || {};
+    const rawPrice = Number(it.price);
+    const price = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : (h.cost > 0 ? h.cost : null);
+    return {
+      ...h,
+      name: it.name || h.code,
+      price,
+      marketValue: price === null ? null : price * h.shares,
+      weight: null,
+    };
+  });
+  const totalMv = rows.reduce((s, r) => s + (r.marketValue || 0), 0);
+  for (const r of rows) r.weight = totalMv > 0 && r.marketValue ? (r.marketValue / totalMv) * 100 : 0;
+
+  // getFundPnlSeries 上限 12 只：按市值取前 12，其余在结果里注明
+  const top = rows.slice().sort((a, b) => (b.marketValue || 0) - (a.marketValue || 0)).slice(0, 12);
+  let series = null;
+  try {
+    series = await getFundPnlSeries(top.map((r) => r.code), Math.max(90, Math.min(400, Number(days) + 80)), { index: false });
+  } catch {
+    series = null;
+  }
+  const seriesByCode = new Map(((series && series.items) || []).map((it) => [String(it.code), it.points || []]));
+  const out = computeHealth({ holdings: top, seriesByCode, days });
+  out.truncated = rows.length > top.length ? rows.length - top.length : 0;
+  out.missingSeries = top.filter((r) => !seriesByCode.has(r.code)).map((r) => ({ code: r.code, name: r.name }));
+  return out;
+}
+
+const deployToNas = createDeployToNas({ rootDir: __dirname, version: VERSION });const deployToImac = createDeployToImac({ rootDir: __dirname, version: VERSION });
 const switchover = createSwitchover({ rootDir: __dirname, version: VERSION, deployToNas, deployToImac });
 
 /* ---------------------------------------------------------
@@ -11568,6 +11732,9 @@ const httpRoutes = createHttpRoutes({
   saveAlertBox,
   getPaperAlertBox,
   savePaperAlertBox,
+  getFundAlertBox,
+  saveFundAlertBox,
+  getAlertCenter,
   getPaper,
   getPaperAdminOverview,
   getPaperPnl,
@@ -11632,6 +11799,7 @@ const httpRoutes = createHttpRoutes({
   getNews,
   getOpenFundFlow,
   getOverview,
+  getPortfolioHealth,
   getRank,
   getScreener,
   scoreScreenerStocks,
