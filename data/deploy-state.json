@@ -1,9 +1,9 @@
 {
-  "at": 1796530128239,
+  "at": 1796553118988,
   "ok": true,
-  "fromVersion": "2.25.0",
-  "nasVersion": "2.25.0",
-  "previousNasVersion": "2.22.0",
-  "durationMs": 12180,
-  "backup": "gp-before-2.25.0-20261206040837.tar.gz"
+  "fromVersion": "2.29.0",
+  "nasVersion": "2.29.0",
+  "previousNasVersion": "2.25.0",
+  "durationMs": 9663,
+  "backup": "gp-before-2.29.0-20261206103150.tar.gz"
 }
