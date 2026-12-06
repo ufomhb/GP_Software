@@ -3490,7 +3490,7 @@ tr.is-dim td { opacity: .62; }
 
   .paper-pos-table th, .paper-pos-table td,
   .paper-trade-table th, .paper-trade-table td,
-  .paper-realized-table th, .paper-realized-table td { padding-left: 5px; padding-right: 5px; }
+  .paper-realized-table th, .paper-realized-table td { padding-left: 4px; padding-right: 4px; }
   .paper-realized-table th, .paper-realized-table td { padding-left: 4px; padding-right: 4px; }
   .paper-order-table th, .paper-order-table td { padding-left: 4px; padding-right: 4px; }
 
@@ -3557,9 +3557,12 @@ tr.is-dim td { opacity: .62; }
   pointer-events: none;
   transition: opacity .12s;
   z-index: 30;
+  /* v2.28.0：收起时彻底不参与布局。以前只是 opacity:0 + visibility:hidden，
+     200px 宽的气泡仍会把弹窗 / 页面撑出横向滚动条（模拟买卖弹窗里最明显）。 */
+  display: none;
 }
 .hint-tip:hover .hint-bubble,
-.hint-tip:focus .hint-bubble { opacity: 1; visibility: visible; }
+.hint-tip:focus .hint-bubble { display: block; opacity: 1; visibility: visible; }
 .hint-label { color: #7f8fa8; font-size: 11px; margin-left: 4px; }
 .note-tip { display: flex; align-items: center; }
 .paper-rank-head-tools .hint-bubble,
@@ -3672,6 +3675,7 @@ tr.is-dim td { opacity: .62; }
   margin: 0;
   transform: none;
   max-width: calc(100vw - 16px);
+  display: block;
   opacity: 1;
   visibility: visible;
   z-index: 9999;
@@ -3954,9 +3958,10 @@ tr.is-dim td { opacity: .62; }
   .seg button { min-height: 36px; }
   .seg-sm button { min-height: 32px; }
 
-  /* 持仓行「买入 / 卖出」：以前只有 26px，手指经常点不到 */
-  .paper-pos-actions { gap: 10px; }
-  .paper-pos-actions .text-link { min-height: 44px; min-width: 44px; padding: 4px 6px; font-size: 13px; }
+  /* 持仓行「买入 / 卖出」：以前只有 26px，手指经常点不到。
+     v2.28.0：两按钮间距 10 → 8px、内边距再收 2px，360px 屏上「卖出」不再被切掉。 */
+  .paper-pos-actions { gap: 8px; }
+  .paper-pos-actions .text-link { min-height: 44px; min-width: 44px; padding: 4px 4px; font-size: 13px; }
 
   /* 限价 ▲▼ 竖排按钮 */
   .paper-limit-stepper { gap: 4px; }
@@ -4385,9 +4390,10 @@ html[data-theme="light"] .sitefoot { border-top-color: var(--line); }
    横屏手机（844×390）宽度会超过 780，所以横屏且矮的屏幕也算手机端；
    桌面窗口（宽 > 1000）即使很矮也不会被误判。 */
 @media (max-width: 780px), ((orientation: landscape) and (max-height: 520px) and (max-width: 1000px)) {
-  /* 顶部 12 个标签在手机上换成底部 5 个入口；顶部只留品牌 + 连接状态 + 时钟 */
-  .mainnav .nav-tab { display: none; }
-  .mainnav { top: 52px; }
+  /* 顶部 12 个标签在手机上换成底部 4 个自选入口 + 「更多」。
+     v2.28.0：主导航整条隐藏——导航项全在底部后，.mainnav 只剩一条 13px 的空条，
+     吸顶时会变成屏幕上方一条黑色横线（滚动时尤其明显）。 */
+  .mainnav { display: none; }
   .nav-inner { justify-content: space-between; padding: 6px 12px; }
   /* 手机上持仓表裁掉「仓位」列（行业分布卡里仍能看到占比），避免多一列横向溢出 */
   #paperPanel .paper-pos-table th:nth-child(7),
@@ -4399,7 +4405,8 @@ html[data-theme="light"] .sitefoot { border-top-color: var(--line); }
     left: 0;
     z-index: 125;
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    /* v2.28.0：栏数跟着「用户选了几个 + 更多」走（JS 设 --mtab-count） */
+    grid-template-columns: repeat(var(--mtab-count, 5), 1fr);
     padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line-strong);
     background: rgba(8, 13, 22, 0.96);
@@ -4422,6 +4429,8 @@ html[data-theme="light"] .sitefoot { border-top-color: var(--line); }
     cursor: pointer;
   }
   .mtab svg { width: 20px; height: 20px; }
+  /* 自选栏目名最长 4 个字（自选基金 / 自选股），窄屏上宁可省略号也不折行 */
+  .mtab span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .mtab.is-active { background: rgba(56, 189, 248, 0.1); color: var(--accent); }
   .mtab.is-active span { font-weight: 600; }
   /* 给底部 Tab 留出空间，最后一屏内容不会被挡住 */
@@ -4516,3 +4525,52 @@ html[data-theme="light"] .btn { background: #ffffff; border-color: var(--line-st
 html[data-theme="light"] .btn.primary { background: rgba(14, 131, 196, 0.12); border-color: rgba(14, 131, 196, 0.4); color: #0b6f9f; }
 html[data-theme="light"] .badge { background: rgba(15, 23, 42, 0.04); }
 html[data-theme="light"] .table-scroll { scrollbar-color: rgba(15, 23, 42, 0.2) transparent; }
+
+/* =========================================================
+   v2.28.0（2026-12-06）12/06 手机端优化
+   ---------------------------------------------------------
+   1) 持仓表「买入 / 卖出」间距 10 → 8px（见上方手机端触控块）；
+   2) 隐藏的「?」气泡改为 display:none，不再撑出横向滚动条；
+   3) 手机端整条隐藏空的 .mainnav（滚动时上方那条黑线）；
+   4) 底部 Tab 自选 4 个 + 排序（更多 → 底部 Tab）。
+   ========================================================= */
+
+/* ---------- 底部 Tab 设置（更多 → 底部 Tab） ---------- */
+.mtab-preview { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
+.mtab-preview i {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--accent);
+  font-size: 10px;
+  font-style: normal;
+}
+.mtab-preview i.is-more { background: rgba(148, 163, 184, 0.14); color: var(--muted); }
+.mtab-edit-list { display: grid; gap: 6px; }
+.mtab-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(15, 25, 42, 0.55);
+}
+.mtab-edit-no {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--accent);
+  font-size: 10px;
+}
+.mtab-edit-name { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; font-size: 12px; }
+.mtab-edit-name small { overflow: hidden; color: var(--muted); font-size: 9px; white-space: nowrap; text-overflow: ellipsis; }
+.mtab-edit-ops { display: inline-flex; flex: none; gap: 4px; }
+.mtab-edit-ops .btn.small { min-width: 32px; min-height: 30px; padding: 0 7px; }
+html[data-theme="light"] .mtab-edit-row { background: #ffffff; }
+html[data-theme="light"] .mtab-preview i { background: rgba(14, 131, 196, 0.12); color: #0e83c4; }
+html[data-theme="light"] .mtab-preview i.is-more { background: rgba(15, 23, 42, 0.06); color: #64748b; }

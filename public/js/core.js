@@ -163,6 +163,8 @@ const state = {
     // v2.27.0：外观（dark / light / auto；字号 s / m / l / xl）
     theme: 'dark',
     font: 'm',
+    // v2.28.0：手机底部 4 个自选栏目（顺序即底部顺序；第 5 格固定「更多」）
+    mobileTabs: ['dashboard', 'china', 'funds', 'paper'],
   },
   watchData: null,
   quotes: new Map(),
@@ -311,6 +313,8 @@ function loadScopedState() {
     // v2.27.0：外观（主题 / 字号）——桌面端和手机端共用一套
     theme: 'dark',
     font: 'm',
+    // v2.28.0：手机底部 4 个自选栏目
+    mobileTabs: ['dashboard', 'china', 'funds', 'paper'],
     ...loadJSON(SETTINGS_KEY, {}),
   };
 }

@@ -3417,20 +3417,59 @@ test('DOM：v2.27.0 消息中心统计未读（成交 / 委托结束 / 分红）
   app.state.paper = prev;
 });
 
-test('DOM：v2.27.0 底部 Tab 有 5 个入口，切换视图时高亮跟着走', () => {
+test('DOM：v2.28.0 底部 Tab 默认 4 个自选 + 更多，可自定义与排序', () => {
   const nav = document.querySelector('#mobileTabs');
   assert.ok(nav, '底部 Tab 存在');
-  const tabs = [...nav.querySelectorAll('[data-mtab]')].map((b) => b.dataset.mtab);
-  assert.deepEqual(tabs, ['dashboard', 'market', 'funds', 'paper', 'more']);
-  assert.equal(app.MOBILE_TAB_OF_VIEW.china, 'market', 'A股归到「行情」');
+  app.renderMobileTabs();
+  const keysOf = () => [...nav.querySelectorAll('[data-mtab]')].map((b) => b.dataset.mtab);
+  assert.deepEqual(keysOf(), ['dashboard', 'china', 'funds', 'paper', 'more'], '默认 4 个 + 更多');
+  assert.equal(app.MOBILE_TAB_OF_VIEW.china, 'market', 'A股仍在「行情」分组里（再点一次弹板块选择）');
   assert.equal(app.MOBILE_TAB_OF_VIEW.fundwatch, 'funds', '自选基金归到「基金」');
-  assert.equal(app.MOBILE_TAB_OF_VIEW.paper, 'paper');
   app.syncMobileTabs('china');
-  assert.equal(nav.querySelector('.mtab.is-active').dataset.mtab, 'market');
+  assert.equal(nav.querySelector('.mtab.is-active').dataset.mtab, 'china', '高亮当前视图');
   app.syncMobileTabs('paper');
   assert.equal(nav.querySelector('.mtab.is-active').dataset.mtab, 'paper');
   app.syncMobileTabs('stockwatch');
-  assert.equal(nav.querySelector('.mtab.is-active').dataset.mtab, 'more', '自选股票归到「更多」');
+  assert.equal(nav.querySelector('.mtab.is-active').dataset.mtab, 'more', '不在底部 4 格里的视图高亮「更多」');
+
+  // 自定义：过滤非法项 / 去重 / 最多 4 个 / 顺序即底部顺序
+  app.setMobileTabs(['paper', 'xx', 'paper', 'data', 'global', 'us']);
+  assert.deepEqual(app.mobileTabViews(), ['paper', 'data', 'global', 'us'], '去重、过滤非法、截到 4 个');
+  assert.deepEqual(keysOf(), ['paper', 'data', 'global', 'us', 'more'], '底部按用户顺序重绘');
+  app.setMobileTabs(['global', 'paper', 'data']);
+  assert.deepEqual(app.mobileTabViews(), ['global', 'paper', 'data'], '顺序由用户决定');
+  assert.deepEqual(keysOf(), ['global', 'paper', 'data', 'more'], '少选几个时栏数跟着变');
+  assert.equal(nav.style.getPropertyValue('--mtab-count'), '4', '栅格栏数 = 已选 + 更多');
+  assert.deepEqual(app.sanitizeMobileTabs([]), app.MOBILE_TAB_DEFAULT, '空选择回退默认，底部不会空');
+  app.setMobileTabs(app.MOBILE_TAB_DEFAULT);
+});
+
+test('DOM：v2.28.0 底部 Tab 编辑器能加、删、调顺序', () => {
+  app.setMobileTabs(app.MOBILE_TAB_DEFAULT);
+  app.openMobileTabEditor();
+  const ov = document.querySelector('#overlayRoot .overlay');
+  assert.ok(ov, '编辑器打开');
+  const rows = () => [...ov.querySelectorAll('.mtab-edit-row')];
+  assert.equal(rows().length, 4, '已选 4 行');
+  assert.deepEqual(rows().map((r) => r.querySelector('.mtab-edit-name').textContent.slice(0, 2)), ['全景', 'A股', '基金', '模拟']);
+
+  // 上移第二行 → A股/全景 互换
+  rows()[1].querySelector('[data-mtab-move="china"][data-dir="-1"]').click();
+  assert.deepEqual(app.mobileTabViews(), ['china', 'dashboard', 'funds', 'paper'], '上移生效并落盘');
+  assert.deepEqual([...document.querySelectorAll('#mobileTabs [data-mtab]')].map((b) => b.dataset.mtab).slice(0, 2), ['china', 'dashboard'], '底部栏同步重绘');
+
+  // 移除「基金」→ 剩 3 个；再添加「数据中心」→ 回到 4 个
+  rows()[2].querySelector('[data-mtab-remove="funds"]').click();
+  assert.deepEqual(app.mobileTabViews(), ['china', 'dashboard', 'paper']);
+  ov.querySelector('[data-mtab-add="data"]').click();
+  assert.deepEqual(app.mobileTabViews(), ['china', 'dashboard', 'paper', 'data'], '新选的追加到末尾');
+  assert.equal(rows().length, 4);
+
+  // 恢复默认
+  ov.querySelector('[data-mtab-editor="reset"]').click();
+  assert.deepEqual(app.mobileTabViews(), app.MOBILE_TAB_DEFAULT);
+  assert.equal(rows().length, 4);
+  app.setMobileTabs(app.MOBILE_TAB_DEFAULT);
 });
 
 test('DOM：v2.27.0 主题与字号写到 html[data-theme]/[data-font]', () => {

@@ -1681,15 +1681,17 @@
   </main>
 
   <!-- v2.27.0：手机端底部 Tab 导航（≤780px 显示，桌面端仍用顶部导航）
-       12 个一级页收敛成 5 个入口：全景 / 行情 / 基金 / 模拟 / 更多（更多里是全功能网格） -->
+       v2.28.0：4 个自选栏目 + 「更多」由 JS 按 state.settings.mobileTabs 重建，
+       下面只是默认值（全景 / A股 / 基金 / 模拟 / 更多），JS 不可用时也不至于空着。
+       「更多」里是全功能网格，12 个板块都能进；栏目可在「更多 → 底部 Tab」里自选与排序。 -->
   <nav class="mobile-tabs" id="mobileTabs" aria-label="底部导航">
     <button type="button" class="mtab" data-mtab="dashboard">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>
       <span>全景</span>
     </button>
-    <button type="button" class="mtab" data-mtab="market">
+    <button type="button" class="mtab" data-mtab="china">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 20V10M9 20V4M14 20v-7M19 20V7"></path></svg>
-      <span>行情</span>
+      <span>A股</span>
     </button>
     <button type="button" class="mtab" data-mtab="funds">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="7" width="18" height="12" rx="2"></rect><path d="M9 7V5h6v2M3 12h18"></path></svg>

@@ -12378,8 +12378,9 @@ async function loadAuthState() {
 /* =========================================================
    v2.27.0：手机端外壳
    ---------------------------------------------------------
-   1) 底部 Tab：12 个一级页收敛成 5 个入口（全景 / 行情 / 基金 / 模拟 / 更多），
-      ≤780px 显示，桌面端继续用顶部导航；「更多」里是全功能网格 + 外观设置；
+   1) 底部 Tab：12 个一级页收敛成 4 个自选入口 + 「更多」，≤780px 显示，
+      桌面端继续用顶部导航；「更多」里是全功能网格 + 外观设置；
+      v2.28.0 起这 4 个可在「更多 → 底部 Tab」里自选与排序（存 state.settings.mobileTabs）；
    2) 外观：主题（深色 / 浅色 / 跟随系统）与字号（小 / 标准 / 大 / 特大），
       存 state.settings（按账号命名空间落 localStorage）；
    3) 下拉刷新：页面顶部下拉 80px 松手 → refreshAll(true)；
@@ -12421,13 +12422,184 @@ const SHELL_VIEW_ITEMS = [
 const SHELL_MARKET_VIEWS = ['china', 'global', 'us', 'commodities', 'sectors', 'data'];
 const SHELL_FUND_VIEWS = ['funds', 'fundwatch'];
 
+/* v2.28.0：底部 Tab 可自定义
+   ---------------------------------------------------------
+   12 个一级页都能进候选；用户挑 4 个放在底部（顺序即底部顺序），
+   第 5 格固定是「更多」（里面是全功能网格，任何板块都能点到）。
+   选择存 state.settings.mobileTabs（按账号命名空间落 localStorage）。 */
+const SHELL_TAB_ICONS = {
+  dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect>',
+  china: '<path d="M4 20V10M9 20V4M14 20v-7M19 20V7"></path>',
+  global: '<circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3c2.6 2.4 4 5.4 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.4-4-9s1.4-6.6 4-9Z"></path>',
+  us: '<rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 10h18M3 14h18M8 5v14"></path>',
+  commodities: '<path d="m12 3 7 5v8l-7 5-7-5V8l7-5Z"></path><path d="m5 8 7 5 7-5M12 13v8"></path>',
+  sectors: '<path d="m12 3 9 5-9 5-9-5 9-5Z"></path><path d="m3 13 9 5 9-5"></path>',
+  funds: '<rect x="3" y="7" width="18" height="12" rx="2"></rect><path d="M9 7V5h6v2M3 12h18"></path>',
+  strategy: '<path d="M4 18 9 8l5 6 6-10"></path><path d="M4 21h16"></path>',
+  data: '<ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"></path><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path>',
+  fundwatch: '<path d="M4 18 9 8l5 6 6-10"></path><path d="M4 21h16"></path>',
+  stockwatch: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3Z"></path>',
+  paper: '<path d="M4 19V5"></path><path d="M4 19h16"></path><path d="m7 15 3.5-4 3 2.6L20 7"></path><circle cx="20" cy="7" r="1.4"></circle>',
+  more: '<circle cx="5" cy="12" r="1.6"></circle><circle cx="12" cy="12" r="1.6"></circle><circle cx="19" cy="12" r="1.6"></circle>',
+};
+
+/* [view, 底部短标签]：底部每格在 390px 屏上只有 ~74px，长标签会挤成两行 */
+const SHELL_TAB_ITEMS = [
+  ['dashboard', '全景'],
+  ['china', 'A股'],
+  ['global', '全球'],
+  ['us', '美股'],
+  ['commodities', '期货'],
+  ['sectors', '板块'],
+  ['funds', '基金'],
+  ['strategy', '策略'],
+  ['data', '数据'],
+  ['fundwatch', '自选基金'],
+  ['stockwatch', '自选股'],
+  ['paper', '模拟'],
+];
+
+const MOBILE_TAB_DEFAULT = ['dashboard', 'china', 'funds', 'paper'];
+const MOBILE_TAB_MAX = 4;
+
+/** 过滤非法 / 重复项，最多 4 个；空列表回退默认（保证底部永远有入口） */
+function sanitizeMobileTabs(list) {
+  const known = new Set(SHELL_TAB_ITEMS.map(([v]) => v));
+  const out = [];
+  (Array.isArray(list) ? list : []).forEach((v) => {
+    const key = String(v == null ? '' : v);
+    if (known.has(key) && !out.includes(key) && out.length < MOBILE_TAB_MAX) out.push(key);
+  });
+  return out.length ? out : [...MOBILE_TAB_DEFAULT];
+}
+
+function mobileTabViews() {
+  return sanitizeMobileTabs(state.settings && state.settings.mobileTabs);
+}
+
+/** 保存 + 重绘底部 Tab（调用方负责开关弹窗） */
+function setMobileTabs(list) {
+  const next = sanitizeMobileTabs(list);
+  state.settings.mobileTabs = next;
+  saveSettings();
+  renderMobileTabs();
+  syncMobileTabs();
+  return next;
+}
+
+function mobileTabLabelOf(view) {
+  const hit = SHELL_TAB_ITEMS.find(([v]) => v === view);
+  return hit ? hit[1] : view;
+}
+
+function mobileTabBtnHtml(view, { more = false } = {}) {
+  const label = more ? '更多' : mobileTabLabelOf(view);
+  const icon = SHELL_TAB_ICONS[more ? 'more' : view] || '';
+  return `<button type="button" class="mtab" data-mtab="${more ? 'more' : esc(view)}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">${icon}</svg>
+      <span>${esc(label)}</span>
+    </button>`;
+}
+
+/** 按 state.settings.mobileTabs 重建底部栏（4 个自选 + 更多） */
+function renderMobileTabs() {
+  const nav = $('#mobileTabs');
+  if (!nav) return;
+  const views = mobileTabViews();
+  nav.style.setProperty('--mtab-count', String(views.length + 1));
+  nav.innerHTML = views.map((v) => mobileTabBtnHtml(v)).join('') + mobileTabBtnHtml('', { more: true });
+}
+
 function syncMobileTabs(view = state.view) {
-  const active = MOBILE_TAB_OF_VIEW[view] || 'dashboard';
+  // 当前视图不在底部 4 格里时，高亮落到「更多」（用户是从那里进来的）
+  const views = mobileTabViews();
+  const active = views.includes(view) ? view : 'more';
   $$('.mtab').forEach((b) => {
     const on = b.dataset.mtab === active;
     b.classList.toggle('is-active', on);
     if (on) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
+  });
+}
+
+/** 「更多 → 底部 Tab」编辑器：选 4 个 + 调顺序 */
+function openMobileTabEditor() {
+  const html = `<div class="modal modal-md shell-sheet-modal mtab-editor-modal">
+    <div class="modal-head">
+      <div class="modal-title"><h2>底部 Tab</h2><span class="muted small">自选 4 个栏目，顺序即底部顺序</span></div>
+      <button class="modal-close" data-close>×</button>
+    </div>
+    <div class="sheet-section" id="mtabEditorBody"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-mtab-editor="reset">恢复默认</button>
+      <button type="button" class="btn primary" data-close>完成</button>
+    </div>
+  </div>`;
+  const ov = mountOverlay(html);
+  if (!ov) return;
+  const body = $('#mtabEditorBody', ov);
+  const fullLabel = new Map(SHELL_VIEW_ITEMS.map(([v, label]) => [v, label]));
+  const descOf = new Map(SHELL_VIEW_ITEMS.map(([v, , desc]) => [v, desc]));
+
+  const paint = () => {
+    const views = mobileTabViews();
+    const rest = SHELL_TAB_ITEMS.filter(([v]) => !views.includes(v));
+    body.innerHTML = `
+      <div class="sheet-title">已选 ${views.length}/${MOBILE_TAB_MAX}（点 ↑ ↓ 调顺序）</div>
+      <div class="mtab-edit-list">
+        ${views.map((v, i) => `<div class="mtab-edit-row">
+          <span class="mtab-edit-no">${i + 1}</span>
+          <span class="mtab-edit-name">${esc(fullLabel.get(v) || v)}<small>${esc(descOf.get(v) || '')}</small></span>
+          <span class="mtab-edit-ops">
+            <button type="button" class="btn small" data-mtab-move="${esc(v)}" data-dir="-1" aria-label="上移" ${i === 0 ? 'disabled' : ''}>↑</button>
+            <button type="button" class="btn small" data-mtab-move="${esc(v)}" data-dir="1" aria-label="下移" ${i === views.length - 1 ? 'disabled' : ''}>↓</button>
+            <button type="button" class="btn small" data-mtab-remove="${esc(v)}" aria-label="从底部移除" ${views.length <= 1 ? 'disabled' : ''}>移除</button>
+          </span>
+        </div>`).join('')}
+      </div>
+      <div class="sheet-title mt12">从「更多」里可进入全部 12 个板块；想换上来的点一下加到末尾</div>
+      <div class="sheet-grid">
+        ${rest.map(([v]) => `<button type="button" class="sheet-item" data-mtab-add="${esc(v)}" ${views.length >= MOBILE_TAB_MAX ? 'disabled' : ''}>
+          <span>${esc(fullLabel.get(v) || mobileTabLabelOf(v))}</span><small>${esc(descOf.get(v) || '')}</small>
+        </button>`).join('') || '<span class="muted small">12 个板块都已在底部，可先用「移除」腾位置。</span>'}
+      </div>`;
+  };
+  paint();
+
+  ov.addEventListener('click', (e) => {
+    const add = e.target.closest('[data-mtab-add]');
+    if (add) {
+      const next = mobileTabViews();
+      if (next.length >= MOBILE_TAB_MAX) { toast('底部最多 4 个，先移除一个', 'info'); return; }
+      next.push(add.dataset.mtabAdd);
+      setMobileTabs(next);
+      paint();
+      return;
+    }
+    const del = e.target.closest('[data-mtab-remove]');
+    if (del) {
+      const next = mobileTabViews().filter((v) => v !== del.dataset.mtabRemove);
+      if (!next.length) { toast('至少留一个栏目', 'info'); return; }
+      setMobileTabs(next);
+      paint();
+      return;
+    }
+    const move = e.target.closest('[data-mtab-move]');
+    if (move) {
+      const next = mobileTabViews();
+      const from = next.indexOf(move.dataset.mtabMove);
+      const to = from + Number(move.dataset.dir || 0);
+      if (from < 0 || to < 0 || to >= next.length) return;
+      [next[from], next[to]] = [next[to], next[from]];
+      setMobileTabs(next);
+      paint();
+      return;
+    }
+    if (e.target.closest('[data-mtab-editor="reset"]')) {
+      setMobileTabs(MOBILE_TAB_DEFAULT);
+      paint();
+      toast('已恢复默认：全景 / A股 / 基金 / 模拟', 'ok');
+    }
   });
 }
 
@@ -12528,6 +12700,8 @@ function bindShellSheet(ov, { withAppearance = false } = {}) {
     if (closeBtn) closeBtn.click();
     openPaperMsgCenter();
   }));
+  // v2.28.0：底部 Tab 自定义（打开后取代当前「更多」面板，完成后回到底部栏已更新）
+  $$('[data-mtab-custom]', ov).forEach((btn) => btn.addEventListener('click', () => openMobileTabEditor()));
 }
 
 /** 底部「更多」：全功能网格 + 外观 + 应用 */
@@ -12541,6 +12715,12 @@ function openMobileMoreSheet() {
     </div>
     <div class="sheet-section">
       <div class="sheet-grid">${shellViewSheetHtml(SHELL_VIEW_ITEMS)}</div>
+    </div>
+    <div class="sheet-section">
+      <div class="sheet-title">底部 Tab</div>
+      <div class="mtab-preview">${mobileTabViews().map((v) => `<i>${esc(mobileTabLabelOf(v))}</i>`).join('')}<i class="is-more">更多</i></div>
+      <p class="muted small">手机底部固定 4 个自选栏目 + 「更多」；上面 12 个板块都能点开，想换哪些放到下面由你定。</p>
+      <button type="button" class="btn small mt8" data-mtab-custom>自定义 4 个栏目与顺序</button>
     </div>
     <div class="sheet-section">
       <div class="sheet-title">外观</div>
@@ -12607,23 +12787,19 @@ function openMobileFundSheet() {
 function bindMobileTabs() {
   const nav = $('#mobileTabs');
   if (!nav) return;
+  renderMobileTabs();
   nav.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-mtab]');
     if (!btn) return;
-    const tab = btn.dataset.mtab;
-    if (tab === 'more') { openMobileMoreSheet(); return; }
-    if (tab === 'market') {
-      // 已经在行情类板块里再点「行情」→ 打开板块选择；否则先回 A 股
-      if (SHELL_MARKET_VIEWS.includes(state.view)) { openMobileMarketSheet(); return; }
-      navigate('china');
-      return;
+    const view = btn.dataset.mtab;
+    if (view === 'more') { openMobileMoreSheet(); return; }
+    // 已经在这一页时再点一次：行情 / 基金这类分组打开板块选择（和 v2.27.0 的「行情」一致）
+    if (state.view === view) {
+      const group = MOBILE_TAB_OF_VIEW[view];
+      if (group === 'market') { openMobileMarketSheet(); return; }
+      if (group === 'funds') { openMobileFundSheet(); return; }
     }
-    if (tab === 'funds') {
-      if (SHELL_FUND_VIEWS.includes(state.view)) { openMobileFundSheet(); return; }
-      navigate('funds');
-      return;
-    }
-    navigate(tab);
+    navigate(view);
   });
   syncMobileTabs();
 }
@@ -12877,6 +13053,9 @@ export {
   syncMobileTabs, applyTheme, applyFontSize, shellThemeOf, shellFontOf,
   openMobileMoreSheet, openMobileMarketSheet, openMobileFundSheet, installApp,
   MOBILE_TAB_OF_VIEW,
+  // v2.28.0：底部 Tab 自选与排序（4 格 + 更多）
+  renderMobileTabs, mobileTabViews, setMobileTabs, sanitizeMobileTabs,
+  openMobileTabEditor, MOBILE_TAB_DEFAULT, SHELL_TAB_ITEMS,
   init,
 };
 
