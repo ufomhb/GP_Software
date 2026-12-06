@@ -8,7 +8,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const ROOT = process.cwd();
-const { computeFundDailyPnl } = await import(pathToFileURL(join(ROOT, 'public', 'js', 'views', 'fundpnl.js')).href);
+// 用「仓库根 + 相对路径」算 URL：CI（Linux）与本机（Windows）都能解析，不写死盘符
+const fundpnl = await import(pathToFileURL(join(ROOT, 'public', 'js', 'views', 'fundpnl.js')).href);
+const { computeFundDailyPnl } = fundpnl;
 
 const near = (a, b, eps = 0.011) => assert.ok(Math.abs(Number(a) - Number(b)) <= eps, `${a} ≉ ${b}`);
 const DAY = (d) => Date.parse(`${d}T12:00:00+08:00`);
@@ -75,7 +77,7 @@ test('没有流水时与旧口径完全一致（当前份额静态加权）', ()
   near(byDate.get('2026-11-05').mv, 130);
 });
 
-import { intradayVsIndex, rangeVsIndexWithIntraday } from 'file:///E:/DeepSeekHarness/20261031_GP_Software/public/js/views/fundpnl.js';
+const { intradayVsIndex, rangeVsIndexWithIntraday } = fundpnl;
 
 test('v2.16.0：当日盘中曲线只保留 09:30～15:00（集合竞价 / 盘后点剔除）', () => {
   const calc = intradayVsIndex({

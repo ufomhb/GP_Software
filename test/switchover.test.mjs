@@ -373,15 +373,19 @@ test('切换接口：target 非法被拒绝', async (t) => {
   assert.equal(res.status, 400);
 });
 
-test('切换接口：关闭远端时 start / install / repair 一律 503（不会真去连线上）', async (t) => {
+test('切换接口：关闭远端时 start / install / repair 一律拒绝（不会真去连线上）', async (t) => {
   const { app, client } = await loginSuper('swsup3', 'swsuppass3');
   t.after(() => app.stop());
+  // 拒绝的口径按平台分两种，但同样保证不碰远端：
+  //   win32 开发机（有源文件）→ GP_SWITCH_DISABLE=1 生效 → 503「切换引擎已禁用」
+  //   非 win32（CI 的 Ubuntu）→ 引擎 !supported → 400「本机才有源文件」
+  const denied = process.platform === 'win32' ? 503 : 400;
   const started = await client.req('/api/admin/switch/start', { method: 'POST', json: { target: 'nas', confirm: true } });
-  assert.equal(started.status, 503);
+  assert.equal(started.status, denied);
   const installed = await client.req('/api/admin/switch/install', { method: 'POST', json: { confirm: true } });
-  assert.equal(installed.status, 503);
+  assert.equal(installed.status, denied);
   const repaired = await client.req('/api/admin/switch/repair', { method: 'POST', json: { action: 'nas-backup', confirm: true } });
-  assert.equal(repaired.status, 503);
+  assert.equal(repaired.status, denied);
 });
 
 test('切换状态接口：只读、probe=0 不发 SSH、不产生任务', async (t) => {

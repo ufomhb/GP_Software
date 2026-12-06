@@ -144,7 +144,9 @@ test('v2.22.0 系统状态：禁止连远端（测试环境）时给出本机状
     const b = sys.body;
     assert.equal(b.ok, true);
     assert.ok(b.stats && typeof b.stats.fileBytes === 'number', '统计存储始终有结构');
-    assert.equal(b.selfSide, 'dev');
+    // 本机侧按平台取：Windows 开发机 = dev；Linux/macOS 非部署路径下识别不出 = unknown。
+    // 红线是不许冒充线上侧（nas / imac），所以只断言「不是线上侧」
+    assert.ok(['dev', 'unknown'].includes(b.selfSide), `selfSide=${b.selfSide}`);
     // 没有公网 / 没有 role.json：不猜线上侧，交给页面显示「判断不出」
     assert.equal(b.activeSide, '');
     assert.match(b.note, /判断不出|本机/);
