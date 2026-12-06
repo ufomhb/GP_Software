@@ -164,6 +164,119 @@ function tradingSessionInfo(now = Date.now(), holidays = null) {
   };
 }
 
+/* ---------------- v2.27.0：集合竞价 / 价格笼子 / 单笔上限 ---------------- */
+
+/**
+ * 集合竞价阶段（只在 trading.auction 打开时参与撮合判断）。
+ * 真实 A 股时间表：
+ *   09:15–09:20 开盘集合竞价（可撤单）
+ *   09:20–09:25 开盘集合竞价（不可撤单）
+ *   09:25–09:30 撮合完成、等待连续竞价（不能成交）
+ *   14:57–15:00 收盘集合竞价（不可撤单），15:00 统一撮合
+ * 打开后：这几个阶段下的委托不会立即成交，等 09:30 / 15:00 的 tick 再撮合。
+ */
+const CN_AUCTION_PHASES = [
+  { phase: 'auctionOpen', start: 9 * 60 + 15, end: 9 * 60 + 20, label: '开盘集合竞价（可撤单）', canCancel: true },
+  { phase: 'auctionOpen', start: 9 * 60 + 20, end: 9 * 60 + 25, label: '开盘集合竞价（不可撤单）', canCancel: false },
+  { phase: 'halt', start: 9 * 60 + 25, end: 9 * 60 + 30, label: '开盘集合竞价已结束，等待 09:30 连续竞价', canCancel: false },
+  { phase: 'auctionClose', start: 14 * 60 + 57, end: 15 * 60, label: '收盘集合竞价（不可撤单）', canCancel: false },
+];
+
+/** 当前处于哪个竞价阶段；不在竞价窗口内返回 phase='none' */
+function auctionInfo(now = Date.now(), holidays = null) {
+  const c = shanghaiClock(now);
+  const workday = c.weekday >= 1 && c.weekday <= 5;
+  const pad = (n) => String(n).padStart(2, '0');
+  const dayKey = `${c.year}-${pad(c.month)}-${pad(c.day)}`;
+  if (!workday || holidaySetOf(holidays).has(dayKey)) {
+    return { phase: 'none', label: '', canCancel: true, inAuction: false, note: '' };
+  }
+  const mins = c.secondsOfDay / 60;
+  for (const p of CN_AUCTION_PHASES) {
+    if (mins >= p.start && mins < p.end) {
+      return {
+        phase: p.phase,
+        label: p.label,
+        canCancel: p.canCancel,
+        inAuction: true,
+        note: `${p.label}：现在下的单不会立即成交，${p.phase === 'auctionClose' ? '15:00 收盘' : '09:30 开盘'}统一撮合`,
+      };
+    }
+  }
+  return { phase: 'none', label: '', canCancel: true, inAuction: false, note: '' };
+}
+
+/**
+ * 价格笼子（有效竞价范围）：创业板 / 科创板 ±2%，北交所 ±5%，主板不设。
+ * 只在 trading.priceCage 打开时校验，基准价取最新成交价。
+ */
+function priceCageRatioOf(secid) {
+  const s = String(secid || '');
+  const code = s.includes('.') ? s.split('.')[1] : s;
+  if (/^(300|301|688|689)\d{3}$/.test(code)) return 0.02;
+  if (/^(4|8|920)\d{5}$/.test(code)) return 0.05;
+  return 0;
+}
+
+/** 价格笼子校验：买入不高于基准价×(1+r)、卖出不低于基准价×(1-r) */
+function priceCageCheck({ secid, side = 'buy', price, base, tick } = {}) {
+  const ratio = priceCageRatioOf(secid);
+  const p = num(price);
+  const b = num(base);
+  if (!(ratio > 0) || !(p > 0) || !(b > 0)) return { blocked: false, ratio, upper: null, lower: null };
+  const t = Number(tick) > 0 ? Number(tick) : 0.01;
+  const roundTick = (v) => (t === 0.001 ? round3(Math.round(v / t) * t) : round2(Math.round(v / t) * t));
+  const upper = roundTick(b * (1 + ratio));
+  const lower = roundTick(b * (1 - ratio));
+  if (side === 'buy' && p > upper + t / 2.5) {
+    return {
+      blocked: true,
+      ratio,
+      upper,
+      lower,
+      message: `超出价格笼子：创业板 / 科创板买入申报价不能高于基准价 ${round3(b)} 元的 ${(ratio * 100).toFixed(0)}%（上限 ${upper} 元）`,
+    };
+  }
+  if (side === 'sell' && p < lower - t / 2.5) {
+    return {
+      blocked: true,
+      ratio,
+      upper,
+      lower,
+      message: `超出价格笼子：创业板 / 科创板卖出申报价不能低于基准价 ${round3(b)} 元的 ${(ratio * 100).toFixed(0)}%（下限 ${lower} 元）`,
+    };
+  }
+  return { blocked: false, ratio, upper, lower };
+}
+
+/** 单笔申报上限（按板块）：科创板限价 10 万股 / 市价 5 万股，创业板 30 万 / 15 万，其余 100 万股 */
+function orderShareCapOf(secid, type = 'limit') {
+  const s = String(secid || '');
+  const code = s.includes('.') ? s.split('.')[1] : s;
+  const market = type === 'market';
+  if (/^(688|689)\d{3}$/.test(code)) return { max: market ? 50000 : 100000, board: '科创板' };
+  if (/^(300|301)\d{3}$/.test(code)) return { max: market ? 150000 : 300000, board: '创业板' };
+  if (/^(4|8|920)\d{5}$/.test(code)) return { max: 1000000, board: '北交所' };
+  return { max: 1000000, board: '主板 / 场内基金' };
+}
+
+/**
+ * 按成交量折算的「本笔最多能成交多少股」（trading.volumeCap 打开时生效）。
+ * 只用成交额（元）换算，避免不同行情源「成交量单位是手还是股」的歧义；
+ * 取不到成交额就不限制（宁可少拦，也不要因为字段缺失把所有单子卡死）。
+ */
+function volumeCapShares({ quote, pct = 10, lot = 100 } = {}) {
+  const q = quote || {};
+  const price = num(q.price);
+  const turnover = num(q.dollarVolume) || num(q.amount) || 0;
+  const p = Math.min(100, Math.max(1, Number(pct) || 10));
+  if (!(price > 0) || !(turnover > 0)) return { capped: false, shares: 0, turnover: 0, pct: p };
+  const amount = turnover * (p / 100);
+  const step = Math.max(1, Math.floor(Number(lot) || 100));
+  const shares = Math.floor(amount / price / step) * step;
+  return { capped: true, shares, turnover, amount, pct: p };
+}
+
 function nextWorkday(key, holidays = null) {
   let k = dateKeyOf(key);
   const off = holidaySetOf(holidays);
@@ -231,6 +344,10 @@ function tradeGuard({ quote, side, ctx = {} } = {}) {
   if (ctx.hoursCheck !== false && ctx.sessionOpen === false) {
     return { blocked: true, code: 'closed', message: `非交易时段（A 股 ${CN_TRADING_SESSION_TEXT}）不能直接成交；可以改用「限价委托」，开盘后自动撮合` };
   }
+  // v2.27.0：集合竞价阶段不即时成交（等 09:30 / 15:00 统一撮合）
+  if (ctx.auctionOn && ctx.auction && ctx.auction.inAuction) {
+    return { blocked: true, code: 'auction', message: `${ctx.auction.label}：现在不会即时成交，${ctx.auction.phase === 'auctionClose' ? '15:00 收盘' : '09:30 开盘'}统一撮合` };
+  }
   if (ctx.suspend !== false && priceMode !== 'live') {
     return { blocked: true, code: 'suspended', message: '停牌或未开盘：没有实时成交价，不能成交' };
   }
@@ -245,9 +362,30 @@ function tradeGuard({ quote, side, ctx = {} } = {}) {
       const down = roundTick(prevClose * (1 - ratio));
       const eps = tick / 2.5;
       if (side === 'buy' && price >= up - eps) {
+        // v2.27.0：涨停排队 —— 打开后买单允许挂上去排队，只是不会成交（和实盘一致）
+        if (ctx.limitQueue) {
+          return {
+            blocked: false,
+            queued: true,
+            code: 'limitQueue',
+            message: `已涨停（${up} 元），买单按涨停价排队中：封板期间不成交，开板后自动撮合`,
+            limitUp: up,
+            limitDown: down,
+          };
+        }
         return { blocked: true, code: 'limitUp', message: `已涨停（${up} 元），涨停价不能买入`, limitUp: up, limitDown: down };
       }
       if (side === 'sell' && price <= down + eps) {
+        if (ctx.limitQueue) {
+          return {
+            blocked: false,
+            queued: true,
+            code: 'limitQueue',
+            message: `已跌停（${down} 元），卖单按跌停价排队中：跌停封单期间不成交，打开后自动撮合`,
+            limitUp: up,
+            limitDown: down,
+          };
+        }
         return { blocked: true, code: 'limitDown', message: `已跌停（${down} 元），跌停价不能卖出`, limitUp: up, limitDown: down };
       }
       return { blocked: false, limitUp: up, limitDown: down };
@@ -415,6 +553,71 @@ function cancelOrder(orders, orderId, { at = Date.now(), reason = '手动撤单'
   return { orders: sanitizeOrders(list), order: next };
 }
 
+/**
+ * 改单（v2.27.0）：未成交部分改价 / 改量，沿用原委托 id 与创建时间。
+ * ---------------------------------------------------------------
+ * - 只有限价委托能改（市价单本来就立即成交，没有「改」的意义）；
+ * - 改后的股数不能小于已成交股数；买入仍受申报数量规则约束；
+ * - 不传 validDays 就沿用原到期时间（同花顺的「改单不重新计时」）；
+ * - 资金 / 份额的重新冻结由 frozenOf 按新价新量自动算，不需要额外处理。
+ */
+function replaceOrder(orders, orderId, {
+  limitPrice, shares, at = Date.now(), validDays = 0, todayKey, holidays = null, note,
+} = {}) {
+  const list = [...(Array.isArray(orders) ? orders : [])];
+  const idx = list.findIndex((o) => o && String(o.id) === String(orderId));
+  if (idx < 0) return { error: { status: 404, message: '委托不存在' } };
+  const o = list[idx];
+  if (!(o.status === 'pending' || o.status === 'partial')) {
+    return { error: { status: 400, message: '该委托已结束，不能改单' } };
+  }
+  if (o.type !== 'limit') {
+    return { error: { status: 400, message: '只有限价委托可以改单；市价单请撤单后重下' } };
+  }
+  const now = Number(at) || Date.now();
+  const filled = Math.max(0, Math.floor(num(o.filledShares)));
+  const oldShares = Math.max(0, Math.floor(num(o.shares)));
+  const nextShares = shares === undefined || shares === null || shares === ''
+    ? oldShares : Math.floor(num(shares));
+  if (!(nextShares > 0)) return { error: { status: 400, message: '委托股数必须是正整数' } };
+  if (nextShares < filled) {
+    return { error: { status: 400, message: `已成交 ${filled} 股，改后的股数不能小于已成交数量` } };
+  }
+  const nextPrice = limitPrice === undefined || limitPrice === null || limitPrice === ''
+    ? num(o.limitPrice) : roundToTick(limitPrice, o.secid);
+  if (!(nextPrice > 0)) return { error: { status: 400, message: '限价必须大于 0' } };
+  const rule = lotRuleOf(o.secid);
+  if (nextShares !== oldShares) {
+    if (o.side === 'buy' && rule.step === rule.min && nextShares % rule.min !== 0) {
+      return { error: { status: 400, message: `买入股数必须是 ${rule.min} 股的整数倍` } };
+    }
+    if (o.side === 'buy' && nextShares < rule.min) {
+      return { error: { status: 400, message: `买入需至少 ${rule.min} 股，之后可按 ${rule.step} 股递增` } };
+    }
+    if (o.side === 'sell' && rule.step > 1 && nextShares % rule.step !== 0) {
+      return { error: { status: 400, message: `卖出股数必须是 ${rule.step} 股的整数倍（清仓可带零股）` } };
+    }
+  }
+  const cap = orderShareCapOf(o.secid, o.type);
+  if (nextShares > cap.max) {
+    return { error: { status: 400, message: `${cap.board}单笔最多 ${cap.max} 股` } };
+  }
+  const next = {
+    ...o,
+    limitPrice: round3(nextPrice),
+    shares: nextShares,
+    status: filled > 0 ? (filled >= nextShares ? 'filled' : 'partial') : 'pending',
+    updatedAt: now,
+    expiresAt: Number(validDays) > 0
+      ? expireAtOf(validDays, todayKey || shanghaiDateKey(now), now, holidays)
+      : o.expiresAt,
+    note: note === undefined ? o.note : String(note || '').slice(0, 80),
+    lastCheck: { at: now, price: null, reason: '改单成功，等待撮合' },
+  };
+  list[idx] = next;
+  return { orders: sanitizeOrders(list), order: next };
+}
+
 /** 过期扫尾：到期未成交直接失效（返回新的 orders 与本次过期的条数） */
 function expireOrders(orders, { now = Date.now() } = {}) {
   let expired = 0;
@@ -493,6 +696,14 @@ function matchOrder({ account, order, quote, ctx = {} } = {}) {
   if (guard.blocked) {
     return { order: { ...o, lastCheck: { at: now, price: round3(price), reason: guard.message } }, account, blocked: guard.code };
   }
+  // v2.27.0：涨停 / 跌停排队 —— 委托保留在「挂单中」，只是封板期间不成交
+  if (guard.queued) {
+    return {
+      order: { ...o, lastCheck: { at: now, price: round3(price), reason: guard.message } },
+      account,
+      blocked: guard.code || 'limitQueue',
+    };
+  }
   const rule = lotRuleOf(o.secid);
   const lot = rule.step;
   const remaining = Math.max(0, Math.floor(num(o.shares)) - Math.floor(num(o.filledShares)));
@@ -527,6 +738,27 @@ function matchOrder({ account, order, quote, ctx = {} } = {}) {
         account,
         blocked: 'noShares',
       };
+    }
+  }
+  // v2.27.0：成交量上限 —— 单笔最多吃掉当日成交额的一定比例，超出部分留在委托里
+  if (ctx.volumeCap) {
+    const cap = volumeCapShares({ quote, pct: ctx.volumeCapPct, lot });
+    if (cap.capped) {
+      if (!(cap.shares > 0) || (o.side === 'buy' && cap.shares < rule.min)) {
+        return {
+          order: {
+            ...o,
+            lastCheck: {
+              at: now,
+              price: round3(price),
+              reason: `成交量上限：当日成交额 ${round2(cap.turnover / 10000).toFixed(0)} 万元，按 ${cap.pct}% 折算不足${o.side === 'buy' ? ` ${rule.min} 股` : '一手'}，暂不成交`,
+            },
+          },
+          account,
+          blocked: 'volumeCap',
+        };
+      }
+      if (fill > cap.shares) fill = cap.shares;
     }
   }
   const fillQuote = { ...(quote || {}), secid: o.secid, price };
@@ -1586,8 +1818,14 @@ module.exports = {
   expireAtOf,
   CN_TRADING_SESSIONS,
   CN_TRADING_SESSION_TEXT,
+  CN_AUCTION_PHASES,
   shanghaiClock,
   tradingSessionInfo,
+  auctionInfo,
+  priceCageRatioOf,
+  priceCageCheck,
+  orderShareCapOf,
+  volumeCapShares,
   nextTradingOpenAt,
   tradeGuard,
   makeOrderId,
@@ -1598,6 +1836,7 @@ module.exports = {
   orderFromTrade,
   pushOrder,
   cancelOrder,
+  replaceOrder,
   expireOrders,
   matchOrder,
   matchOrders,
