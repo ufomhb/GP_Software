@@ -3091,6 +3091,7 @@ function renderPaperAdmin(data) {
     ['#paperFeeRate', Number(fees.rate || 0) * 10000, 2],
     ['#paperFeeMin', Number(fees.min || 0), 0],
     ['#paperTaxRate', Number(fees.taxRate || 0) * 10000, 2],
+    ['#paperTransferRate', Number(fees.transferRate || 0) * 10000, 3],
     ['#paperSlippage', Number(fees.slippageBps || 0), 0],
   ];
   for (const [sel, val, digits] of feeFields) {
@@ -3110,7 +3111,7 @@ function renderPaperAdmin(data) {
   }
   const feeHint = $('#paperFeesHint');
   if (feeHint) {
-    feeHint.textContent = `当前：佣金 ${(Number(fees.rate || 0) * 10000).toFixed(2)} 万（最低 ${n(fees.min || 0)} 元）· 卖出印花税 ${(Number(fees.taxRate || 0) * 10000).toFixed(2)} 万 · 滑点 ${n(fees.slippageBps || 0)} bp（只影响市价单）`;
+    feeHint.textContent = `当前：佣金 ${(Number(fees.rate || 0) * 10000).toFixed(2)} 万（最低 ${n(fees.min || 0)} 元）· 卖出印花税 ${(Number(fees.taxRate || 0) * 10000).toFixed(2)} 万 · 过户费 ${(Number(fees.transferRate || 0) * 10000).toFixed(3)} 万（双边）· 滑点 ${n(fees.slippageBps || 0)} bp（只影响市价单）`;
   }
   renderPaperCapitalBatches(cfg.capitalBatches || []);
   renderPaperDividendList(data.corporateEvents || []);
@@ -3211,15 +3212,17 @@ async function savePaperFees() {
   const rate = Number($('#paperFeeRate') ? $('#paperFeeRate').value : 0) / 10000;
   const min = Number($('#paperFeeMin') ? $('#paperFeeMin').value : 0);
   const taxRate = Number($('#paperTaxRate') ? $('#paperTaxRate').value : 0) / 10000;
+  const transferRate = Number($('#paperTransferRate') ? $('#paperTransferRate').value : 0) / 10000;
   const slippageBps = Number($('#paperSlippage') ? $('#paperSlippage').value : 0);
   if (!Number.isFinite(rate) || rate < 0 || rate > 0.01) { toast('佣金率需在 0 ~ 100（万分）之间', 'warn'); return; }
   if (!Number.isFinite(min) || min < 0 || min > 100) { toast('最低佣金需在 0 ~ 100 元之间', 'warn'); return; }
   if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 0.02) { toast('印花税需在 0 ~ 200（万分）之间', 'warn'); return; }
+  if (!Number.isFinite(transferRate) || transferRate < 0 || transferRate > 0.01) { toast('过户费需在 0 ~ 100（万分）之间', 'warn'); return; }
   if (!Number.isFinite(slippageBps) || slippageBps < 0 || slippageBps > 100) { toast('滑点需在 0 ~ 100 bp 之间', 'warn'); return; }
   const btn = $('#paperSaveFees');
   if (btn) btn.disabled = true;
   try {
-    await apiPost('/api/admin/paper/config', { fees: { rate, min, taxRate, slippageBps } }, 20000);
+    await apiPost('/api/admin/paper/config', { fees: { rate, min, taxRate, transferRate, slippageBps } }, 20000);
     toast('费率已保存（对新的成交生效）', 'ok');
     await loadPaper();
   } catch (err) {
@@ -3290,6 +3293,10 @@ async function addPaperDividend() {
   if (!secid) { toast('标的不合法：填 6 位代码或带市场的 secid（如 1.600519）', 'warn'); return; }
   const exDate = String($('#paperDivExDate') ? $('#paperDivExDate').value : '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(exDate)) { toast('选除权除息日', 'warn'); return; }
+  // v2.26.0：股权登记日（可选，留空 = 除权日前一个交易日）
+  const recordDate = String($('#paperDivRecordDate') ? $('#paperDivRecordDate').value : '').trim();
+  if (recordDate && !/^\d{4}-\d{2}-\d{2}$/.test(recordDate)) { toast('股权登记日格式不对（YYYY-MM-DD）', 'warn'); return; }
+  if (recordDate && recordDate >= exDate) { toast('股权登记日必须早于除权除息日', 'warn'); return; }
   const cashPerShare = Number($('#paperDivCash') ? $('#paperDivCash').value : 0);
   const shareRatio = Number($('#paperDivRatio') ? $('#paperDivRatio').value : 0);
   if (!(cashPerShare >= 0) || !(shareRatio >= 0) || (cashPerShare === 0 && shareRatio === 0)) {
@@ -3304,13 +3311,15 @@ async function addPaperDividend() {
       code: secid.split('.')[1] || '',
       name: String($('#paperDivName') ? $('#paperDivName').value : '').trim(),
       exDate,
+      recordDate,
       cashPerShare,
       shareRatio,
       note: `每 10 股送转 ${shareRatio} 股 / 每股派 ${cashPerShare} 元`,
     }, 20000);
-    toast('已新增分红除权事件，除权日会按持仓自动入账', 'ok');
+    toast('已新增分红除权事件，除权日会按股权登记日持股自动入账', 'ok');
     if ($('#paperDivCode')) $('#paperDivCode').value = '';
     if ($('#paperDivName')) $('#paperDivName').value = '';
+    if ($('#paperDivRecordDate')) $('#paperDivRecordDate').value = '';
     if ($('#paperDivCash')) $('#paperDivCash').value = '';
     if ($('#paperDivRatio')) $('#paperDivRatio').value = '';
     await loadPaper();

@@ -221,7 +221,7 @@ function expireAtOf(validDays, todayKey, now = Date.now(), holidays = null) {
 
 /**
  * 成交前置校验：停牌（无实时价）、涨停不买、跌停不卖。
- * ctx: { suspend: bool, limitCheck: bool, limitRatio: 0.1|0.2|0.05|… }
+ * ctx: { suspend, limitCheck, limitRatio, tick }
  */
 function tradeGuard({ quote, side, ctx = {} } = {}) {
   const price = num(quote && quote.price);
@@ -238,12 +238,16 @@ function tradeGuard({ quote, side, ctx = {} } = {}) {
     const prevClose = num(quote && quote.prevClose);
     const ratio = num(ctx.limitRatio);
     if (prevClose > 0 && ratio > 0) {
-      const up = round2(prevClose * (1 + ratio));
-      const down = round2(prevClose * (1 - ratio));
-      if (side === 'buy' && price >= up - 0.004) {
+      // v2.26.0：涨跌停价按最小变动价位取整（场内基金 0.001、股票 0.01）
+      const tick = Number(ctx.tick) > 0 ? Number(ctx.tick) : 0.01;
+      const roundTick = (v) => (tick === 0.001 ? round3(Math.round(v / tick) * tick) : round2(Math.round(v / tick) * tick));
+      const up = roundTick(prevClose * (1 + ratio));
+      const down = roundTick(prevClose * (1 - ratio));
+      const eps = tick / 2.5;
+      if (side === 'buy' && price >= up - eps) {
         return { blocked: true, code: 'limitUp', message: `已涨停（${up} 元），涨停价不能买入`, limitUp: up, limitDown: down };
       }
-      if (side === 'sell' && price <= down + 0.004) {
+      if (side === 'sell' && price <= down + eps) {
         return { blocked: true, code: 'limitDown', message: `已跌停（${down} 元），跌停价不能卖出`, limitUp: up, limitDown: down };
       }
       return { blocked: false, limitUp: up, limitDown: down };
@@ -489,14 +493,15 @@ function matchOrder({ account, order, quote, ctx = {} } = {}) {
   if (guard.blocked) {
     return { order: { ...o, lastCheck: { at: now, price: round3(price), reason: guard.message } }, account, blocked: guard.code };
   }
-  const lot = lotOf(o.secid);
+  const rule = lotRuleOf(o.secid);
+  const lot = rule.step;
   const remaining = Math.max(0, Math.floor(num(o.shares)) - Math.floor(num(o.filledShares)));
   if (!(remaining > 0)) return { order: { ...o, status: 'filled', updatedAt: now }, account, settled: true };
   let fill = remaining;
   if (o.side === 'buy') {
     // v2.24.0：可用资金可显式传入（调用方扣掉「其它未结买单」的冻结，避免 A 单吃掉 B 单预留的钱）
     const cashForFill = Number.isFinite(Number(ctx.cashOverride)) ? Math.max(0, Number(ctx.cashOverride)) : account.cash;
-    const max = maxBuyShares({ price, cash: cashForFill, lot, fees });
+    const max = maxBuyShares({ price, cash: cashForFill, lot, min: rule.min, fees, secid: o.secid });
     fill = Math.min(remaining, max.shares);
     if (!(fill > 0)) {
       return {
@@ -723,7 +728,8 @@ function evalCondition({ cond, quote, pos, todayKey } = {}) {
 function conditionShares({ cond, quote, account, todayKey, fees, t1, cash } = {}) {
   const price = num(quote && quote.price);
   if (!(price > 0)) return 0;
-  const lot = lotOf(cond.secid);
+  const rule = lotRuleOf(cond.secid);
+  const lot = rule.step;
   const usableCash = cash === undefined ? num(account.cash) : Math.max(0, num(cash));
   if (cond.side === 'sell') {
     const pos = (account.positions || {})[cond.secid];
@@ -733,10 +739,10 @@ function conditionShares({ cond, quote, account, todayKey, fees, t1, cash } = {}
     return Math.max(0, Math.floor(want));
   }
   if (cond.shares > 0) {
-    const max = maxBuyShares({ price, cash: usableCash, lot, fees });
+    const max = maxBuyShares({ price, cash: usableCash, lot, min: rule.min, fees, secid: cond.secid });
     return Math.min(cond.shares, max.shares);
   }
-  return maxBuyShares({ price, cash: usableCash, lot, fees }).shares;
+  return maxBuyShares({ price, cash: usableCash, lot, min: rule.min, fees, secid: cond.secid }).shares;
 }
 
 /* ---------------- 网格 / 定投 ---------------- */
@@ -845,7 +851,7 @@ function gridAction({ plan, price, pos, cash = 0, fees, t1, todayKey, available,
   const maxSteps = Math.max(1, Math.floor(num(catchUp)));
   if (idx < prev) {
     const gap = Math.min(maxSteps, prev - idx);
-    const need = maxBuyShares({ price: p, cash, lot: lotOf(plan.secid), fees });
+    const need = maxBuyShares({ price: p, cash, lot: lotRuleOf(plan.secid).step, min: lotRuleOf(plan.secid).min, fees, secid: plan.secid });
     const shares = Math.min(step * gap, need.shares);
     if (!(shares > 0)) return { action: 'hold', index: idx, newIndex: prev, shares: 0, message: '可用资金不足，等下一次' };
     const newIndex = prev - Math.ceil(shares / step);
@@ -927,7 +933,8 @@ function gridTick({ plan, account, quote, ctx = {}, at = Date.now(), maxSteps = 
   if (!p || p.kind !== 'grid' || !secid || !(price > 0)) {
     return { account: acc, plan: p, trades, changed: false, message: '价格不可用' };
   }
-  const lot = lotOf(secid);
+  const rule = lotRuleOf(secid);
+  const lot = rule.step;
   const act = gridAction({
     plan: p, price, pos: (acc.positions || {})[secid] || null, cash: usableCash(), fees, t1, todayKey,
     available: sellable(), catchUp: Math.max(1, Math.floor(num(maxSteps))),
@@ -935,7 +942,7 @@ function gridTick({ plan, account, quote, ctx = {}, at = Date.now(), maxSteps = 
   if (act.action === 'init') {
     const baseShares = Math.max(0, Math.floor(num(p.baseLots))) * Math.max(0, Math.floor(num(p.sharesPerGrid)));
     if (baseShares > 0) {
-      const max = maxBuyShares({ price, cash: usableCash(), lot, fees });
+      const max = maxBuyShares({ price, cash: usableCash(), lot, min: rule.min, fees, secid });
       const shares = Math.min(baseShares, max.shares);
       const guard = tradeGuard({ quote, side: 'buy', ctx });
       if (guard.blocked || !(shares > 0)) {
@@ -1031,9 +1038,10 @@ function dcaTick({ plan, account, quote, ctx = {}, at = Date.now() } = {}) {
     };
   }
   const fillPrice = round3(slippagePrice(price, 'buy', fees));
-  const lot = lotOf(p.secid);
+  const rule = lotRuleOf(p.secid);
+  const lot = rule.step;
   let shares = Math.floor(num(p.amount) / (fillPrice * (1 + fees.rate)) / lot) * lot;
-  const max = maxBuyShares({ price: fillPrice, cash: usableCash, lot, fees });
+  const max = maxBuyShares({ price: fillPrice, cash: usableCash, lot, min: rule.min, fees, secid: p.secid });
   if (shares > max.shares) shares = max.shares;
   if (!(shares > 0)) {
     return {
@@ -1531,7 +1539,7 @@ function followShares({ trade, ratio, lot = 100, cash = 0, price = 0, fees, held
   let shares = Math.floor((base * r) / Math.max(1, lot)) * Math.max(1, lot);
   if (maxShares > 0) shares = Math.min(shares, Math.floor(maxShares));
   if (trade.side === 'buy') {
-    const max = maxBuyShares({ price, cash, lot, fees });
+    const max = maxBuyShares({ price, cash, lot, fees, secid: trade.secid });
     shares = Math.min(shares, max.shares);
   } else {
     shares = Math.min(shares, Math.max(0, Math.floor(held)));
@@ -1574,6 +1582,7 @@ module.exports = {
   isTradingDay,
   holidaySetOf,
   nextWorkday,
+  prevTradingDay,
   expireAtOf,
   CN_TRADING_SESSIONS,
   CN_TRADING_SESSION_TEXT,
@@ -1610,6 +1619,7 @@ module.exports = {
   sanitizeCorporateEvent,
   sanitizeCorporateEvents,
   sanitizeCorporateApplied,
+  sharesHeldAt,
   applyCorporateActions,
   sanitizeEquity,
   recordEquity,

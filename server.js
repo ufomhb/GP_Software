@@ -5505,6 +5505,8 @@ function limitRatioOf(code, name) {
   const c = String(code || '');
   const n = String(name || '');
   if (/^(N|C)/.test(n)) return null;
+  // v2.26.0：跟踪创业板 / 科创板的场内 ETF 涨跌幅 20%（159xxx 创业板 ETF、588xxx 科创板 ETF）
+  if (/^(159|588)\d{3}$/.test(c)) return 0.2;
   if (/ST/i.test(n)) return /^(30|68)/.test(c) ? 0.2 : 0.05;
   if (/^(30|68)/.test(c)) return 0.2;
   if (/^[489]/.test(c)) return 0.3;
@@ -9661,7 +9663,7 @@ const PAPER_CONFIG_FILE = path.join(__dirname, 'data', 'paper-config.json');
 const PAPER_INITIAL_MIN = 10000;
 const PAPER_INITIAL_MAX = 100000000;
 // v2.12.0：费率与交易规则都做成后台可配（默认值 = 之前写死的口径）
-const PAPER_FEES_DEFAULT = { rate: 0.00025, min: 5, taxRate: 0.0005, slippageBps: 0 };
+const PAPER_FEES_DEFAULT = { rate: 0.00025, min: 5, taxRate: 0.0005, slippageBps: 0, transferRate: 0 };
 const PAPER_TRADING_DEFAULT = { t1: true, limitCheck: true, suspend: true, hoursCheck: true, gridMaxSteps: 2 };
 let paperConfigCache = { at: 0, val: null };
 
@@ -9684,6 +9686,8 @@ function sanitizePaperFees(raw) {
     min: pick(src.min, PAPER_FEES_DEFAULT.min, 0, 100),
     taxRate: pick(src.taxRate, PAPER_FEES_DEFAULT.taxRate, 0, 0.02),
     slippageBps: Math.round(pick(src.slippageBps, PAPER_FEES_DEFAULT.slippageBps, 0, 100)),
+    // v2.26.0：过户费（万分之 N，双边，只对 A 股股票；默认 0 = 不模拟）
+    transferRate: pick(src.transferRate, PAPER_FEES_DEFAULT.transferRate, 0, 0.01),
   };
 }
 
@@ -9998,10 +10002,13 @@ function paperLimitPrices(quote) {
   const prevClose = Number(quote && quote.prevClose);
   const ratio = paperLimitRatio(quote);
   if (!(prevClose > 0) || !(ratio > 0)) return { ratio: 0, limitUp: null, limitDown: null };
+  // v2.26.0：涨跌停价按最小变动价位取整（场内基金 0.001、股票 0.01）
+  const secid = String((quote && quote.secid) || '');
   return {
     ratio,
-    limitUp: paperLedger.round2(prevClose * (1 + ratio)),
-    limitDown: paperLedger.round2(prevClose * (1 - ratio)),
+    limitUp: paperLedger.roundToTick(prevClose * (1 + ratio), secid),
+    limitDown: paperLedger.roundToTick(prevClose * (1 - ratio), secid),
+    tick: paperLedger.tickSizeOf(secid),
   };
 }
 
@@ -10018,6 +10025,7 @@ function paperCtxFor(quote, cfg = loadPaperConfig(), now = Date.now()) {
     hoursCheck: cfg.trading.hoursCheck !== false && process.env.GP_PAPER_HOURS_DISABLE !== '1',
     sessionOpen: paperAuto.tradingSessionInfo(paperSessionNow(), loadPaperHolidays()).open,
     limitRatio: lim.ratio,
+    tick: lim.tick || 0.01,
     // v2.24.0：定投排期要跳过休市日
     holidays: loadPaperHolidays(),
   };
@@ -10161,7 +10169,8 @@ async function paperTrade(user, payload = {}) {
   const standby = paperWriteGuard();
   if (standby) throw standby;
   const secid = String(payload.secid || '');
-  if (!/^\d+\.[0-9A-Za-z]+$/.test(secid)) throw bad('标的不合法');
+  // v2.26.0：模拟盘只支持 A 股与场内基金（0./1. + 6 位），避免港美股代码被套用 A 股规则
+  if (!/^[01]\.\d{6}$/.test(secid)) throw bad('模拟交易只支持 A 股与场内基金（6 位代码），港股 / 美股暂不支持');
   const side = payload.side === 'sell' ? 'sell' : 'buy';
   const orderType = payload.orderType === 'limit' ? 'limit' : 'market';
   const cfg = loadPaperConfig();
@@ -10182,12 +10191,16 @@ async function paperTrade(user, payload = {}) {
     if (!Number.isFinite(sharesInput) || sharesInput <= 0) throw bad('股数必须是正整数');
     if (sharesInput > 1000000) throw bad('单笔股数过大');
   }
-  const limitPriceInput = Number(payload.limitPrice);
+  // v2.26.0：限价按最小变动价位取整（场内基金 0.001、股票 0.01），避免挂出 10.123456 这类价位
+  const limitPriceRaw = Number(payload.limitPrice);
+  const limitPriceInput = orderType === 'limit' ? paperLedger.roundToTick(limitPriceRaw, secid) : limitPriceRaw;
   if (orderType === 'limit' && !(limitPriceInput > 0)) throw bad('限价必须大于 0');
   const validDays = Number.isFinite(Number(payload.validDays))
     ? Math.min(30, Math.max(1, Math.floor(Number(payload.validDays))))
     : cfg.order.validDays;
-  const lot = paperLedger.lotOf(secid);
+  // v2.26.0：按板块取申报数量规则（主板 100 股整数倍 / 科创板 200 股起 / 北交所 100 股起）
+  const lotRule = paperLedger.lotRuleOf(secid);
+  const lot = lotRule.step;
   const clientOrderId = typeof payload.clientOrderId === 'string'
     ? payload.clientOrderId.trim().slice(0, 64) : '';
 
@@ -10254,9 +10267,10 @@ async function paperTrade(user, payload = {}) {
     if (useRatio) {
       if (side === 'buy') {
         // 留出佣金后再按整手向下取整，宁可少买一手也不让「全部」因为价格抖动而失败
-        const max = paperLedger.maxBuyShares({ price: tradePrice, cash: availCash, lot, fees: cfg.fees });
+        const max = paperLedger.maxBuyShares({ price: tradePrice, cash: availCash, lot, min: lotRule.min, fees: cfg.fees, secid });
         let want = Math.floor((availCash * ratioRaw) / (tradePrice * (1 + cfg.fees.rate)) / lot) * lot;
         if (want > max.shares) want = max.shares;
+        if (want > 0 && want < lotRule.min) want = 0;
         if (want <= 0) {
           throw bad(max.shares > 0
             ? `可用资金不足（现价 ${nf(tradePrice, 3)} 元，最多可买 ${max.shares} 股${frozenCashTip}）`
@@ -10275,17 +10289,21 @@ async function paperTrade(user, payload = {}) {
         if (want <= 0) throw bad('持仓不足一手，可直接点「全部」卖出');
         shares = Math.min(want, held);
       }
-    } else if (lot === 100 && shares % 100 !== 0) {
-      // A 股（0./1. 前缀的 6 位代码）按 100 股整手；卖出「全部」允许带零股清仓
-      if (side === 'buy') throw bad('A 股买入必须是 100 股的整数倍');
+    } else if (side === 'buy' && lotRule.step === lotRule.min && shares % lotRule.min !== 0) {
+      // 主板 / 创业板 / 场内基金：100 股整数倍；科创板 / 北交所只校验下限（可 1 股递增）
+      throw bad(`A 股 / 场内基金买入必须是 ${lotRule.min} 股的整数倍`);
+    } else if (side === 'buy' && shares < lotRule.min) {
+      throw bad(`买入需至少 ${lotRule.min} 股，之后可按 ${lotRule.step} 股递增`);
+    } else if (side === 'sell' && lotRule.step > 1 && shares % lotRule.step !== 0) {
+      // 卖出「全部」允许带零股清仓
       const heldNow = account.positions[secid];
-      if (!heldNow || Number(heldNow.shares) !== shares) throw bad('A 股卖出必须是 100 股的整数倍');
+      if (!heldNow || Number(heldNow.shares) !== shares) throw bad(`A 股卖出必须是 ${lotRule.step} 股的整数倍`);
     }
     // 市价单也要先校验冻结：否则同一笔钱会被两笔委托重复占用
     if (side === 'buy') {
-      const need = paperLedger.buyCostOf(tradePrice * shares, cfg.fees);
+      const need = paperLedger.buyCostOf(tradePrice * shares, cfg.fees, secid);
       if (need > availCash + 0.005) {
-        const max = paperLedger.maxBuyShares({ price: tradePrice, cash: availCash, lot, fees: cfg.fees });
+        const max = paperLedger.maxBuyShares({ price: tradePrice, cash: availCash, lot, min: lotRule.min, fees: cfg.fees, secid });
         throw bad(`可用资金不足（需要 ${nf(need, 2)} 元，可用 ${nf(availCash, 2)} 元${frozenCashTip}），最多可买 ${nf(max.shares, 0)} 股`);
       }
     } else if (shares > held) {
@@ -10305,7 +10323,7 @@ async function paperTrade(user, payload = {}) {
     if (orderType === 'limit') {
       // v2.17.0：限价委托下单即锁定——买入按委托价冻结现金、卖出冻结份额，未成交不会占用其它买/卖
       if (side === 'buy') {
-        const locked = paperLedger.buyCostOf(limitPriceInput * shares, cfg.fees);
+        const locked = paperLedger.buyCostOf(limitPriceInput * shares, cfg.fees, secid);
         if (locked > availCash + 0.005) {
           throw bad(`可用资金不够冻结：这笔委托需锁定 ${nf(locked, 2)} 元，可用 ${nf(availCash, 2)} 元${frozenCashTip}`);
         }
@@ -10314,6 +10332,7 @@ async function paperTrade(user, payload = {}) {
         secid, code: quote.code, name: quote.name, side, type: 'limit',
         limitPrice: limitPriceInput, shares, note: payload.note,
         source: 'manual', validDays, at: Date.now(), todayKey: today, clientOrderId,
+        holidays: loadPaperHolidays(),
       });
       // 下完立刻撮合一次：价已到就马上成交（可能部分成交），否则挂着等 tick
       const ctx = paperCtxFor(quote, cfg);
@@ -10565,9 +10584,11 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
     const usableCash = () => Math.max(0, paperLedger.round2(Number(account.cash) - paperLedger.frozenOf(account, cfg.fees).cash));
     const frozenSharesOf = (secid) => Math.max(0, Math.floor(Number(paperLedger.frozenOf(account, cfg.fees).shares[secid]) || 0));
 
-    // 1) 分红除权入账
+    // 1) 分红除权入账（v2.26.0：按股权登记日持股数计算，登记日缺省 = 除权日前一个交易日）
     if (corporateDue) {
-      const res = paperAuto.applyCorporateActions({ account, events: corporateEvents, todayKey: today, at: now });
+      const res = paperAuto.applyCorporateActions({
+        account, events: corporateEvents, todayKey: today, at: now, holidays: loadPaperHolidays(),
+      });
       if (res.applied.length) { changed = true; hardChange = true; equityOnly = false; }
     }
     // 2) 到期委托失效
@@ -10971,7 +10992,8 @@ async function createPaperCondition(user, payload = {}) {
   if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   const secid = String(payload.secid || '');
-  if (!/^\d+\.[0-9A-Za-z]+$/.test(secid)) throw Object.assign(new Error('标的不合法'), { status: 400 });
+  // v2.26.0：模拟盘只支持 A 股与场内基金
+  if (!/^[01]\.\d{6}$/.test(secid)) throw Object.assign(new Error('模拟交易只支持 A 股与场内基金（6 位代码），港股 / 美股暂不支持'), { status: 400 });
   return withPaperLock(() => {
     const account = getPaperAccount(user);
     const cond = paperAuto.sanitizeCondition({
@@ -11032,6 +11054,9 @@ async function createPaperPlan(user, payload = {}) {
   const standby = paperWriteGuard();
   if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+  // v2.26.0：模拟盘只支持 A 股与场内基金
+  const planSecid = String(payload.secid || '');
+  if (!/^[01]\.\d{6}$/.test(planSecid)) throw Object.assign(new Error('模拟交易只支持 A 股与场内基金（6 位代码），港股 / 美股暂不支持'), { status: 400 });
   return withPaperLock(() => {
     const account = getPaperAccount(user);
     const plan = paperAuto.sanitizePlan({
