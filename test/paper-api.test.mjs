@@ -690,3 +690,42 @@ test('v2.24.0 修复幽灵成交：预演不写盘；有幽灵委托时能补记
     assert.equal(missingUser.status, 404, '用户不存在');
   });
 });
+
+/* ---------------- v2.26.0：标的白名单 / 过户费 ---------------- */
+
+test('v2.26.0 标的白名单：港股 / 美股 / 非法 secid 一律拒绝，A 股与场内基金放行', async () => {
+  await withUsers(async (c) => {
+    for (const secid of ['105.AAPL', '116.00700', '1.6005199', 'xx']) {
+      const r = await c.post('/api/paper/trade', { secid, side: 'buy', shares: 100 });
+      assert.equal(r.status, 400, `${secid} 应被拒绝`);
+      assert.match(String(JSON.stringify(r.body)), /A 股与场内基金/);
+    }
+    // 条件单 / 网格定投同样只认 A 股与场内基金
+    const cond = await c.post('/api/paper/condition', {
+      secid: '105.AAPL', kind: 'priceBelow', value: 100, side: 'buy',
+    });
+    assert.equal(cond.status, 400);
+    assert.match(String(JSON.stringify(cond.body)), /A 股与场内基金/);
+    const plan = await c.post('/api/paper/plan', {
+      kind: 'dca', secid: '116.00700', amount: 5000, freq: 'daily',
+    });
+    assert.equal(plan.status, 400);
+    assert.match(String(JSON.stringify(plan.body)), /A 股与场内基金/);
+  });
+});
+
+test('v2.26.0 费率：过户费可配并夹取到 0~1%（默认 0，历史账目不变）', async () => {
+  await withUsers(async (admin) => {
+    const set = await admin.post('/api/admin/paper/config', { fees: { transferRate: 0.00002 } });
+    assert.equal(set.status, 200);
+    assert.equal(set.body.config.fees.transferRate, 0.00002);
+    const clamp = await admin.post('/api/admin/paper/config', { fees: { transferRate: 9 } });
+    assert.equal(clamp.body.config.fees.transferRate, 0.01);
+    const paper = await admin.get('/api/paper');
+    assert.equal(paper.status, 200);
+    assert.ok('transferRate' in paper.body.rules.fees, '前端能读到过户费');
+    // 归零后与历史口径一致
+    const reset = await admin.post('/api/admin/paper/config', { fees: { transferRate: 0 } });
+    assert.equal(reset.body.config.fees.transferRate, 0);
+  });
+});
