@@ -4583,3 +4583,29 @@ html[data-theme="light"] .mtab-preview i.is-more { background: rgba(15, 23, 42, 
   .paper-pos-actions { gap: 6px; }
   .paper-pos-actions .text-link { min-width: 40px; padding: 4px 3px; }
 }
+
+/* =========================================================
+   v2.29.0（2026-12-06）：委托面板展开 / 收起 + 高表纵向滚动
+   ---------------------------------------------------------
+   1) 委托与挂单默认只显示前 6 条，标题右侧「展开全部 / 收起」；
+   2) .tall-table 有 max-height，但 .table-scroll 把 overflow-y 定成了 hidden，
+      超出的行被直接裁掉（委托面板只能看到前 9 条、最近成交展开后也一样）。
+      这里让高表可以纵向滚动，表头 sticky 也随之生效。
+   ========================================================= */
+.paper-order-head-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+/* 气泡右对齐，避免从面板右侧溢出去 */
+.paper-order-head-tools .hint-bubble { left: auto; right: 0; transform: none; }
+
+.table-scroll.tall-table { overflow-y: auto; }
+
+@media (max-width: 780px) {
+  /* 展开后手机上给列表多留一点高度（收起时只有 6 条，用不到） */
+  #paperOrderBody .table-scroll.tall-table { max-height: 66vh; }
+}
+.paper-replace-modal .input-wrap span { white-space: nowrap; }

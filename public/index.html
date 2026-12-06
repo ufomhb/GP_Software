@@ -1648,7 +1648,8 @@
         <p class="muted small mt12" id="paperRealizedNote">--</p>
       </article>
 
-      <!-- v2.12.0：委托与挂单（限价 / 撤单 / 部分成交） -->
+      <!-- v2.12.0：委托与挂单（限价 / 撤单 / 部分成交）
+           v2.29.0：默认只显示前 6 条，标题右侧「展开全部 / 收起」；展开后表格可纵向滚动 -->
       <article class="panel" id="paperOrderPanel">
         <div class="panel-head">
           <div>
@@ -1656,7 +1657,10 @@
             <h3>委托与挂单 · 限价 / 撤单 / 部分成交</h3>
             <span class="muted small" id="paperOrderMeta">--</span>
           </div>
-          <span class="muted small" data-hint-note data-hint-label="委托说明">限价单挂上后每 60 秒撮合一次；当日有效单 15:00 未成交自动失效</span>
+          <span class="paper-order-head-tools">
+            <span class="muted small" data-hint-note data-hint-label="委托说明">限价单挂上后每 60 秒撮合一次；当日有效单 15:00 未成交自动失效</span>
+            <button class="btn small" id="paperOrdersToggle" type="button" aria-expanded="false" hidden>展开全部</button>
+          </span>
         </div>
         <div id="paperOrderBody"><div class="empty small">加载委托…</div></div>
       </article>

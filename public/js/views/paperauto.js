@@ -119,7 +119,10 @@ export function renderPaperOrders() {
     return true;
   };
   const filtered = [...active, ...done].filter(keep);
-  const rows = filtered.map((o) => {
+  // v2.29.0：默认只列前 6 条，其余靠标题右侧「展开全部」；展开后表格可纵向滚动
+  const showAll = !!state.paperOrdersOpen;
+  const visible = showAll ? filtered : filtered.slice(0, PAPER_ORDERS_PREVIEW);
+  const rows = visible.map((o) => {
     const status = paperOrderStatusLabel(o.status);
     const isActive = o.status === 'pending' || o.status === 'partial';
     const filled = Number(o.filledShares) || 0;
@@ -141,10 +144,28 @@ export function renderPaperOrders() {
   const seg = [['all', '全部'], ['active', '未结'], ['filled', '已成交'], ['cancelled', '已撤'], ['expired', '已失效']]
     .map(([k, label]) => `<button type="button" class="${filter === k ? 'is-active' : ''}" data-paper-order-filter="${k}">${label}</button>`).join('');
   box.innerHTML = `<div class="paper-export-row"><span class="seg paper-order-filter" role="group" aria-label="委托状态筛选">${seg}</span>${active.length > 1 ? `<button class="text-link" type="button" data-paper-cancel-all>全部撤单（${active.length}）</button>` : ''}<button class="text-link" type="button" data-paper-export="orders">导出委托 CSV</button></div>
-    <div class="table-scroll tall-table"><table class="table paper-order-table">
+    <div class="table-scroll${showAll && filtered.length > PAPER_ORDERS_PREVIEW ? ' tall-table' : ''}"><table class="table paper-order-table">
     <thead><tr><th>委托时间</th><th>标的</th><th>方向</th><th>类型 / 委托价</th><th>已成交 / 委托</th><th>成交均价</th><th>状态</th><th>操作</th></tr></thead>
     <tbody>${rows}</tbody>
   </table></div>`;
+  // v2.29.0：展开 / 收起（按钮在面板标题里，是静态 DOM，只绑一次）
+  if (!paperOrdersToggleBound) {
+    const toggle = $('#paperOrdersToggle');
+    if (toggle) {
+      toggle.addEventListener('click', () => {
+        state.paperOrdersOpen = !state.paperOrdersOpen;
+        renderPaperOrders();
+      });
+      paperOrdersToggleBound = true;
+    }
+  }
+  const toggleNow = $('#paperOrdersToggle');
+  if (toggleNow) {
+    const canToggle = filtered.length > PAPER_ORDERS_PREVIEW;
+    toggleNow.hidden = !canToggle;
+    toggleNow.setAttribute('aria-expanded', showAll ? 'true' : 'false');
+    toggleNow.textContent = showAll ? '收起' : `展开全部 ${filtered.length} 条`;
+  }
   $$('[data-paper-export]', box).forEach((btn) => btn.addEventListener('click', () => {
     const type = btn.dataset.paperExport;
     downloadPaperCsv(type, type === 'orders' ? '委托' : type === 'conditions' ? '条件单' : '成交');
@@ -154,9 +175,13 @@ export function renderPaperOrders() {
     renderPaperOrders();
   }));
   if (meta) {
-    meta.textContent = active.length
+    const base = active.length
       ? `${active.length} 笔未结 · 共 ${orders.length} 笔委托（每 60 秒自动撮合一次）`
       : `${orders.length} 笔委托 · 当前没有未结委托`;
+    const shown = !showAll && filtered.length > PAPER_ORDERS_PREVIEW
+      ? ` · 只显示最新 ${PAPER_ORDERS_PREVIEW} 笔，点「展开全部」看其余 ${filtered.length - PAPER_ORDERS_PREVIEW} 笔`
+      : (showAll && filtered.length > PAPER_ORDERS_PREVIEW ? ` · 已展开 ${filtered.length} 笔（可上下滚动）` : '');
+    meta.textContent = `${base}${shown}`;
   }
   // v2.27.0：改单（只有限价委托会出现这个按钮）
   $$('[data-paper-replace-order]', box).forEach((btn) => {
