@@ -53,6 +53,8 @@ import { $, $$, toast, debounce } from './dom.js?v=2.29.0';
 import { redirectToLogin, api, apiPost } from './api.js?v=2.29.0';
 // 弹层挂载（见 overlay.js）：v2.29.0 起与视图模块共用，视图里也能开弹窗
 import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.29.0';
+// v2.30.0：重绘时的页面纵向位置复位（自动刷新不再把滚动条往上挪）
+import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.29.0';
 
 // 版本号、存储键、本地存储与全局状态（见 core.js）
 import {
@@ -5012,62 +5014,12 @@ function paperNewClientOrderId() {
    修法：纵向位置只在最外层重绘开始时记一次（pin），嵌套重绘复用、不读 window.scrollY；
    结束时用 instant 方式写回（绕开全局 smooth），并在下一帧再校准一次。
    --------------------------------------------------------- */
-const paperScroll = { pin: null, depth: 0 };
-
-function paperWinScrollY() {
-  if (typeof window === 'undefined') return 0;
-  const y = Number(window.scrollY);
-  if (Number.isFinite(y)) return y;
-  return Number((document.documentElement && document.documentElement.scrollTop) || 0) || 0;
-}
-
-/** 写回滚动位置：临时关掉 html{scroll-behavior:smooth}，保证是即时定位而不是动画 */
-function paperScrollToInstant(top) {
-  if (typeof window === 'undefined') return;
-  const target = Math.max(0, Number(top) || 0);
-  const root = document.documentElement;
-  const prev = root ? root.style.scrollBehavior : '';
-  if (root) root.style.scrollBehavior = 'auto';
-  try {
-    if (typeof window.scrollTo === 'function') window.scrollTo(Number(window.scrollX) || 0, target);
-  } catch { /* 某些环境不支持 scrollTo，忽略 */ } finally {
-    if (root) root.style.scrollBehavior = prev || '';
-  }
-}
-
-/** 页面纵向位置是否值得还原（只在模拟交易页可见时动手，切走页面后别乱滚） */
-function paperScrollPinned() {
-  if (typeof document === 'undefined' || typeof window === 'undefined') return false;
-  const view = document.querySelector('#view-paper');
-  return Boolean(view && view.classList.contains('is-active'));
-}
-
-function paperScrollApplyPin() {
-  if (paperScroll.pin === null || !paperScrollPinned()) return;
-  const target = paperScroll.pin;
-  const apply = () => {
-    if (!paperScrollPinned()) return;
-    if (Math.abs(paperWinScrollY() - target) > 0.5) paperScrollToInstant(target);
-  };
-  apply();
-  // 内容替换后浏览器可能在同一帧末尾再夹一次 / 走滚动锚定，下一帧补一次
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(() => {
-      apply();
-      requestAnimationFrame(apply);
-    });
-  }
-}
-
 function paperScrollPinBegin() {
-  paperScroll.depth += 1;
-  if (paperScroll.depth === 1) paperScroll.pin = paperWinScrollY();
-  return paperScroll.pin;
+  return beginPageScrollPin();
 }
 
 function paperScrollPinEnd() {
-  paperScroll.depth = Math.max(0, paperScroll.depth - 1);
-  if (paperScroll.depth === 0) paperScrollApplyPin();
+  endPageScrollPin();
 }
 
 /** 给「重绘后要还原焦点」的元素生成稳定选择器（优先 id，其次第一个 data-* 属性） */
