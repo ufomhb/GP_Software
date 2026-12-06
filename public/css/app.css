@@ -4498,3 +4498,21 @@ html[data-theme="light"] .sitefoot { border-top-color: var(--line); }
   .paper-flow-table.is-stmt th:nth-child(6), .paper-flow-table.is-stmt td:nth-child(6) { width: 32%; }
   .paper-flow-table .tag { white-space: nowrap; }
 }
+
+/* v2.27.0（浅色主题补充）：导航、顶栏小标签、品牌字在浅色下的对比度 */
+html[data-theme="light"] .nav-tab { color: #5b6b80; }
+html[data-theme="light"] .nav-tab.is-active { color: #101a2b; }
+html[data-theme="light"] .nav-tab.is-active::after { background: linear-gradient(90deg, #0e83c4, #6366f1); }
+html[data-theme="light"] .brand-text strong { color: #101a2b; }
+html[data-theme="light"] .brand-text span { color: #64748b; }
+html[data-theme="light"] .topbar { border-bottom-color: var(--line); }
+html[data-theme="light"] .freshness,
+html[data-theme="light"] .clock { color: #5b6b80; }
+html[data-theme="light"] .eyebrow { color: #0e83c4; }
+html[data-theme="light"] .modal-title .code,
+html[data-theme="light"] .t-dim { color: #64748b; }
+html[data-theme="light"] .text-link { color: #0e83c4; }
+html[data-theme="light"] .btn { background: #ffffff; border-color: var(--line-strong); color: #22304a; }
+html[data-theme="light"] .btn.primary { background: rgba(14, 131, 196, 0.12); border-color: rgba(14, 131, 196, 0.4); color: #0b6f9f; }
+html[data-theme="light"] .badge { background: rgba(15, 23, 42, 0.04); }
+html[data-theme="light"] .table-scroll { scrollbar-color: rgba(15, 23, 42, 0.2) transparent; }
