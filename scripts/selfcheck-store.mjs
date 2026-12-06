@@ -6,7 +6,8 @@
  * 再用 STORE=sqlite 起一个隔离实例，注入一个测试会话后跑读写检查；
  * 最后用 STORE=json 再起一次，确认回退路径仍然可用。
  *
- * 用法：node scripts/selfcheck-store.mjs
+ * 用法：node scripts/selfcheck-store.mjs            # 用本机 data/*.json（运维机）
+ *       node scripts/selfcheck-store.mjs --fixture  # 用固定假数据（CI / 干净检出，可重复）
  * 退出码：0 全通过；1 有失败。
  */
 import { spawn } from 'node:child_process';
@@ -23,6 +24,7 @@ const PORT_SQLITE = 18100 + Math.floor(Math.random() * 400);
 const PORT_JSON = PORT_SQLITE + 400;
 const work = mkdtempSync(join(tmpdir(), 'gp-storecheck-'));
 const DATA = join(work, 'data');
+const FIXTURE = process.argv.includes('--fixture');
 
 let pass = 0;
 let fail = 0;
@@ -66,16 +68,42 @@ function client(port, cookie) {
   };
 }
 
-console.log('准备隔离环境…');
+console.log(`准备隔离环境…${FIXTURE ? '（fixture：用确定的假数据，不读本机 data/*.json）' : ''}`);
 for (const name of ['server.js', 'package.json']) cpSync(join(ROOT, name), join(work, name));
 for (const dir of ['lib', 'src', 'public']) cpSync(join(ROOT, dir), join(work, dir), { recursive: true });
 mkdirSync(DATA, { recursive: true });
-for (const name of ['users.json', 'sessions.json', 'push-config.json', 'stats.json']) {
-  const src = join(ROOT, 'data', name);
-  if (existsSync(src)) cpSync(src, join(DATA, name));
-}
-if (existsSync(join(ROOT, 'data', 'userdata'))) {
-  cpSync(join(ROOT, 'data', 'userdata'), join(DATA, 'userdata'), { recursive: true });
+if (FIXTURE) {
+  // data/users.json、data/push-config.json 都在 .gitignore 里（敏感数据），干净检出/CI 上并不存在。
+  // 所以自检不能依赖本机数据，否则 CI 永远跑不过；用一组固定假数据保证结果可重复。
+  writeFileSync(join(DATA, 'users.json'), JSON.stringify({
+    users: [{
+      id: 'uselfcheck',
+      username: 'selfcheck',
+      salt: 'c0ffee1234567890',
+      hash: createHash('sha256').update('selfcheck-pass').digest('hex'),
+      primary: true,
+      role: 'super',
+      createdAt: new Date().toISOString(),
+      loginCount: 0,
+    }],
+  }, null, 2), 'utf8');
+  writeFileSync(join(DATA, 'push-config.json'), JSON.stringify({
+    enabled: false,
+    channel: 'serverchan',
+    token: 'SCTfixturetoken0000',
+    webhook: '',
+    funds: [],
+    holdings: {},
+  }, null, 2), 'utf8');
+  writeFileSync(join(DATA, 'stats.json'), JSON.stringify({ days: {}, logins: [] }, null, 2), 'utf8');
+} else {
+  for (const name of ['users.json', 'sessions.json', 'push-config.json', 'stats.json']) {
+    const src = join(ROOT, 'data', name);
+    if (existsSync(src)) cpSync(src, join(DATA, name));
+  }
+  if (existsSync(join(ROOT, 'data', 'userdata'))) {
+    cpSync(join(ROOT, 'data', 'userdata'), join(DATA, 'userdata'), { recursive: true });
+  }
 }
 
 const users = JSON.parse(readFileSync(join(DATA, 'users.json'), 'utf8')).users || [];
