@@ -5629,12 +5629,14 @@ function stopPaperQuotePoll() {
 function startPaperQuotePoll() {
   stopPaperQuotePoll();
   paperQuoteTimer = setInterval(async () => {
-    const t = state.paperTrade;
-    if (!t || !t.target) return;
-    if (typeof document === 'undefined' || !document.getElementById('paperForm')) {
+    // 先判断弹窗还在不在：closeOverlay 会先把 state.paperTrade 置空，
+    // 如果先看 state 再判断表单，这个定时器就永远停不下来（v2.27.0 修）。
+    if (typeof document !== 'undefined' && !document.getElementById('paperForm')) {
       stopPaperQuotePoll();
       return;
     }
+    const t = state.paperTrade;
+    if (!t || !t.target) return;
     if (document.hidden) return;
     try {
       const res = await api(`/api/quotes?secids=${encodeURIComponent(t.target.secid)}`, 12000);
@@ -5648,6 +5650,8 @@ function startPaperQuotePoll() {
       }
     } catch { /* 轮询失败静默，下一次再试 */ }
   }, 5000);
+  // 浏览器里没问题；Node 测试环境里不要让这个轮询把进程吊住
+  if (paperQuoteTimer && typeof paperQuoteTimer.unref === 'function') paperQuoteTimer.unref();
 }
 
 /** 选中标的后：更新标题、加载报价与分时 */
