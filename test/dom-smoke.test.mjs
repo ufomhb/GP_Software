@@ -3104,18 +3104,20 @@ test('DOM：v2.18.1 长按 ↑ 连续加价，松手立刻停止', async () => {
 
 /* ---------------- v2.19.0：持仓一览隐藏【股数】列（只改 CSS，不动结构） ---------------- */
 
-test('DOM：v2.19.0 持仓表结构不变，第二列仍是「股数」（隐藏交给 CSS）', () => {
+test('DOM：持仓表结构（v2.27.0 起 11 列，第二列仍是「股数」）', () => {
   const prev = app.state.paper;
   app.state.paper = paperFixture(1);
   app.renderPaper();
   const box = document.querySelector('#paperPanel');
   const table = box.querySelector('.paper-pos-table');
   const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim());
-  assert.equal(heads.length, 10, '持仓表仍是 10 列，隐藏不改结构');
+  // v2.27.0：新增「仓位」列（持仓分析），其余列顺序不变
+  assert.equal(heads.length, 11, '持仓表 11 列（v2.27.0 新增仓位列）');
   assert.equal(heads[1], '股数', '第二列仍是股数（DOM 保留，由 CSS 隐藏）');
+  assert.equal(heads[6], '仓位', '第 7 列是仓位占比');
 
   const cells = table.querySelector('tbody tr').querySelectorAll('td');
-  assert.equal(cells.length, 10, '行内单元格数量不变');
+  assert.equal(cells.length, 11, '行内单元格数量与表头一致');
   assert.match(cells[1].textContent, /100/, '第二格仍是股数数据');
   app.state.paper = prev;
 });

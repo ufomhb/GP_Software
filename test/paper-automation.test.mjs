@@ -855,3 +855,154 @@ test('v2.26.0 涨跌停：场内 ETF 涨跌停价按 0.001 取整（159/588 按 
   assert.equal(A.tradeGuard({ quote: q2, side: 'sell', ctx: { limitCheck: true, limitRatio: 0.2, tick: 0.001 } }).code, 'limitDown');
 });
 
+
+/* =========================================================
+   v2.27.0（P2-2 / P2-5）：改单、价格笼子、集合竞价、涨停排队、成交量上限、单笔上限
+   ========================================================= */
+
+test('v2.27.0 改单：限价单改价改量，沿用 id 与创建时间；市价单与已结束委托拒绝', () => {
+  const orders = [
+    A.newOrder({ secid: '1.600519', side: 'buy', type: 'limit', limitPrice: 15, shares: 100, todayKey: TODAY, at: NOW_AM }),
+  ];
+  const id = orders[0].id;
+  const createdAt = orders[0].createdAt;
+  const res = A.replaceOrder(orders, id, { limitPrice: 14.2, shares: 300, at: NOW_AM + 60000, todayKey: TODAY });
+  assert.ok(res.order, '改单成功');
+  assert.equal(res.order.id, id, '委托 id 不变');
+  assert.equal(res.order.createdAt, createdAt, '创建时间不变（不重新计时）');
+  assert.equal(res.order.limitPrice, 14.2);
+  assert.equal(res.order.shares, 300);
+  assert.equal(res.order.status, 'pending');
+
+  // 已成交 200 股后不能把股数改到 200 以下
+  const partial = { ...res.order, filledShares: 200, status: 'partial' };
+  assert.match(A.replaceOrder([partial], id, { shares: 150 }).error.message, /不能小于已成交/);
+  // 市价单不能改
+  const mkt = A.newOrder({ secid: '1.600519', side: 'buy', type: 'market', shares: 100, todayKey: TODAY, at: NOW_AM });
+  assert.match(A.replaceOrder([mkt], mkt.id, { limitPrice: 10 }).error.message, /只有限价委托/);
+  // 已撤单不能改
+  const cancelled = { ...res.order, status: 'cancelled' };
+  assert.match(A.replaceOrder([cancelled], id, { limitPrice: 10 }).error.message, /已结束/);
+});
+
+test('v2.27.0 价格笼子：创业板 / 科创 ±2%，北交所 ±5%，主板不设', () => {
+  assert.equal(A.priceCageRatioOf('0.300750'), 0.02);
+  assert.equal(A.priceCageRatioOf('1.688111'), 0.02);
+  assert.equal(A.priceCageRatioOf('0.830799'), 0.05);
+  assert.equal(A.priceCageRatioOf('1.600519'), 0, '主板不设价格笼子');
+
+  const base = 10;
+  const hi = A.priceCageCheck({ secid: '0.300750', side: 'buy', price: 10.3, base });
+  assert.equal(hi.blocked, true, '高于基准 2% 的买单被拦');
+  assert.equal(hi.upper, 10.2);
+  const ok = A.priceCageCheck({ secid: '0.300750', side: 'buy', price: 10.2, base });
+  assert.equal(ok.blocked, false, '刚好在上限内可以挂');
+  const lo = A.priceCageCheck({ secid: '0.300750', side: 'sell', price: 9.7, base });
+  assert.equal(lo.blocked, true, '低于基准 2% 的卖单被拦');
+  assert.equal(lo.lower, 9.8);
+  // 主板不拦
+  assert.equal(A.priceCageCheck({ secid: '1.600519', side: 'buy', price: 12, base }).blocked, false);
+});
+
+test('v2.27.0 集合竞价：阶段与可撤单时间点', () => {
+  const at = (hms) => Date.parse(`2026-11-24T${hms}+08:00`);
+  const p1 = A.auctionInfo(at('09:16:00'));
+  assert.equal(p1.phase, 'auctionOpen');
+  assert.equal(p1.canCancel, true, '09:15–09:20 可以撤单');
+  const p2 = A.auctionInfo(at('09:22:00'));
+  assert.equal(p2.phase, 'auctionOpen');
+  assert.equal(p2.canCancel, false, '09:20–09:25 不能撤单');
+  assert.equal(A.auctionInfo(at('09:27:00')).phase, 'halt', '09:25–09:30 等待连续竞价');
+  assert.equal(A.auctionInfo(at('10:00:00')).phase, 'none', '连续竞价不是竞价阶段');
+  assert.equal(A.auctionInfo(at('14:58:00')).phase, 'auctionClose');
+  assert.equal(A.auctionInfo(at('14:58:00')).canCancel, false);
+  // 周末不认竞价阶段
+  assert.equal(A.auctionInfo(Date.parse('2026-11-28T09:20:00+08:00')).phase, 'none');
+
+  // 竞价阶段 tradeGuard 直接拦成交（打开 auction 才生效）
+  const q = quote('1.600519', 10);
+  const ctx = { auctionOn: true, auction: p2, sessionOpen: true, limitCheck: false };
+  assert.equal(A.tradeGuard({ quote: q, side: 'buy', ctx }).code, 'auction');
+  assert.equal(A.tradeGuard({ quote: q, side: 'buy', ctx: { ...ctx, auctionOn: false } }).blocked, false);
+});
+
+test('v2.27.0 涨停排队：打开后买单挂成排队（不成交），关掉仍然直接拒绝', () => {
+  const up = { price: 11, prevClose: 10, code: '600519', name: '贵州茅台', priceMode: 'live' };
+  const ctx = { limitCheck: true, limitRatio: 0.1, limitQueue: true };
+  const queued = A.tradeGuard({ quote: up, side: 'buy', ctx });
+  assert.equal(queued.blocked, false);
+  assert.equal(queued.queued, true);
+  assert.match(queued.message, /排队/);
+  assert.equal(A.tradeGuard({ quote: up, side: 'buy', ctx: { ...ctx, limitQueue: false } }).code, 'limitUp');
+
+  // 撮合时排队单保持 pending
+  const acc = emptyAcc();
+  const order = A.newOrder({ secid: '1.600519', side: 'buy', type: 'limit', limitPrice: 11, shares: 100, todayKey: TODAY, at: NOW_AM });
+  const r = A.matchOrder({
+    account: acc,
+    order,
+    quote: up,
+    ctx: { now: NOW_AM, todayKey: TODAY, fees: {}, limitCheck: true, limitRatio: 0.1, limitQueue: true },
+  });
+  assert.equal(r.blocked, 'limitQueue');
+  assert.equal(r.order.status, 'pending', '排队期间委托还在挂单中');
+  assert.match(r.order.lastCheck.reason, /排队/);
+});
+
+test('v2.27.0 成交量上限：按成交额折算可成交股数，超出部分留到下一 tick', () => {
+  const acc = emptyAcc();
+  const order = A.newOrder({ secid: '1.600519', side: 'buy', type: 'limit', limitPrice: 12, shares: 20000, todayKey: TODAY, at: NOW_AM });
+  const q = quote('1.600519', 10, { dollarVolume: 1000000 }); // 当日成交额 100 万元
+  const r = A.matchOrder({
+    account: acc,
+    order,
+    quote: q,
+    ctx: { now: NOW_AM, todayKey: TODAY, fees: {}, volumeCap: true, volumeCapPct: 10 },
+  });
+  assert.ok(r.trade, '应该成交一部分');
+  assert.equal(r.trade.shares, 10000, '10% × 100 万元 ÷ 10 元 = 10000 股');
+  assert.equal(r.order.status, 'partial');
+  assert.equal(r.order.filledShares, 10000);
+
+  // 成交额太小、折算不足一手 → 本 tick 不成交
+  const tiny = quote('1.600519', 10, { dollarVolume: 1000 });
+  const r2 = A.matchOrder({
+    account: emptyAcc(),
+    order,
+    quote: tiny,
+    ctx: { now: NOW_AM, todayKey: TODAY, fees: {}, volumeCap: true, volumeCapPct: 10 },
+  });
+  assert.equal(r2.blocked, 'volumeCap');
+  assert.equal(r2.order.status, 'pending');
+  // 关掉开关就按全额成交
+  const r3 = A.matchOrder({
+    account: emptyAcc(),
+    order,
+    quote: tiny,
+    ctx: { now: NOW_AM, todayKey: TODAY, fees: {} },
+  });
+  assert.equal(r3.trade.shares, 20000);
+});
+
+test('v2.27.0 单笔申报上限：科创板 10 万 / 市价 5 万，创业板 30 万 / 15 万，其余 100 万', () => {
+  assert.deepEqual(A.orderShareCapOf('1.688111', 'limit'), { max: 100000, board: '科创板' });
+  assert.deepEqual(A.orderShareCapOf('1.688111', 'market'), { max: 50000, board: '科创板' });
+  assert.deepEqual(A.orderShareCapOf('0.300750', 'limit'), { max: 300000, board: '创业板' });
+  assert.deepEqual(A.orderShareCapOf('0.300750', 'market'), { max: 150000, board: '创业板' });
+  assert.deepEqual(A.orderShareCapOf('1.600519', 'limit'), { max: 1000000, board: '主板 / 场内基金' });
+  assert.deepEqual(A.orderShareCapOf('0.830799', 'limit'), { max: 1000000, board: '北交所' });
+});
+
+test('v2.27.0 成交量上限的折算函数：按成交额 × 比例 ÷ 现价，再按整手取整', () => {
+  // 成交额 100 万元、比例 10%、现价 10 元 → 10 万元 ÷ 10 元 = 10000 股（整手）
+  const r = A.volumeCapShares({ quote: { price: 10, dollarVolume: 1000000 }, pct: 10, lot: 100 });
+  assert.equal(r.capped, true);
+  assert.equal(r.shares, 10000);
+  assert.equal(r.turnover, 1000000);
+  // 取不到成交额就不限制（宁可少拦，也不要因为字段缺失把所有单子卡死）
+  assert.equal(A.volumeCapShares({ quote: { price: 10 }, pct: 10 }).capped, false);
+  // 比例夹到 1~100（0 / 空值按默认 10 处理）
+  assert.equal(A.volumeCapShares({ quote: { price: 10, dollarVolume: 1000000 }, pct: 0 }).pct, 10);
+  assert.equal(A.volumeCapShares({ quote: { price: 10, dollarVolume: 1000000 }, pct: -5 }).pct, 1);
+  assert.equal(A.volumeCapShares({ quote: { price: 10, dollarVolume: 1000000 }, pct: 999 }).pct, 100);
+});
