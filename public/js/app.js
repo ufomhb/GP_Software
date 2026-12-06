@@ -133,7 +133,8 @@ import {
   renderPaperReview,
   paperOrderStatusLabel,
   conditionText,
-} from './views/paperauto.js?v=2.26.0';
+  openPaperReplaceOrder,
+} from './views/paperauto.js?v=2.27.0';
 
 // 全景页行情渲染（v2.4.0 从 app.js 拆出，见 views/market.js）
 import {
@@ -10400,6 +10401,8 @@ function showView(view) {
   $$('.nav-tab').forEach((tab) => tab.classList.toggle('is-active', tab.dataset.view === view));
   scrollActiveNavTab();
   $$('.view').forEach((section) => section.classList.toggle('is-active', section.id === `view-${view}`));
+  // v2.27.0：底部 Tab 高亮跟着视图走
+  syncMobileTabs(view);
   setTimeout(resizeCharts, 60);
   pingActivity('view');
   loadView(view);
@@ -12368,6 +12371,360 @@ async function loadAuthState() {
   }
 }
 
+/* =========================================================
+   v2.27.0：手机端外壳
+   ---------------------------------------------------------
+   1) 底部 Tab：12 个一级页收敛成 5 个入口（全景 / 行情 / 基金 / 模拟 / 更多），
+      ≤780px 显示，桌面端继续用顶部导航；「更多」里是全功能网格 + 外观设置；
+   2) 外观：主题（深色 / 浅色 / 跟随系统）与字号（小 / 标准 / 大 / 特大），
+      存 state.settings（按账号命名空间落 localStorage）；
+   3) 下拉刷新：页面顶部下拉 80px 松手 → refreshAll(true)；
+   4) 离线提示：navigator.onLine 变化时显示顶部横幅；
+   5) 安装引导：beforeinstallprompt 捕获后由「更多」面板里的「安装到桌面」触发。
+   ========================================================= */
+
+const MOBILE_TAB_GROUPS = {
+  dashboard: ['dashboard'],
+  market: ['china', 'global', 'us', 'commodities', 'sectors', 'data'],
+  funds: ['funds', 'fundwatch'],
+  paper: ['paper'],
+  more: ['strategy', 'stockwatch'],
+};
+
+const MOBILE_TAB_OF_VIEW = (() => {
+  const map = {};
+  for (const [tab, views] of Object.entries(MOBILE_TAB_GROUPS)) {
+    for (const v of views) map[v] = tab;
+  }
+  return map;
+})();
+
+const SHELL_VIEW_ITEMS = [
+  ['dashboard', '全景', '指数 · 自选 · 板块 · 资讯'],
+  ['china', 'A股', '沪深指数、涨跌分布、个股榜'],
+  ['global', '全球', '全球指数、汇率、港股'],
+  ['us', '美股', '美股指数与个股详情'],
+  ['commodities', '期货·金银', '商品期货与金银'],
+  ['sectors', '板块资金', '行业 / 概念资金流'],
+  ['funds', '基金', '基金板块与资金流'],
+  ['strategy', '智能策略', '大盘评分与轮动建议'],
+  ['data', '数据中心', '龙虎榜 / 财经日历 / 可转债'],
+  ['fundwatch', '自选基金', '净值、持仓与盈亏'],
+  ['stockwatch', '自选股票', '自选行情与预警'],
+  ['paper', '模拟交易', '账户、持仓、委托、自动交易'],
+];
+
+const SHELL_MARKET_VIEWS = ['china', 'global', 'us', 'commodities', 'sectors', 'data'];
+const SHELL_FUND_VIEWS = ['funds', 'fundwatch'];
+
+function syncMobileTabs(view = state.view) {
+  const active = MOBILE_TAB_OF_VIEW[view] || 'dashboard';
+  $$('.mtab').forEach((b) => {
+    const on = b.dataset.mtab === active;
+    b.classList.toggle('is-active', on);
+    if (on) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+}
+
+/* ---------------- 外观：主题 / 字号 ---------------- */
+
+const SHELL_THEMES = [['dark', '深色'], ['light', '浅色'], ['auto', '跟随系统']];
+const SHELL_FONTS = [['s', '小'], ['m', '标准'], ['l', '大'], ['xl', '特大']];
+
+function shellThemeOf(v) {
+  const t = String(v || '');
+  return ['dark', 'light', 'auto'].includes(t) ? t : 'dark';
+}
+
+function shellFontOf(v) {
+  const f = String(v || '');
+  return ['s', 'm', 'l', 'xl'].includes(f) ? f : 'm';
+}
+
+function applyTheme(theme) {
+  const mode = shellThemeOf(theme);
+  const root = document.documentElement;
+  const light = mode === 'light'
+    || (mode === 'auto' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: light)').matches);
+  root.dataset.theme = light ? 'light' : 'dark';
+  root.dataset.themeMode = mode;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', light ? '#f4f7fb' : '#070b12');
+  const scheme = document.querySelector('meta[name="color-scheme"]');
+  if (scheme) scheme.setAttribute('content', light ? 'light' : 'dark');
+}
+
+function applyFontSize(size) {
+  document.documentElement.dataset.font = shellFontOf(size);
+}
+
+/** 启动时应用外观（并监听系统主题变化） */
+function applyShellPrefs() {
+  applyTheme(state.settings.theme);
+  applyFontSize(state.settings.font);
+  if (typeof window.matchMedia === 'function') {
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    const onChange = () => { if (shellThemeOf(state.settings.theme) === 'auto') applyTheme('auto'); };
+    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onChange);
+    else if (typeof mq.addListener === 'function') mq.addListener(onChange);
+  }
+}
+
+function setShellTheme(theme) {
+  state.settings.theme = shellThemeOf(theme);
+  saveSettings();
+  applyTheme(state.settings.theme);
+}
+
+function setShellFont(size) {
+  state.settings.font = shellFontOf(size);
+  saveSettings();
+  applyFontSize(state.settings.font);
+}
+
+/* ---------------- 底部 Tab / 更多面板 ---------------- */
+
+function shellViewSheetHtml(items) {
+  return items.map(([view, label, desc]) => `<button type="button" class="sheet-item" data-shell-view="${view}">
+      <span>${esc(label)}</span><small>${esc(desc)}</small>
+    </button>`).join('');
+}
+
+function bindShellSheet(ov, { withAppearance = false } = {}) {
+  $$('[data-shell-view]', ov).forEach((btn) => btn.addEventListener('click', () => {
+    const view = btn.dataset.shellView;
+    const closeBtn = ov.querySelector('[data-close]');
+    if (closeBtn) closeBtn.click();
+    navigate(view);
+  }));
+  if (withAppearance) {
+    const themeSeg = $('#shellThemeSeg', ov);
+    if (themeSeg) {
+      themeSeg.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-shell-theme]');
+        if (!btn) return;
+        setShellTheme(btn.dataset.shellTheme);
+        $$('[data-shell-theme]', themeSeg).forEach((b) => b.classList.toggle('is-active', b === btn));
+      });
+    }
+    const fontSeg = $('#shellFontSeg', ov);
+    if (fontSeg) {
+      fontSeg.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-shell-font]');
+        if (!btn) return;
+        setShellFont(btn.dataset.shellFont);
+        $$('[data-shell-font]', fontSeg).forEach((b) => b.classList.toggle('is-active', b === btn));
+      });
+    }
+  }
+  $$('[data-shell-install]', ov).forEach((btn) => btn.addEventListener('click', () => installApp()));
+  $$('[data-shell-notify]', ov).forEach((btn) => btn.addEventListener('click', () => {
+    const closeBtn = ov.querySelector('[data-close]');
+    if (closeBtn) closeBtn.click();
+    openPaperMsgCenter();
+  }));
+}
+
+/** 底部「更多」：全功能网格 + 外观 + 应用 */
+function openMobileMoreSheet() {
+  const theme = shellThemeOf(state.settings.theme);
+  const font = shellFontOf(state.settings.font);
+  const html = `<div class="modal modal-md shell-sheet-modal">
+    <div class="modal-head">
+      <div class="modal-title"><h2>全部功能</h2><span class="muted small">12 个板块 + 外观设置</span></div>
+      <button class="modal-close" data-close>×</button>
+    </div>
+    <div class="sheet-section">
+      <div class="sheet-grid">${shellViewSheetHtml(SHELL_VIEW_ITEMS)}</div>
+    </div>
+    <div class="sheet-section">
+      <div class="sheet-title">外观</div>
+      <div class="shell-appearance">
+        <div class="shell-field"><span>主题</span>
+          <div class="seg" id="shellThemeSeg" role="group" aria-label="主题">
+            ${SHELL_THEMES.map(([k, label]) => `<button type="button" data-shell-theme="${k}" class="${theme === k ? 'is-active' : ''}">${label}</button>`).join('')}
+          </div>
+        </div>
+        <div class="shell-field"><span>字号</span>
+          <div class="seg" id="shellFontSeg" role="group" aria-label="字号">
+            ${SHELL_FONTS.map(([k, label]) => `<button type="button" data-shell-font="${k}" class="${font === k ? 'is-active' : ''}">${label}</button>`).join('')}
+          </div>
+        </div>
+      </div>
+      <p class="muted small mt8">主题和字号会记在本机（按账号分开），下次打开自动恢复。</p>
+    </div>
+    <div class="sheet-section">
+      <div class="sheet-title">应用</div>
+      <div class="sheet-grid">
+        <button type="button" class="sheet-item" data-shell-install><span>安装到桌面</span><small>像 App 一样全屏打开</small></button>
+        <button type="button" class="sheet-item" data-shell-notify><span>消息通知</span><small>模拟成交 / 委托 / 分红</small></button>
+      </div>
+    </div>
+    <div class="modal-actions"><button class="btn" data-close>关闭</button></div>
+  </div>`;
+  const ov = mountOverlay(html);
+  if (!ov) return;
+  bindShellSheet(ov, { withAppearance: true });
+}
+
+function openMobileMarketSheet() {
+  const html = `<div class="modal modal-md shell-sheet-modal">
+    <div class="modal-head">
+      <div class="modal-title"><h2>行情</h2><span class="muted small">选一个板块</span></div>
+      <button class="modal-close" data-close>×</button>
+    </div>
+    <div class="sheet-section">
+      <div class="sheet-grid">${shellViewSheetHtml(SHELL_VIEW_ITEMS.filter(([v]) => SHELL_MARKET_VIEWS.includes(v)))}</div>
+    </div>
+    <div class="modal-actions"><button class="btn" data-close>关闭</button></div>
+  </div>`;
+  const ov = mountOverlay(html);
+  if (!ov) return;
+  bindShellSheet(ov);
+}
+
+function openMobileFundSheet() {
+  const html = `<div class="modal modal-md shell-sheet-modal">
+    <div class="modal-head">
+      <div class="modal-title"><h2>基金</h2><span class="muted small">板块资金 或 自选基金</span></div>
+      <button class="modal-close" data-close>×</button>
+    </div>
+    <div class="sheet-section">
+      <div class="sheet-grid">${shellViewSheetHtml(SHELL_VIEW_ITEMS.filter(([v]) => SHELL_FUND_VIEWS.includes(v)))}</div>
+    </div>
+    <div class="modal-actions"><button class="btn" data-close>关闭</button></div>
+  </div>`;
+  const ov = mountOverlay(html);
+  if (!ov) return;
+  bindShellSheet(ov);
+}
+
+function bindMobileTabs() {
+  const nav = $('#mobileTabs');
+  if (!nav) return;
+  nav.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mtab]');
+    if (!btn) return;
+    const tab = btn.dataset.mtab;
+    if (tab === 'more') { openMobileMoreSheet(); return; }
+    if (tab === 'market') {
+      // 已经在行情类板块里再点「行情」→ 打开板块选择；否则先回 A 股
+      if (SHELL_MARKET_VIEWS.includes(state.view)) { openMobileMarketSheet(); return; }
+      navigate('china');
+      return;
+    }
+    if (tab === 'funds') {
+      if (SHELL_FUND_VIEWS.includes(state.view)) { openMobileFundSheet(); return; }
+      navigate('funds');
+      return;
+    }
+    navigate(tab);
+  });
+  syncMobileTabs();
+}
+
+/* ---------------- 下拉刷新 ---------------- */
+
+let pullStartY = 0;
+let pullDy = 0;
+let pullTracking = false;
+
+function bindPullRefresh() {
+  const ind = $('#pullRefresh');
+  if (!ind) return;
+  const inNoPullZone = (el) => {
+    if (!el || !el.closest) return false;
+    return Boolean(el.closest('.overlay, .table-scroll, .nav-inner, .mobile-tabs, .paper-picks, .seg, .pull-refresh, input, select, textarea, .chart, canvas'));
+  };
+  const reset = () => {
+    pullTracking = false;
+    pullDy = 0;
+    ind.classList.remove('is-active');
+    ind.style.transform = '';
+    const txt = ind.querySelector('.pr-text');
+    if (txt) txt.textContent = '下拉刷新';
+  };
+  document.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) { pullTracking = false; return; }
+    if ((window.scrollY || document.documentElement.scrollTop || 0) > 0) { pullTracking = false; return; }
+    if (inNoPullZone(e.target)) { pullTracking = false; return; }
+    pullStartY = e.touches[0].clientY;
+    pullDy = 0;
+    pullTracking = true;
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!pullTracking) return;
+    const dy = e.touches[0].clientY - pullStartY;
+    if (dy <= 0) { reset(); return; }
+    if ((window.scrollY || 0) > 0) { reset(); return; }
+    pullDy = dy;
+    const h = Math.min(96, dy * 0.45);
+    ind.classList.add('is-active');
+    ind.style.transform = `translate(-50%, ${h}px)`;
+    const txt = ind.querySelector('.pr-text');
+    if (txt) txt.textContent = dy > 150 ? '松手刷新' : '下拉刷新';
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (!pullTracking) return;
+    const trigger = pullDy > 150;
+    reset();
+    if (trigger) {
+      ind.classList.add('is-loading');
+      toast('正在刷新…', 'info', 1500);
+      Promise.resolve(refreshAll(false)).finally(() => {
+        setTimeout(() => ind.classList.remove('is-loading'), 400);
+      });
+    }
+  }, { passive: true });
+  document.addEventListener('touchcancel', reset, { passive: true });
+}
+
+/* ---------------- 离线提示 / 安装 ---------------- */
+
+function bindOfflineBar() {
+  const bar = $('#offlineBar');
+  if (!bar) return;
+  const sync = () => { bar.hidden = navigator.onLine !== false; };
+  window.addEventListener('online', () => { sync(); toast('网络已恢复，正在刷新数据…', 'ok', 2600); refreshFast(); });
+  window.addEventListener('offline', () => { sync(); toast('网络已断开，先看缓存数据', 'warn', 3000); });
+  sync();
+}
+
+let shellInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  shellInstallPrompt = e;
+});
+window.addEventListener('appinstalled', () => {
+  shellInstallPrompt = null;
+  toast('已安装到桌面', 'ok');
+});
+
+async function installApp() {
+  if (shellInstallPrompt) {
+    try {
+      shellInstallPrompt.prompt();
+      const res = await shellInstallPrompt.userChoice;
+      shellInstallPrompt = null;
+      toast(res && res.outcome === 'accepted' ? '正在安装…' : '已取消安装', res && res.outcome === 'accepted' ? 'ok' : 'info');
+    } catch (err) {
+      toast(`安装失败：${err.message}`, 'err');
+    }
+    return;
+  }
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    toast('Safari 里点底部「分享」→「添加到主屏幕」即可安装', 'info', 6500);
+    return;
+  }
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) {
+    toast('已经在独立窗口里运行，无需再安装', 'info');
+    return;
+  }
+  toast('当前浏览器没提供安装入口：可用 Chrome / Edge 菜单里的「安装应用 / 添加到主屏幕」', 'info', 6500);
+}
+
 async function init() {
   const authUser = await loadAuthState();
   if (!authUser) return; // 未登录：loadAuthState 已跳转登录页
@@ -12379,10 +12736,16 @@ async function init() {
   // v2.10.0：先读「界面管理」配置，再决定基金页哪些子页可见（失败按内置默认）
   await loadUiConfig();
   $('#buildVersion') && ($('#buildVersion').textContent = `v${APP_VERSION}`);
+  // v2.27.0：外观（主题 / 字号）要在首屏渲染前应用，避免闪一下深色再变浅色
+  applyShellPrefs();
   $('#autoRefresh').checked = state.settings.autoRefresh;
   syncRiskSeg();
   bindEvents();
   bindBattleEvents();
+  // v2.27.0：手机端外壳（底部 Tab / 下拉刷新 / 离线提示）
+  bindMobileTabs();
+  bindPullRefresh();
+  bindOfflineBar();
   syncKlineSegs();
   renderAlerts();
   renderWatchTips();
@@ -12499,6 +12862,15 @@ export {
   computeFundDailyPnl, fundCalendarBuckets, portfolioVsIndex, intradayVsIndex, fundTopMovers, fundPnlPending,
   // v2.10.3：持仓调整 / 删除（后台回收站可恢复）
   openPortfolioAdjust, savePortfolioHoldingsBatch, saveFundHolding, deleteFundHolding, commitPortfolioHoldings,
+  // v2.27.0：五档盘口 / 改单入口 / 持仓分析 / 资金流水 / 消息中心 / 手机端外壳
+  paperOrderBookOf, paperPickLevel, paperCageRatioOf, paperMixHtml,
+  exportPaperCsvByType, paperFlowTableHtml, paperStatementHtml,
+  openPaperFlowModal, openPaperMsgCenter, openPaperToolsSheet,
+  paperMsgEvents, paperMsgUnread, paperMsgMarkRead, notifyNewPaperEvents,
+  openPaperReplaceOrder,
+  syncMobileTabs, applyTheme, applyFontSize, shellThemeOf, shellFontOf,
+  openMobileMoreSheet, openMobileMarketSheet, openMobileFundSheet, installApp,
+  MOBILE_TAB_OF_VIEW,
   init,
 };
 

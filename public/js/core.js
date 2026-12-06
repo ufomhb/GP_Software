@@ -160,6 +160,9 @@ const state = {
     indicator: 'macd',
     // K 线复权口径：0 不复权 / 1 前复权 / 2 后复权
     fqt: 1,
+    // v2.27.0：外观（dark / light / auto；字号 s / m / l / xl）
+    theme: 'dark',
+    font: 'm',
   },
   watchData: null,
   quotes: new Map(),
@@ -305,6 +308,9 @@ function loadScopedState() {
     risk: 'balanced',
     indicator: 'macd',
     fqt: 1,
+    // v2.27.0：外观（主题 / 字号）——桌面端和手机端共用一套
+    theme: 'dark',
+    font: 'm',
     ...loadJSON(SETTINGS_KEY, {}),
   };
 }

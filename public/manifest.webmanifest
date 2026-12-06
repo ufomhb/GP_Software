@@ -3,18 +3,69 @@
   "short_name": "寰球智投",
   "description": "A股、全球指数、期货黄金白银实时行情，板块资金流向与规则化策略终端。",
   "lang": "zh-CN",
+  "dir": "ltr",
+  "id": "/",
   "start_url": "/index.html",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
   "background_color": "#070b12",
   "theme_color": "#070b12",
+  "categories": ["finance", "business"],
   "icons": [
     {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "模拟交易",
+      "short_name": "模拟交易",
+      "description": "账户、持仓、委托与自动交易",
+      "url": "/index.html#paper",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "自选股票",
+      "short_name": "自选",
+      "description": "自选股行情与预警",
+      "url": "/index.html#stockwatch",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "A股",
+      "short_name": "A股",
+      "description": "沪深指数、涨跌分布与个股榜",
+      "url": "/index.html#china",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

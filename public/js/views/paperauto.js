@@ -153,6 +153,10 @@ export function renderPaperOrders() {
       ? `${active.length} 笔未结 · 共 ${orders.length} 笔委托（每 60 秒自动撮合一次）`
       : `${orders.length} 笔委托 · 当前没有未结委托`;
   }
+  // v2.27.0：改单（只有限价委托会出现这个按钮）
+  $$('[data-paper-replace-order]', box).forEach((btn) => {
+    btn.addEventListener('click', () => openPaperReplaceOrder(btn.dataset.paperReplaceOrder));
+  });
   $$('[data-paper-cancel-order]', box).forEach((btn) => {
     btn.addEventListener('click', async () => {
       btn.disabled = true;
@@ -185,6 +189,72 @@ export function renderPaperOrders() {
     });
   }
   restoreAutoUi(box, snap);
+}
+
+/**
+ * 改单弹窗（v2.27.0）：未成交的限价委托改价 / 改量。
+ * 沿用原委托 id 与创建时间（不重新计时），服务端会再校验涨跌停 / 价格笼子 / 申报数量。
+ */
+export function openPaperReplaceOrder(orderId) {
+  const orders = (state.paper && state.paper.orders) || [];
+  const o = orders.find((x) => x && String(x.id) === String(orderId));
+  if (!o) { toast('委托不存在，刷新后再试', 'warn'); return; }
+  if (!(o.status === 'pending' || o.status === 'partial')) { toast('该委托已结束，不能改单', 'warn'); return; }
+  if (o.type !== 'limit') { toast('只有限价委托可以改单；市价单请撤单后重下', 'warn'); return; }
+  const root = $('#overlayRoot');
+  if (!root) return;
+  const tick = /^(11|12)\d{4}$/.test(String(o.code || '')) || /^(15|16|18|5[0-9])\d{4}$/.test(String(o.code || '')) ? 0.001 : 0.01;
+  const filled = Math.floor(Number(o.filledShares) || 0);
+  const html = `<div class="modal modal-sm paper-replace-modal">
+    <div class="modal-head">
+      <div class="modal-title"><h2>改单</h2><span class="muted small">${esc(cleanName(o.name) || o.code || '')} ${esc(o.code || '')} · ${o.side === 'buy' ? '买入' : '卖出'}</span></div>
+      <button class="modal-close" data-close>×</button>
+    </div>
+    <form id="paperReplaceForm" class="pw-form" autocomplete="off" novalidate>
+      <div class="paper-preview">
+        <div class="paper-preview-row"><span>原委托</span><b>限价 ${nf(o.limitPrice, 3)} × ${nf(o.shares, 0)} 股</b></div>
+        <div class="paper-preview-row"><span>已成交</span><b>${nf(filled, 0)} 股${filled ? `（均价 ${nf(o.avgPrice, 3)}）` : ''}</b></div>
+        <div class="paper-preview-row"><span>到期</span><b>${esc(o.expireLabel || '--')}</b></div>
+      </div>
+      <label class="input-wrap"><span>新限价（元）</span><input id="paperReplacePrice" type="number" min="0" step="${tick}" inputmode="decimal" value="${Number(o.limitPrice).toFixed(tick === 0.001 ? 3 : 2)}" required></label>
+      <label class="input-wrap"><span>新委托股数</span><input id="paperReplaceShares" type="number" min="1" step="1" inputmode="numeric" value="${Math.floor(Number(o.shares) || 0)}" required></label>
+      <p class="muted small" id="paperReplaceHint">改单沿用原委托时间与到期日；改价 / 改量后会立刻重新冻结资金或份额，并立即撮合一次。已成交 ${nf(filled, 0)} 股不能再改小。</p>
+      <div class="modal-actions">
+        <button type="button" class="btn" data-close>取消</button>
+        <button class="btn primary" type="submit" id="paperReplaceSubmit">确认改单</button>
+      </div>
+    </form>
+  </div>`;
+  const ov = pushOverlay(html);
+  if (!ov) return;
+  const form = $('#paperReplaceForm', ov);
+  if (!form) return;
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const price = Number($('#paperReplacePrice', ov) ? $('#paperReplacePrice', ov).value : 0);
+    const shares = Math.floor(Number($('#paperReplaceShares', ov) ? $('#paperReplaceShares', ov).value : 0));
+    if (!(price > 0)) { toast('限价必须大于 0', 'warn'); return; }
+    if (!(shares > 0)) { toast('股数必须是正整数', 'warn'); return; }
+    if (shares < filled) { toast(`已成交 ${nf(filled, 0)} 股，改后的股数不能小于它`, 'warn'); return; }
+    if (!guardSubmit('replace')) return;
+    const btn = $('#paperReplaceSubmit', ov);
+    if (btn) { btn.disabled = true; btn.textContent = '提交中…'; }
+    try {
+      const res = await apiPost('/api/paper/order/replace', { id: o.id, limitPrice: price, shares }, 20000);
+      if (res && res.trade) toast('改单成功，并已按新价成交', 'ok');
+      else if (res && res.pending) toast('已改单，等待撮合', 'ok');
+      else toast('已改单', 'ok');
+      // 走统一的关闭路径（[data-close] 由 app.js 的委托监听处理，会正确释放 body 滚动锁）
+      const closeBtn = ov.querySelector('[data-close]');
+      if (closeBtn) closeBtn.click();
+      if (state.paperReload) state.paperReload();
+    } catch (err) {
+      toast(`改单失败：${err.message}`, 'err');
+      if (btn) { btn.disabled = false; btn.textContent = '确认改单'; }
+    } finally {
+      releaseSubmit('replace');
+    }
+  });
 }
 
 /* ---------------- 自动交易（条件单 / 网格 / 定投 / 跟单） ---------------- */
