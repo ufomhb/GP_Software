@@ -88,28 +88,43 @@ export function renderPaperOrders() {
   const active = orders.filter((o) => o && (o.status === 'pending' || o.status === 'partial'));
   const done = orders.filter((o) => o && !(o.status === 'pending' || o.status === 'partial'));
   if (!orders.length) {
-    box.innerHTML = '<div class="empty">还没有委托记录。下「限价委托」后会出现在这里，可随时撤单。</div>';
+    box.innerHTML = '<div class="empty">还没有委托记录。在「模拟买入」弹窗里选「限价（挂单等价格）」提交后会出现在这里，可随时撤单。</div>';
     if (meta) meta.textContent = '没有委托';
     return;
   }
-  const rows = [...active, ...done].map((o) => {
+  // v2.26.0：状态筛选（全部 / 未结 / 已成交 / 已撤 / 已失效）
+  const filter = state.paperOrderFilter || 'all';
+  const keep = (o) => {
+    const isActive = o.status === 'pending' || o.status === 'partial';
+    if (filter === 'active') return isActive;
+    if (filter === 'filled') return o.status === 'filled';
+    if (filter === 'cancelled') return o.status === 'cancelled';
+    if (filter === 'expired') return o.status === 'expired';
+    return true;
+  };
+  const filtered = [...active, ...done].filter(keep);
+  const rows = filtered.map((o) => {
     const status = paperOrderStatusLabel(o.status);
     const isActive = o.status === 'pending' || o.status === 'partial';
     const filled = Number(o.filledShares) || 0;
     const shares = Number(o.shares) || 0;
     const progress = shares > 0 ? Math.round((filled / shares) * 100) : 0;
+    const fills = Array.isArray(o.fills) ? o.fills.slice(-3).reverse() : [];
+    const fillText = fills.map((f) => `${esc(timeText(f.ts))} ${nf(f.shares, 0)} 股 @ ${nf(f.price, 3)}${Number(f.fee) > 0 ? `（费 ${nf(f.fee, 2)}）` : ''}`).join('<br>');
     return `<tr class="${isActive ? 'paper-order-active' : ''}">
       <td class="t-dim">${o.createdAt ? esc(timeText(o.createdAt)) : '--'}<div class="t-sub">${esc((o.expiresDate || '') ? `${o.expiresDate} 15:00 前` : '')}</div><div class="t-sub only-mobile"><span class="badge ${isActive ? '' : 'muted'}">${esc(status)}</span></div></td>
       <td><span class="t-name">${esc(cleanName(o.name) || o.code || '')}</span><span class="t-sub">${esc(o.code || '')}</span></td>
       <td>${sideTag(o.side)}</td>
       <td>${o.type === 'limit' ? `限价 ${nf(o.limitPrice, 3)}` : '市价'}<div class="t-sub"><span class="only-mobile">${o.side === 'buy' ? '买入' : '卖出'} · </span>${esc(o.source === 'condition' ? '条件单' : o.source === 'grid' ? '网格' : o.source === 'dca' ? '定投' : o.source === 'follow' ? '跟单' : '手动')}</div></td>
-      <td>${nf(filled, 0)} / ${nf(shares, 0)}<div class="t-sub">${progress}%</div></td>
+      <td>${nf(filled, 0)} / ${nf(shares, 0)}<div class="t-sub">${progress}%</div>${fillText ? `<div class="t-sub">${fillText}</div>` : ''}</td>
       <td>${o.avgPrice === null || o.avgPrice === undefined ? '--' : nf(o.avgPrice, 3)}</td>
       <td><span class="badge ${isActive ? '' : 'muted'}">${esc(status)}</span>${o.lastCheck && o.lastCheck.reason && isActive ? `<div class="t-sub">${esc(o.lastCheck.reason)}</div>` : ''}${o.rejectReason ? `<div class="t-sub">${esc(o.rejectReason)}</div>` : ''}${o.cancelReason ? `<div class="t-sub">${esc(o.cancelReason)}</div>` : ''}</td>
       <td>${isActive ? `<button class="text-link" data-paper-cancel-order="${esc(o.id)}">撤单</button>` : '<span class="muted">--</span>'}</td>
     </tr>`;
-  }).join('');
-  box.innerHTML = `<div class="paper-export-row"><button class="text-link" type="button" data-paper-export="orders">导出委托 CSV</button></div>
+  }).join('') || `<tr><td colspan="8"><div class="empty small">这个筛选下没有委托。</div></td></tr>`;
+  const seg = [['all', '全部'], ['active', '未结'], ['filled', '已成交'], ['cancelled', '已撤'], ['expired', '已失效']]
+    .map(([k, label]) => `<button type="button" class="${filter === k ? 'is-active' : ''}" data-paper-order-filter="${k}">${label}</button>`).join('');
+  box.innerHTML = `<div class="paper-export-row"><span class="seg paper-order-filter" role="group" aria-label="委托状态筛选">${seg}</span>${active.length > 1 ? `<button class="text-link" type="button" data-paper-cancel-all>全部撤单（${active.length}）</button>` : ''}<button class="text-link" type="button" data-paper-export="orders">导出委托 CSV</button></div>
     <div class="table-scroll tall-table"><table class="table paper-order-table">
     <thead><tr><th>委托时间</th><th>标的</th><th>方向</th><th>类型 / 委托价</th><th>已成交 / 委托</th><th>成交均价</th><th>状态</th><th>操作</th></tr></thead>
     <tbody>${rows}</tbody>
@@ -117,6 +132,10 @@ export function renderPaperOrders() {
   $$('[data-paper-export]', box).forEach((btn) => btn.addEventListener('click', () => {
     const type = btn.dataset.paperExport;
     downloadPaperCsv(type, type === 'orders' ? '委托' : type === 'conditions' ? '条件单' : '成交');
+  }));
+  $$('[data-paper-order-filter]', box).forEach((btn) => btn.addEventListener('click', () => {
+    state.paperOrderFilter = btn.dataset.paperOrderFilter;
+    renderPaperOrders();
   }));
   if (meta) {
     meta.textContent = active.length
@@ -136,6 +155,24 @@ export function renderPaperOrders() {
       }
     });
   });
+  const cancelAll = $('[data-paper-cancel-all]', box);
+  if (cancelAll) {
+    cancelAll.addEventListener('click', async () => {
+      if (typeof window !== 'undefined' && typeof window.confirm === 'function'
+        && !window.confirm(`确认撤掉全部 ${active.length} 笔未结委托？撤单后冻结的资金 / 份额会立即释放。`)) return;
+      cancelAll.disabled = true;
+      let ok = 0;
+      let fail = 0;
+      for (const o of active) {
+        try {
+          await apiPost('/api/paper/order/cancel', { orderId: o.id });
+          ok += 1;
+        } catch { fail += 1; }
+      }
+      toast(fail ? `已撤 ${ok} 笔，${fail} 笔失败` : `已撤掉 ${ok} 笔委托`, fail ? 'warn' : 'ok');
+      if (state.paperReload) state.paperReload();
+    });
+  }
   restoreAutoUi(box, snap);
 }
 

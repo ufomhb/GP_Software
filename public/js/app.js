@@ -4103,11 +4103,11 @@ function renderPaper() {
   const tradeRows = visibleTrades.map((t) => `<tr>
     <td>${esc(timeText(t.ts))}</td>
     <td><span class="tag ${t.side === 'buy' ? 'in' : 'out'}">${t.side === 'buy' ? '买' : '卖'}</span></td>
-    <td><span class="t-name">${esc(cleanName(t.name))}</span><span class="t-sub">${esc(t.code)}</span></td>
+    <td><span class="t-name">${esc(cleanName(t.name))}</span><span class="t-sub">${esc(t.code)}</span>${t.note ? `<div class="t-sub">${esc(t.note)}</div>` : ''}</td>
     <td>${nf(t.price, 3)}</td>
     <td>${nf(t.shares, 0)}</td>
     <td>${nf(t.amount, 0)}</td>
-    <td>${nf(t.fee, 2)}</td>
+    <td>${nf(t.fee, 2)}${(Number(t.commission) > 0 || Number(t.tax) > 0 || Number(t.transferFee) > 0) ? `<div class="t-sub">佣 ${nf(t.commission, 2)}${Number(t.tax) > 0 ? ` · 税 ${nf(t.tax, 2)}` : ''}${Number(t.transferFee) > 0 ? ` · 过户 ${nf(t.transferFee, 2)}` : ''}</div>` : ''}</td>
     <td class="${toneClass(t.realized)}">${t.side === 'sell' && t.realized !== null && t.realized !== undefined ? `${signedFmt(t.realized, 2)}${t.realizedPct === null || t.realizedPct === undefined ? '' : `<div class="t-sub">${nf(t.realizedPct, 2)}%</div>`}` : '--'}</td>
     <td class="t-sub">${t.signal && t.signal.score !== undefined ? `评分 ${t.signal.score}${t.signal.rating ? ` · ${esc(t.signal.rating)}` : ''}` : '--'}</td>
     <td>${t.secid ? `<button class="text-link" data-paper-buy-trade="${esc(t.secid)}" data-paper-code="${esc(t.code || '')}" data-paper-name="${esc(t.name || '')}" title="按最新价再次买入 ${esc(cleanName(t.name) || t.code || '')}">买入</button>` : '<span class="muted">--</span>'}</td>
@@ -4121,6 +4121,13 @@ function renderPaper() {
   const ruleText = `佣金 ${nf(Number(fees.rate) * 10000, 2)} 万（最低 ${nf(fees.min, 0)} 元）、卖出印花税 ${nf(Number(fees.taxRate) * 10000, 2)} 万${Number(fees.slippageBps) > 0 ? `、滑点 ${nf(fees.slippageBps, 0)} bp` : ''}`
     + `；${trading.t1 ? 'T+1' : 'T+0'}${trading.limitCheck ? ' · 涨跌停校验' : ''}${trading.suspend ? ' · 停牌不成交' : ''}${trading.hoursCheck === false ? '' : ' · 非交易时段只能挂限价单'}（后台可调）`;
   const sessionBadge = `<span class="badge ${closed ? 'tone-down' : 'tone-up'}" title="${esc(session.note || '')}">${closed ? '休市' : '交易中'} ${esc(session.sessions || '')}</span>`;
+  // v2.26.0：周期收益（接口早就算好了，以前只在排行榜「看持仓」里用）
+  const periods = d.periods || {};
+  const pctOrDash = (v) => (isNum(v) ? `${v > 0 ? '+' : ''}${nf(v, 2)}%` : '--');
+  const pctTone = (v) => (isNum(v) ? toneClass(v) : 'muted');
+  const mddText = isNum(periods.mdd) ? `最大回撤 -${nf(periods.mdd, 2)}%` : '回撤 --';
+  const periodCards = `<div class="summary-card"><div class="sc-label">今日 / 本周收益</div><div class="sc-value ${pctTone(periods.todayPct)}">${pctOrDash(periods.todayPct)}</div><div class="sc-sub">本周 ${pctOrDash(periods.weekPct)}${periods.equityDays ? ` · 快照 ${nf(periods.equityDays, 0)} 天` : ''}</div></div>
+      <div class="summary-card"><div class="sc-label">本月 / 今年收益</div><div class="sc-value ${pctTone(periods.monthPct)}">${pctOrDash(periods.monthPct)}</div><div class="sc-sub">今年 ${pctOrDash(periods.yearPct)} · ${esc(mddText)}</div></div>`;
 
   el.innerHTML = `
     <div class="panel-head">
@@ -4141,6 +4148,7 @@ function renderPaper() {
       <div class="summary-card"><div class="sc-label">可用资金</div><div class="sc-value">${nf(paperAvailableCash(d), 0)}</div><div class="sc-sub">${d.frozenCash ? `现金 ${nf(d.cash, 0)} · 委托冻结 ${nf(d.frozenCash, 0)}` : '现金'}</div></div>
       <div class="summary-card"><div class="sc-label">持仓市值</div><div class="sc-value">${nf(d.marketValue, 0)}</div><div class="sc-sub">${(d.positions || []).filter((p) => Number(p.shares) > 0).length} 只${d.anyPrevClose ? ` · ${d.prevCloseCount || 0} 只按昨收估` : ''}</div></div>
       <div class="summary-card"><div class="sc-label">累计盈亏</div><div class="sc-value ${tone}">${nf(d.profit, 0)}</div><div class="sc-sub">${nf(d.profitPct, 2)}%${d.positionProfit === undefined ? '' : ` · 持仓浮盈 ${signedFmt(d.positionProfit, 0)}`}${d.realizedProfit === undefined ? '' : ` · 已实现 ${signedFmt(d.realizedProfit, 0)}`}</div></div>
+      ${periodCards}
     </div>
     <div class="table-scroll mt12" data-scroll-key="paper-pos"><table class="table paper-pos-table">
       <thead><tr><th>持仓</th><th>股数</th><th>成本</th><th>现价</th><th>当日涨跌 / 盈亏</th><th>市值</th><th>浮盈</th><th>收益率</th><th>已实现</th><th></th></tr></thead>
@@ -4497,6 +4505,7 @@ function renderPaperDetail(detail) {
 const PAPER_FEE_RATE = 0.00025;
 const PAPER_FEE_MIN = 5;
 const PAPER_TAX_RATE = 0.0005;
+const PAPER_TRANSFER_RATE = 0;
 
 function shanghaiTodayKey() {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -4514,12 +4523,50 @@ function paperFeesCfg() {
     min: isNum(f.min) ? Number(f.min) : PAPER_FEE_MIN,
     taxRate: isNum(f.taxRate) ? Number(f.taxRate) : PAPER_TAX_RATE,
     slippageBps: isNum(f.slippageBps) ? Number(f.slippageBps) : 0,
+    // v2.26.0：过户费（双边，只对 A 股股票；默认 0 = 不模拟）
+    transferRate: isNum(f.transferRate) ? Number(f.transferRate) : PAPER_TRANSFER_RATE,
   };
 }
 
 function paperFeeOf(amount) {
   const f = paperFeesCfg();
   return Math.max(f.min, Number(amount) * f.rate);
+}
+
+/** 印花税免征品种：ETF / LOF / 场内基金 / 可转债（与服务端 taxExempt 同口径） */
+function paperTaxExempt(secid) {
+  const code = String(secid || '').split('.')[1] || '';
+  if (!/^\d{6}$/.test(code)) return false;
+  if (/^(1[568]|5[01268])\d{4}$/.test(code)) return true;
+  if (/^(11|12)\d{4}$/.test(code)) return true;
+  return false;
+}
+
+/** 卖出印花税（v2.26.0：ETF / 场内基金 / 可转债免征） */
+function paperTaxOf(amount, secid) {
+  if (paperTaxExempt(secid)) return 0;
+  return Number(amount) * paperFeesCfg().taxRate;
+}
+
+/** 过户费（双边，只对 A 股股票；默认费率 0 = 不模拟） */
+function paperTransferOf(amount, secid) {
+  const f = paperFeesCfg();
+  if (!(Number(f.transferRate) > 0)) return 0;
+  if (paperTaxExempt(secid)) return 0;
+  if (!/^\d{6}$/.test(String(secid || '').split('.')[1] || '')) return 0;
+  return Number(amount) * f.transferRate;
+}
+
+/**
+ * 申报数量规则（与服务端 paper-ledger.lotRuleOf 同口径）：
+ * 科创板 200 股起 + 1 股递增；北交所 100 股起 + 1 股递增；其余 100 股整数倍。
+ */
+function paperLotRuleOf(secid) {
+  const code = String(secid || '').split('.')[1] || '';
+  if (!/^\d{6}$/.test(code)) return { min: 1, step: 1 };
+  if (/^68/.test(code)) return { min: 200, step: 1 };
+  if (/^(4|8|920)/.test(code)) return { min: 100, step: 1 };
+  return { min: 100, step: 100 };
 }
 
 /**
@@ -4530,16 +4577,19 @@ function paperFeeOf(amount) {
 function paperMaxBuyShares({ price, cash, secid = '' } = {}) {
   const p = Number(price);
   const c = Math.max(0, Number(cash) || 0);
-  const lot = paperLotOf(secid);
+  const rule = paperLotRuleOf(secid);
+  const lot = rule.step;
   const f = paperFeesCfg();
   if (!(p > 0) || !(c > 0)) return 0;
-  let shares = Math.floor(c / (p * (1 + f.rate)) / lot) * lot;
-  const costOf = (n) => p * n + paperFeeOf(p * n);
+  let shares = Math.floor(c / (p * (1 + f.rate + f.transferRate)) / lot) * lot;
+  if (shares > 0 && shares < rule.min) shares = 0;
+  const costOf = (n) => p * n + paperFeeOf(p * n) + paperTransferOf(p * n, secid);
   let guard = 0;
   while (shares > 0 && costOf(shares) > c + 0.005 && guard < 100000) {
     shares -= lot;
     guard += 1;
   }
+  if (shares > 0 && shares < rule.min) shares = 0;
   return Math.max(0, shares);
 }
 
@@ -4635,9 +4685,10 @@ function paperTradingSession() {
   return { open, label: open ? '交易中' : '休市', sessions: '09:30–11:30、13:00–15:00', note: open ? '交易时段，市价 / 限价都可成交' : '非交易时段：只能挂限价委托，开盘后自动撮合' };
 }
 
-/** 限价最小变动单位：ETF / 基金是 0.001，股票是 0.01 */
+/** 限价最小变动单位：ETF / 基金 / 可转债是 0.001，股票是 0.01 */
 function paperTickOf(secid) {
   const code = String(secid || '').split('.')[1] || '';
+  if (/^(11|12)\d{4}$/.test(code)) return 0.001;
   return /^(15|16|18|50|51|52|56|58)\d{4}$/.test(code) ? 0.001 : 0.01;
 }
 
@@ -4650,6 +4701,19 @@ function paperPrevCloseOf(q) {
   const pct = Number(q.pct);
   if (price > 0 && Number.isFinite(pct) && pct > -100) return price / (1 + pct / 100);
   return null;
+}
+
+/** 涨跌停比例（与服务端 limitRatioOf 同口径；新股 N/C 前缀不限） */
+function paperLimitRatioOf(q) {
+  const code = String((q && q.code) || '').split('.')[1] || String((q && q.code) || '');
+  const name = String((q && q.name) || '');
+  if (/^(N|C)/.test(name)) return 0;
+  if (/^(159|588)\d{3}$/.test(code)) return 0.2;
+  if (/ST/i.test(name)) return /^(30|68)/.test(code) ? 0.2 : 0.05;
+  if (/^(30|68)/.test(code)) return 0.2;
+  if (/^[489]/.test(code)) return 0.3;
+  if (!/^\d{6}$/.test(code)) return 0;
+  return 0.1;
 }
 
 /**
@@ -4669,10 +4733,11 @@ function paperBatchPlan({ side = 'sell', ratio = 1, secids = [], positions = [],
       const held = Math.max(0, Math.floor(Number(p.available !== undefined ? p.available : p.shares) || 0));
       if (!(price > 0) || held <= 0) continue;
       const lot = lotOf(p.secid);
+      const rule = paperLotRuleOf(p.secid);
       const shares = ratio >= 1 ? held : Math.floor((held * ratio) / lot) * lot;
-      if (!(shares > 0)) continue;
+      if (!(shares > 0) || (ratio < 1 && shares < rule.min)) continue;
       const amount = price * shares;
-      rows.push({ secid: p.secid, code: p.code || '', name: p.name || '', side: 'sell', shares, price, amount, fee: Math.max(f.min, amount * f.rate) + amount * f.taxRate });
+      rows.push({ secid: p.secid, code: p.code || '', name: p.name || '', side: 'sell', shares, price, amount, fee: paperFeeOf(amount) + paperTaxOf(amount, p.secid) + paperTransferOf(amount, p.secid) });
     }
     return rows;
   }
@@ -4683,8 +4748,8 @@ function paperBatchPlan({ side = 'sell', ratio = 1, secids = [], positions = [],
     .filter((x) => x.price > 0);
   if (!candidates.length || !(budget > 0)) return rows;
   const want = new Map(candidates.map((x) => [x.p.secid, 0]));
-  const costOf = (n, price) => n * price + Math.max(f.min, n * price * f.rate);
-  const lotCostOf = (p, price) => price * lotOf(p.secid) * (1 + f.rate);
+  const costOf = (n, price, secid) => n * price + paperFeeOf(n * price) + paperTransferOf(n * price, secid);
+  const lotCostOf = (p, price) => price * paperLotRuleOf(p.secid).min * (1 + f.rate + f.transferRate);
   // 第 1 轮按选中数量均分预算；后面几轮把「整手取整 / 高价股买不起一手」剩下的预算
   // 继续分给还买得起的标的，避免多选时预算大量闲置（最多 4 轮，够把零头花完）。
   for (let pass = 0; pass < 4; pass += 1) {
@@ -4695,13 +4760,14 @@ function paperBatchPlan({ side = 'sell', ratio = 1, secids = [], positions = [],
     const per = left / buyable.length;
     let progressed = false;
     for (const { p, price } of buyable) {
-      const lot = lotOf(p.secid);
+      const rule = paperLotRuleOf(p.secid);
+      const lot = rule.step;
       const room = Math.min(per, pool[0].left);
-      let n = Math.floor(room / (price * (1 + f.rate)) / lot) * lot;
-      while (n > 0 && costOf(n, price) > pool[0].left + 0.005) n -= lot;
-      if (!(n > 0)) continue;
+      let n = Math.floor(room / (price * (1 + f.rate + f.transferRate)) / lot) * lot;
+      while (n > 0 && costOf(n, price, p.secid) > pool[0].left + 0.005) n -= lot;
+      if (!(n > 0) || n < rule.min) continue;
       want.set(p.secid, (want.get(p.secid) || 0) + n);
-      pool[0].left = Math.max(0, pool[0].left - costOf(n, price));
+      pool[0].left = Math.max(0, pool[0].left - costOf(n, price, p.secid));
       progressed = true;
     }
     if (!progressed) break;
@@ -4710,30 +4776,34 @@ function paperBatchPlan({ side = 'sell', ratio = 1, secids = [], positions = [],
     const shares = want.get(p.secid) || 0;
     if (!(shares > 0)) continue;
     const amount = price * shares;
-    rows.push({ secid: p.secid, code: p.code || '', name: p.name || '', side: 'buy', shares, price, amount, fee: Math.max(f.min, amount * f.rate) });
+    rows.push({ secid: p.secid, code: p.code || '', name: p.name || '', side: 'buy', shares, price, amount, fee: paperFeeOf(amount) + paperTransferOf(amount, p.secid) });
   }
   return rows;
 }
 
 /** 按比例估算股数（与服务端 paperTrade 的 ratio 口径一致） */
-function paperRatioShares({ side, ratio, price, cash, held, lot }) {
+function paperRatioShares({ side, ratio, price, cash, held, lot, secid = '' }) {
   const p = Number(price);
   if (!(p > 0)) return 0;
-  const step = lot || 100;
+  const rule = paperLotRuleOf(secid);
+  const step = lot || rule.step;
   if (side === 'sell') {
     const shares = Number(held) || 0;
     if (shares <= 0) return 0;
-    return ratio >= 1 ? shares : Math.floor((shares * ratio) / step) * step;
+    const want = ratio >= 1 ? shares : Math.floor((shares * ratio) / step) * step;
+    return want < rule.min && ratio < 1 ? 0 : want;
   }
   const budget = Math.max(0, (Number(cash) || 0) * ratio);
   const rate = paperFeesCfg().rate;
-  let want = Math.floor(budget / (p * (1 + rate)) / step) * step;
-  while (want > 0 && p * want + paperFeeOf(p * want) > (Number(cash) || 0) + 0.005) want -= step;
+  const transfer = paperFeesCfg().transferRate;
+  let want = Math.floor(budget / (p * (1 + rate + transfer)) / step) * step;
+  while (want > 0 && p * want + paperFeeOf(p * want) + paperTransferOf(p * want, secid) > (Number(cash) || 0) + 0.005) want -= step;
+  if (want > 0 && want < rule.min) want = 0;
   return Math.max(0, want);
 }
 
 function paperLotOf(secid) {
-  return /^[01]\.\d{6}$/.test(String(secid || '')) ? 100 : 1;
+  return paperLotRuleOf(secid).step;
 }
 
 /**
@@ -4744,20 +4814,23 @@ function paperLotOf(secid) {
 function paperValidateShares({ side = 'buy', shares, secid = '', price = 0, cash = 0, held = 0 } = {}) {
   const n = Math.floor(Number(shares));
   if (!Number.isFinite(n) || n <= 0) return { ok: false, message: '股数必须是正整数' };
-  const lot = paperLotOf(secid);
-  if (lot === 100 && n % 100 !== 0) {
-    if (side === 'buy') {
-      const lo = Math.floor(n / 100) * 100;
-      const hi = lo + 100;
-      return { ok: false, message: `买入 A 股 / 场内 ETF 需 100 股整数倍，当前 ${n} 股（可改成 ${lo} 或 ${hi}）` };
+  const rule = paperLotRuleOf(secid);
+  if (side === 'buy') {
+    if (n < rule.min) {
+      return { ok: false, message: rule.step === rule.min ? `买入需 ${rule.min} 股整数倍，当前 ${n} 股` : `买入需至少 ${rule.min} 股（之后可按 ${rule.step} 股递增），当前 ${n} 股` };
     }
+    if ((n - rule.min) % rule.step !== 0) {
+      const lo = rule.min + Math.floor((n - rule.min) / rule.step) * rule.step;
+      return { ok: false, message: rule.step === rule.min ? `买入需 ${rule.min} 股整数倍，当前 ${n} 股（可改成 ${lo} 或 ${lo + rule.step}）` : `买入需至少 ${rule.min} 股、按 ${rule.step} 股递增（可改成 ${lo} 或 ${lo + rule.step}）` };
+    }
+  } else if (rule.step > 1 && n % rule.step !== 0) {
     if (n !== Math.floor(Number(held) || 0)) {
-      return { ok: false, message: `卖出需 100 股整数倍；想清仓请点「全部」一次卖出 ${nf(held, 0)} 股` };
+      return { ok: false, message: `卖出需 ${rule.step} 股整数倍；想清仓请点「全部」一次卖出 ${nf(held, 0)} 股` };
     }
   }
   if (side === 'buy' && Number(price) > 0) {
     const amount = Number(price) * n;
-    const fee = paperFeeOf(amount);
+    const fee = paperFeeOf(amount) + paperTransferOf(amount, secid);
     if (amount + fee > (Number(cash) || 0) + 0.005) {
       const max = paperMaxBuyShares({ price, cash, secid });
       return {
@@ -4817,16 +4890,31 @@ function renderPaperQuote() {
   const prevMode = q.priceMode === 'prevClose';
   const totalHeld = paperTotalShares(target.secid);
   const sellable = paperHeldShares(target.secid);
-  const pos = ((state.paper && state.paper.positions) || []).find((p) => p.secid === target.secid) || null;
-  const limText = pos && (pos.limitUp || pos.limitDown)
-    ? `涨停 ${nf(pos.limitUp, 2)} / 跌停 ${nf(pos.limitDown, 2)}`
+  // v2.26.0：涨跌停价用报价自带的昨收本地算（不用等持仓），并按最小变动价位取整
+  const prevClose = paperPrevCloseOf(q);
+  const ratio = paperLimitRatioOf(q);
+  const tick = paperTickOf(target.secid);
+  const roundTick = (v) => (tick === 0.001 ? Math.round(v * 1000) / 1000 : Math.round(v * 100) / 100);
+  const limitUp = prevClose > 0 && ratio > 0 ? roundTick(prevClose * (1 + ratio)) : null;
+  const limitDown = prevClose > 0 && ratio > 0 ? roundTick(prevClose * (1 - ratio)) : null;
+  const limText = limitUp && limitDown
+    ? `涨停 ${nf(limitUp, tick === 0.001 ? 3 : 2)} / 跌停 ${nf(limitDown, tick === 0.001 ? 3 : 2)}`
     : '';
+  const intradayBits = [
+    Number(q.open) > 0 ? `今开 ${nf(q.open, tick === 0.001 ? 3 : 2)}` : '',
+    Number(q.high) > 0 ? `最高 ${nf(q.high, tick === 0.001 ? 3 : 2)}` : '',
+    Number(q.low) > 0 ? `最低 ${nf(q.low, tick === 0.001 ? 3 : 2)}` : '',
+    Number(q.volume) > 0 ? `成交量 ${nf(q.volume / 100, 0)} 手` : '',
+    q.industry ? esc(q.industry) : '',
+  ].filter(Boolean).join(' · ');
+  const updatedLabel = t.quoteAt ? `更新 ${timeText(t.quoteAt)}` : '';
   box.innerHTML = `<div class="paper-quote-main">
-      <div class="paper-quote-id"><b>${esc(cleanName(q.name || target.name) || target.code || '')}</b> <span class="t-code">${esc(q.code || target.code || '')}</span></div>
+      <div class="paper-quote-id"><b>${esc(cleanName(q.name || target.name) || target.code || '')}</b> <span class="t-code">${esc(q.code || target.code || '')}</span>${updatedLabel ? ` <span class="t-sub">${esc(updatedLabel)}</span>` : ''}</div>
       <div class="paper-quote-price ${tone}">${priceFmt(q.price)}<span>${q.pct === null || q.pct === undefined ? '--' : pctFmt(q.pct)}</span></div>
       <div class="paper-quote-meta">${prevMode ? '<span class="muted">开盘前暂无成交价：现价与涨跌幅按昨收显示，市价单要等开盘；限价单可以先挂</span>' : ''}${prevMode ? ' · ' : ''}${side === 'buy'
         ? `可用资金 ${nf(paperAvailableCash(d), 2)} 元${d.frozenCash ? `（委托冻结 ${nf(d.frozenCash, 2)}）` : ''} · 最多可买 ${nf(paperMaxBuyShares({ price: q.price, cash: paperAvailableCash(d), secid: target.secid }), 0)} 股`
         : `可卖 ${nf(sellable, 0)} 股${totalHeld > sellable ? `（持仓 ${nf(totalHeld, 0)} 股，${nf(totalHeld - sellable, 0)} 股锁定 / 委托冻结）` : ''}`}${limText ? ` · ${limText}` : ''}</div>
+      ${intradayBits ? `<div class="paper-quote-meta muted small">${intradayBits}</div>` : ''}
     </div>`;
   renderPaperPreview();
 }
@@ -4853,17 +4941,24 @@ function renderPaperPreview() {
   const feeRate = isNum(fees.rate) ? Number(fees.rate) : PAPER_FEE_RATE;
   const feeMin = isNum(fees.min) ? Number(fees.min) : PAPER_FEE_MIN;
   const taxRate = isNum(fees.taxRate) ? Number(fees.taxRate) : PAPER_TAX_RATE;
+  const transferRate = isNum(fees.transferRate) ? Number(fees.transferRate) : PAPER_TRANSFER_RATE;
   const fee = Math.max(feeMin, amount * feeRate);
-  const tax = t.side === 'sell' ? amount * taxRate : 0;
+  // v2.26.0：ETF / 场内基金 / 可转债卖出免征印花税；过户费按后台配置（默认 0）
+  const tax = t.side === 'sell' ? paperTaxOf(amount, target.secid) : 0;
+  const transfer = paperTransferOf(amount, target.secid);
   const d = state.paper || {};
   const avail = paperAvailableCash(d);
-  const cashAfter = t.side === 'buy' ? avail - amount - fee : Number(d.cash) + amount - fee - tax;
+  const cashAfter = t.side === 'buy' ? avail - amount - fee - transfer : Number(d.cash) + amount - fee - tax - transfer;
   const heldAfter = t.side === 'sell' ? paperHeldShares(target.secid) - shares : paperHeldShares(target.secid) + shares;
-  const short = t.side === 'buy' ? avail + 0.005 < amount + fee : paperHeldShares(target.secid) < shares;
+  const short = t.side === 'buy' ? avail + 0.005 < amount + fee + transfer : paperHeldShares(target.secid) < shares;
   const maxBuy = t.side === 'buy' ? paperMaxBuyShares({ price: px, cash: avail, secid: target.secid }) : null;
+  const taxLabel = t.side === 'sell'
+    ? (tax > 0 ? ` + 印花税（${nf(taxRate * 10000, 2)} 万）` : ' · 该品种免印花税')
+    : '';
   box.innerHTML = `<div class="paper-preview-row"><span>${isLimit ? '按限价估算' : '预计金额'}</span><b>${nf(amount, 2)} 元</b></div>
-    <div class="paper-preview-row"><span>佣金（${nf(feeRate * 10000, 2)} 万，最低 ${nf(feeMin, 0)} 元）${tax ? ` + 印花税（${nf(taxRate * 10000, 2)} 万）` : ''}</span><b>${nf(fee + tax, 2)} 元</b></div>
-    ${t.side === 'buy' ? `<div class="paper-preview-row"><span>最多可买（含佣金）</span><b>${nf(maxBuy, 0)} 股</b></div>` : ''}
+    <div class="paper-preview-row"><span>佣金（${nf(feeRate * 10000, 2)} 万，最低 ${nf(feeMin, 0)} 元）${taxLabel}</span><b>${nf(fee + tax, 2)} 元</b></div>
+    ${transferRate > 0 ? `<div class="paper-preview-row"><span>过户费（${nf(transferRate * 10000, 3)} 万，双边）</span><b>${nf(transfer, 2)} 元</b></div>` : ''}
+    ${t.side === 'buy' ? `<div class="paper-preview-row"><span>最多可买（含费用）</span><b>${nf(maxBuy, 0)} 股</b></div>` : ''}
     <div class="paper-preview-row"><span>成交后${t.side === 'buy' ? '可用资金' : '剩余份额'}</span><b>${t.side === 'buy' ? `${nf(cashAfter, 2)} 元` : `${nf(Math.max(0, heldAfter), 0)} 股`}</b></div>
     ${isLimit ? `<div class="paper-preview-line muted small">限价委托下单即锁定：买入冻结「委托价 × 股数 + 佣金」、卖出冻结对应可卖股数；撤单或到期自动释放。</div>` : ''}
     ${short ? `<div class="paper-preview-warn">${t.side === 'buy' ? `可用资金不足（最多可买 ${nf(maxBuy, 0)} 股），请减少股数或改按比例买入` : '持仓不足（T+1 锁定的部分今天不能卖）'}</div>` : ''}`;
@@ -4917,6 +5012,7 @@ async function loadPaperQuote(secid) {
   if (state.paperTrade !== t) return; // 弹窗已关闭或换了标的
   if (quoteRes.status === 'fulfilled') {
     t.quote = ((quoteRes.value || {}).items || [])[0] || null;
+    t.quoteAt = Date.now();
   }
   // 休市时默认限价：报价回来后把限价填成最新价，用户可以直接加减
   if (t.orderType === 'limit' && !(Number(t.limitPrice) > 0) && t.quote && Number(t.quote.price) > 0) {
@@ -4944,6 +5040,39 @@ async function loadPaperQuote(secid) {
     chart.innerHTML = '<div class="empty small">分时暂不可用，价格仍可正常成交</div>';
   }
   renderPaperQuote();
+}
+
+/* v2.26.0：下单弹窗里的报价轮询（5 秒；页面隐藏时暂停，弹窗关闭自动停） */
+let paperQuoteTimer = null;
+function stopPaperQuotePoll() {
+  if (paperQuoteTimer) {
+    clearInterval(paperQuoteTimer);
+    paperQuoteTimer = null;
+  }
+}
+
+function startPaperQuotePoll() {
+  stopPaperQuotePoll();
+  paperQuoteTimer = setInterval(async () => {
+    const t = state.paperTrade;
+    if (!t || !t.target) return;
+    if (typeof document === 'undefined' || !document.getElementById('paperForm')) {
+      stopPaperQuotePoll();
+      return;
+    }
+    if (document.hidden) return;
+    try {
+      const res = await api(`/api/quotes?secids=${encodeURIComponent(t.target.secid)}`, 12000);
+      if (state.paperTrade !== t) return;
+      const q = ((res || {}).items || [])[0];
+      if (q) {
+        t.quote = q;
+        t.quoteAt = Date.now();
+        renderPaperQuote();
+        renderPaperLimitPct();
+      }
+    } catch { /* 轮询失败静默，下一次再试 */ }
+  }, 5000);
 }
 
 /** 选中标的后：更新标题、加载报价与分时 */
@@ -5159,6 +5288,8 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
   const ov = opts.stack ? pushOverlay(overlayHtml) : mountOverlay(overlayHtml);
   const form = ov ? $('#paperForm') : null;
   if (!form) return;
+  // v2.26.0：弹窗开着的时候每 5 秒刷新一次报价（以前只在选标的时取一次，长开弹窗价格是旧的）
+  startPaperQuotePoll();
   // v2.16.0：从持仓行旁边的「买入 / 卖出」按钮进来时，标的已经带好，
   // 用户希望光标直接落在「股数」输入框里（以前总是聚焦标的搜索框）。
   const preferSharesFocus = Boolean(preset.secid);
@@ -5253,6 +5384,7 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
       cash: paperAvailableCash(state.paper || {}),
       held: paperHeldShares(t.target.secid),
       lot: paperLotOf(t.target.secid),
+      secid: t.target.secid,
     });
     if (sharesInput) sharesInput.value = String(est || '');
     if (!est) toast(t.side === 'sell' ? '该标的没有可卖持仓' : '可用资金不足一手', 'warn');
@@ -5334,13 +5466,42 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
     if (isLimit) {
       const lp = Number(t.limitPrice);
       if (!(lp > 0)) { toast('限价必须大于 0', 'warn'); return; }
+      // v2.26.0：限价越界在前端就拦（服务端还会再校验一次）
+      const prev = paperPrevCloseOf(t.quote);
+      const ratio = paperLimitRatioOf(t.quote);
+      if (prev > 0 && ratio > 0) {
+        const tick = paperTickOf(t.target.secid);
+        const roundTick = (v) => (tick === 0.001 ? Math.round(v * 1000) / 1000 : Math.round(v * 100) / 100);
+        const up = roundTick(prev * (1 + ratio));
+        const down = roundTick(prev * (1 - ratio));
+        if (side === 'buy' && lp > up + 1e-9) {
+          toast(`限价不能高于涨停价 ${nf(up, tick === 0.001 ? 3 : 2)} 元（昨收 ${nf(prev, 2)} 元，涨跌幅 ${nf(ratio * 100, 0)}%）`, 'warn', 6000);
+          return;
+        }
+        if (side === 'sell' && lp < down - 1e-9) {
+          toast(`限价不能低于跌停价 ${nf(down, tick === 0.001 ? 3 : 2)} 元（昨收 ${nf(prev, 2)} 元，涨跌幅 ${nf(ratio * 100, 0)}%）`, 'warn', 6000);
+          return;
+        }
+      }
       payload.orderType = 'limit';
       payload.limitPrice = lp;
       payload.validDays = Number(t.validDays) || 1;
     }
     // 限价单按限价校验资金 / 持仓（市价按现价）
     const checkPrice = isLimit ? Number(t.limitPrice) : (t.quote ? t.quote.price : 0);
+    const availCash = paperAvailableCash(state.paper || {});
+    const heldNow = paperHeldShares(t.target.secid);
+    let finalShares = 0;
     if (t.ratio) {
+      // v2.26.0：比例下单也要先按估算股数校验一遍（以前直接提交，估算与实际可能不一致）
+      finalShares = paperRatioShares({
+        side, ratio: t.ratio, price: checkPrice, cash: availCash, held: heldNow,
+        lot: paperLotOf(t.target.secid), secid: t.target.secid,
+      });
+      if (!(finalShares > 0)) {
+        toast(side === 'sell' ? '按这个比例算不出可卖股数（可能不足一手）' : '按这个比例算不出可买股数（可用资金不足一手）', 'warn', 5200);
+        return;
+      }
       payload.ratio = t.ratio;
     } else {
       const shares = Math.floor(Number(sharesInput ? sharesInput.value : 0));
@@ -5349,11 +5510,22 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
         shares,
         secid: t.target.secid,
         price: checkPrice,
-        cash: paperAvailableCash(state.paper || {}),
-        held: paperHeldShares(t.target.secid),
+        cash: availCash,
+        held: heldNow,
       });
       if (!check.ok) { toast(check.message, 'warn', 6000); return; }
       payload.shares = shares;
+      finalShares = shares;
+    }
+    // v2.26.0：大额 / 清仓 / 批量前二次确认（以前点一下就直接提交）
+    const estAmount = finalShares * checkPrice;
+    const bigBuy = side === 'buy' && availCash > 0 && estAmount >= availCash * 0.5;
+    const fullSell = side === 'sell' && finalShares >= heldNow;
+    if (bigBuy || fullSell) {
+      const tip = side === 'buy'
+        ? `将买入 ${nf(finalShares, 0)} 股，预计 ${nf(estAmount, 2)} 元（占可用资金 ${nf(availCash > 0 ? (estAmount / availCash) * 100 : 0, 1)}%），确认提交？`
+        : `将卖出 ${nf(finalShares, 0)} 股（${heldNow > 0 && finalShares >= heldNow ? '清仓' : '部分'}），预计 ${nf(estAmount, 2)} 元，确认提交？`;
+      if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(tip)) return;
     }
     const btn = $('#paperSubmit');
     btn.disabled = true;
