@@ -431,7 +431,9 @@ function matchOrder({ account, order, quote, ctx = {} } = {}) {
   if (!(remaining > 0)) return { order: { ...o, status: 'filled', updatedAt: now }, account, settled: true };
   let fill = remaining;
   if (o.side === 'buy') {
-    const max = maxBuyShares({ price, cash: account.cash, lot, fees });
+    // v2.24.0：可用资金可显式传入（调用方扣掉「其它未结买单」的冻结，避免 A 单吃掉 B 单预留的钱）
+    const cashForFill = Number.isFinite(Number(ctx.cashOverride)) ? Math.max(0, Number(ctx.cashOverride)) : account.cash;
+    const max = maxBuyShares({ price, cash: cashForFill, lot, fees });
     fill = Math.min(remaining, max.shares);
     if (!(fill > 0)) {
       return {
@@ -501,6 +503,7 @@ function matchOrder({ account, order, quote, ctx = {} } = {}) {
 function matchOrders({ account, orders, quoteMap, ctx = {}, ctxFor = null } = {}) {
   let acc = account;
   const qmap = quoteMap instanceof Map ? quoteMap : new Map(Object.entries(quoteMap || {}));
+  const fees = normalizeFees(ctx.fees);
   const next = [];
   const trades = [];
   let changed = false;
@@ -509,7 +512,21 @@ function matchOrders({ account, orders, quoteMap, ctx = {}, ctxFor = null } = {}
     if (!o || !(o.status === 'pending' || o.status === 'partial')) { next.push(o); continue; }
     const q = qmap.get(String(o.secid || '')) || null;
     const orderCtx = typeof ctxFor === 'function' ? (ctxFor(o, q) || ctx) : ctx;
-    const r = matchOrder({ account: acc, order: o, quote: q, ctx: orderCtx });
+    // v2.24.0：买入撮合的可用资金 = 现金 − 其它未结买单冻结（本单自己的冻结要先放回来）
+    let cashOverride;
+    if (o.side === 'buy') {
+      const fz = frozenOf(acc, fees);
+      const ownRemain = Math.max(0, Math.floor(num(o.shares)) - Math.floor(num(o.filledShares)));
+      const ownLimit = num(o.limitPrice);
+      const ownFrozen = ownLimit > 0 ? ownLimit * ownRemain + feeOf(ownLimit * ownRemain, fees) : 0;
+      cashOverride = Math.max(0, num(acc.cash) - num(fz.cash) + ownFrozen);
+    }
+    const r = matchOrder({
+      account: acc,
+      order: o,
+      quote: q,
+      ctx: cashOverride === undefined ? orderCtx : { ...orderCtx, cashOverride },
+    });
     next.push(r.order);
     if (r.trade) {
       trades.push(r.trade);

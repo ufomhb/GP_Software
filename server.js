@@ -9662,7 +9662,7 @@ const PAPER_INITIAL_MIN = 10000;
 const PAPER_INITIAL_MAX = 100000000;
 // v2.12.0：费率与交易规则都做成后台可配（默认值 = 之前写死的口径）
 const PAPER_FEES_DEFAULT = { rate: 0.00025, min: 5, taxRate: 0.0005, slippageBps: 0 };
-const PAPER_TRADING_DEFAULT = { t1: true, limitCheck: true, suspend: true, hoursCheck: true };
+const PAPER_TRADING_DEFAULT = { t1: true, limitCheck: true, suspend: true, hoursCheck: true, gridMaxSteps: 2 };
 let paperConfigCache = { at: 0, val: null };
 
 function sanitizePaperInitial(v) {
@@ -9695,6 +9695,8 @@ function sanitizePaperTrading(raw) {
     suspend: src.suspend === undefined ? PAPER_TRADING_DEFAULT.suspend : src.suspend !== false,
     // v2.18.0：非交易时段禁止直接买卖（限价挂单不受限），默认开
     hoursCheck: src.hoursCheck === undefined ? PAPER_TRADING_DEFAULT.hoursCheck : src.hoursCheck !== false,
+    // v2.24.0：网格一次 tick 最多补几格（跳空跨多格时追价），1~10，默认 2
+    gridMaxSteps: Math.min(10, Math.max(1, Math.floor(Number(src.gridMaxSteps) || PAPER_TRADING_DEFAULT.gridMaxSteps))),
   };
 }
 
@@ -10451,10 +10453,12 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
     : paperAuto.tradingSessionInfo(paperSessionNow()).open;
 
   return withPaperLock(() => {
-    const account = getPaperAccount(user);
+    let account = getPaperAccount(user);
     const trades = [];
     let changed = false;
     let equityOnly = false;
+    // v2.24.0：只有「权益快照 / 峰值价 / 委托提示文案」变化时不推 updatedAt（避免每分钟顶掉盈亏缓存）
+    let hardChange = false;
     // v2.17.0：自动交易（条件单 / 网格 / 定投）也要遵守「未结委托冻结」
     const usableCash = () => Math.max(0, paperLedger.round2(Number(account.cash) - paperLedger.frozenOf(account, cfg.fees).cash));
     const frozenSharesOf = (secid) => Math.max(0, Math.floor(Number(paperLedger.frozenOf(account, cfg.fees).shares[secid]) || 0));
@@ -10462,25 +10466,48 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
     // 1) 分红除权入账
     if (corporateDue) {
       const res = paperAuto.applyCorporateActions({ account, events: corporateEvents, todayKey: today, at: now });
-      if (res.applied.length) { changed = true; equityOnly = false; }
+      if (res.applied.length) { changed = true; hardChange = true; equityOnly = false; }
     }
     // 2) 到期委托失效
     const exp = paperAuto.expireOrders(account.orders, { now });
-    if (exp.expired) { account.orders = exp.orders; changed = true; }
+    if (exp.expired) { account.orders = exp.orders; changed = true; hardChange = true; }
     // 3) 撮合未结委托（限价单 / 收盘后挂的市价单）
-    const nextOrders = [];
-    for (const o of account.orders) {
-      if (!(o.status === 'pending' || o.status === 'partial')) { nextOrders.push(o); continue; }
-      if (!sessionOpen) { nextOrders.push(o); continue; }
-      const q = qmap.get(o.secid) || null;
-      const ctx = paperCtxFor(q || { secid: o.secid }, cfg, now);
-      const r = paperAuto.matchOrder({ account, order: o, quote: q, ctx });
-      nextOrders.push(r.order);
-      if (r.trade) { trades.push(r.trade); changed = true; }
-      else if (r.order.status !== o.status) changed = true;
-      else if (r.order.lastCheck && (!o.lastCheck || o.lastCheck.reason !== r.order.lastCheck.reason)) changed = true;
+    // v2.24.0：改用 paperAuto.matchOrders —— 每笔成交写回账户（修复服务端撮合「幽灵成交」），
+    // 只有「最后检查」提示文案变化时算软变化（不推 updatedAt）。
+    if (sessionOpen) {
+      const m = paperAuto.matchOrders({
+        account,
+        orders: account.orders,
+        quoteMap: qmap,
+        ctxFor: (o, q) => paperCtxFor(q || { secid: o && o.secid }, cfg, now),
+      });
+      account = m.account;
+      account.orders = m.orders;
+      if (m.changed) {
+        changed = true;
+        if (!m.lastCheckOnly) hardChange = true;
+      }
+      trades.push(...m.trades);
     }
-    account.orders = paperAuto.sanitizeOrders(nextOrders);
+    // v2.24.0：移动止损峰值跟踪（只对有 active 移动止损条件的持仓；价格只抬不降）
+    const trailingSecids = new Set(
+      (account.conditions || []).filter((c) => c && c.status === 'active' && c.kind === 'trailingStop').map((c) => String(c.secid)),
+    );
+    let peakDirty = false;
+    for (const secid of trailingSecids) {
+      const pos = (account.positions || {})[secid];
+      if (!pos || !(num(pos.shares) > 0)) continue;
+      const q = qmap.get(secid);
+      const price = Number(q && q.price);
+      if (!(price > 0)) continue;
+      const anchor = num(pos.peakPrice) > 0 ? num(pos.peakPrice) : Math.max(num(pos.cost) || 0, price);
+      const peak = Math.max(anchor, price);
+      if (Math.abs(peak - (num(pos.peakPrice) || 0)) > 0.0005) {
+        account.positions[secid] = { ...pos, peakPrice: paperLedger.round3(peak) };
+        peakDirty = true;
+      }
+    }
+    if (peakDirty) changed = true;
 
     // 4) 条件单（止盈止损 / 价格条件）
     const nextConds = [];
@@ -10505,6 +10532,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
       if (!(shares > 0)) {
         nextConds.push({ ...c, lastError: '触发时没有可卖股数 / 可用资金（可能被 T+1 或持仓限制挡住）', lastCheck: { at: now, price: paperLedger.round3(price), reason: ev.reason || '' } });
         changed = true;
+        hardChange = true;
         continue;
       }
       const ctx = paperCtxFor(q, cfg, now);
@@ -10512,6 +10540,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
       if (guard.blocked) {
         nextConds.push({ ...c, lastError: guard.message, lastCheck: { at: now, price: paperLedger.round3(price), reason: guard.message } });
         changed = true;
+        hardChange = true;
         continue;
       }
       const fillPrice = paperLedger.round3(paperLedger.slippagePrice(price, c.side, cfg.fees));
@@ -10527,6 +10556,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
       if (res.error) {
         nextConds.push({ ...c, lastError: res.error.message, lastCheck: { at: now, price: paperLedger.round3(price), reason: res.error.message } });
         changed = true;
+        hardChange = true;
         continue;
       }
       account.cash = res.account.cash;
@@ -10537,100 +10567,61 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
       trades.push(res.trade);
       nextConds.push({ ...c, status: 'triggered', triggeredAt: now, lastCheck: { at: now, price: paperLedger.round3(price), reason: ev.reason || '' } });
       changed = true;
+      hardChange = true;
     }
     account.conditions = paperAuto.sanitizeConditions(nextConds);
 
-    // 5) 网格（一次 tick 只走一格）
-    for (const p of account.plans) {
-      if (p.kind !== 'grid' || p.status !== 'active') continue;
-      if (!sessionOpen) continue;
-      const q = qmap.get(p.secid) || null;
-      const price = Number(q && q.price);
-      if (!(price > 0)) continue;
-      const available = t1 ? paperLedger.availableShares(account, p.secid, today) : Number((account.positions[p.secid] || {}).shares) || 0;
-      const act = paperAuto.gridAction({
-        plan: p, price, pos: account.positions[p.secid], cash: usableCash(), fees: cfg.fees, t1, todayKey: today, available: Math.max(0, available - frozenSharesOf(p.secid)),
-      });
-      if (act.action === 'init') {
-        // 初始化网格位置：不动仓位，只记住现价在第几格
-        const idx = paperAuto.gridIndexFor(p, price);
-        if (idx !== null) { p.gridIndex = idx; p.updatedAt = now; changed = true; }
-        continue;
-      }
-      if (act.action !== 'buy' && act.action !== 'sell') continue;
-      const side = act.action === 'buy' ? 'buy' : 'sell';
-      const ctx = paperCtxFor(q, cfg, now);
-      const guard = paperAuto.tradeGuard({ quote: q, side, ctx });
-      if (guard.blocked) { p.lastError = guard.message; p.lastErrorAt = now; changed = true; continue; }
-      const fillPrice = paperLedger.round3(paperLedger.slippagePrice(price, side, cfg.fees));
-      const res = side === 'buy'
-        ? paperLedger.applyBuy(account, {
-          quote: { ...q, secid: p.secid, price: fillPrice }, shares: act.shares, note: `网格·第 ${act.index + 1} 段`,
-          fees: cfg.fees, at: now, today, source: 'grid',
-        })
-        : paperLedger.applySell(account, {
-          quote: { ...q, secid: p.secid, price: fillPrice }, shares: act.shares, note: `网格·第 ${act.index + 1} 段`,
-          fees: cfg.fees, at: now, today, t1, source: 'grid',
+    // 5) 网格（v2.24.0：一次 tick 可补多格，冻结口径与手动下单一致；可建底仓）
+    if (sessionOpen) {
+      for (let i = 0; i < account.plans.length; i += 1) {
+        const p = account.plans[i];
+        if (!p || p.kind !== 'grid' || p.status !== 'active') continue;
+        const q = qmap.get(p.secid) || null;
+        const r = paperAuto.gridTick({
+          plan: p,
+          account,
+          quote: q,
+          ctx: paperCtxFor(q || { secid: p.secid }, cfg, now),
+          at: now,
+          maxSteps: cfg.trading.gridMaxSteps,
         });
-      if (res.error) { p.lastError = res.error.message; p.lastErrorAt = now; changed = true; continue; }
-      account.cash = res.account.cash;
-      account.positions = res.account.positions;
-      account.trades = res.account.trades;
-      account.realized = res.account.realized;
-      account.updatedAt = res.account.updatedAt;
-      trades.push(res.trade);
-      p.gridIndex = act.newIndex;
-      p.runs = (Number(p.runs) || 0) + 1;
-      p.lastAction = act.message;
-      p.updatedAt = now;
-      p.lastError = '';
-      changed = true;
+        account = { ...account, ...r.account };
+        account.plans[i] = r.plan;
+        if (r.trades.length) {
+          trades.push(...r.trades);
+          changed = true;
+          hardChange = true;
+        } else if (r.changed) {
+          changed = true;
+          hardChange = true;
+        }
+      }
     }
 
-    // 6) 定投（每个约定日只买一次，买完就把下次日期推到下一个交易日）
-    for (const p of account.plans) {
-      if (p.kind !== 'dca' || p.status !== 'active') continue;
-      if (!sessionOpen) continue;
-      if (!paperAuto.dcaDue({ plan: p, todayKey: today })) continue;
-      const nextDate = paperAuto.dcaNextDate({ freq: p.freq, weekday: p.weekday, dayOfMonth: p.dayOfMonth, fromKey: today });
-      const q = qmap.get(p.secid) || null;
-      const price = Number(q && q.price);
-      if (!(price > 0)) { p.lastError = '取不到行情，顺延到下一个交易日'; p.nextDateKey = nextDate; changed = true; continue; }
-      const ctx = paperCtxFor(q, cfg, now);
-      const guard = paperAuto.tradeGuard({ quote: q, side: 'buy', ctx });
-      if (guard.blocked) { p.lastError = guard.message; p.nextDateKey = nextDate; changed = true; continue; }
-      const fillPrice = paperLedger.round3(paperLedger.slippagePrice(price, 'buy', cfg.fees));
-      const lot = paperLedger.lotOf(p.secid);
-      let shares = Math.floor(p.amount / (fillPrice * (1 + cfg.fees.rate)) / lot) * lot;
-      const max = paperLedger.maxBuyShares({ price: fillPrice, cash: usableCash(), lot, fees: cfg.fees });
-      if (shares > max.shares) shares = max.shares;
-      if (!(shares > 0)) {
-        p.lastError = `每期 ${nf(p.amount, 0)} 元买不到一手（现价 ${nf(fillPrice, 3)} 元），本期跳过`;
-        p.nextDateKey = nextDate;
-        changed = true;
-        continue;
+    // 6) 定投（每个交易日最多一期，买完就把下次日期推到下一个交易日）
+    if (sessionOpen) {
+      for (let i = 0; i < account.plans.length; i += 1) {
+        const p = account.plans[i];
+        if (!p || p.kind !== 'dca' || p.status !== 'active') continue;
+        const q = qmap.get(p.secid) || null;
+        const r = paperAuto.dcaTick({
+          plan: p,
+          account,
+          quote: q,
+          ctx: paperCtxFor(q || { secid: p.secid }, cfg, now),
+          at: now,
+        });
+        account = { ...account, ...r.account };
+        account.plans[i] = r.plan;
+        if (r.trades.length) {
+          trades.push(...r.trades);
+          changed = true;
+          hardChange = true;
+        } else if (r.changed) {
+          changed = true;
+          hardChange = true;
+        }
       }
-      const res = paperLedger.applyBuy(account, {
-        quote: { ...q, secid: p.secid, price: fillPrice }, shares,
-        note: `定投 ${p.freq === 'daily' ? '每日' : p.freq === 'weekly' ? '每周' : '每月'} ${nf(p.amount, 0)} 元`,
-        fees: cfg.fees, at: now, today, source: 'dca',
-      });
-      if (res.error) { p.lastError = res.error.message; p.nextDateKey = nextDate; changed = true; continue; }
-      account.cash = res.account.cash;
-      account.positions = res.account.positions;
-      account.trades = res.account.trades;
-      account.realized = res.account.realized;
-      account.updatedAt = res.account.updatedAt;
-      trades.push(res.trade);
-      p.runs = (Number(p.runs) || 0) + 1;
-      p.todayRuns = p.todayKey === today ? (Number(p.todayRuns) || 0) + 1 : 1;
-      p.todayKey = today;
-      p.lastRun = now;
-      p.nextDateKey = nextDate;
-      p.lastAction = `定投买入 ${shares} 股`;
-      p.lastError = '';
-      p.updatedAt = now;
-      changed = true;
     }
     account.plans = paperAuto.sanitizePlans(account.plans);
 
@@ -10651,12 +10642,13 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
     }
 
     if (changed) {
-      // 只有权益快照变化时不推进 updatedAt，避免把「最近操作 / 盈亏缓存的键」每分钟刷一次
-      savePaperAccount(user, account, { touch: !equityOnly });
+      // v2.24.0：只有「权益快照 / 移动止损峰值 / 委托提示文案」这类软变化时不推 updatedAt，
+      // 否则有挂单的用户每分钟都会被顶一次 updatedAt，把逐日盈亏（60 秒缓存键）刷成永久未命中。
+      savePaperAccount(user, account, { touch: hardChange || !equityOnly });
       // 自动交易（条件单/网格/定投）产生的成交也要分发给跟单人
       for (const t of trades) mirrorPaperFills(user, account, t);
     }
-    return { changed, trades: trades.length, equityOnly };
+    return { changed, trades: trades.length, equityOnly: equityOnly && !hardChange };
   });
 }
 
@@ -10842,9 +10834,17 @@ async function createPaperCondition(user, payload = {}) {
       createdAt: Date.now(),
     });
     if (!cond) throw Object.assign(new Error('条件单不合法：需要类型与触发值'), { status: 400 });
-    if (cond.kind === 'takeProfit' || cond.kind === 'stopLoss') {
+    // v2.24.0：止盈 / 止损 / 移动止损天然是卖出，必须先持有；价格条件买卖都支持，
+    // 但卖出方向同样要先持有（否则触发时必然失败，不如创建时就提示）。
+    if (cond.side === 'sell') {
       const pos = account.positions[secid];
-      if (!pos || !(Number(pos.shares) > 0)) throw Object.assign(new Error('止盈/止损需要先持有该标的'), { status: 400 });
+      if (!pos || !(Number(pos.shares) > 0)) {
+        throw Object.assign(new Error(
+          cond.kind === 'takeProfit' || cond.kind === 'stopLoss' || cond.kind === 'trailingStop'
+            ? '止盈 / 止损 / 移动止损需要先持有该标的'
+            : '卖出条件的标的需要先持有（想「跌到某价买入」请把方向选成买入）',
+        ), { status: 400 });
+      }
     }
     const activeCount = (account.conditions || []).filter((c) => c.status === 'active').length;
     if (activeCount >= paperAuto.PAPER_CONDITION_MAX) {
