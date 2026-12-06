@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.29.0",
+    "date": "2026-12-06",
+    "title": "委托面板：修复「改单」点了没反应（视图模块拿不到 pushOverlay），并加展开/收起（默认 6 条）与纵向滚动",
+    "adminOnly": false,
+    "items": [
+      "改单按钮修复：public/js/views/paperauto.js 的 openPaperReplaceOrder 用了 app.js 的模块内函数 pushOverlay，视图模块里并没有这个标识符 —— 点「改单」直接抛 ReferenceError: pushOverlay is not defined，弹窗打不开也没有任何提示。现在把 mountOverlay / pushOverlay / topLayer 拆成 public/js/overlay.js，app.js 与视图模块共用同一份实现（关闭路径仍在 app.js 的 closeOverlay：它要清 state、退 hash、放滚动锁）。改单弹窗同时修掉「新限价（元）／新委托股数」两个标签被压成两行的问题。",
+      "委托与挂单展开 / 收起：面板标题右侧新增「展开全部 N 条 / 收起」，默认只显示最新 6 条；meta 里说明「只显示最新 6 笔，点展开全部看其余 N 笔」，展开后提示「已展开 N 笔（可上下滚动）」。展开状态记在 state.paperOrdersOpen，切状态筛选时保持。",
+      "委托列表纵向滚动：.table-scroll 把 overflow-y 定成 hidden，.tall-table 的 max-height（桌面 560px / 手机 60vh）因此变成了「裁剪」而不是「滚动」—— 交付时只能看到前 9 条，后面的行点不到也滚不到。新增 .table-scroll.tall-table { overflow-y: auto }，同一条规则也修好了「最近成交」展开后同样被截断的问题；手机端展开后给到 66vh。",
+      "回归测试：dom-smoke 新增「委托列表默认 6 条 + 展开/收起，改单弹窗能打开」（会直接调用 openPaperReplaceOrder，以前这个用例能立刻抓到 pushOverlay 未定义）。"
+    ],
+    "clientItems": [
+      "委托列表里的「改单」现在真的能点了（之前点了没有任何反应）",
+      "委托列表默认只显示最新 6 条，标题旁多了「展开全部 / 收起」",
+      "展开后列表可以上下滚动，最后一条委托也看得到（「最近成交」展开后同样修好了）"
+    ]
+  },
+  {
     "version": "2.28.0",
     "date": "2026-12-06",
     "title": "手机端细节修复：持仓买卖按钮不再出屏、下单弹窗去掉横向滚动、顶部黑线消失、底部 Tab 可自选 4 个并排序",

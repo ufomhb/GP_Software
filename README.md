@@ -299,6 +299,17 @@ npm run selfcheck                         # 安全基线 39 项 + 存储层 23 �
 - 前端渲染约定：**外部文本进 `innerHTML` 前必须 `esc()`；进 `href`/`src` 前必须再过 `safeUrl()`**（`esc` 挡不住 `javascript:` 协议）。2026-11-15 审计了 225 处模板插值，35 处文本型全部安全，并补了 `safeUrl` 覆盖快讯链接等 2 处 href。
 - CI：`.github/workflows/test.yml` 在 push / PR 时跑语法检查 + `npm test` + 两个 selfcheck。
 
+### v2.29.0 更新（2026-12-06）
+
+> 委托与挂单面板两处硬伤：「改单」按钮点了没反应（一点就抛 ReferenceError）、列表没有纵向滚动条只能看到前 9 条。同时给列表加了展开 / 收起（默认 6 条）。**只在本地 8090 验证，未推送线上。**
+
+- **「改单」修复（高优先级）**：`public/js/views/paperauto.js` 的 `openPaperReplaceOrder` 调用了 `pushOverlay`，但它是 `app.js` 的模块内函数，视图模块里没有这个标识符 —— 点「改单」直接 `ReferenceError: pushOverlay is not defined`，弹窗打不开、连 toast 都没有（CDP 抓到的异常栈就是 `paperauto.js:228`）。现在把 `mountOverlay` / `pushOverlay` / `topLayer` 拆成 `public/js/overlay.js`，`app.js` 与各视图模块共用同一份实现；关闭仍走 `app.js` 的 `closeOverlay()`（它要清 `state`、退 hash、释放滚动锁），所以叠层语义、body 滚动锁、详情 hash 回退都没有变。顺手修掉改单弹窗「新限价（元）／新委托股数」两个标签被压成两行（`.paper-replace-modal .input-wrap span { white-space: nowrap }`）。
+- **展开 / 收起（默认 6 条）**：委托面板标题右侧新增 `#paperOrdersToggle`（`展开全部 N 条` / `收起`），默认只渲染最新 6 条，`state.paperOrdersOpen` 记住展开态，状态筛选切换不丢；meta 同步说明「只显示最新 6 笔，点展开全部看其余 N 笔」/「已展开 N 笔（可上下滚动）」。按钮只在 `filtered.length > 6` 时出现。
+- **列表纵向滚动（根因）**：`.table-scroll` 把 `overflow-y` 定成了 `hidden`，`.tall-table` 的 `max-height`（桌面 560px、手机 60vh）于是变成「裁剪」而不是「滚动」—— 委托列表只能看到前 9 条，后面的行既点不到也滚不到。新增 `.table-scroll.tall-table { overflow-y: auto }`（两类的选择器权重高于单类，稳定生效），`th` 的 sticky 表头也随之真正粘住；手机端展开后放宽到 66vh。同一条规则顺带修好「最近成交」展开后被截断的同款问题。
+- **测试**：`dom-smoke` 新增「委托列表默认 6 条 + 展开/收起，改单弹窗能打开」—— 直接调用 `openPaperReplaceOrder` 并断言弹窗渲染出来、限价 / 股数按原值预填，这条用例以前会立刻撞上 `pushOverlay` 未定义；`npm test` **595 项（594 通过 / 1 按设计跳过 / 0 失败）**。
+- **验收**：`tools/verify-orders-2290.js`（390×844 + 1440×900）—— 默认 6 条、按钮文案「展开全部 N 条」、点改单无异常、弹窗宽度在屏内、改价改量提交后回读接口确认为 `1.11 / 200`、弹窗自动关闭、展开后 `overflowY=auto` 且 `scrollHeight>clientHeight`、滚到底最后一条完整可见、再点收起回到 6 条、桌面端 560px 高表可滚动且按钮在标题栏内；截图存 `docs/screenshots/v2.29.0-orders/`。
+- **顺手清掉验证残留**：验收脚本会挂 8 笔 1 元「贵州茅台」限价单来造数据（跑完自动撤单），撤单记录留着会污染账户，已按「已撤 + 600519 + 限价 ≤2 元 + 零成交」把它们从 `data/userdata/<id>.extras.json` 里清掉（清理前备份 `.bak-20261206`），账户回到 1 笔成交（平安银行 100 股）、现金 2,998,773 元。
+
 ### v2.28.0 更新（2026-12-06）
 
 > 12/06 手机端四条细节修复：持仓行「买入 / 卖出」不再被挤出屏幕、模拟买卖弹窗去掉多余的横向滚动条、滚动时屏幕上方的黑色空导航空条消失、底部 Tab 支持自选 4 个栏目并调顺序。**只在本地 8090 验证，未推送线上。**

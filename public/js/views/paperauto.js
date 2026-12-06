@@ -106,6 +106,9 @@ export function renderPaperOrders() {
   if (!orders.length) {
     box.innerHTML = '<div class="empty">还没有委托记录。在「模拟买入」弹窗里选「限价（挂单等价格）」提交后会出现在这里，可随时撤单。</div>';
     if (meta) meta.textContent = '没有委托';
+    // 空态时收起按钮要一起隐藏，否则会留一个点不动的「展开全部」
+    const emptyToggle = $('#paperOrdersToggle');
+    if (emptyToggle) emptyToggle.hidden = true;
     return;
   }
   // v2.27.0：状态筛选（全部 / 未结 / 已成交 / 已撤 / 已失效）
