@@ -3281,6 +3281,51 @@ test('DOM：v2.26.0 成交表拆分佣金 / 印花税并显示备注', () => {
   app.state.paper = prev;
 });
 
+test('DOM：v2.29.0 委托列表默认 6 条 + 展开/收起，改单弹窗能打开', () => {
+  const prev = app.state.paper;
+  const prevOpen = app.state.paperOrdersOpen;
+  const base = Date.now();
+  const orders = Array.from({ length: 9 }, (_, i) => ({
+    id: `r${i}`, secid: '1.600519', code: '600519', name: '贵州茅台', side: 'buy', type: 'limit',
+    limitPrice: 1500 + i, shares: 100, filledShares: 0, status: 'pending',
+    createdAt: base - i * 1000, expiresDate: '2026-12-09', expireLabel: '2026-12-09 15:00 失效',
+  }));
+  app.state.paperOrderFilter = 'all';
+  app.state.paperOrdersOpen = false;
+  app.state.paper = { ...paperFixture(1), orders };
+  app.renderPaperOrders();
+
+  const box0 = document.querySelector('#paperOrderBody');
+  assert.equal(box0.querySelectorAll('tbody tr').length, 6, '默认只列前 6 条');
+  assert.match(document.querySelector('#paperOrderMeta').textContent, /只显示最新 6 笔/);
+  const toggle = document.querySelector('#paperOrdersToggle');
+  assert.equal(toggle.hidden, false, '多于 6 条时显示展开按钮');
+  assert.equal(toggle.textContent.trim(), '展开全部 9 条');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+
+  toggle.click();
+  const box1 = document.querySelector('#paperOrderBody');
+  assert.equal(box1.querySelectorAll('tbody tr').length, 9, '展开后全部显示');
+  assert.equal(document.querySelector('#paperOrdersToggle').textContent.trim(), '收起');
+  assert.equal(document.querySelector('#paperOrdersToggle').getAttribute('aria-expanded'), 'true');
+  assert.ok(box1.querySelector('.table-scroll.tall-table'), '展开后表格可纵向滚动（tall-table 才有 max-height + overflow-y auto）');
+
+  document.querySelector('#paperOrdersToggle').click();
+  assert.equal(document.querySelector('#paperOrderBody').querySelectorAll('tbody tr').length, 6, '再点「收起」回到 6 条');
+
+  // v2.27.0 的改单按钮曾因视图模块拿不到 pushOverlay，一点就抛 ReferenceError（弹窗打不开）
+  app.openPaperReplaceOrder('r0');
+  assert.ok(document.querySelector('#overlayRoot .paper-replace-modal'), '改单弹窗能打开');
+  assert.equal(document.querySelector('#paperReplacePrice').value, '1500.00', '限价按原值预填');
+  assert.equal(document.querySelector('#paperReplaceShares').value, '100', '股数按原值预填');
+  app.closeOverlay();
+  assert.equal(document.querySelector('#paperOrderBody').querySelectorAll('tbody tr').length, 6, '保持收起态');
+
+  app.state.paper = prev;
+  app.state.paperOrdersOpen = prevOpen;
+  app.state.paperOrderFilter = 'all';
+});
+
 test('DOM：v2.26.0 委托面板有状态筛选、全部撤单与成交明细', () => {
   const prev = app.state.paper;
   const prevFilter = app.state.paperOrderFilter;

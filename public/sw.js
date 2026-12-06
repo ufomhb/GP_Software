@@ -15,7 +15,7 @@
  *   - 导航请求离线时返回一页「离线提示」（带重试按钮），而不是纯文本 503；
  *   - 支持通知点击（notificationclick）：聚焦已开的窗口并跳到 #paper，没有就新开。
  */
-const CACHE = 'gp-shell-v3';
+const CACHE = 'gp-shell-v4';
 // 只预缓存「壳」资源；JS/CSS 交给运行时按需缓存，避免版本号变了还留旧文件
 const SHELL = [
   '/', '/index.html', '/login.html', '/manifest.webmanifest', '/icon.svg',
