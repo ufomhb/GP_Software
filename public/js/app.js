@@ -4567,6 +4567,7 @@ function paperTransferOf(amount, secid) {
 function paperLotRuleOf(secid) {
   const code = String(secid || '').split('.')[1] || '';
   if (!/^\d{6}$/.test(code)) return { min: 1, step: 1 };
+  if (/^(11|12)\d{4}$/.test(code)) return { min: 10, step: 10 };
   if (/^68/.test(code)) return { min: 200, step: 1 };
   if (/^(4|8|920)/.test(code)) return { min: 100, step: 1 };
   return { min: 100, step: 100 };

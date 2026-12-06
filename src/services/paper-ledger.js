@@ -130,6 +130,8 @@ function transferOf(amount, fees, secid) {
 function lotRuleOf(secid) {
   const code = codeOf(secid);
   if (!/^\d{6}$/.test(code)) return { min: 1, step: 1 };
+  // 可转债 / 可交换债：10 张（1 手）起，按 10 张整数倍申报
+  if (/^(11|12)\d{4}$/.test(code)) return { min: 10, step: 10 };
   if (/^68/.test(code)) return { min: 200, step: 1 };
   if (/^(4|8|920)/.test(code)) return { min: 100, step: 1 };
   return { min: 100, step: 100 };

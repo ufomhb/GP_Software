@@ -402,3 +402,77 @@ test('清仓后当天重新买入：0 股残留行恢复成正常持仓', () => 
   assert.equal(r.account.positions['1.600519'].clearedDate, '');
   near(r.account.positions['1.600519'].cost, 11.05, 0.0001);
 });
+
+/* ---------------- v2.26.0：品种费用口径 / 申报数量 / 最小变动价位 ---------------- */
+
+test('v2.26.0 印花税：ETF / 场内基金 / 可转债卖出免征，股票照收', () => {
+  const a = acc();
+  // 场内 ETF：卖出只扣佣金
+  const eb = L.applyBuy(a, { quote: QUOTE('0.159915', 1, '159915', '创业板ETF'), shares: 1000 });
+  const es = L.applySell(eb.account, { quote: QUOTE('0.159915', 1.2, '159915', '创业板ETF'), shares: 1000 });
+  assert.equal(es.trade.tax, 0, 'ETF 不收印花税');
+  assert.equal(es.trade.fee, 5, '只剩佣金（最低 5 元）');
+  // 可转债：同样免征
+  const cb = L.applyBuy(a, { quote: QUOTE('1.113001', 100, '113001', '测试转债'), shares: 10 });
+  const cs = L.applySell(cb.account, { quote: QUOTE('1.113001', 110, '113001', '测试转债'), shares: 10 });
+  assert.equal(cs.trade.tax, 0, '可转债不收印花税');
+  // 股票照旧
+  const sb = L.applyBuy(a, { quote: QUOTE('1.600519', 10), shares: 100 });
+  const ss = L.applySell(sb.account, { quote: QUOTE('1.600519', 12), shares: 100 });
+  assert.equal(ss.trade.tax, 0.6, '股票卖出万 5');
+  // 免征判定
+  assert.equal(L.taxExempt('1.510300'), true);
+  assert.equal(L.taxExempt('0.159915'), true);
+  assert.equal(L.taxExempt('1.113001'), true);
+  assert.equal(L.taxExempt('1.600519'), false);
+  assert.equal(L.taxExempt('0.300750'), false);
+});
+
+test('v2.26.0 过户费：默认 0（历史账目不变），配了以后只对 A 股股票双向收', () => {
+  const fees = { rate: 0.00025, min: 5, taxRate: 0.0005, transferRate: 0.00001 };
+  const a = acc({ cash: 100000, initial: 100000 });
+  const b = L.applyBuy(a, { quote: QUOTE('1.600519', 10), shares: 1000, fees });
+  near(b.trade.transferFee, 0.1, 1e-9, '10000 × 万 0.1 = 0.1 元');
+  near(b.trade.fee, 5.1, 1e-9, '佣金 5 + 过户费 0.1');
+  const s = L.applySell(b.account, { quote: QUOTE('1.600519', 11), shares: 1000, fees });
+  near(s.trade.transferFee, 0.11, 1e-9);
+  // ETF 不收过户费
+  const e = L.applyBuy(a, { quote: QUOTE('0.159915', 1, '159915', 'ETF'), shares: 100, fees });
+  assert.equal(e.trade.transferFee, 0);
+  // 默认费率下两边都是 0，历史数字完全不变
+  const d = L.applyBuy(acc({ cash: 100000, initial: 100000 }), { quote: QUOTE('1.600519', 10), shares: 1000 });
+  assert.equal(d.trade.transferFee, 0);
+  assert.equal(d.trade.fee, 5);
+});
+
+test('v2.26.0 申报数量：科创板 200 股起可按 1 股递增、北交所 100 股起、主板 100 股整数倍', () => {
+  assert.deepEqual(L.lotRuleOf('1.688981'), { min: 200, step: 1 });
+  assert.deepEqual(L.lotRuleOf('0.830799'), { min: 100, step: 1 });
+  assert.deepEqual(L.lotRuleOf('1.600519'), { min: 100, step: 100 });
+  assert.deepEqual(L.lotRuleOf('0.159915'), { min: 100, step: 100 });
+  assert.deepEqual(L.lotRuleOf('105.AAPL'), { min: 1, step: 1 });
+  assert.equal(L.lotOf('1.688981'), 1, 'lotOf 返回递增步长');
+  assert.equal(L.lotOf('1.600519'), 100);
+
+  const a = acc(1000000);
+  // 科创板：100 股不够 200 股下限
+  assert.match(L.applyBuy(a, { quote: QUOTE('1.688981', 10), shares: 100 }).error.message, /200/);
+  // 250 股合法（200 + 50）
+  const ok = L.applyBuy(a, { quote: QUOTE('1.688981', 10), shares: 250 });
+  assert.ok(!ok.error, `科创板 250 股应合法：${ok.error && ok.error.message}`);
+  // 主板仍然 100 股整数倍
+  assert.match(L.applyBuy(a, { quote: QUOTE('1.600519', 10), shares: 250 }).error.message, /100 股整数倍/);
+  // 资金只够 159 股科创板时，最大可买返回 0（不足下限）
+  assert.equal(L.maxBuyShares({ price: 10, cash: 1600, lot: 1, min: 200, secid: '1.688981' }).shares, 0);
+  assert.equal(L.maxBuyShares({ price: 10, cash: 2100, lot: 1, min: 200, secid: '1.688981' }).shares, 209);
+});
+
+test('v2.26.0 最小变动价位：场内基金 / 可转债 0.001，股票 0.01', () => {
+  assert.equal(L.tickSizeOf('1.510300'), 0.001);
+  assert.equal(L.tickSizeOf('0.159915'), 0.001);
+  assert.equal(L.tickSizeOf('1.113001'), 0.001);
+  assert.equal(L.tickSizeOf('1.600519'), 0.01);
+  assert.equal(L.roundToTick(1.2344, '1.510300'), 1.234);
+  assert.equal(L.roundToTick(1.2345, '1.510300'), 1.235);
+  assert.equal(L.roundToTick(10.126, '1.600519'), 10.13);
+});

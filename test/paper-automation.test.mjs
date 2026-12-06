@@ -768,3 +768,90 @@ test('复盘：按成交时的大盘评级分组统计笔数 / 已实现 / 胜�
   assert.equal(r.signalStats[0].realized >= r.signalStats[r.signalStats.length - 1].realized, true);
 });
 
+/* ---------------- v2.26.0：到期日按交易日 / 分红按登记日 / 申报数量 ---------------- */
+
+test('v2.26.0 委托到期：周末挂的「当日有效」单落到下一个交易日 15:00（不再开盘前就失效）', () => {
+  // 2026-11-28 是周六，2026-11-30 是周一
+  const sat = Date.parse('2026-11-28T10:00:00+08:00');
+  const o1 = A.newOrder({
+    secid: '1.600519', side: 'buy', type: 'limit', limitPrice: 10, shares: 100,
+    todayKey: '2026-11-28', at: sat, validDays: 1,
+  });
+  assert.equal(L.shanghaiDateKey(o1.expiresAt), '2026-11-30', '周六挂的当日单有效期到周一 15:00');
+  assert.ok(o1.expiresAt > sat, '到期时间必须在挂单之后');
+  // 周五挂「2 个交易日」：以前会算成周六 15:00（开盘前失效），现在应落到下周一
+  const fri = Date.parse('2026-11-27T10:00:00+08:00');
+  const o2 = A.newOrder({
+    secid: '1.600519', side: 'buy', type: 'limit', limitPrice: 10, shares: 100,
+    todayKey: '2026-11-27', at: fri, validDays: 2,
+  });
+  assert.equal(L.shanghaiDateKey(o2.expiresAt), '2026-11-30');
+  // 休市清单里的工作日也要跳过
+  const wed = Date.parse('2026-11-25T10:00:00+08:00');
+  const o3 = A.newOrder({
+    secid: '1.600519', side: 'buy', type: 'limit', limitPrice: 10, shares: 100,
+    todayKey: '2026-11-25', at: wed, validDays: 1, holidays: ['2026-11-25'],
+  });
+  assert.equal(L.shanghaiDateKey(o3.expiresAt), '2026-11-26');
+  // 原有口径不变：周二晚上挂的当日单顺延到周三
+  const tueNight = Date.parse('2026-11-24T22:00:00+08:00');
+  const o4 = A.newOrder({
+    secid: '1.600519', side: 'buy', type: 'limit', limitPrice: 10, shares: 100,
+    todayKey: '2026-11-24', at: tueNight, validDays: 1,
+  });
+  assert.equal(L.shanghaiDateKey(o4.expiresAt), '2026-11-25');
+});
+
+test('v2.26.0 分红：按股权登记日持股算，除权日之后才买入的不再白拿分红', () => {
+  const acc = emptyAcc(10000);
+  // 除权日 11-20 当天才买入 100 股（登记日 11-19 是空仓）
+  acc.trades = [{
+    id: 't1', ts: Date.parse('2026-11-20T10:00:00+08:00'), secid: '1.600519',
+    side: 'buy', price: 20, shares: 100, amount: 2000, fee: 5,
+  }];
+  acc.positions['1.600519'] = { shares: 100, cost: 20.05, code: '600519', name: '茅台' };
+  const events = [{ id: 'div-a', secid: '1.600519', exDate: '2026-11-20', cashPerShare: 2, shareRatio: 0 }];
+  const r = A.applyCorporateActions({ account: acc, events, todayKey: TODAY, at: NOW_AM });
+  assert.equal(r.applied.length, 0, '除权日当天买入不该领分红');
+  assert.equal(acc.cash, 10000);
+
+  // 登记日持有、除权日卖出：只补现金分红，不补送转股
+  const acc2 = emptyAcc(10000);
+  acc2.trades = [
+    { id: 't1', ts: Date.parse('2026-11-17T10:00:00+08:00'), secid: '1.600519', side: 'buy', price: 20, shares: 100, amount: 2000, fee: 5 },
+    { id: 't2', ts: Date.parse('2026-11-20T10:00:00+08:00'), secid: '1.600519', side: 'sell', price: 18, shares: 100, amount: 1800, fee: 5 },
+  ];
+  acc2.positions['1.600519'] = { shares: 0, cost: 20.05, clearedDate: TODAY };
+  const events2 = [{ id: 'div-b', secid: '1.600519', exDate: '2026-11-20', recordDate: '2026-11-19', cashPerShare: 2, shareRatio: 1 }];
+  const r2 = A.applyCorporateActions({ account: acc2, events: events2, todayKey: TODAY, at: NOW_AM });
+  assert.equal(r2.applied.length, 1);
+  assert.equal(acc2.cash, 10200, '登记日 100 股 × 2 元');
+  assert.equal(acc2.positions['1.600519'].shares, 0, '已清仓不再补送转股');
+
+  // 登记日持股、除权日后仍持有：现金 + 送转股都入账
+  const acc3 = emptyAcc(10000);
+  acc3.trades = [{ id: 't1', ts: Date.parse('2026-11-17T10:00:00+08:00'), secid: '1.600519', side: 'buy', price: 20, shares: 100, amount: 2000, fee: 5 }];
+  acc3.positions['1.600519'] = { shares: 100, cost: 20.05 };
+  const r3 = A.applyCorporateActions({ account: acc3, events: events2, todayKey: TODAY, at: NOW_AM });
+  assert.equal(r3.applied.length, 1);
+  assert.equal(acc3.cash, 10200);
+  assert.equal(acc3.positions['1.600519'].shares, 110, '10 送 1');
+});
+
+test('v2.26.0 申报数量：科创板 200 股起可按 1 股递增，主板仍 100 股整数倍', () => {
+  const acc = emptyAcc(1000000);
+  assert.match(L.applyBuy(acc, { quote: quote('1.688981', 10), shares: 100 }).error.message, /200/);
+  const ok = L.applyBuy(acc, { quote: quote('1.688981', 10), shares: 250 });
+  assert.ok(!ok.error, `科创板 250 股应合法：${ok.error && ok.error.message}`);
+  assert.match(L.applyBuy(acc, { quote: quote('1.600519', 10), shares: 250 }).error.message, /100 股整数倍/);
+});
+
+test('v2.26.0 涨跌停：场内 ETF 涨跌停价按 0.001 取整（159/588 按 20%）', () => {
+  const q = { price: 1.2, prevClose: 1, code: '159915', name: '创业板ETF', priceMode: 'live' };
+  const r = A.tradeGuard({ quote: q, side: 'buy', ctx: { limitCheck: true, limitRatio: 0.2, tick: 0.001 } });
+  assert.equal(r.limitUp, 1.2);
+  assert.equal(r.code, 'limitUp');
+  const q2 = { price: 0.8, prevClose: 1, code: '588000', name: '科创50ETF', priceMode: 'live' };
+  assert.equal(A.tradeGuard({ quote: q2, side: 'sell', ctx: { limitCheck: true, limitRatio: 0.2, tick: 0.001 } }).code, 'limitDown');
+});
+
