@@ -3559,3 +3559,77 @@ test('DOM：v2.27.0 导出入口覆盖六类，资金流水/交割单面板能�
   assert.match(stmt, /期初/);
   assert.match(stmt, /期末/);
 });
+
+/* ---------------------------------------------------------
+   v2.30.0：手机端隐藏【已实现】列 / 排行榜排序下拉框 / 刷新不挪动滚动位置
+   --------------------------------------------------------- */
+
+test('CSS：v2.30.0 手机端持仓表隐藏【已实现】列，桌面端与详情弹窗保留', () => {
+  const css = readFileSync(join(ROOT, 'public', 'css', 'app.css'), 'utf8');
+  // 找到手机端断点块（≤780px 或手机横屏）并确认第 10 列规则在块内
+  const start = css.indexOf('@media (max-width: 780px), ((orientation: landscape)');
+  assert.ok(start > 0, '找不到手机端媒体查询块');
+  const block = css.slice(start, css.indexOf('\n}\n', start) > 0 ? css.indexOf('\n}\n', start) : css.length);
+  assert.match(block, /#paperPanel \.paper-pos-table th:nth-child\(10\)/, '手机端块内要隐藏【已实现】表头');
+  assert.match(block, /#paperPanel \.paper-pos-table td:nth-child\(10\)/, '手机端块内要隐藏【已实现】单元格');
+  // 手机端之外不允许全局隐藏第 10 列（否则桌面端也没了）
+  const outside = css.replace(block, '');
+  assert.doesNotMatch(outside, /#paperPanel \.paper-pos-table (th|td):nth-child\(10\)/, '桌面端不能隐藏【已实现】列');
+  // 表头文字与 DOM 结构不变（只是 CSS 隐藏）
+  const appSrc = readFileSync(join(ROOT, 'public', 'js', 'app.js'), 'utf8');
+  assert.match(appSrc, /<th>收益率<\/th><th>已实现<\/th>/, '持仓表头仍保留【已实现】');
+});
+
+test('DOM：v2.30.0 排行榜排序是下拉框（默认本周），切换后自动重排', () => {
+  const prevRank = app.state.paperRank;
+  const prevOpen = app.state.paperRankOpen;
+  const prevSort = app.state.paperRankSort;
+  app.state.paperRankOpen = true;
+  app.state.paperRankSort = 'week';
+  app.state.paperRank = {
+    ok: true,
+    items: [
+      { username: 'WEEK', total: 1000000, profit: 0, profitPct: 0, todayPct: 0, weekPct: 5, monthPct: 1, yearPct: 1, mdd: 9, positionCount: 0, positions: [] },
+      { username: 'MDD', total: 1200000, profit: 0, profitPct: 0, todayPct: 0, weekPct: 1, monthPct: 1, yearPct: 1, mdd: 1, positionCount: 0, positions: [] },
+    ],
+    updatedAt: Date.now(),
+  };
+  app.renderPaperRanking();
+  const sel = document.querySelector('#paperRankSortSelect');
+  assert.ok(sel, '要有排序下拉框');
+  assert.equal(sel.tagName, 'SELECT', '必须是原生下拉框（不再是 seg 按钮组）');
+  assert.equal(sel.value, 'week', '默认选中【本周】');
+  assert.equal(sel.options.length, 7, '七个口径：总资产 / 累计收益率 / 今日 / 本周 / 本月 / 今年 / 回撤');
+  assert.equal(document.querySelector('#paperRankSortSeg'), null, '旧的 seg 按钮组要移除');
+  assert.match(document.querySelector('#paperRankBody tbody tr').textContent, /WEEK/, '默认按本周收益排序');
+
+  // 选中「回撤」→ 自动按回撤从小到大重排，下拉框保持选中
+  sel.value = 'mdd';
+  sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(app.state.paperRankSort, 'mdd', '排序口径写进 state');
+  assert.equal(document.querySelector('#paperRankSortSelect').value, 'mdd', '重绘后仍选中回撤');
+  assert.match(document.querySelector('#paperRankBody tbody tr').textContent, /MDD/, '回撤小的排第一');
+  assert.match(document.querySelector('#paperRankBody .paper-rank-sort-bar').textContent, /按回撤排序/, '说明文案跟着变');
+
+  app.state.paperRank = prevRank;
+  app.state.paperRankOpen = prevOpen;
+  app.state.paperRankSort = prevSort;
+});
+
+test('DOM：v2.30.0 整块重绘时页面纵向位置成对开合（嵌套重绘不会覆盖外层快照）', () => {
+  // 页面纵向位置只在最外层记录一次：嵌套调用只计数，计数归零才写回
+  const first = app.paperScrollPinBegin();
+  const second = app.paperScrollPinBegin();
+  assert.equal(first, second, '嵌套重绘复用同一个目标位置，不重新读取 window.scrollY');
+  app.paperScrollPinEnd();
+  app.paperScrollPinEnd();
+
+  // 成对：capture / restore 各一次，计数不会越积越多
+  const box = document.querySelector('#paperRankBody');
+  const snap = app.paperCaptureUi(box);
+  assert.ok(snap && !('winY' in snap), '快照不再各自保存 winY（交给 scrollpin 统一处理）');
+  app.paperRestoreUi(box, snap);
+  const snap2 = app.paperCaptureUi(box);
+  app.paperRestoreUi(box, snap2);
+  assert.ok(true, 'capture/restore 成对调用不抛错');
+});

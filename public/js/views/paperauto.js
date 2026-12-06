@@ -3,14 +3,16 @@
    委托单 / 条件单（止盈止损）/ 网格 / 定投 / 跟单 / 持仓预警 / 复盘报告。
    只负责 state → DOM 与少量按钮回调（小操作直接走 apiPost，成功后调 opts.reload），
    账本与撮合口径全部在服务端 src/services/paper-*.js。 */
-import { state } from '../core.js?v=2.29.0';
+import { state } from '../core.js?v=2.30.0';
 import {
   isNum, nf, signedFmt, toneClass, cleanName, esc, timeText, pctFmt, hintIcon, setNoteTip,
-} from '../util.js?v=2.29.0';
-import { $, $$, toast } from '../dom.js?v=2.29.0';
-import { api, apiPost } from '../api.js?v=2.29.0';
-import { pushOverlay } from '../overlay.js?v=2.29.0';
-import { fundPnlAreaChart } from '../charts.js?v=2.29.0';
+} from '../util.js?v=2.30.0';
+import { $, $$, toast } from '../dom.js?v=2.30.0';
+import { api, apiPost } from '../api.js?v=2.30.0';
+import { pushOverlay } from '../overlay.js?v=2.30.0';
+import { fundPnlAreaChart } from '../charts.js?v=2.30.0';
+// v2.30.0：重绘前后复位页面纵向位置（自动刷新不再把滚动条往上挪）
+import { beginPageScrollPin, endPageScrollPin } from '../scrollpin.js?v=2.30.0';
 
 /** v2.29.0：委托列表默认只显示前 6 条（面板标题右侧「展开全部 / 收起」） */
 const PAPER_ORDERS_PREVIEW = 6;
@@ -95,6 +97,16 @@ function sideTag(side) {
 /* ---------------- 委托单 ---------------- */
 
 export function renderPaperOrders() {
+  // v2.30.0：委托列表行数 / 展开状态变化会让页面变矮，重绘前后复位滚动位置
+  beginPageScrollPin();
+  try {
+    renderPaperOrdersInner();
+  } finally {
+    endPageScrollPin();
+  }
+}
+
+function renderPaperOrdersInner() {
   const box = $('#paperOrderBody');
   if (!box) return;
   const snap = captureAutoUi(box);
@@ -754,6 +766,16 @@ function reviewCard(label, main, sub = '', tone = '') {
 }
 
 export function renderPaperReview() {
+  // v2.30.0：同上
+  beginPageScrollPin();
+  try {
+    renderPaperReviewInner();
+  } finally {
+    endPageScrollPin();
+  }
+}
+
+function renderPaperReviewInner() {
   const box = $('#paperReviewBody');
   if (!box) return;
   // v2.27.0：复盘表每 15 秒重绘一次，滚动位置要保住

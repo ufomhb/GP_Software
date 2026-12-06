@@ -5,10 +5,10 @@
    - fundCalendarBuckets：日 / 月 / 年分桶；
    - pnlcalendar.js 的 calendarGridHtml：日历网格 DOM；
    - fundPnlAreaChart / fundPnlMonthlyBars：资产曲线与月度柱。 */
-import { state } from '../core.js?v=2.29.0';
-import { isNum, nf, signedFmt, toneClass, cleanName, esc, timeText, setNoteTip } from '../util.js?v=2.29.0';
-import { $ } from '../dom.js?v=2.29.0';
-import { fundPnlAreaChart, fundPnlMonthlyBars } from '../charts.js?v=2.29.0';
+import { state } from '../core.js?v=2.30.0';
+import { isNum, nf, signedFmt, toneClass, cleanName, esc, timeText, setNoteTip } from '../util.js?v=2.30.0';
+import { $ } from '../dom.js?v=2.30.0';
+import { fundPnlAreaChart, fundPnlMonthlyBars } from '../charts.js?v=2.30.0';
 import {
   round2,
   shanghaiDateKey,
@@ -16,8 +16,10 @@ import {
   fundCalendarBuckets,
   rangeBaseDate,
   sumPnlAfter,
-} from './fundpnl.js?v=2.29.0';
-import { calendarGridHtml } from './pnlcalendar.js?v=2.29.0';
+} from './fundpnl.js?v=2.30.0';
+import { calendarGridHtml } from './pnlcalendar.js?v=2.30.0';
+// v2.30.0：重绘前后复位页面纵向位置（自动刷新不再把滚动条往上挪）
+import { beginPageScrollPin, endPageScrollPin } from '../scrollpin.js?v=2.30.0';
 
 const CALENDAR_UNITS = ['day', 'month', 'year'];
 
@@ -146,6 +148,16 @@ export function paperMonthlyBars(rows) {
 }
 
 export function renderPaperPnlCalendar() {
+  // v2.30.0：整块重绘期间页面会短暂变矮（图表 / 表格先清空再填），前后要复位滚动位置
+  beginPageScrollPin();
+  try {
+    renderPaperPnlCalendarInner();
+  } finally {
+    endPageScrollPin();
+  }
+}
+
+function renderPaperPnlCalendarInner() {
   const box = $('#paperPnlCalendar');
   if (!box) return;
   const meta = $('#paperPnlCalendarMeta');
@@ -266,6 +278,16 @@ export function renderPaperPnlCalendar() {
 }
 
 export function renderPaperRealized() {
+  // v2.30.0：同上，表格行数变化会让页面变矮
+  beginPageScrollPin();
+  try {
+    renderPaperRealizedInner();
+  } finally {
+    endPageScrollPin();
+  }
+}
+
+function renderPaperRealizedInner() {
   const box = $('#paperRealizedTable');
   if (!box) return;
   // v2.27.0：这张表每 15 秒重绘一次，先记住横向滚动位置，重绘后还原

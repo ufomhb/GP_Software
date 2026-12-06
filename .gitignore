@@ -23,6 +23,8 @@ logs/*
 # ===== 运行时自动生成的行情快照（每天变化，不入库）=====
 data/auction-*.json
 data/us-sessions.json
+# v2.30.0：持仓行业查询缓存（按机器与时点变化，不入库）
+data/industry-cache.json
 
 # ===== 持仓审计与快照（v2.9.2，运行时数据，含账号与仓位）=====
 data/portfolio-writes.jsonl
