@@ -26,5 +26,7 @@ jobs:
         run: npm test
       - name: 安全基线自测（隔离实例）
         run: node scripts/selfcheck-p0.mjs
-      - name: 存储层自测（隔离实例）
-        run: node scripts/selfcheck-store.mjs
+      - name: 存储层自测（隔离实例 + 固定假数据）
+        # data/users.json、data/push-config.json 在 .gitignore 里，CI 的干净检出没有这些文件，
+        # 必须走 --fixture（用确定的假数据），否则自检会 ENOENT 直接挂掉。
+        run: node scripts/selfcheck-store.mjs --fixture

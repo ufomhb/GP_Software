@@ -88,12 +88,23 @@ if (FIXTURE) {
     }],
   }, null, 2), 'utf8');
   writeFileSync(join(DATA, 'push-config.json'), JSON.stringify({
+    // 与 src/services/push.js 的 PUSH_DEFAULTS 对齐：迁移校验会逐字段比对，
+    // 少一个默认字段就会报「推送配置字段 xxx 不一致」（那不是 bug，是字段没写全）。
     enabled: false,
     channel: 'serverchan',
     token: 'SCTfixturetoken0000',
     webhook: '',
+    time: '14:30',
+    weekdaysOnly: true,
+    slots: [
+      { key: 'strategy', label: '持仓策略（加仓/减仓/不变）', time: '14:30', enabled: true },
+      { key: 'valuation', label: '当日基金净值/估值', time: '19:30', enabled: true },
+    ],
     funds: [],
     holdings: {},
+    lastSent: {},
+    lastResult: null,
+    followUp: {},
   }, null, 2), 'utf8');
   writeFileSync(join(DATA, 'stats.json'), JSON.stringify({ days: {}, logins: [] }, null, 2), 'utf8');
 } else {
