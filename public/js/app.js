@@ -4068,6 +4068,389 @@ function exportPaperTradesCsv() {
   }
 }
 
+/* =========================================================
+   v2.27.0：导出中心 / 资金流水 / 交割单 / 消息中心
+   ---------------------------------------------------------
+   1) 导出统一走服务端 /api/paper/export（口径和账本一致，不靠前端拼）；
+   2) 资金流水 / 交割单来自 /api/paper/flow 与 /api/paper/statement；
+   3) 消息中心是「站内通知」：把成交、委托结束、分红到账按时间排一列，
+      已读时间存本机（按账号命名空间），未读数显示在铃铛上；
+      开启「桌面通知」后，新事件会用 Service Worker 弹系统通知。
+   ========================================================= */
+
+const PAPER_EXPORT_TYPES = [
+  ['trades', '成交记录', '含已实现盈亏与大盘评分'],
+  ['orders', '委托记录', '限价 / 市价、状态与到期'],
+  ['positions', '当前持仓', '现价、市值、仓位占比'],
+  ['flow', '资金流水', '逐笔现金变动与余额'],
+  ['statement', '交割单', '按交易日汇总'],
+  ['equity', '权益曲线', '日终总资产与日收益'],
+];
+
+const PAPER_MSG_READ_KEY = 'gp.paperMsgRead.v1';
+const PAPER_NOTIFY_ON_KEY = 'gp.paperNotifyOn.v1';
+const PAPER_NOTIFY_AT_KEY = 'gp.paperNotifyAt.v1';
+
+/** 服务端生成 CSV → 浏览器下载（v2.27.0 统一入口） */
+async function exportPaperCsvByType(type) {
+  const meta = PAPER_EXPORT_TYPES.find(([k]) => k === type);
+  const label = meta ? meta[1] : '模拟盘数据';
+  try {
+    const data = await api(`/api/paper/export?type=${encodeURIComponent(type)}`, 25000);
+    if (!data || !data.csv) { toast(`${label}没有可导出的数据`, 'warn'); return; }
+    const blob = new Blob([`\uFEFF${data.csv}`], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = data.filename || `模拟盘${label}-${shanghaiDateKey(Date.now())}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* 忽略 */ } }, 1000);
+    toast(`已导出${label}（${Number(data.count) || 0} 行）`, 'ok');
+  } catch (err) {
+    toast(`导出失败：${err.message}`, 'err');
+  }
+}
+
+/* ---------------- 持仓分析（行业分布 / 集中度） ---------------- */
+
+function paperMixHtml(industries, concentration) {
+  const list = (industries || []).filter((x) => Number(x.value) > 0).slice(0, 8);
+  if (!list.length) return '';
+  const max = Math.max(...list.map((x) => Number(x.weight) || 0), 1);
+  const rows = list.map((x) => `<div class="paper-mix-row">
+      <span class="pm-name" title="${esc(x.name)}">${esc(x.name)}</span>
+      <span class="pm-bar"><i style="width:${Math.max(2, (Number(x.weight) / max) * 100)}%"></i></span>
+      <span class="pm-val">${nf(x.weight, 1)}%</span>
+    </div>`).join('');
+  const c = concentration || {};
+  const topText = [
+    c.top1 !== undefined ? `第一大 ${nf(c.top1, 1)}%` : '',
+    c.top3 !== undefined ? `前三 ${nf(c.top3, 1)}%` : '',
+    c.count ? `${nf(c.count, 0)} 只 / ${nf(c.industries, 0)} 个行业` : '',
+  ].filter(Boolean).join(' · ');
+  const warn = Array.isArray(c.overWeight) && c.overWeight.length
+    ? `<span class="paper-mix-warn">单只超过 40%：${c.overWeight.map((x) => `${esc(cleanName(x.name) || x.code)} ${nf(x.weight, 1)}%`).join('、')}</span>`
+    : '';
+  return `<div class="paper-mix">
+    <div class="paper-mix-head">
+      <span>持仓行业分布</span>
+      <span class="muted small">${topText}${warn ? ` · ${warn}` : ''}</span>
+    </div>
+    <div class="paper-mix-body">${rows}</div>
+  </div>`;
+}
+
+/* ---------------- 资金流水 / 交割单 ---------------- */
+
+function paperFlowTableHtml(res) {
+  const rows = (res && res.rows) || [];
+  if (!rows.length) return '<div class="empty small">还没有资金流水（成交、分红、增量资金都会记在这里）</div>';
+  const s = res.summary || {};
+  const body = rows.slice().reverse().map((r) => `<tr>
+      <td class="nowrap">${esc(String(r.time || '').slice(-8) || r.date || '')}<div class="t-sub">${esc(r.date || '')}</div></td>
+      <td><span class="tag ${r.side === 'in' ? 'in' : 'out'}">${esc(r.kindLabel || '')}</span></td>
+      <td>${r.code ? `<span class="t-name">${esc(cleanName(r.name) || r.code)}</span><span class="t-sub">${esc(r.code)}</span>` : `<span class="muted small">${esc(r.note || r.sourceLabel || '')}</span>`}</td>
+      <td>${r.shares ? nf(r.shares, 0) : '--'}</td>
+      <td>${r.price ? nf(r.price, 3) : '--'}</td>
+      <td>${r.fee ? nf(r.fee, 2) : '--'}</td>
+      <td class="${r.cash >= 0 ? 'tone-up' : 'tone-down'}">${r.cash >= 0 ? '+' : ''}${nf(r.cash, 2)}</td>
+      <td>${nf(r.balance, 2)}</td>
+    </tr>`).join('');
+  const mismatch = Number(res.mismatch) || 0;
+  return `<div class="paper-flow-sum">
+      <span>流入 <b class="tone-up">${nf(s.inflow, 2)}</b></span>
+      <span>流出 <b class="tone-down">${nf(s.outflow, 2)}</b></span>
+      <span>净额 <b>${nf(s.net, 2)}</b></span>
+      <span>费用 <b>${nf(s.fees, 2)}</b></span>
+      <span class="muted">${nf(s.count, 0)} 笔${res.initial ? ` · 期初 ${nf(res.initial, 2)}` : ''}${res.cashNow !== undefined ? ` · 当前现金 ${nf(res.cashNow, 2)}` : ''}</span>
+      ${Math.abs(mismatch) >= 0.01 ? `<span class="paper-mix-warn">逐笔累加与账户现金差 ${nf(mismatch, 2)} 元（历史费用口径变化导致，属正常）</span>` : ''}
+    </div>
+    <div class="table-scroll tall-table"><table class="table paper-flow-table">
+      <thead><tr><th>时间</th><th>类型</th><th>标的 / 说明</th><th>股数</th><th>价格</th><th>费用</th><th>现金变动</th><th>余额</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>`;
+}
+
+function paperStatementHtml(res) {
+  const days = (res && res.days) || [];
+  if (!days.length) return '<div class="empty small">还没有交割记录</div>';
+  const blocks = days.slice(0, 60).map((day) => {
+    const rows = (day.rows || []).map((r) => `<tr>
+        <td class="nowrap">${esc(String(r.time || '').slice(-8) || '--')}</td>
+        <td><span class="tag ${r.side === 'in' ? 'in' : 'out'}">${esc(r.kindLabel || '')}</span></td>
+        <td>${r.code ? `<span class="t-name">${esc(cleanName(r.name) || r.code)}</span><span class="t-sub">${esc(r.code)}</span>` : esc(r.note || r.sourceLabel || '')}</td>
+        <td>${r.shares ? nf(r.shares, 0) : '--'}</td>
+        <td>${r.price ? nf(r.price, 3) : '--'}</td>
+        <td class="${r.cash >= 0 ? 'tone-up' : 'tone-down'}">${r.cash >= 0 ? '+' : ''}${nf(r.cash, 2)}</td>
+        <td>${nf(r.balance, 2)}</td>
+      </tr>`).join('');
+    return `<div class="paper-stmt-day">
+      <div class="paper-stmt-head">
+        <b>${esc(day.date)}</b>
+        <span class="muted small">期初 ${nf(day.openCash, 2)} → 期末 ${nf(day.closeCash, 2)} · ${nf(day.count, 0)} 笔 · 费用 ${nf(day.fee, 2)}</span>
+      </div>
+      <div class="table-scroll"><table class="table paper-flow-table">
+        <thead><tr><th>时间</th><th>类型</th><th>标的 / 说明</th><th>股数</th><th>价格</th><th>现金变动</th><th>余额</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+    </div>`;
+  }).join('');
+  return `<div class="paper-flow-sum"><span class="muted">共 ${nf(days.length, 0)} 个交易日${res.cash !== undefined ? ` · 当前现金 ${nf(res.cash, 2)}` : ''}${res.initial ? ` · 初始 ${nf(res.initial, 2)}` : ''}</span></div>${blocks}`;
+}
+
+async function openPaperFlowModal(tab = 'flow') {
+  const root = $('#overlayRoot');
+  if (!root) return;
+  const html = `<div class="modal modal-md paper-flow-modal">
+    <div class="modal-head">
+      <div class="modal-title"><h2>资金流水 / 交割单</h2><span class="muted small">口径与账本一致：买入计流出，卖出计流入，分红与增量资金计流入</span></div>
+      <button class="modal-close" data-close>×</button>
+    </div>
+    <div class="seg paper-flow-seg" id="paperFlowSeg" role="tablist">
+      <button type="button" data-paper-flow-tab="flow" class="${tab === 'flow' ? 'is-active' : ''}" role="tab">资金流水</button>
+      <button type="button" data-paper-flow-tab="statement" class="${tab === 'statement' ? 'is-active' : ''}" role="tab">交割单</button>
+    </div>
+    <div class="paper-flow-tools">
+      <button class="btn small" id="paperFlowExport">导出当前页 CSV</button>
+      <button class="text-link" id="paperFlowRefresh">刷新</button>
+    </div>
+    <div id="paperFlowBody" class="paper-flow-body"><div class="empty small">加载中…</div></div>
+  </div>`;
+  const ov = mountOverlay(html);
+  if (!ov) return;
+  let cur = tab === 'statement' ? 'statement' : 'flow';
+  const cache = { flow: null, statement: null };
+  const render = () => {
+    const body = $('#paperFlowBody');
+    if (!body) return;
+    const data = cache[cur];
+    if (!data) { body.innerHTML = '<div class="empty small">加载中…</div>'; return; }
+    body.innerHTML = cur === 'flow' ? paperFlowTableHtml(data) : paperStatementHtml(data);
+  };
+  const load = async (force = false) => {
+    if (!force && cache[cur]) { render(); return; }
+    const body = $('#paperFlowBody');
+    if (body) body.innerHTML = '<div class="empty small">加载中…</div>';
+    try {
+      cache[cur] = cur === 'flow'
+        ? await api('/api/paper/flow?limit=500', 25000)
+        : await api('/api/paper/statement', 25000);
+    } catch (err) {
+      if (body) body.innerHTML = `<div class="empty small">${esc(err.message)}</div>`;
+      return;
+    }
+    render();
+  };
+  $$('#paperFlowSeg [data-paper-flow-tab]', ov).forEach((btn) => btn.addEventListener('click', () => {
+    cur = btn.dataset.paperFlowTab === 'statement' ? 'statement' : 'flow';
+    $$('#paperFlowSeg button', ov).forEach((b) => b.classList.toggle('is-active', b === btn));
+    load();
+  }));
+  const exp = $('#paperFlowExport', ov);
+  if (exp) exp.addEventListener('click', () => exportPaperCsvByType(cur));
+  const rf = $('#paperFlowRefresh', ov);
+  if (rf) rf.addEventListener('click', () => load(true));
+  await load();
+}
+
+/* ---------------- 消息中心 ---------------- */
+
+function paperMsgReadAt() {
+  const v = Number(loadJSON(scopedKey(PAPER_MSG_READ_KEY), 0));
+  return Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+function paperMsgMarkRead() {
+  saveJSON(scopedKey(PAPER_MSG_READ_KEY), Date.now());
+}
+
+function paperNotifyOn() {
+  return loadJSON(scopedKey(PAPER_NOTIFY_ON_KEY), false) === true;
+}
+
+/** 站内消息：成交 / 委托结束 / 分红到账（数据都来自账户，不额外存一份） */
+function paperMsgEvents() {
+  const d = state.paper || {};
+  const list = [];
+  for (const t of (d.trades || [])) {
+    const at = Number(t.ts) || 0;
+    if (!(at > 0)) continue;
+    list.push({
+      at,
+      kind: 'trade',
+      title: `${t.side === 'buy' ? '买入' : '卖出'} ${cleanName(t.name) || t.code || ''}`,
+      body: `${nf(t.shares, 0)} 股 @ ${nf(t.price, 3)} · 金额 ${nf(t.amount, 0)} 元${Number(t.fee) ? ` · 费用 ${nf(t.fee, 2)} 元` : ''}${t.note ? ` · ${t.note}` : ''}`,
+      tone: t.side === 'buy' ? 'tone-up' : 'tone-down',
+      secid: t.secid || '',
+    });
+  }
+  for (const o of (d.orders || [])) {
+    const st = String(o.status || '');
+    if (st === 'pending' || st === 'partial' || st === 'filled') continue;
+    const at = Number(o.updatedAt) || Number(o.createdAt) || 0;
+    if (!(at > 0)) continue;
+    const label = { cancelled: '已撤单', expired: '已失效', rejected: '被拒绝' }[st] || st;
+    list.push({
+      at,
+      kind: 'order',
+      title: `委托${label}：${cleanName(o.name) || o.code || ''}`,
+      body: `${o.side === 'buy' ? '买入' : '卖出'} ${nf(o.shares, 0)} 股${o.type === 'limit' ? ` · 限价 ${nf(o.limitPrice, 3)}` : ' · 市价'}${o.filledShares ? ` · 已成交 ${nf(o.filledShares, 0)} 股` : ''}${o.cancelReason || o.rejectReason ? ` · ${o.cancelReason || o.rejectReason}` : ''}`,
+      tone: 'muted',
+      secid: o.secid || '',
+    });
+  }
+  for (const c of (d.corporate || [])) {
+    const at = Number(c.at) || 0;
+    if (!(at > 0) || !(Number(c.cash) > 0)) continue;
+    list.push({
+      at,
+      kind: 'corporate',
+      title: `分红到账 ${(c.secid || '').split('.')[1] || ''}`,
+      body: `登记日 ${c.recordDate || '--'} 持股 ${nf(c.entitled, 0)} 股 · 现金分红 ${nf(c.cash, 2)} 元${c.sharesAfter > c.sharesBefore ? ` · 送转后 ${nf(c.sharesAfter, 0)} 股` : ''}`,
+      tone: 'tone-up',
+      secid: c.secid || '',
+    });
+  }
+  list.sort((a, b) => b.at - a.at);
+  return list.slice(0, 80);
+}
+
+function paperMsgUnread() {
+  const readAt = paperMsgReadAt();
+  return paperMsgEvents().filter((e) => e.at > readAt).length;
+}
+
+/** 新事件弹桌面通知（用 Service Worker，点通知回到模拟交易页） */
+async function notifyNewPaperEvents() {
+  if (!paperNotifyOn()) return;
+  const events = paperMsgEvents();
+  if (!events.length) return;
+  const lastAt = Number(loadJSON(scopedKey(PAPER_NOTIFY_AT_KEY), 0)) || 0;
+  const fresh = events.filter((e) => e.at > lastAt).slice(0, 3).reverse();
+  if (!fresh.length) return;
+  const newest = fresh[fresh.length - 1].at;
+  saveJSON(scopedKey(PAPER_NOTIFY_AT_KEY), newest);
+  const title = fresh.length === 1 ? fresh[0].title : `模拟交易 ${fresh.length} 条新消息`;
+  const body = fresh.map((e) => `${e.title}：${e.body}`).join('\n');
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const reg = navigator.serviceWorker && navigator.serviceWorker.controller
+      ? await navigator.serviceWorker.getRegistration()
+      : null;
+    if (reg && typeof reg.showNotification === 'function') {
+      await reg.showNotification(title, {
+        body,
+        icon: '/icons/icon-192.png',
+        badge: '/icons/icon-192.png',
+        tag: 'gp-paper-fill',
+        data: { url: '/#paper' },
+      });
+    } else {
+      const n = new Notification(title, { body, icon: '/icons/icon-192.png', tag: 'gp-paper-fill' });
+      n.onclick = () => { try { window.focus(); } catch { /* 忽略 */ } };
+    }
+  } catch { /* 通知失败不影响主流程 */ }
+}
+
+function openPaperMsgCenter() {
+  const root = $('#overlayRoot');
+  if (!root) return;
+  const events = paperMsgEvents();
+  const readAt = paperMsgReadAt();
+  const rows = events.map((e) => `<li class="paper-msg-item${e.at > readAt ? ' is-unread' : ''}">
+      <div class="pm-head"><b class="${e.tone || ''}">${esc(e.title)}</b><span class="muted small">${esc(timeText(e.at))}</span></div>
+      <div class="pm-body muted small">${esc(e.body)}</div>
+    </li>`).join('') || '<li class="empty small">还没有消息：成交、撤单、分红到账都会出现在这里</li>';
+  const html = `<div class="modal modal-md paper-msg-modal">
+    <div class="modal-head">
+      <div class="modal-title"><h2>消息中心</h2><span class="muted small">成交 / 委托状态变化 / 分红到账（最近 80 条）</span></div>
+      <button class="modal-close" data-close>×</button>
+    </div>
+    <div class="paper-msg-tools">
+      <label class="paper-msg-toggle"><input type="checkbox" id="paperNotifyToggle"${paperNotifyOn() ? ' checked' : ''}> 桌面通知（成交后弹系统通知）</label>
+      <button class="text-link" id="paperMsgReadAll">全部标为已读</button>
+    </div>
+    <ul class="paper-msg-list">${rows}</ul>
+    <div class="modal-actions">
+      <button class="btn" data-close>关闭</button>
+      <button class="btn primary" id="paperMsgGotoFlow">看资金流水</button>
+    </div>
+  </div>`;
+  const ov = mountOverlay(html);
+  if (!ov) return;
+  // 打开即视为已读
+  paperMsgMarkRead();
+  const toggle = $('#paperNotifyToggle', ov);
+  if (toggle) {
+    toggle.addEventListener('change', async () => {
+      if (!toggle.checked) {
+        saveJSON(scopedKey(PAPER_NOTIFY_ON_KEY), false);
+        toast('已关闭桌面通知', 'info');
+        return;
+      }
+      if (!('Notification' in window)) { toast('当前浏览器不支持通知', 'warn'); toggle.checked = false; return; }
+      let perm = Notification.permission;
+      if (perm === 'default') {
+        try { perm = await Notification.requestPermission(); } catch { perm = 'denied'; }
+      }
+      if (perm !== 'granted') {
+        toggle.checked = false;
+        toast('通知权限未授予：可在浏览器站点设置里打开', 'warn');
+        return;
+      }
+      saveJSON(scopedKey(PAPER_NOTIFY_ON_KEY), true);
+      // 首次开启时把当前进度作为基线，避免一开就弹一堆历史
+      saveJSON(scopedKey(PAPER_NOTIFY_AT_KEY), Date.now());
+      toast('桌面通知已开启', 'ok');
+    });
+  }
+  const readAll = $('#paperMsgReadAll', ov);
+  if (readAll) {
+    readAll.addEventListener('click', () => {
+      paperMsgMarkRead();
+      $$('.paper-msg-item', ov).forEach((li) => li.classList.remove('is-unread'));
+      const bell = $('#paperBellBtn');
+      const dot = bell && bell.querySelector('.paper-bell-dot');
+      if (dot) dot.remove();
+      toast('已全部标为已读', 'ok');
+    });
+  }
+  const gotoFlow = $('#paperMsgGotoFlow', ov);
+  if (gotoFlow) gotoFlow.addEventListener('click', () => openPaperFlowModal('flow'));
+}
+
+/** 更多操作面板（v2.27.0）：资金流水 / 交割单 / 六类导出 / 消息 */
+function openPaperToolsSheet() {
+  const root = $('#overlayRoot');
+  if (!root) return;
+  const html = `<div class="modal modal-md paper-tools-modal">
+    <div class="modal-head">
+      <div class="modal-title"><h2>更多操作</h2><span class="muted small">账目、导出与通知</span></div>
+      <button class="modal-close" data-close>×</button>
+    </div>
+    <div class="sheet-section">
+      <div class="sheet-title">账目</div>
+      <div class="sheet-grid">
+        <button type="button" class="sheet-item" data-paper-open-flow="flow"><span>资金流水</span><small>逐笔现金变动与余额</small></button>
+        <button type="button" class="sheet-item" data-paper-open-flow="statement"><span>交割单</span><small>按交易日汇总</small></button>
+        <button type="button" class="sheet-item" data-paper-open-msg="1"><span>消息中心</span><small>成交 / 委托 / 分红</small></button>
+      </div>
+    </div>
+    <div class="sheet-section">
+      <div class="sheet-title">导出 CSV</div>
+      <div class="sheet-grid">${PAPER_EXPORT_TYPES.map(([k, label, desc]) => `<button type="button" class="sheet-item" data-paper-export="${k}"><span>${label}</span><small>${desc}</small></button>`).join('')}</div>
+    </div>
+    <div class="modal-actions"><button class="btn" data-close>关闭</button></div>
+  </div>`;
+  const ov = mountOverlay(html);
+  if (!ov) return;
+  $$('[data-paper-open-flow]', ov).forEach((btn) => btn.addEventListener('click', () => openPaperFlowModal(btn.dataset.paperOpenFlow)));
+  $$('[data-paper-open-msg]', ov).forEach((btn) => btn.addEventListener('click', () => openPaperMsgCenter()));
+  $$('[data-paper-export]', ov).forEach((btn) => btn.addEventListener('click', () => exportPaperCsvByType(btn.dataset.paperExport)));
+}
+
 function renderPaper() {
   const el = $('#paperPanel');
   if (!el) return;
@@ -4075,6 +4458,11 @@ function renderPaper() {
   if (!d) { el.innerHTML = '<div class="empty">加载模拟交易账户…</div>'; return; }
   // v2.17.0：后台自动刷新会重绘整块面板；先记住滚动位置与正在输入的字段，重绘后还原。
   const uiSnap = paperCaptureUi(el);
+  // v2.27.0：持仓分析（仓位占比 / 行业分布 / 集中度）
+  const analysis = d.analysis || { positions: [], industries: [], concentration: {} };
+  const weightMap = new Map((analysis.positions || []).map((x) => [x.secid, x.weight]));
+  const industries = analysis.industries || [];
+  const concentration = analysis.concentration || {};
   // 0 收益用中性色，避免"平盘也标红"
   const tone = d.profit > 0 ? 'tone-up' : d.profit < 0 ? 'tone-down' : 'muted';
   const priceUpdated = d.pricesAsOf ? timeText(d.pricesAsOf) : (d.updatedAt ? timeText(d.updatedAt) : '--:--:--');
@@ -4082,19 +4470,21 @@ function renderPaper() {
     // v2.17.0：当天清仓的持仓保留 0 股记录，只给「买入」入口；隔日自动消失
     const zero = Number(p.shares) <= 0;
     const avail = p.available !== undefined ? p.available : p.shares;
+    const weight = weightMap.get(p.secid);
     return `<tr data-paper-secid="${esc(p.secid)}"${zero ? ' class="paper-pos-cleared"' : ''}>
-    <td><button class="text-link paper-pos-name" data-paper-open="${esc(p.secid)}" data-paper-code="${esc(p.code || '')}" data-paper-name="${esc(p.name || '')}" title="查看分时 / 五日 / 日K / 月K，并标注历史买卖点">${esc(cleanName(p.name))}</button><span class="t-sub">${esc(p.code)}</span></td>
+    <td><button class="text-link paper-pos-name" data-paper-open="${esc(p.secid)}" data-paper-code="${esc(p.code || '')}" data-paper-name="${esc(p.name || '')}" title="查看分时 / 五日 / 日K / 月K，并标注历史买卖点">${esc(cleanName(p.name))}</button><span class="t-sub">${esc(p.code)}</span>${p.industry && p.industry !== '未分类' ? `<div class="t-sub">${esc(p.industry)}</div>` : ''}</td>
     <td>${nf(p.shares, 0)}${zero ? '<div class="t-sub">今日已清仓</div>' : p.locked ? `<div class="t-sub">可卖 ${nf(avail, 0)}（T+1${p.frozenShares ? ` / 委托冻结 ${nf(p.frozenShares, 0)}` : ''}）</div>` : p.frozenShares ? `<div class="t-sub">可卖 ${nf(avail, 0)}（委托冻结 ${nf(p.frozenShares, 0)}）</div>` : ''}</td>
     <td>${zero ? '<span class="muted">--</span>' : nf(p.cost, 3)}</td>
     <td>${nf(p.price, 3)}${p.priceMode === 'prevClose' ? '<div class="t-sub">昨收</div>' : p.priceMode === 'cost' ? '<div class="t-sub">按成本估</div>' : ''}</td>
     <td class="${toneClass(p.pct)}"${p.priceMode === 'prevClose' ? ' title="开盘前没有成交价，按昨收估"' : ''}>${p.pct === null ? '--' : pctFmt(p.pct)}${p.dayPnl === null || p.dayPnl === undefined || zero ? '' : `<div class="t-sub">${signedFmt(p.dayPnl, 0)}</div>`}</td>
     <td>${nf(p.marketValue, 0)}</td>
+    <td>${weight === undefined || zero ? '<span class="muted">--</span>' : `<span class="paper-weight"><i style="width:${Math.min(100, weight)}%"></i></span>${nf(weight, 1)}%`}</td>
     <td class="${toneClass(p.profit)}">${nf(p.profit, 0)}<div class="t-sub only-mobile">${p.profitPct === null ? '--' : `${nf(p.profitPct, 2)}%`}</div></td>
     <td class="${toneClass(p.profitPct)}">${p.profitPct === null ? '--' : `${nf(p.profitPct, 2)}%`}</td>
     <td class="${toneClass(p.realizedAmount)}">${p.realizedAmount === null || p.realizedAmount === undefined ? '--' : `${signedFmt(p.realizedAmount, 2)}${p.realizedPct === null || p.realizedPct === undefined ? '' : `<div class="t-sub">${nf(p.realizedPct, 2)}%</div>`}`}</td>
     <td><div class="paper-pos-actions"><button class="text-link" data-paper-buy="${esc(p.secid)}" data-paper-code="${esc(p.code || '')}" data-paper-name="${esc(p.name || '')}" title="${zero ? '重新买入这只股票' : '继续买入这只股票'}">买入</button>${zero ? '' : `<button class="text-link" data-paper-sell="${esc(p.secid)}" data-paper-name="${esc(p.name)}" data-paper-shares="${avail}">卖出</button>`}</div></td>
   </tr>`;
-  }).join('') || '<tr><td colspan="10"><div class="empty">还没有模拟持仓。点「模拟买入」按最新价建仓。</div></td></tr>';
+  }).join('') || '<tr><td colspan="11"><div class="empty">还没有模拟持仓。点「模拟买入」按最新价建仓。</div></td></tr>';
 
   const trades = Array.isArray(d.trades) ? d.trades : [];
   const tradeLimit = 5;
@@ -4140,7 +4530,11 @@ function renderPaper() {
         <button class="btn primary small" id="paperBuyBtn">模拟买入</button>
         <button class="btn small" id="paperAutoBtn" title="在子窗口里设置条件单 / 网格 / 定投 / 跟单 / 持仓预警">自动交易</button>
         <button class="btn small" id="paperBatchBtn" title="勾选多只持仓，按比例批量买入 / 卖出">批量操作</button>
-        <button class="text-link" id="paperExportBtn">导出成交 CSV</button>
+        <button class="btn small" id="paperMoreBtn" title="资金流水 / 交割单 / 导出 / 消息中心">更多操作</button>
+        <button class="paper-bell" id="paperBellBtn" aria-label="模拟交易消息中心" title="消息中心：成交、委托状态变化、分红到账">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path><path d="M10.3 21a2 2 0 0 0 3.4 0"></path></svg>
+          ${paperMsgUnread() > 0 ? `<i class="paper-bell-dot">${paperMsgUnread() > 99 ? '99+' : paperMsgUnread()}</i>` : ''}
+        </button>
       </div>
     </div>
     <div class="fund-summary-grid paper-kpis">
@@ -4151,9 +4545,10 @@ function renderPaper() {
       ${periodCards}
     </div>
     <div class="table-scroll mt12" data-scroll-key="paper-pos"><table class="table paper-pos-table">
-      <thead><tr><th>持仓</th><th>股数</th><th>成本</th><th>现价</th><th>当日涨跌 / 盈亏</th><th>市值</th><th>浮盈</th><th>收益率</th><th>已实现</th><th></th></tr></thead>
+      <thead><tr><th>持仓</th><th>股数</th><th>成本</th><th>现价</th><th>当日涨跌 / 盈亏</th><th>市值</th><th>仓位</th><th>浮盈</th><th>收益率</th><th>已实现</th><th></th></tr></thead>
       <tbody>${posRows}</tbody>
     </table></div>
+    ${paperMixHtml(industries, concentration)}
     <div class="modal-section-title paper-trade-head">
       <span>最近成交 <span class="muted small">${trades.length ? `最新 ${Math.min(visibleTrades.length, tradeLimit)} 条 / 共 ${trades.length} 条` : ''}</span></span>
       <span class="paper-trade-head-tools">${hintIcon('成交列表含成交时的大盘评分与卖出已实现收益。默认只显示最新 5 条，点右侧按钮展开全部。', '成交列表说明')}${trades.length > tradeLimit ? `<button class="btn small" id="paperTradesToggle" aria-expanded="${showAllTrades ? 'true' : 'false'}">${showAllTrades ? '收起' : `展开全部 ${trades.length} 条`}</button>` : ''}</span>
@@ -4175,8 +4570,11 @@ function renderPaper() {
   if (autoBtn) autoBtn.addEventListener('click', () => openPaperAutoModal());
   const batchBtn = $('#paperBatchBtn');
   if (batchBtn) batchBtn.addEventListener('click', () => openPaperBatchModal());
-  const exportBtn = $('#paperExportBtn');
-  if (exportBtn) exportBtn.addEventListener('click', exportPaperTradesCsv);
+  // v2.27.0：更多操作（资金流水 / 交割单 / 导出 / 消息中心）
+  const moreBtn = $('#paperMoreBtn');
+  if (moreBtn) moreBtn.addEventListener('click', () => openPaperToolsSheet());
+  const bellBtn = $('#paperBellBtn');
+  if (bellBtn) bellBtn.addEventListener('click', () => openPaperMsgCenter());
   const tradesToggle = $('#paperTradesToggle');
   if (tradesToggle) {
     tradesToggle.addEventListener('click', () => {
@@ -4238,6 +4636,8 @@ function renderPaper() {
     else loadPaperRanking();
   }
   paperRestoreUi(el, uiSnap);
+  // v2.27.0：账户重绘时顺便检查有没有新的成交 / 委托 / 分红，需要就弹桌面通知
+  notifyNewPaperEvents();
 }
 
 /* =========================================================
@@ -4745,6 +5145,17 @@ function paperLimitRatioOf(q) {
 }
 
 /**
+ * 价格笼子比例（v2.27.0）：创业板 / 科创板 ±2%，北交所 ±5%，主板 / 场内基金不设。
+ * 和后端 paper-automation.priceCageRatioOf 同一套判定，改一处要同步另一处。
+ */
+function paperCageRatioOf(secid) {
+  const code = String(secid || '').split('.')[1] || String(secid || '');
+  if (/^(300|301|688|689)\d{3}$/.test(code)) return 0.02;
+  if (/^(4|8|920)\d{5}$/.test(code)) return 0.05;
+  return 0;
+}
+
+/**
  * 批量买卖计划（纯函数）：
  * - 卖出：每只按「可卖股数 × 比例」整手取整；「全部」允许带零股清仓。
  * - 买入：总预算 = 可用资金 × 比例，先按选中数量均分，再用手头剩余预算做第二轮，
@@ -4893,6 +5304,119 @@ function paperTotalShares(secid) {
   return pos ? Number(pos.shares) || 0 : 0;
 }
 
+/* ---------------------------------------------------------
+   五档盘口（v2.27.0）
+   ---------------------------------------------------------
+   行情源（东财 / 腾讯 / 新浪的公开接口）只有成交价，没有买卖五档，
+   所以这里按「最新价 ± 最小变动价位」推算档位价格，挂单量按当日成交量
+   的固定比例分摊并加一点确定性扰动 —— 界面上一律标注「模拟档位」，
+   点档位只是把限价填好，不会假装那是真实盘口深度。
+   --------------------------------------------------------- */
+function paperOrderBookOf(q, secid) {
+  const price = Number(q && q.price);
+  const tick = paperTickOf(secid);
+  if (!(price > 0)) return null;
+  const roundTick = (v) => (tick === 0.001 ? Math.round(v * 1000) / 1000 : Math.round(v * 100) / 100);
+  const prevClose = paperPrevCloseOf(q);
+  const ratio = paperLimitRatioOf(q);
+  const limitUp = prevClose > 0 && ratio > 0 ? roundTick(prevClose * (1 + ratio)) : null;
+  const limitDown = prevClose > 0 && ratio > 0 ? roundTick(prevClose * (1 - ratio)) : null;
+  // 成交量单位按「手」处理（A 股行情口径），换成股后取 0.6% 作为单档基准量
+  const dayShares = Number(q.volume) > 0 ? Number(q.volume) * 100 : 0;
+  const seed = String(secid || '').split('').reduce((s, c) => s + c.charCodeAt(0), 0) || 7;
+  const base = dayShares > 0 ? Math.max(100, Math.round((dayShares * 0.006) / 100) * 100) : 0;
+  const qtyOf = (i, dir) => {
+    if (!(base > 0)) return null;
+    const jitter = 1 + (((seed * (i + 3) * (dir > 0 ? 7 : 11)) % 41) - 20) / 100;
+    return Math.max(100, Math.round((base * jitter * (1 + i * 0.12)) / 100) * 100);
+  };
+  const bids = [];
+  const asks = [];
+  for (let i = 1; i <= 5; i += 1) {
+    const bid = roundTick(price - i * tick);
+    const ask = roundTick(price + i * tick);
+    bids.push({
+      level: i,
+      price: limitDown !== null && bid < limitDown ? limitDown : bid,
+      qty: qtyOf(i, -1),
+      atLimit: limitDown !== null && bid <= limitDown,
+    });
+    asks.push({
+      level: i,
+      price: limitUp !== null && ask > limitUp ? limitUp : ask,
+      qty: qtyOf(i, 1),
+      atLimit: limitUp !== null && ask >= limitUp,
+    });
+  }
+  const sumBid = bids.reduce((s, b) => s + (b.qty || 0), 0);
+  const sumAsk = asks.reduce((s, b) => s + (b.qty || 0), 0);
+  const total = sumBid + sumAsk;
+  return {
+    bids,
+    asks,
+    limitUp,
+    limitDown,
+    sumBid,
+    sumAsk,
+    // 委比 =（买盘 − 卖盘）/（买盘 + 卖盘）× 100%
+    ratio: total > 0 ? Math.round(((sumBid - sumAsk) / total) * 1000) / 10 : null,
+    simulated: true,
+    tick,
+  };
+}
+
+/** 点档位 → 切到限价并填价（v2.27.0） */
+function paperPickLevel(price) {
+  const t = state.paperTrade;
+  if (!t || !(Number(price) > 0)) return;
+  const tick = paperTickOf(t.target && t.target.secid);
+  const val = tick === 0.001 ? Number(price).toFixed(3) : Number(price).toFixed(2);
+  t.limitPrice = Number(val);
+  if (t.orderType !== 'limit') {
+    t.orderType = 'limit';
+    $$('#paperOrderTypeSeg button').forEach((b) => b.classList.toggle('is-active', b.dataset.paperOrderType === 'limit'));
+    const lw = $('#paperLimitWrap');
+    const vw = $('#paperValidWrap');
+    if (lw) lw.hidden = false;
+    if (vw) vw.hidden = false;
+  }
+  const lp = $('#paperLimitPrice');
+  if (lp) lp.value = val;
+  renderPaperLimitPct();
+  renderPaperPreview();
+  schedulePaperTradeChart();
+  const shares = $('#paperShares');
+  if (shares && !shares.value) { try { shares.focus(); } catch { /* 忽略 */ } }
+}
+
+function paperOrderBookHtml(book, secid) {
+  if (!book) return '';
+  const toneOf = (p) => {
+    const base = Number((state.paperTrade && state.paperTrade.quote && state.paperTrade.quote.price) || 0);
+    if (!(base > 0)) return 'muted';
+    return p > base ? 'tone-up' : p < base ? 'tone-down' : 'muted';
+  };
+  const digits = book.tick === 0.001 ? 3 : 2;
+  const qtyText = (v) => (v === null ? '--' : v >= 10000 ? `${nf(v / 10000, 2)} 万` : nf(v, 0));
+  const row = (x, cls) => `<button type="button" class="paper-book-row ${cls}" data-paper-level="${x.price}" title="点一下把限价填成 ${nf(x.price, digits)} 元">
+      <span class="pb-lv">${cls === 'ask' ? '卖' : '买'}${x.level}</span>
+      <span class="pb-px ${toneOf(x.price)}">${nf(x.price, digits)}${x.atLimit ? '<i class="pb-limit">停</i>' : ''}</span>
+      <span class="pb-qty">${qtyText(x.qty)}</span>
+    </button>`;
+  return `<div class="paper-book" id="paperBook">
+    <div class="paper-book-head"><span>五档盘口</span><span class="muted small">${hintIcon('行情源没有买卖五档：档位价格按最新价 ± 一档推算，挂单量为按当日成交量分摊的示意值，只用来点价，不代表真实挂单深度。', '关于模拟盘口')}</span></div>
+    <div class="paper-book-cols">
+      <div class="paper-book-col">${book.asks.slice().reverse().map((x) => row(x, 'ask')).join('')}</div>
+      <div class="paper-book-col">${book.bids.map((x) => row(x, 'bid')).join('')}</div>
+    </div>
+    <div class="paper-book-foot">
+      <span class="muted small">委比 ${book.ratio === null ? '--' : `${book.ratio > 0 ? '+' : ''}${book.ratio}%`}</span>
+      <span class="muted small">买盘 ${qtyText(book.sumBid)} / 卖盘 ${qtyText(book.sumAsk)}</span>
+      ${book.limitUp && book.limitDown ? `<span class="muted small">涨停 ${nf(book.limitUp, digits)} / 跌停 ${nf(book.limitDown, digits)}</span>` : ''}
+    </div>
+  </div>`;
+}
+
 function renderPaperQuote() {
   const box = $('#paperQuote');
   const t = state.paperTrade;
@@ -4938,14 +5462,32 @@ function renderPaperQuote() {
     q.industry ? esc(q.industry) : '',
   ].filter(Boolean).join(' · ');
   const updatedLabel = t.quoteAt ? `更新 ${timeText(t.quoteAt)}` : '';
+  // v2.27.0：五档盘口 + 价格笼子提示
+  const book = paperOrderBookOf(q, target.secid);
+  t.book = book;
+  const tradingCfg = (d.rules && d.rules.trading) || {};
+  let cageText = '';
+  if (tradingCfg.priceCage === true && prevClose > 0) {
+    const cageRatio = paperCageRatioOf(target.secid);
+    if (cageRatio > 0) {
+      const up = roundTick(Number(q.price) * (1 + cageRatio));
+      const down = roundTick(Number(q.price) * (1 - cageRatio));
+      cageText = ` · 价格笼子 ${nf(down, tick === 0.001 ? 3 : 2)} ~ ${nf(up, tick === 0.001 ? 3 : 2)}（±${(cageRatio * 100).toFixed(0)}%）`;
+    }
+  }
   box.innerHTML = `<div class="paper-quote-main">
       <div class="paper-quote-id"><b>${esc(cleanName(q.name || target.name) || target.code || '')}</b> <span class="t-code">${esc(q.code || target.code || '')}</span>${updatedLabel ? ` <span class="t-sub">${esc(updatedLabel)}</span>` : ''}</div>
       <div class="paper-quote-price ${tone}">${priceFmt(q.price)}<span>${q.pct === null || q.pct === undefined ? '--' : pctFmt(q.pct)}</span></div>
       <div class="paper-quote-meta">${prevMode ? '<span class="muted">开盘前暂无成交价：现价与涨跌幅按昨收显示，市价单要等开盘；限价单可以先挂</span>' : ''}${prevMode ? ' · ' : ''}${side === 'buy'
         ? `可用资金 ${nf(paperAvailableCash(d), 2)} 元${d.frozenCash ? `（委托冻结 ${nf(d.frozenCash, 2)}）` : ''} · 最多可买 ${nf(paperMaxBuyShares({ price: q.price, cash: paperAvailableCash(d), secid: target.secid }), 0)} 股`
-        : `可卖 ${nf(sellable, 0)} 股${totalHeld > sellable ? `（持仓 ${nf(totalHeld, 0)} 股，${nf(totalHeld - sellable, 0)} 股锁定 / 委托冻结）` : ''}`}${limText ? ` · ${limText}` : ''}</div>
+        : `可卖 ${nf(sellable, 0)} 股${totalHeld > sellable ? `（持仓 ${nf(totalHeld, 0)} 股，${nf(totalHeld - sellable, 0)} 股锁定 / 委托冻结）` : ''}`}${limText ? ` · ${limText}` : ''}${cageText}</div>
       ${intradayBits ? `<div class="paper-quote-meta muted small">${intradayBits}</div>` : ''}
-    </div>`;
+    </div>
+    ${paperOrderBookHtml(book, target.secid)}`;
+  // 点档位填限价
+  $$('#paperBook [data-paper-level]', box).forEach((btn) => btn.addEventListener('click', () => {
+    paperPickLevel(Number(btn.dataset.paperLevel));
+  }));
   const chartBox = $('#paperIntraday');
   if (chartBox) chartBox.hidden = false;
   renderPaperPreview();

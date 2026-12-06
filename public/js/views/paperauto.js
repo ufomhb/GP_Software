@@ -130,7 +130,7 @@ export function renderPaperOrders() {
       <td>${nf(filled, 0)} / ${nf(shares, 0)}<div class="t-sub">${progress}%</div>${fillText ? `<div class="t-sub">${fillText}</div>` : ''}</td>
       <td>${o.avgPrice === null || o.avgPrice === undefined ? '--' : nf(o.avgPrice, 3)}</td>
       <td><span class="badge ${isActive ? '' : 'muted'}">${esc(status)}</span>${o.lastCheck && o.lastCheck.reason && isActive ? `<div class="t-sub">${esc(o.lastCheck.reason)}</div>` : ''}${o.rejectReason ? `<div class="t-sub">${esc(o.rejectReason)}</div>` : ''}${o.cancelReason ? `<div class="t-sub">${esc(o.cancelReason)}</div>` : ''}</td>
-      <td>${isActive ? `<button class="text-link" data-paper-cancel-order="${esc(o.id)}">撤单</button>` : '<span class="muted">--</span>'}</td>
+      <td>${isActive ? `<div class="paper-order-actions">${o.type === 'limit' ? `<button class="text-link" data-paper-replace-order="${esc(o.id)}">改单</button>` : ''}<button class="text-link" data-paper-cancel-order="${esc(o.id)}">撤单</button></div>` : '<span class="muted">--</span>'}</td>
     </tr>`;
   }).join('') || `<tr><td colspan="8"><div class="empty small">这个筛选下没有委托。</div></td></tr>`;
   const seg = [['all', '全部'], ['active', '未结'], ['filled', '已成交'], ['cancelled', '已撤'], ['expired', '已失效']]
