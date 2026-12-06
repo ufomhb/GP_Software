@@ -18,6 +18,7 @@
 const state = {
   target: null,
   depth: 0,
+  at: 0,
   userAt: 0,
   bound: false,
   viewSelector: '#view-paper',
@@ -63,9 +64,12 @@ function scrollToInstant(top) {
 }
 
 export function beginPageScrollPin() {
-  // 嵌套过深说明有重绘函数抛异常没配对，重新开始计数，别让页面位置永远不还原
+  // 嵌套过深、或上一次重绘抛异常没配对（超过 5 秒还没 end）时重新开始计数，
+  // 否则页面位置会永远停在「嵌套中」而再也不还原。
   if (state.depth >= 8) state.depth = 0;
+  if (state.depth > 0 && Date.now() - state.at > 5000) state.depth = 0;
   state.depth += 1;
+  state.at = Date.now();
   if (state.depth === 1) {
     bindInputIntent();
     state.target = winY();
