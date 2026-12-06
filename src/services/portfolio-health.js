@@ -181,8 +181,12 @@ function computeHealth({ holdings = [], seriesByCode = new Map(), days = 60 } = 
     return { code: h.code, contribPct: round4(contrib) };
   });
   const totalDrop = Math.abs(mdd);
+  // 归因份额：按「回撤区间内所有负贡献之和」归一（复利回撤不等于线性贡献之和，
+  // 直接除以 mdd 会大于 1，看起来像算错；这里只表达"谁占的跌幅多"）
+  const lossSum = attribution.reduce((s, a) => s + Math.max(0, -(a.contribPct || 0)), 0);
   for (const a of attribution) {
-    a.share = totalDrop > 0 ? round4(Math.abs(a.contribPct) / totalDrop) : null;
+    const loss = Math.max(0, -(a.contribPct || 0));
+    a.share = lossSum > 0 ? round4(loss / lossSum) : (totalDrop > 0 ? null : 0);
   }
 
   // 相关性矩阵（用共同日期；不足则用两两交集）

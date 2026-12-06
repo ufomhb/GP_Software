@@ -73,7 +73,7 @@ const PORT = Number(
 const HOST =
   (process.argv.find((a) => a.startsWith('--host=')) || '').split('=')[1] || process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '2.23.0';
+const VERSION = '2.24.0';
 
 /* =========================================================
    P0 安全基线的运行配置（纯函数实现已抽到 src/lib/security.js）
@@ -7258,7 +7258,7 @@ const pushService = createPushService({
   sanitizePortfolio,
   market: { getFundWatch, shanghaiToday, getOverview, getKline },
   getStrategyRules: () => (strategyLogRef ? strategyLogRef.getRules() : null),
-  // v2.23.0：量化实时预测（给持仓行挂 quant）。函数声明会被提升，这里先引用，运行时才调用。
+  // v2.24.0：量化实时预测（给持仓行挂 quant）。函数声明会被提升，这里先引用，运行时才调用。
   enrichRows: quantEnrichRows,
 });
 const { loadPushConfig, pushChannelLabel, runPushTick, handlePushApi } = pushService;
@@ -7299,10 +7299,10 @@ const strategyLog = createStrategyLog({
 strategyLogRef = strategyLog;
 
 /* ---------------------------------------------------------
-   量化实时预测（v2.23.0）
+   量化实时预测（v2.24.0）
    ---------------------------------------------------------
    只有「用户打开量化 + 模型样本外达标」时 strategyLog.getQuantModel() 才返回模型；
-   否则 quantEnrichRows 直接原样返回持仓行，策略行为与 v2.23.0 完全一致。
+   否则 quantEnrichRows 直接原样返回持仓行，策略行为与 v2.24.0 完全一致。
 
    bar 口径与回测一致：
    - 场内 ETF：真实日线（含当日）；
@@ -11636,6 +11636,81 @@ async function getPortfolioHealth(user, { days = 60 } = {}) {
   return out;
 }
 
+/* ---------------------------------------------------------
+   每日市场快照归档（v2.24.0）
+   ---------------------------------------------------------
+   收盘后（15:05 起）把当天「作战总览 + 主线板块 + 涨跌分布 + 连板」归一化落一份
+   data/daily-archive/YYYY-MM-DD.json，保留 30 天。目的：板块/情绪/涨停池没有免费历史接口，
+   先自己攒数据，以后要扩回测才有底料。归档失败只记日志，不影响任何页面与推送。
+   --------------------------------------------------------- */
+const { createDailyArchive } = require('./src/services/daily-archive');
+
+async function collectDailySnapshot() {
+  const out = { version: VERSION, capturedAt: Date.now() };
+  const safe = async (key, fn) => {
+    try {
+      out[key] = await fn();
+    } catch (err) {
+      out[key] = { error: String((err && err.message) || err) };
+    }
+  };
+  await safe('battle', async () => {
+    const b = await getBattle();
+    return {
+      date: b.date || '',
+      dateKey: b.dateKey || '',
+      indices: (b.indices || []).map((x) => ({
+        code: x.code, name: x.name, price: x.price, pct: x.pct, amountYi: x.amountYi,
+      })),
+      totalAmountYi: b.totalAmountYi === undefined ? null : b.totalAmountYi,
+      breadth: b.breadth || null,
+      temp: b.temp === undefined ? null : b.temp,
+      tempLabel: b.tempLabel || '',
+      kpis: (b.kpis || []).map((k) => ({ key: k.key, label: k.label, value: k.value, unit: k.unit, sub: k.sub })),
+    };
+  });
+  await safe('sectors', async () => {
+    const s = await getSectorConfirm();
+    const top = (s.items || [])
+      .slice()
+      .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0))
+      .slice(0, 15)
+      .map((x) => ({
+        code: x.code, name: x.name, type: x.type,
+        score: x.score, status: (x.status && (x.status.label || x.status.key)) || '',
+        pct: x.pct, mainYi: x.mainYi,
+      }));
+    return { summary: s.summary || null, top };
+  });
+  await safe('distribution', () => getChinaDistribution());
+  await safe('ladder', async () => {
+    const l = await getLadder();
+    return {
+      maxBoards: l.maxBoards === undefined ? null : l.maxBoards,
+      zt: l.zt && l.zt.total !== undefined ? l.zt.total : null,
+      dt: l.dt && l.dt.total !== undefined ? l.dt.total : null,
+      zb: l.zb && l.zb.total !== undefined ? l.zb.total : null,
+    };
+  });
+  return out;
+}
+
+const dailyArchive = createDailyArchive({
+  dir: path.join(__dirname, 'data', 'daily-archive'),
+  collect: collectDailySnapshot,
+  todayKey: shanghaiToday,
+  minutesOfDay: () => {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(new Date());
+    const h = Number((parts.find((p) => p.type === 'hour') || {}).value);
+    const m = Number((parts.find((p) => p.type === 'minute') || {}).value);
+    return (Number.isFinite(h) ? h * 60 : 0) + (Number.isFinite(m) ? m : 0);
+  },
+  keepDays: 30,
+  logger: console,
+});
+
 const deployToNas = createDeployToNas({ rootDir: __dirname, version: VERSION });const deployToImac = createDeployToImac({ rootDir: __dirname, version: VERSION });
 const switchover = createSwitchover({ rootDir: __dirname, version: VERSION, deployToNas, deployToImac });
 
@@ -11735,6 +11810,7 @@ const httpRoutes = createHttpRoutes({
   getFundAlertBox,
   saveFundAlertBox,
   getAlertCenter,
+  getArchiveStatus: () => dailyArchive.status(),
   getPaper,
   getPaperAdminOverview,
   getPaperPnl,
@@ -11892,7 +11968,7 @@ function shellOut(cmd, timeout = 6000) {
 }
 
 /* ---------------------------------------------------------
-   系统状态 / 系统日志（v2.23.0：跟随当前线上侧 NAS / iMac）
+   系统状态 / 系统日志（v2.24.0：跟随当前线上侧 NAS / iMac）
    ---------------------------------------------------------
    线上可能在两种机器上，同一页后台必须跟着切：
      - NAS（192.168.31.175）：裸 systemd。服务 gp-terminal / gp-tunnel；
@@ -12643,6 +12719,8 @@ server.listen(PORT, HOST, () => {
     strategyLog.tick().catch(() => {});
     // 服务端预警（阶段 2.4）：关掉页面也继续盯，命中走推送
     alertsTick().catch(() => {});
+    // 每日市场快照归档（v2.24.0）：15:05 后每天一份，失败不影响其它任务
+    dailyArchive.tick().catch(() => {});
     // 模拟盘自动撮合（v2.12.0）：挂单 / 条件单 / 网格 / 定投 / 分红除权
     paperSweepTick().catch(() => {});
   }, 60000);

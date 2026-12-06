@@ -46,6 +46,7 @@ function createHttpRoutes(deps) {
     getFundAlertBox,
     saveFundAlertBox,
     getAlertCenter,
+    getArchiveStatus,
     getPaper,
     getPaperAdminOverview,
     getPaperPnl,
@@ -848,6 +849,13 @@ async function handleAdmin(req, res, url) {
     return { ok: true, cleared: count };
   }
 
+  /* v2.24.0：每日市场快照归档状态（只给个数与最近一份，不给文件内容） */
+  if (p === '/api/admin/archive' && req.method === 'GET') {
+    if (typeof getArchiveStatus !== 'function') {
+      throw Object.assign(new Error('归档服务不可用'), { status: 503 });
+    }
+    return { ok: true, ...getArchiveStatus() };
+  }
   if (p === '/api/admin/system' && req.method === 'GET') {
     // v2.22.0：跟随当前线上侧（NAS / iMac）取数；运行时状态、统计存储、服务/定时任务/备份
     // 都在这里一次算完（统计文件大小不再用「本机文件」冒充线上）。
