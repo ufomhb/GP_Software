@@ -8,8 +8,8 @@
   <meta name="robots" content="noindex,nofollow">
   <title>寰球智投 · 后台管理</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1320'/%3E%3Cpath d='M14 42 26 26l9 10 15-18' stroke='%2338bdf8' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/css/app.css?v=2.26.0">
-  <link rel="stylesheet" href="/css/admin.css?v=2.26.0">
+  <link rel="stylesheet" href="/css/app.css?v=2.27.0">
+  <link rel="stylesheet" href="/css/admin.css?v=2.27.0">
 </head>
 <body class="admin-body">
   <!-- 登录 -->
@@ -621,6 +621,24 @@
         </article>
         <article class="admin-card">
           <div class="admin-card-head">
+            <h2>仿真度（更接近实盘，默认全关）</h2>
+            <span class="muted small">打开后撮合口径会变严：集合竞价不即时成交、涨停要排队、单笔成交受当日成交额限制。默认全关时行为和上一版完全一致，历史成交不会被重算。</span>
+          </div>
+          <div class="admin-actions">
+            <label class="admin-inline-field"><span>价格笼子</span><input type="checkbox" id="paperTradingCage"> 创业 / 科创 ±2%、北交所 ±5%</label>
+            <label class="admin-inline-field"><span>集合竞价</span><input type="checkbox" id="paperTradingAuction"> 09:15–09:30 / 14:57–15:00 不即时成交</label>
+            <label class="admin-inline-field"><span>涨停排队</span><input type="checkbox" id="paperTradingQueue"> 封板期间挂单不成交</label>
+            <label class="admin-inline-field"><span>成交量上限</span><input type="checkbox" id="paperTradingVolume"> 单笔最多吃掉当日成交额的一部分</label>
+            <label class="admin-inline-field"><span>上限比例（%）</span><input type="number" id="paperTradingVolumePct" min="1" max="100" step="1" placeholder="10"></label>
+            <label class="admin-inline-field"><span>规模感知滑点</span><input type="checkbox" id="paperTradingSlipScale"> 按「委托额 ÷ 成交额」叠加冲击成本</label>
+            <label class="admin-inline-field"><span>单笔申报上限</span><input type="checkbox" id="paperTradingOrderLimit"> 按板块（科创 10 万 / 创业 30 万 / 其余 100 万）</label>
+            <button type="button" class="admin-btn primary" id="paperSaveSimulation">保存仿真度</button>
+            <button type="button" class="admin-btn" id="paperSimulationAll">全部开启</button>
+          </div>
+          <p class="admin-note" id="paperSimulationHint">当前：--</p>
+        </article>
+        <article class="admin-card">
+          <div class="admin-card-head">
             <h2>休市日清单（节假日）</h2>
             <span class="muted small">法定节假日没有实时成交价，成交本来就靠行情兜住；填在这里可以让「交易时段」状态、下次开盘提示与定投排期不再把节假日当交易日。</span>
           </div>
@@ -841,6 +859,6 @@
       <div class="admin-modal-body" id="clBody"></div>
     </div>
   </div>
-  <script src="/js/admin.js?v=2.26.0"></script>
+  <script src="/js/admin.js?v=2.27.0"></script>
 </body>
 </html>

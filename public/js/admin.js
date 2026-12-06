@@ -3109,6 +3109,33 @@ function renderPaperAdmin(data) {
   if (tradingHint) {
     tradingHint.textContent = `当前：T+1 ${trading.t1 === false ? '关' : '开'} · 涨跌停校验 ${trading.limitCheck === false ? '关' : '开'} · 停牌拦截 ${trading.suspend === false ? '关' : '开'} · 交易时段 ${trading.hoursCheck === false ? '关（休市也能成交）' : '开（休市只能挂限价单）'} · 限价单默认 ${n((cfg.order || {}).validDays || 1)} 个交易日内有效`;
   }
+  // v2.27.0：仿真度开关回填 + 摘要
+  for (const [sel, val] of [
+    ['#paperTradingCage', trading.priceCage],
+    ['#paperTradingAuction', trading.auction],
+    ['#paperTradingQueue', trading.limitQueue],
+    ['#paperTradingVolume', trading.volumeCap],
+    ['#paperTradingSlipScale', trading.slippageScale],
+    ['#paperTradingOrderLimit', trading.orderLimit],
+  ]) {
+    const el = $(sel);
+    if (el) el.checked = val === true;
+  }
+  const volumePct = $('#paperTradingVolumePct');
+  if (volumePct && document.activeElement !== volumePct) volumePct.value = String(n(trading.volumeCapPct || 10));
+  const simHint = $('#paperSimulationHint');
+  if (simHint) {
+    const on = [];
+    if (trading.priceCage === true) on.push('价格笼子');
+    if (trading.auction === true) on.push('集合竞价');
+    if (trading.limitQueue === true) on.push('涨停排队');
+    if (trading.volumeCap === true) on.push(`成交量上限 ${n(trading.volumeCapPct || 10)}%`);
+    if (trading.slippageScale === true) on.push('规模感知滑点');
+    if (trading.orderLimit !== false) on.push('单笔申报上限');
+    simHint.textContent = on.length
+      ? `当前开启：${on.join(' · ')}。成交会更接近实盘，也可能出现「挂了但没成交」，属于正常现象。`
+      : '当前：全部关闭（和上一版口径完全一致）。建议先开「价格笼子 + 单笔申报上限」，再考虑集合竞价与涨停排队。';
+  }
   const feeHint = $('#paperFeesHint');
   if (feeHint) {
     feeHint.textContent = `当前：佣金 ${(Number(fees.rate || 0) * 10000).toFixed(2)} 万（最低 ${n(fees.min || 0)} 元）· 卖出印花税 ${(Number(fees.taxRate || 0) * 10000).toFixed(2)} 万 · 过户费 ${(Number(fees.transferRate || 0) * 10000).toFixed(3)} 万（双边）· 滑点 ${n(fees.slippageBps || 0)} bp（只影响市价单）`;
@@ -3252,8 +3279,7 @@ async function savePaperTrading() {
   }
 }
 
-function renderPaperDividendList(events) {
-  const box = $('#paperDivList');
+function renderPaperDividendList(events) {  const box = $('#paperDivList');
   if (!box) return;
   const list = Array.isArray(events) ? events : [];
   if (!list.length) {
@@ -3293,7 +3319,7 @@ async function addPaperDividend() {
   if (!secid) { toast('标的不合法：填 6 位代码或带市场的 secid（如 1.600519）', 'warn'); return; }
   const exDate = String($('#paperDivExDate') ? $('#paperDivExDate').value : '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(exDate)) { toast('选除权除息日', 'warn'); return; }
-  // v2.26.0：股权登记日（可选，留空 = 除权日前一个交易日）
+  // v2.27.0：股权登记日（可选，留空 = 除权日前一个交易日）
   const recordDate = String($('#paperDivRecordDate') ? $('#paperDivRecordDate').value : '').trim();
   if (recordDate && !/^\d{4}-\d{2}-\d{2}$/.test(recordDate)) { toast('股权登记日格式不对（YYYY-MM-DD）', 'warn'); return; }
   if (recordDate && recordDate >= exDate) { toast('股权登记日必须早于除权除息日', 'warn'); return; }
@@ -3451,6 +3477,44 @@ function showPaperDetail(id) {
   wrap.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
+/**
+ * 仿真度开关（v2.27.0）
+ * @param {boolean} allOn true = 一键全部开启（预设），false = 按当前勾选保存
+ */
+async function savePaperSimulation(allOn = false) {
+  const pick = (sel, def) => {
+    const el = $(sel);
+    if (allOn) return true;
+    return el ? el.checked : def;
+  };
+  const volumeCapPct = Number($('#paperTradingVolumePct') ? $('#paperTradingVolumePct').value : 10);
+  if (!Number.isFinite(volumeCapPct) || volumeCapPct < 1 || volumeCapPct > 100) {
+    toast('成交量上限比例需在 1 ~ 100 之间', 'warn');
+    return;
+  }
+  const trading = {
+    priceCage: pick('#paperTradingCage', false),
+    auction: pick('#paperTradingAuction', false),
+    limitQueue: pick('#paperTradingQueue', false),
+    volumeCap: pick('#paperTradingVolume', false),
+    volumeCapPct,
+    slippageScale: pick('#paperTradingSlipScale', false),
+    orderLimit: allOn ? true : (($('#paperTradingOrderLimit') || {}).checked === true),
+  };
+  const btn = $('#paperSaveSimulation');
+  if (btn) btn.disabled = true;
+  try {
+    await apiPost('/api/admin/paper/config', { trading }, 20000);
+    const on = Object.entries(trading).filter(([k, v]) => v === true && k !== 'volumeCapPct').map(([k]) => k);
+    toast(allOn ? `已全部开启仿真度（${on.length} 项）` : '仿真度已保存（对新的成交生效）', 'ok');
+    await loadPaper();
+  } catch (err) {
+    toast(`保存失败：${err.message}`, 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 function bindPaper() {
   const save = $('#paperSaveInitial');
   if (save) save.addEventListener('click', savePaperInitial);
@@ -3461,6 +3525,11 @@ function bindPaper() {
   if (feeBtn) feeBtn.addEventListener('click', savePaperFees);
   const ruleBtn = $('#paperSaveTrading');
   if (ruleBtn) ruleBtn.addEventListener('click', savePaperTrading);
+  // v2.27.0：仿真度开关
+  const simBtn = $('#paperSaveSimulation');
+  if (simBtn) simBtn.addEventListener('click', () => savePaperSimulation(false));
+  const simAll = $('#paperSimulationAll');
+  if (simAll) simAll.addEventListener('click', () => savePaperSimulation(true));
   const divBtn = $('#paperDivAdd');
   if (divBtn) divBtn.addEventListener('click', addPaperDividend);
   // v2.24.0：休市日清单 + 幽灵成交修复

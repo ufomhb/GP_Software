@@ -5,10 +5,10 @@
    - fundCalendarBuckets：日 / 月 / 年分桶；
    - pnlcalendar.js 的 calendarGridHtml：日历网格 DOM；
    - fundPnlAreaChart / fundPnlMonthlyBars：资产曲线与月度柱。 */
-import { state } from '../core.js?v=2.26.0';
-import { isNum, nf, signedFmt, toneClass, cleanName, esc, timeText, setNoteTip } from '../util.js?v=2.26.0';
-import { $ } from '../dom.js?v=2.26.0';
-import { fundPnlAreaChart, fundPnlMonthlyBars } from '../charts.js?v=2.26.0';
+import { state } from '../core.js?v=2.27.0';
+import { isNum, nf, signedFmt, toneClass, cleanName, esc, timeText, setNoteTip } from '../util.js?v=2.27.0';
+import { $ } from '../dom.js?v=2.27.0';
+import { fundPnlAreaChart, fundPnlMonthlyBars } from '../charts.js?v=2.27.0';
 import {
   round2,
   shanghaiDateKey,
@@ -16,8 +16,8 @@ import {
   fundCalendarBuckets,
   rangeBaseDate,
   sumPnlAfter,
-} from './fundpnl.js?v=2.26.0';
-import { calendarGridHtml } from './pnlcalendar.js?v=2.26.0';
+} from './fundpnl.js?v=2.27.0';
+import { calendarGridHtml } from './pnlcalendar.js?v=2.27.0';
 
 const CALENDAR_UNITS = ['day', 'month', 'year'];
 
@@ -268,7 +268,7 @@ export function renderPaperPnlCalendar() {
 export function renderPaperRealized() {
   const box = $('#paperRealizedTable');
   if (!box) return;
-  // v2.26.0：这张表每 15 秒重绘一次，先记住横向滚动位置，重绘后还原
+  // v2.27.0：这张表每 15 秒重绘一次，先记住横向滚动位置，重绘后还原
   const prevScroll = [...box.querySelectorAll('.table-scroll')].map((el) => ({ top: el.scrollTop, left: el.scrollLeft }));
   const meta = $('#paperRealizedMeta');
   const note = $('#paperRealizedNote');

@@ -3,15 +3,15 @@
    委托单 / 条件单（止盈止损）/ 网格 / 定投 / 跟单 / 持仓预警 / 复盘报告。
    只负责 state → DOM 与少量按钮回调（小操作直接走 apiPost，成功后调 opts.reload），
    账本与撮合口径全部在服务端 src/services/paper-*.js。 */
-import { state } from '../core.js?v=2.26.0';
+import { state } from '../core.js?v=2.27.0';
 import {
   isNum, nf, signedFmt, toneClass, cleanName, esc, timeText, pctFmt, hintIcon, setNoteTip,
-} from '../util.js?v=2.26.0';
-import { $, $$, toast } from '../dom.js?v=2.26.0';
-import { api, apiPost } from '../api.js?v=2.26.0';
-import { fundPnlAreaChart } from '../charts.js?v=2.26.0';
+} from '../util.js?v=2.27.0';
+import { $, $$, toast } from '../dom.js?v=2.27.0';
+import { api, apiPost } from '../api.js?v=2.27.0';
+import { fundPnlAreaChart } from '../charts.js?v=2.27.0';
 
-/** v2.26.0：自动交易 5 个表单的提交防重复（以前连点两次会建两条一样的规则） */
+/** v2.27.0：自动交易 5 个表单的提交防重复（以前连点两次会建两条一样的规则） */
 const paperSubmitBusy = new Set();
 function guardSubmit(key) {
   if (paperSubmitBusy.has(key)) return false;
@@ -103,7 +103,7 @@ export function renderPaperOrders() {
     if (meta) meta.textContent = '没有委托';
     return;
   }
-  // v2.26.0：状态筛选（全部 / 未结 / 已成交 / 已撤 / 已失效）
+  // v2.27.0：状态筛选（全部 / 未结 / 已成交 / 已撤 / 已失效）
   const filter = state.paperOrderFilter || 'all';
   const keep = (o) => {
     const isActive = o.status === 'pending' || o.status === 'partial';
@@ -364,7 +364,7 @@ function restoreAutoUi(box, snap) {
     if (el.tagName === 'SELECT') {
       if ([...el.options].some((o) => o.value === f.value)) el.value = f.value;
     } else {
-      // v2.26.0：空值也还原，避免用户清空输入框后被默认值顶回去
+      // v2.27.0：空值也还原，避免用户清空输入框后被默认值顶回去
       el.value = f.value;
     }
     if (f.checked !== undefined) el.checked = f.checked;
@@ -723,7 +723,7 @@ function reviewCard(label, main, sub = '', tone = '') {
 export function renderPaperReview() {
   const box = $('#paperReviewBody');
   if (!box) return;
-  // v2.26.0：复盘表每 15 秒重绘一次，滚动位置要保住
+  // v2.27.0：复盘表每 15 秒重绘一次，滚动位置要保住
   const snap = captureAutoUi(box);
   const meta = $('#paperReviewMeta');
   const note = $('#paperReviewNote');
