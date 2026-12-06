@@ -44,6 +44,8 @@ const dataStore = require('./lib/store');
 const paperLedger = require('./src/services/paper-ledger');
 // 模拟盘自动化（v2.12.0）：委托/条件单/网格/定投/分红除权/周期收益/复盘
 const paperAuto = require('./src/services/paper-automation');
+// v2.27.0：资金流水 / 交割单 / 持仓分析（纯逻辑）
+const paperFlow = require('./src/services/paper-flow');
 const portfolioTransfer = require('./src/lib/portfolio-transfer');
 const { createLogFiles } = require('./src/lib/log-files');
 
@@ -9664,7 +9666,17 @@ const PAPER_INITIAL_MIN = 10000;
 const PAPER_INITIAL_MAX = 100000000;
 // v2.12.0：费率与交易规则都做成后台可配（默认值 = 之前写死的口径）
 const PAPER_FEES_DEFAULT = { rate: 0.00025, min: 5, taxRate: 0.0005, slippageBps: 0, transferRate: 0 };
-const PAPER_TRADING_DEFAULT = { t1: true, limitCheck: true, suspend: true, hoursCheck: true, gridMaxSteps: 2 };
+const PAPER_TRADING_DEFAULT = {
+  t1: true, limitCheck: true, suspend: true, hoursCheck: true, gridMaxSteps: 2,
+  // v2.27.0 仿真度开关（默认全关 = 与 v2.26.0 行为完全一致，后台可逐项打开）
+  priceCage: false, // 价格笼子：创业 / 科创 ±2%、北交所 ±5%
+  auction: false, // 集合竞价：09:15–09:30 / 14:57–15:00 不即时成交
+  volumeCap: false, // 成交量上限：单笔最多吃掉当日成交额的一部分
+  volumeCapPct: 10, // 成交量上限比例（%）
+  limitQueue: false, // 涨停 / 跌停排队：封板期间挂单不成交
+  slippageScale: false, // 规模感知滑点：委托额占成交额越大，滑点越大
+  orderLimit: true, // 单笔申报上限按板块（科创板 10 万 / 创业板 30 万 / 其余 100 万股）
+};
 let paperConfigCache = { at: 0, val: null };
 
 function sanitizePaperInitial(v) {
@@ -9693,14 +9705,23 @@ function sanitizePaperFees(raw) {
 
 function sanitizePaperTrading(raw) {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const flag = (key) => (src[key] === undefined ? PAPER_TRADING_DEFAULT[key] : src[key] !== false);
   return {
-    t1: src.t1 === undefined ? PAPER_TRADING_DEFAULT.t1 : src.t1 !== false,
-    limitCheck: src.limitCheck === undefined ? PAPER_TRADING_DEFAULT.limitCheck : src.limitCheck !== false,
-    suspend: src.suspend === undefined ? PAPER_TRADING_DEFAULT.suspend : src.suspend !== false,
+    t1: flag('t1'),
+    limitCheck: flag('limitCheck'),
+    suspend: flag('suspend'),
     // v2.18.0：非交易时段禁止直接买卖（限价挂单不受限），默认开
-    hoursCheck: src.hoursCheck === undefined ? PAPER_TRADING_DEFAULT.hoursCheck : src.hoursCheck !== false,
+    hoursCheck: flag('hoursCheck'),
     // v2.24.0：网格一次 tick 最多补几格（跳空跨多格时追价），1~10，默认 2
     gridMaxSteps: Math.min(10, Math.max(1, Math.floor(Number(src.gridMaxSteps) || PAPER_TRADING_DEFAULT.gridMaxSteps))),
+    // v2.27.0：仿真度开关（默认全关，打开后更接近实盘）
+    priceCage: flag('priceCage'),
+    auction: flag('auction'),
+    volumeCap: flag('volumeCap'),
+    volumeCapPct: Math.min(100, Math.max(1, Math.floor(Number(src.volumeCapPct) || PAPER_TRADING_DEFAULT.volumeCapPct))),
+    limitQueue: flag('limitQueue'),
+    slippageScale: flag('slippageScale'),
+    orderLimit: flag('orderLimit'),
   };
 }
 
@@ -10012,22 +10033,31 @@ function paperLimitPrices(quote) {
   };
 }
 
-/** 下单 / 撮合上下文：费率 + T+1 + 涨跌停/停牌开关 + 该标的的涨跌幅限制 */
+/** 下单 / 撮合上下文：费率 + T+1 + 涨跌停/停牌开关 + 该标的的涨跌幅限制 + v2.27.0 仿真度开关 */
 function paperCtxFor(quote, cfg = loadPaperConfig(), now = Date.now()) {
   const lim = paperLimitPrices(quote);
+  const holidays = loadPaperHolidays();
+  const trading = cfg.trading || {};
   return {
     now,
     todayKey: shanghaiToday(),
     fees: cfg.fees,
-    t1: cfg.trading.t1 !== false,
-    limitCheck: cfg.trading.limitCheck !== false,
-    suspend: cfg.trading.suspend !== false,
-    hoursCheck: cfg.trading.hoursCheck !== false && process.env.GP_PAPER_HOURS_DISABLE !== '1',
-    sessionOpen: paperAuto.tradingSessionInfo(paperSessionNow(), loadPaperHolidays()).open,
+    t1: trading.t1 !== false,
+    limitCheck: trading.limitCheck !== false,
+    suspend: trading.suspend !== false,
+    hoursCheck: trading.hoursCheck !== false && process.env.GP_PAPER_HOURS_DISABLE !== '1',
+    sessionOpen: paperAuto.tradingSessionInfo(paperSessionNow(), holidays).open,
     limitRatio: lim.ratio,
     tick: lim.tick || 0.01,
     // v2.24.0：定投排期要跳过休市日
-    holidays: loadPaperHolidays(),
+    holidays,
+    // v2.27.0：仿真度（默认全关，行为和 v2.26.0 一致）
+    auctionOn: trading.auction === true,
+    auction: paperAuto.auctionInfo(paperSessionNow(), holidays),
+    volumeCap: trading.volumeCap === true,
+    volumeCapPct: Number(trading.volumeCapPct) || 10,
+    limitQueue: trading.limitQueue === true,
+    priceCage: trading.priceCage === true,
   };
 }
 
@@ -10075,8 +10105,12 @@ async function getPaper(user) {
       frozenShares,
       limitUp: lim.limitUp,
       limitDown: lim.limitDown,
+      // v2.27.0：持仓分析要按行业分组（行情里有 industry 就带上，没有就归「未分类」）
+      industry: String((qmap.get(p.secid) || {}).industry || '') || '未分类',
     };
   });
+  // v2.27.0：持仓分析（仓位占比 / 行业分布 / 集中度）
+  const analysis = paperFlow.positionMix(positions, totals.total);
   const activeOrders = (account.orders || []).filter((o) => o.status === 'pending' || o.status === 'partial');
   const settledOrders = (account.orders || []).filter((o) => !(o.status === 'pending' || o.status === 'partial'));
   const orders = [
@@ -10146,6 +10180,8 @@ async function getPaper(user) {
     allowFollow: account.allowFollow !== false,
     corporate: Object.values(account.corporate || {}).slice(-10).reverse(),
     periods: period,
+    // v2.27.0：持仓分析（每只仓位占比 + 行业分布 + 集中度）
+    analysis,
     // v2.12.0：持仓条件预警（和自选股预警同一套规则与推送，只是独立存储）
     alerts: (() => {
       const box = getPaperAlertBox(user);
@@ -10153,8 +10189,31 @@ async function getPaper(user) {
     })(),
     rules: paperRules(cfg),
     // v2.18.0：交易时段（前端据此提示「休市只能挂限价单」并禁用市价买卖）
-    tradingSession: paperAuto.tradingSessionInfo(paperSessionNow(), loadPaperHolidays()),
+    tradingSession: {
+      ...paperAuto.tradingSessionInfo(paperSessionNow(), loadPaperHolidays()),
+      // v2.27.0：集合竞价阶段（后台打开 auction 时才参与撮合判断）
+      auction: paperAuto.auctionInfo(paperSessionNow(), loadPaperHolidays()),
+      auctionOn: cfg.trading.auction === true,
+    },
   };
+}
+
+/**
+ * 滑点（v2.27.0 起支持「规模感知」）
+ * ---------------------------------------------------------------
+ * fees.slippageBps 是固定滑点；打开 trading.slippageScale 后，再按
+ * 「本笔委托额 / 当日成交额」的参与率叠加冲击成本：参与率 1% ≈ 额外 5bp，上限 50bp。
+ * 这是纯模拟的经验系数（不接盘口深度），界面上会明确写「估算」。
+ */
+function paperSlippageBpsOf({ quote, amount, cfg = loadPaperConfig() } = {}) {
+  const base = Math.max(0, Number(cfg.fees.slippageBps) || 0);
+  if (cfg.trading.slippageScale !== true) return base;
+  const turnover = Number(quote && (quote.dollarVolume || quote.amount)) || 0;
+  const amt = Math.max(0, Number(amount) || 0);
+  if (!(turnover > 0) || !(amt > 0)) return base;
+  const participation = Math.min(1, amt / turnover);
+  const impact = Math.min(50, participation * 500);
+  return Math.min(200, Math.round((base + impact) * 100) / 100);
 }
 
 /**
@@ -10191,6 +10250,11 @@ async function paperTrade(user, payload = {}) {
     if (!Number.isFinite(sharesInput) || sharesInput <= 0) throw bad('股数必须是正整数');
     if (sharesInput > 1000000) throw bad('单笔股数过大');
   }
+  // v2.27.0：单笔申报上限按板块（科创板限价 10 万 / 市价 5 万，创业板 30 万 / 15 万，其余 100 万）
+  const shareCap = paperAuto.orderShareCapOf(secid, orderType);
+  if (cfg.trading.orderLimit !== false && !useRatio && sharesInput > shareCap.max) {
+    throw bad(`${shareCap.board}单笔${orderType === 'market' ? '市价' : '限价'}申报最多 ${nf(shareCap.max, 0)} 股`);
+  }
   // v2.26.0：限价按最小变动价位取整（场内基金 0.001、股票 0.01），避免挂出 10.123456 这类价位
   const limitPriceRaw = Number(payload.limitPrice);
   const limitPriceInput = orderType === 'limit' ? paperLedger.roundToTick(limitPriceRaw, secid) : limitPriceRaw;
@@ -10224,6 +10288,11 @@ async function paperTrade(user, payload = {}) {
       throw bad(`限价不能低于跌停价 ${lim.limitDown} 元（昨收 ${Number(quote.prevClose)} 元，涨跌幅 ${(lim.ratio * 100).toFixed(0)}%）`);
     }
   }
+  // v2.27.0：价格笼子（创业板 / 科创板 ±2%、北交所 ±5%，基准价取最新成交价）
+  if (orderType === 'limit' && cfg.trading.priceCage === true) {
+    const cage = paperAuto.priceCageCheck({ secid, side, price: limitPriceInput, base: price, tick: lim.tick });
+    if (cage.blocked) throw bad(cage.message);
+  }
   // 当日大盘评分留痕：成交时的评分/评级一起存进记录（锁外取，避免占锁）
   let signal = null;
   try {
@@ -10254,10 +10323,15 @@ async function paperTrade(user, payload = {}) {
       }
     }
     let shares = sharesInput;
-    const tradePrice = paperLedger.slippagePrice(price, side, cfg.fees);
     // v2.17.0：未结委托冻结（买入冻资金 / 卖出冻份额）。所有「可用」判断都要扣掉冻结部分。
     const frozen = paperLedger.frozenOf(account, cfg.fees);
     const availCash = Math.max(0, paperLedger.round2(Number(account.cash) - frozen.cash));
+    // v2.27.0：打开「规模感知滑点」后，按本笔委托额占当日成交额的参与率叠加冲击成本
+    const estAmount = useRatio ? Math.max(0, availCash * ratioRaw) : price * Math.max(0, sharesInput);
+    const tradePrice = paperLedger.slippagePrice(price, side, {
+      ...cfg.fees,
+      slippageBps: paperSlippageBpsOf({ quote, amount: estAmount, cfg }),
+    });
     const frozenSellShares = Math.max(0, Math.floor(Number(frozen.shares[secid]) || 0));
     const heldAll = cfg.trading.t1 !== false
       ? paperLedger.availableShares(account, secid, today)
@@ -10299,6 +10373,8 @@ async function paperTrade(user, payload = {}) {
       const heldNow = account.positions[secid];
       if (!heldNow || Number(heldNow.shares) !== shares) throw bad(`A 股卖出必须是 ${lotRule.step} 股的整数倍`);
     }
+    // v2.27.0：比例下单算出来的股数同样受单笔申报上限约束（超了就按上限截断，而不是报错）
+    if (cfg.trading.orderLimit !== false && shares > shareCap.max) shares = shareCap.max;
     // 市价单也要先校验冻结：否则同一笔钱会被两笔委托重复占用
     if (side === 'buy') {
       const need = paperLedger.buyCostOf(tradePrice * shares, cfg.fees, secid);
@@ -10351,6 +10427,10 @@ async function paperTrade(user, payload = {}) {
     const ctx = paperCtxFor(quote, cfg);
     const guard = paperAuto.tradeGuard({ quote, side, ctx });
     if (guard.blocked) throw bad(guard.message);
+    // v2.27.0：涨停 / 跌停排队打开时，市价单无法立即成交（市价单没有排队档位）
+    if (guard.queued) {
+      throw bad(`${guard.message}；市价单不能排队，请改用「限价委托」按${side === 'buy' ? '涨停' : '跌停'}价挂单`);
+    }
     const fillQuote = { ...quote, secid, price: paperLedger.round3(tradePrice) };
     const res = side === 'buy'
       ? paperLedger.applyBuy(account, {
@@ -10976,6 +11056,14 @@ async function cancelPaperOrder(user, orderId) {
   const standby = paperWriteGuard();
   if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+  // v2.27.0：集合竞价不可撤单时段（09:20–09:25 / 14:57–15:00）不能撤单，和实盘一致
+  const cfg = loadPaperConfig();
+  if (cfg.trading.auction === true) {
+    const au = paperAuto.auctionInfo(paperSessionNow(), loadPaperHolidays());
+    if (au.inAuction && !au.canCancel) {
+      throw Object.assign(new Error(`${au.label}：这段时间不能撤单，等撮合完成后再撤`), { status: 400 });
+    }
+  }
   return withPaperLock(() => {
     const account = getPaperAccount(user);
     const res = paperAuto.cancelOrder(account.orders, orderId, { at: Date.now(), reason: '用户主动撤单' });
@@ -10984,6 +11072,133 @@ async function cancelPaperOrder(user, orderId) {
     savePaperAccount(user, account);
     return { ok: true, order: paperAuto.orderView(res.order), orders: paperAuto.sanitizeOrders(account.orders).reverse().map((o) => paperAuto.orderView(o)) };
   });
+}
+
+/**
+ * 改单（v2.27.0）：未成交的限价委托改价 / 改量，沿用原委托 id 与创建时间。
+ * 校验口径和下单完全一致：涨跌停带、价格笼子、申报数量、单笔上限、冻结资金 / 份额；
+ * 改完立即撮合一次（价已到就马上成交，和下单一致）。
+ */
+async function replacePaperOrder(user, payload = {}) {
+  const standby = paperWriteGuard();
+  if (standby) throw standby;
+  if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+  const bad = (m) => Object.assign(new Error(m), { status: 400 });
+  const orderId = String(payload.id || payload.orderId || '');
+  if (!orderId) throw bad('缺少委托 id');
+  const cfg = loadPaperConfig();
+  const today = shanghaiToday();
+  const applied = await withPaperLock(async () => {
+    let account = getPaperAccount(user);
+    const order = (account.orders || []).find((o) => o && String(o.id) === orderId);
+    if (!order) throw bad('委托不存在');
+    if (!(order.status === 'pending' || order.status === 'partial')) throw bad('该委托已结束，不能改单');
+    if (order.type !== 'limit') throw bad('只有限价委托可以改单；市价单请撤单后重下');
+    const secid = String(order.secid);
+    const nextShares = payload.shares === undefined || payload.shares === null || payload.shares === ''
+      ? Math.floor(Number(order.shares)) : Math.floor(Number(payload.shares));
+    const nextPrice = payload.limitPrice === undefined || payload.limitPrice === null || payload.limitPrice === ''
+      ? Number(order.limitPrice) : paperLedger.roundToTick(Number(payload.limitPrice), secid);
+    if (!(nextPrice > 0)) throw bad('限价必须大于 0');
+    if (!(nextShares > 0)) throw bad('股数必须是正整数');
+    const filled = Math.max(0, Math.floor(Number(order.filledShares) || 0));
+    if (nextShares < filled) throw bad(`已成交 ${nf(filled, 0)} 股，改后的股数不能小于已成交数量`);
+    // 单笔上限按板块
+    const cap = paperAuto.orderShareCapOf(secid, 'limit');
+    if (cfg.trading.orderLimit !== false && nextShares > cap.max) {
+      throw bad(`${cap.board}单笔限价申报最多 ${nf(cap.max, 0)} 股`);
+    }
+    // 行情：涨跌停带 + 价格笼子（取不到行情就只做本地校验，不阻塞改单）
+    let quote = null;
+    try {
+      const list = await fetchQuoteList([secid], 'stock');
+      quote = (list || [])[0] || null;
+    } catch { quote = null; }
+    const lim = quote ? paperLimitPrices(quote) : { ratio: 0, limitUp: null, limitDown: null, tick: paperLedger.tickSizeOf(secid) };
+    if (quote && cfg.trading.limitCheck !== false && lim.limitUp) {
+      if (order.side === 'buy' && nextPrice > lim.limitUp) throw bad(`限价不能高于涨停价 ${lim.limitUp} 元`);
+      if (order.side === 'sell' && nextPrice < lim.limitDown) throw bad(`限价不能低于跌停价 ${lim.limitDown} 元`);
+    }
+    if (quote && cfg.trading.priceCage === true) {
+      const cage = paperAuto.priceCageCheck({
+        secid, side: order.side, price: nextPrice, base: Number(quote.price), tick: lim.tick,
+      });
+      if (cage.blocked) throw bad(cage.message);
+    }
+    const res = paperAuto.replaceOrder(account.orders, orderId, {
+      limitPrice: nextPrice,
+      shares: nextShares,
+      at: Date.now(),
+      todayKey: today,
+      holidays: loadPaperHolidays(),
+      note: payload.note,
+    });
+    if (res.error) throw Object.assign(new Error(res.error.message), { status: res.error.status });
+    account.orders = res.orders;
+    // 改单后的冻结不能超过「现金 / 可卖股数」
+    const frozen = paperLedger.frozenOf(account, cfg.fees);
+    if (order.side === 'buy') {
+      if (frozen.cash > Number(account.cash) + 0.005) {
+        throw bad(`改单后需要冻结 ${nf(frozen.cash, 2)} 元，超过账户现金 ${nf(account.cash, 2)} 元`);
+      }
+    } else {
+      const heldAll = cfg.trading.t1 !== false
+        ? paperLedger.availableShares(account, secid, today)
+        : Number((account.positions[secid] || {}).shares) || 0;
+      const frozenShares = Math.floor(Number(frozen.shares[secid]) || 0);
+      if (frozenShares > heldAll) {
+        throw bad(`改单后卖出委托共冻结 ${nf(frozenShares, 0)} 股，超过可卖 ${nf(heldAll, 0)} 股`);
+      }
+    }
+    // 改完立刻撮合一次
+    let matchedOrder = res.order;
+    let trade = null;
+    if (quote) {
+      const ctx = paperCtxFor(quote, cfg);
+      const m = paperAuto.matchOrder({ account, order: res.order, quote, ctx });
+      account = m.account;
+      account.orders = paperAuto.pushOrder(
+        (account.orders || []).filter((o) => String(o.id) !== orderId),
+        m.order,
+      );
+      matchedOrder = m.order;
+      trade = m.trade || null;
+    }
+    savePaperAccount(user, account);
+    if (trade) mirrorPaperFills(user, account, trade);
+    return {
+      ok: true,
+      order: paperAuto.orderView(matchedOrder, { todayKey: today }),
+      trade,
+      pending: !trade && (matchedOrder.status === 'pending' || matchedOrder.status === 'partial'),
+    };
+  });
+  return { ...applied, account: await getPaper(user) };
+}
+
+/**
+ * 资金流水（v2.27.0）：逐笔现金变动 + 逐日交割单。
+ * 口径见 src/services/paper-flow.js（和账本同一套费用）。
+ */
+function paperFlowOf(user, { from = '', to = '', limit = 400 } = {}) {
+  if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+  const account = getPaperAccount(user);
+  const res = paperFlow.cashFlowRows(account, { from, to, limit });
+  return { ...res, username: user.username };
+}
+
+/** 交割单：按交易日汇总（期初现金 → 逐笔 → 期末现金） */
+function paperStatementOf(user, { from = '', to = '' } = {}) {
+  if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+  const account = getPaperAccount(user);
+  const days = paperFlow.statementDays(account, { from, to });
+  return {
+    username: user.username,
+    initial: paperLedger.round2(account.initial),
+    cash: paperLedger.round2(account.cash),
+    days,
+    count: days.reduce((s, d) => s + d.count, 0),
+  };
 }
 
 async function createPaperCondition(user, payload = {}) {
@@ -11283,7 +11498,8 @@ function paperExportCsv(user, type = 'trades') {
   const account = getPaperAccount(user);
   const today = shanghaiToday();
   const stamp = today.replace(/-/g, '');
-  const kind = ['trades', 'orders', 'conditions'].includes(type) ? type : 'trades';
+  // v2.27.0：新增 资金流水 / 交割单 / 权益曲线 三类导出
+  const kind = ['trades', 'orders', 'conditions', 'flow', 'statement', 'equity'].includes(type) ? type : 'trades';
   if (kind === 'trades') {
     const rows = (account.trades || []).slice().sort((a, b) => Number(a.ts) - Number(b.ts)).map((t) => [
       new Date(Number(t.ts) || 0).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }),
@@ -11323,6 +11539,57 @@ function paperExportCsv(user, type = 'trades') {
       count: rows.length,
     };
   }
+  if (kind === 'flow') {
+    const res = paperFlow.cashFlowRows(account, { limit: 5000 });
+    const rows = res.rows.map((r) => [
+      r.time || '', r.date || '', r.kindLabel || '', r.code || '', r.name || '',
+      r.shares || '', r.price || '', r.amount || '',
+      r.fee || 0, r.commission || 0, r.tax || 0, r.transferFee || 0,
+      r.cash, r.balance, r.sourceLabel || '', r.note || '',
+    ]);
+    return {
+      filename: `模拟盘资金流水_${stamp}.csv`,
+      csv: csvOf(['时间', '日期', '类型', '代码', '名称', '股数', '价格', '成交额', '费用合计', '佣金', '印花税', '过户费', '现金变动', '余额', '来源', '备注'], rows),
+      count: rows.length,
+    };
+  }
+  if (kind === 'statement') {
+    const days = paperFlow.statementDays(account);
+    const rows = [];
+    for (const d of days) {
+      rows.push([d.date, '期初', '', '', '', '', '', '', '', '', '', '', '', d.openCash, '', '期初现金']);
+      for (const r of d.rows.slice().reverse()) {
+        rows.push([
+          d.date, r.time ? r.time.slice(-8) : '', r.kindLabel || '', r.code || '', r.name || '',
+          r.shares || '', r.price || '', r.amount || '', r.fee || 0, r.commission || 0, r.tax || 0, r.transferFee || 0,
+          r.cash, r.balance, r.sourceLabel || '', r.note || '',
+        ]);
+      }
+      rows.push([d.date, '合计', `流入 ${d.inflow}`, `流出 ${d.outflow}`, `费用 ${d.fee}`, '', '', '', '', '', '', '', '', d.closeCash, '', `期末现金（${d.count} 笔）`]);
+    }
+    return {
+      filename: `模拟盘交割单_${stamp}.csv`,
+      csv: csvOf(['日期', '时间', '类型', '代码', '名称', '股数', '价格', '成交额', '费用合计', '佣金', '印花税', '过户费', '现金变动', '余额', '来源', '备注'], rows),
+      count: rows.length,
+    };
+  }
+  if (kind === 'equity') {
+    const eq = account.equity && typeof account.equity === 'object' ? account.equity : {};
+    const keys = Object.keys(eq).sort();
+    let prev = null;
+    const rows = keys.map((k) => {
+      const total = paperLedger.round2(eq[k]);
+      const dayPct = prev && prev > 0 ? paperLedger.round2((total / prev - 1) * 100) : '';
+      const dayPnl = prev && prev > 0 ? paperLedger.round2(total - prev) : '';
+      prev = total;
+      return [k, total, dayPnl, dayPct];
+    });
+    return {
+      filename: `模拟盘权益曲线_${stamp}.csv`,
+      csv: csvOf(['日期', '总资产', '日盈亏', '日收益率%'], rows),
+      count: rows.length,
+    };
+  }
   const rows = (account.conditions || []).slice().map((c) => [
     new Date(Number(c.createdAt) || 0).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }),
     c.code || '', c.name || '', paperAuto.conditionLabel(c),
@@ -11335,6 +11602,43 @@ function paperExportCsv(user, type = 'trades') {
   return {
     filename: `模拟盘条件单_${stamp}.csv`,
     csv: csvOf(['创建时间', '代码', '名称', '条件', '方向', '股数', '状态', '触发时间', '备注'], rows),
+    count: rows.length,
+  };
+}
+
+/**
+ * 持仓导出（v2.27.0）：带实时价、市值与仓位占比，所以要取行情（async）。
+ * 取不到行情时退回成本价口径（priceMode 会体现），不会把 0 当现价。
+ */
+async function paperExportPositions(user) {
+  if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+  const account = getPaperAccount(user);
+  const today = shanghaiToday();
+  const stamp = today.replace(/-/g, '');
+  const secids = Object.keys(account.positions || {});
+  let quotes = [];
+  if (secids.length) {
+    try { quotes = await fetchQuoteList(secids, 'stock'); } catch { quotes = []; }
+  }
+  const qmap = new Map((quotes || []).map((q) => [q.secid, q]));
+  const totals = paperLedger.accountTotals(account, qmap);
+  const mix = paperFlow.positionMix(totals.positions, totals.total);
+  const weightOf = new Map(mix.positions.map((p) => [p.secid, p.weight]));
+  const industryOf = new Map(mix.positions.map((p) => [p.secid, p.industry]));
+  const rows = totals.positions.map((p) => [
+    p.code || '', p.name || '', industryOf.get(p.secid) || '未分类',
+    Math.floor(Number(p.shares) || 0),
+    paperLedger.round3(p.cost),
+    paperLedger.round3(p.price),
+    p.priceMode === 'prevClose' ? '昨收' : p.priceMode === 'cost' ? '成本估' : '实时',
+    paperLedger.round2(p.marketValue),
+    weightOf.get(p.secid) || 0,
+    paperLedger.round2(p.profit),
+    p.profitPct === null || p.profitPct === undefined ? '' : paperLedger.round2(p.profitPct),
+  ]);
+  return {
+    filename: `模拟盘持仓_${stamp}.csv`,
+    csv: csvOf(['代码', '名称', '行业', '股数', '成本价', '现价', '取价方式', '市值', '占总资产%', '浮盈', '收益率%'], rows),
     count: rows.length,
   };
 }
@@ -12262,6 +12566,12 @@ const httpRoutes = createHttpRoutes({
   setPaperAllowFollow,
   getPaperReview,
   paperExportCsv,
+  // v2.27.0：改单 / 资金流水 / 交割单 / 持仓导出 / 持仓分析
+  replacePaperOrder,
+  paperFlowOf,
+  paperStatementOf,
+  paperExportPositions,
+  paperFlow,
   repairPaperFills,
   loadCorporateEvents,
   addCorporateEvent,

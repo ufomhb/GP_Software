@@ -64,6 +64,11 @@ function createHttpRoutes(deps) {
     paperSeedEquityFor,
     rebuildAllPaperEquity,
     cancelPaperOrder,
+    // v2.27.0：改单 / 资金流水 / 交割单 / 持仓导出
+    replacePaperOrder,
+    paperFlowOf,
+    paperStatementOf,
+    paperExportPositions,
     createPaperCondition,
     cancelPaperCondition,
     createPaperPlan,
@@ -1715,6 +1720,28 @@ async function handleApi(req, res, url) {
     if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
     return cancelPaperOrder(user, (req.body || {}).orderId);
   }
+  // v2.27.0：改单（未成交的限价委托改价 / 改量，沿用创建时间）
+  if (p === '/api/paper/order/replace' && req.method === 'POST') {
+    const user = currentUser(req);
+    if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+    return replacePaperOrder(user, req.body || {});
+  }
+  // v2.27.0：资金流水（逐笔现金变动 + 余额，可按日期区间取）
+  if (p === '/api/paper/flow') {
+    const user = currentUser(req);
+    if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+    return paperFlowOf(user, {
+      from: q.get('from') || '',
+      to: q.get('to') || '',
+      limit: Math.min(5000, Math.max(1, Number(q.get('limit') || 400))),
+    });
+  }
+  // v2.27.0：交割单（按交易日汇总：期初现金 → 逐笔 → 期末现金）
+  if (p === '/api/paper/statement') {
+    const user = currentUser(req);
+    if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+    return paperStatementOf(user, { from: q.get('from') || '', to: q.get('to') || '' });
+  }
   if (p === '/api/paper/condition' && req.method === 'POST') {
     const user = currentUser(req);
     if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
@@ -1746,11 +1773,14 @@ async function handleApi(req, res, url) {
     return getPaperReview(user);
   }
   // v2.24.0：导出成交 / 委托 / 条件单 CSV（返回 { filename, csv }，前端触发下载）
+  // v2.27.0：新增 持仓 / 资金流水 / 交割单 / 权益曲线 四类
   if (p === '/api/paper/export') {
     const user = currentUser(req);
     if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
-    const type = ['trades', 'orders', 'conditions'].includes(q.get('type')) ? q.get('type') : 'trades';
-    return { ok: true, ...paperExportCsv(user, type) };
+    const type = q.get('type') || 'trades';
+    if (type === 'positions') return { ok: true, ...(await paperExportPositions(user)) };
+    const allow = ['trades', 'orders', 'conditions', 'flow', 'statement', 'equity'];
+    return { ok: true, ...paperExportCsv(user, allow.includes(type) ? type : 'trades') };
   }
   if (p === '/api/paper/follow' && req.method === 'POST') {
     const user = currentUser(req);
