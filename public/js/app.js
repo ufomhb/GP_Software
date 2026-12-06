@@ -4533,9 +4533,9 @@ function renderPaper() {
     ${d.injected ? `<p class="muted small mt8">增量资金：累计追加 ${nf(d.injected, 0)} 元（本金 ${nf(d.principal, 0)} 元，收益率按本金计算）${(d.capital && d.capital.events && d.capital.events[0]) ? ` · 最近一次 ${esc(timeText(d.capital.events[0].at))} +${nf(d.capital.events[0].amount, 0)} 元` : ''} ${hintIcon('追加资金会同步增加本金与现金，累计盈亏不会被抬高；收益率分母是「初始资金 + 累计追加资金」。', '增量资金说明')}</p>` : ''}
     <div class="modal-section-title paper-rank-head">
       <span>模拟账户排行榜 · 全体用户</span>
-      <span class="paper-rank-head-tools">${hintIcon('所有登录用户都能看到彼此的模拟持仓、总资产与今日 / 本周 / 本月 / 今年收益；仅模拟盘，不含真实资金。默认展开并按本周收益排序，点右侧按钮可收起。', '排行榜说明')}<button class="btn small" id="paperRankToggle" aria-expanded="${state.paperRankOpen ? 'true' : 'false'}">${state.paperRankOpen ? '收起排行榜' : '展开排行榜'}</button></span>
+      <span class="paper-rank-head-tools">${hintIcon('所有登录用户都能看到彼此的模拟持仓、总资产与今日 / 本周 / 本月 / 今年收益；仅模拟盘，不含真实资金。默认展开并按本周收益排序，表格上方的下拉框可切换排序口径，点右侧按钮可收起。', '排行榜说明')}<button class="btn small" id="paperRankToggle" aria-expanded="${state.paperRankOpen ? 'true' : 'false'}">${state.paperRankOpen ? '收起排行榜' : '展开排行榜'}</button></span>
     </div>
-    <div id="paperRankBody" ${state.paperRankOpen ? '' : 'hidden'}><div class="empty small">展开后加载排行榜…</div></div>`;
+    <div id="paperRankBody" ${state.paperRankOpen ? '' : 'hidden'}>${state.paperRankOpen && state.paperRank ? paperRankBodyHtml() : '<div class="empty small">展开后加载排行榜…</div>'}</div>`;
 
   const buyBtn = $('#paperBuyBtn');
   if (buyBtn) buyBtn.addEventListener('click', () => openPaperTrade('buy'));
@@ -13112,6 +13112,8 @@ export {
   // v2.28.0：底部 Tab 自选与排序（4 格 + 更多）
   renderMobileTabs, mobileTabViews, setMobileTabs, sanitizeMobileTabs,
   openMobileTabEditor, MOBILE_TAB_DEFAULT, SHELL_TAB_ITEMS,
+  // v2.30.0：排行榜排序下拉框 + 重绘时的页面纵向位置复位
+  PAPER_RANK_SORTS, paperRankBodyHtml, paperScrollPinBegin, paperScrollPinEnd,
   init,
 };
 

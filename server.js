@@ -11660,7 +11660,6 @@ async function paperExportPositions(user) {
     totals.total,
   );
   const weightOf = new Map(mix.positions.map((p) => [p.secid, p.weight]));
-  const industryOf = new Map(mix.positions.map((p) => [p.secid, p.industry]));
   const rows = totals.positions.map((p) => [
     p.code || '', p.name || '', industryOf.get(p.secid) || '未分类',
     Math.floor(Number(p.shares) || 0),

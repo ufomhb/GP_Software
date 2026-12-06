@@ -3381,7 +3381,6 @@ tr.is-dim td { opacity: .62; }
   background: rgba(255, 255, 255, .012); font-size: 11px; color: #9fb2c9;
 }
 .paper-preview-line { display: block; margin-top: 6px; }
-.paper-rank-sort { flex-wrap: wrap; }
 .paper-review-table td:first-child { white-space: nowrap; }
 #paperReviewChart .empty { padding: 28px 0; text-align: center; }
 @media (max-width: 900px) {
@@ -3502,8 +3501,7 @@ tr.is-dim td { opacity: .62; }
 
   /* 触控：分段控件与日历翻页按钮抬到 30px 以上（原来 27 / 24） */
   #paperPnlCalendarPanel .seg button,
-  #paperAutoSeg button,
-  .paper-rank-sort button { padding: 8px 10px; }
+  #paperAutoSeg button { padding: 8px 10px; }
   .pnl-calendar-nav button { min-width: 30px; min-height: 30px; }
 }
 
@@ -4398,6 +4396,10 @@ html[data-theme="light"] .sitefoot { border-top-color: var(--line); }
   /* 手机上持仓表裁掉「仓位」列（行业分布卡里仍能看到占比），避免多一列横向溢出 */
   #paperPanel .paper-pos-table th:nth-child(7),
   #paperPanel .paper-pos-table td:nth-child(7) { display: none; }
+  /* v2.30.0：手机访问时「我的持仓一览」不显示【已实现】列（个股累计收益面板里仍可查，
+     排行榜「看持仓」弹窗的表格也保留这一列）。 */
+  #paperPanel .paper-pos-table th:nth-child(10),
+  #paperPanel .paper-pos-table td:nth-child(10) { display: none; }
   .mobile-tabs {
     position: fixed;
     right: 0;
@@ -4576,10 +4578,9 @@ html[data-theme="light"] .mtab-preview i { background: rgba(14, 131, 196, 0.12);
 html[data-theme="light"] .mtab-preview i.is-more { background: rgba(15, 23, 42, 0.06); color: #64748b; }
 
 /* 窄屏（≤360px，含 360 安卓 + 特大字号）：持仓表少一列也不让「卖出」出屏。
-   已实现收益在「个股累计收益」表里仍可查，这里只省横向空间。 */
+   已实现收益在「个股累计收益」表里仍可查，这里只省横向空间。
+   v2.30.0：【已实现】列改到手机端（≤780px）统一隐藏，见上方手机端媒体查询。 */
 @media (max-width: 360px) {
-  #paperPanel .paper-pos-table th:nth-child(10),
-  #paperPanel .paper-pos-table td:nth-child(10) { display: none; }
   .paper-pos-actions { gap: 6px; }
   .paper-pos-actions .text-link { min-width: 40px; padding: 4px 3px; }
 }
@@ -4609,3 +4610,75 @@ html[data-theme="light"] .mtab-preview i.is-more { background: rgba(15, 23, 42, 
   #paperOrderBody .table-scroll.tall-table { max-height: 66vh; }
 }
 .paper-replace-modal .input-wrap span { white-space: nowrap; }
+
+/* =========================================================
+   v2.30.0（2026-12-06）：排行榜排序下拉框 + 刷新不再挪动滚动位置
+   ---------------------------------------------------------
+   1) 排行榜原来是一排 seg 按钮（总资产 / 累计收益率 / 今日 / 本周 / 本月 / 今年 / 回撤），
+      手机上占一整行还容易被挤成横向滚动；改成原生下拉框，选中即重排，默认「本周」。
+   2) 自动刷新会整块重绘 #paperPanel，浏览器在同一帧里可能按「滚动锚定」自行挪动
+      滚动位置；这里对会被重绘的容器关掉锚定，纵向位置交给 JS 统一复位（paperScrollPin）。
+   ========================================================= */
+.paper-rank-sort-bar {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+.paper-rank-sort-field {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.paper-rank-sort-field > span {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+.paper-rank-sort-field select {
+  min-width: 118px;
+  height: 30px;
+  padding: 0 26px 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  outline: 0;
+  background: #0d1726;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+.paper-rank-sort-field select:focus { border-color: rgba(56, 189, 248, 0.45); }
+/* 下拉箭头：用伪元素画，避免 data-URI 里再转义一次 SVG */
+.paper-rank-sort-field::after {
+  content: '';
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  width: 0;
+  height: 0;
+  margin-top: 1px;
+  border: 4px solid transparent;
+  border-top-color: var(--muted);
+  pointer-events: none;
+}
+html[data-theme="light"] .paper-rank-sort-field select { background: #ffffff; color: #22304a; }
+html[data-theme="light"] .paper-rank-sort-field::after { border-top-color: #64748b; }
+
+/* 重绘时禁掉浏览器滚动锚定（内容替换后不许自行挪位置） */
+#paperPanel,
+#paperRankBody,
+#paperOrderBody,
+#paperRealizedTable,
+#paperPnlCalendar,
+#paperReviewBody { overflow-anchor: none; }
+
+@media (max-width: 780px) {
+  .paper-rank-sort-bar { align-items: flex-start; }
+  .paper-rank-sort-bar .muted.small { flex: 1 1 100%; }
+  .paper-rank-sort-field select { height: 34px; font-size: 13px; min-width: 128px; }
+  .paper-rank-sort-field::after { right: 11px; }
+}

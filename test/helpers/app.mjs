@@ -138,6 +138,8 @@ export async function startApp(opts = {}) {
         ...(mode === 'sqlite' ? { STORE: 'sqlite' } : { STORE: 'json' }),
         // 测试默认不受 A 股交易时段影响（很多用例在晚上跑）；需要验证休市规则的用例显式传 0
         GP_PAPER_HOURS_DISABLE: process.env.GP_PAPER_HOURS_DISABLE || '1',
+        // v2.30.0：行业查询默认关掉（CI 里没有外网，单测不该依赖东财接口）
+        GP_PAPER_INDUSTRY_DISABLE: process.env.GP_PAPER_INDUSTRY_DISABLE || '1',
         ...env,
       },
     });
