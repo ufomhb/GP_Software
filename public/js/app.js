@@ -4641,6 +4641,7 @@ function paperCaptureUi(root) {
     fields.push({
       id: el.id,
       value: isCheck ? '' : el.value,
+      isCheck,
       checked: isCheck ? el.checked : undefined,
       focused: document.activeElement === el,
       start,
@@ -4670,7 +4671,7 @@ function paperRestoreUi(root, snap) {
     if (!el || !root.contains(el)) return;
     if (el.tagName === 'SELECT') {
       if ([...el.options].some((o) => o.value === f.value)) el.value = f.value;
-    } else {
+    } else if (!f.isCheck) {
       // v2.26.0：空值也要还原 —— 以前只写回非空值，用户清空输入框后会被默认值顶回去
       el.value = f.value;
     }

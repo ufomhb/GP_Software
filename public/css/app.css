@@ -3971,11 +3971,12 @@ tr.is-dim td { opacity: .62; }
   .paper-auto-form input[type="checkbox"] { width: 18px; height: 18px; }
 
   /* 下单弹窗：底部操作栏固定，键盘弹起也点得到「确认」 */
+  .paper-trade-modal { padding: 14px 12px calc(14px + env(safe-area-inset-bottom)); }
   .paper-trade-modal .modal-actions {
     position: sticky;
     bottom: 0;
     z-index: 3;
-    margin: 10px -12px -10px;
+    margin: 10px -12px calc(-14px - env(safe-area-inset-bottom));
     padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
     background: linear-gradient(180deg, rgba(10, 17, 29, .82), #0a111d 55%);

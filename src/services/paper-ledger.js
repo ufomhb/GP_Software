@@ -490,26 +490,15 @@ function applyBuy(account, { quote, shares: rawShares, note = '', signal = null,
   const f = normalizeFees(fees);
   const rule = lotRuleOf(secid);
   const lot = rule.step;
-  // v2.26.0：按板块校验最小申报数量与递增步长（主板 100 股整数倍 / 科创板 200 股起 / 北交所 100 股起）
+  // v2.26.0：按板块校验最小申报数量与递增步长（主板 100 股整数倍 / 科创板 200 股起 / 北交所 100 股起 / 可转债 10 张起）
+  const lotText = rule.step === rule.min
+    ? `买入需 ${rule.min} 股整数倍`
+    : `买入需至少 ${rule.min} 股，之后可按 ${rule.step} 股递增`;
   if (shares < rule.min) {
-    return {
-      error: {
-        status: 400,
-        message: rule.step === rule.min
-          ? `A 股 / 场内 ETF 买入需 ${rule.min} 股整数倍`
-          : `买入需至少 ${rule.min} 股，之后可按 ${rule.step} 股递增`,
-      },
-    };
+    return { error: { status: 400, message: lotText } };
   }
   if ((shares - rule.min) % rule.step !== 0) {
-    return {
-      error: {
-        status: 400,
-        message: rule.step === rule.min
-          ? `A 股 / 场内 ETF 买入需 ${rule.min} 股整数倍`
-          : `买入需至少 ${rule.min} 股，之后可按 ${rule.step} 股递增`,
-      },
-    };
+    return { error: { status: 400, message: lotText } };
   }
   const ts = Number(at) || Date.now();
   const amount = price * shares;
