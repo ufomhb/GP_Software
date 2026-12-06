@@ -20,7 +20,8 @@
 const L = require('./paper-ledger');
 
 const {
-  round2, round3, round4, roundPct, num, feeOf, taxOf, maxBuyShares, lotOf,
+  round2, round3, round4, roundPct, num, feeOf, taxOf, maxBuyShares, lotOf, lotRuleOf,
+  tickSizeOf, roundToTick,
   shanghaiDateKey, normalizeFees, slippagePrice, availableShares, frozenOf,
 } = L;
 
@@ -173,19 +174,47 @@ function nextWorkday(key, holidays = null) {
   return k;
 }
 
-/** 每个交易日 15:00（东八区）委托到期；收盘后才下的单顺延到下一个交易日的 15:00 */
-function expireAtOf(validDays, todayKey, now = Date.now()) {
+/** 上一个交易日（跳过周末 / 休市日），v2.26.0：股权登记日缺省用 */
+function prevTradingDay(key, holidays = null) {
+  const off = holidaySetOf(holidays);
+  let k = dateAddDays(key, -1);
+  for (let i = 0; i < 400 && k; i += 1) {
+    if (isWorkday(k) && !off.has(k)) return k;
+    k = dateAddDays(k, -1);
+  }
+  return k;
+}
+
+/**
+ * 每个交易日 15:00（东八区）委托到期（v2.26.0 起按交易日计算）。
+ * ---------------------------------------------------------------
+ * 以前按「日历日 + 收盘后顺延」算，周末 / 节假日挂的单会落到「周六 15:00」这种
+ * 非交易日上，开盘前就已失效 —— 用户以为挂上了，实际永远不会成交。
+ * 现在：第 1 个有效日 = 今天（还没收盘）或下一个交易日，再往后数 validDays-1 个交易日。
+ */
+function expireAtOf(validDays, todayKey, now = Date.now(), holidays = null) {
   const days = Number.isFinite(Number(validDays)) && Number(validDays) >= 1
     ? Math.min(30, Math.floor(Number(validDays))) : 1;
-  let key = dateAddDays(todayKey, days - 1);
-  let at = Date.parse(`${key}T15:00:00+08:00`);
+  const off = holidaySetOf(holidays);
+  const closeAtOf = (key) => Date.parse(`${key}T15:00:00+08:00`);
+  const tradable = (key) => isWorkday(key) && !off.has(key);
+  let key = dateKeyOf(todayKey) || shanghaiDateKey(now);
+  // 第 1 个有效交易日：跳过周末 / 休市日，以及今天已经收盘的情况
   let guard = 0;
-  while (at <= Number(now) && guard < 10) {
-    key = nextWorkday(dateAddDays(key, 1));
-    at = Date.parse(`${key}T15:00:00+08:00`);
+  while (guard < 400 && (!tradable(key) || !(closeAtOf(key) > Number(now)))) {
+    key = dateAddDays(key, 1);
     guard += 1;
   }
-  return at;
+  // 再往后数 days - 1 个交易日
+  for (let i = 1; i < days && guard < 800; i += 1) {
+    key = dateAddDays(key, 1);
+    guard += 1;
+    while (guard < 800 && !tradable(key)) {
+      key = dateAddDays(key, 1);
+      guard += 1;
+    }
+  }
+  return closeAtOf(key);
 }
 
 /* ---------------- 涨跌停 / 停牌强校验 ---------------- */
@@ -305,7 +334,7 @@ function activeOrderCount(orders) {
 
 function newOrder({
   secid, code, name, side, type = 'limit', limitPrice, shares, note = '', source = 'manual',
-  trigger = null, validDays = 1, at = Date.now(), todayKey, clientOrderId,
+  trigger = null, validDays = 1, at = Date.now(), todayKey, clientOrderId, holidays = null,
 } = {}) {
   const now = Number(at) || Date.now();
   const tk = todayKey || shanghaiDateKey(now);
@@ -323,7 +352,8 @@ function newOrder({
     status: 'pending',
     createdAt: now,
     updatedAt: now,
-    expiresAt: type === 'market' ? now : expireAtOf(validDays, tk, now),
+    // v2.26.0：到期日按交易日算（周末 / 节假日挂单不会再落到非交易日）
+    expiresAt: type === 'market' ? now : expireAtOf(validDays, tk, now, holidays),
     note,
     source,
     trigger,
@@ -1061,6 +1091,8 @@ function sanitizeCorporateEvent(raw) {
     code: String(raw.code || secid.split('.')[1] || '').slice(0, 16),
     name: String(raw.name || '').slice(0, 40),
     exDate,
+    // v2.26.0：股权登记日（缺省在入账时按「除权日前一个交易日」推算）
+    recordDate: dateKeyOf(raw.recordDate) || '',
     cashPerShare,
     // 每 10 股送转 N 股（1 = 10 送 1）
     shareRatio,
@@ -1085,6 +1117,8 @@ function sanitizeCorporateApplied(raw) {
       eventId: String(v.eventId || '').slice(0, 64),
       secid: String(v.secid || '').slice(0, 32),
       exDate: dateKeyOf(v.exDate),
+      recordDate: dateKeyOf(v.recordDate),
+      entitled: Math.max(0, Math.floor(num(v.entitled))),
       cash: round2(v.cash),
       sharesBefore: Math.floor(num(v.sharesBefore)),
       sharesAfter: Math.floor(num(v.sharesAfter)),
@@ -1095,10 +1129,37 @@ function sanitizeCorporateApplied(raw) {
 }
 
 /**
- * 除权日入账：现金分红进现金、送转股增加股数（总成本按现金分红扣减，每股成本被摊薄）。
- * 只处理「今天 >= 除权日、且当前仍持有、且此前没入过账」的事件 —— 中途卖出过的不补。
+ * 某标的在指定日期收盘时的持股数（用成交流水回放）。
+ * 返回 { shares, truncated }：truncated=true 表示流水不完整（老账户只保留部分成交），
+ * 调用方应改用当前持仓兜底，而不是当作「当天没持仓」。
  */
-function applyCorporateActions({ account, events, todayKey, at = Date.now() } = {}) {
+function sharesHeldAt(account, secid, dateKey) {
+  const tk = dateKeyOf(dateKey);
+  const key = String(secid || '');
+  const trades = ((account && account.trades) || [])
+    .filter((t) => t && String(t.secid) === key && t.ts > 0
+      && (t.side === 'buy' || t.side === 'sell') && num(t.shares) > 0)
+    .slice()
+    .sort((a, b) => a.ts - b.ts);
+  if (!trades.length) return { shares: 0, truncated: true };
+  let qty = 0;
+  let truncated = false;
+  for (const t of trades) {
+    const d = shanghaiDateKey(t.ts);
+    if (d > tk) break;
+    qty += (t.side === 'buy' ? 1 : -1) * Math.floor(num(t.shares));
+    if (qty < 0) { qty = 0; truncated = true; }
+  }
+  return { shares: Math.max(0, qty), truncated };
+}
+
+/**
+ * 除权日入账：现金分红进现金、送转股增加股数（总成本按现金分红扣减，每股成本被摊薄）。
+ * v2.26.0：按**股权登记日**持股数计算分红 / 送转，除权日之后才买入的不再白拿分红；
+ * 登记日缺省为除权日前一个交易日（A 股惯例），老事件没有 recordDate 时同样按此推算。
+ * 只处理「今天 >= 除权日、且此前没入过账」的事件。
+ */
+function applyCorporateActions({ account, events, todayKey, at = Date.now(), holidays = null } = {}) {
   const acc = account;
   const applied = sanitizeCorporateApplied(acc.corporate);
   const tk = dateKeyOf(todayKey) || shanghaiDateKey();
@@ -1110,26 +1171,36 @@ function applyCorporateActions({ account, events, todayKey, at = Date.now() } = 
     const key = `${ev.id}:${ev.secid}`;
     if (applied[key]) continue;
     const pos = (acc.positions || {})[ev.secid];
-    if (!pos || !(num(pos.shares) > 0)) continue;
-    const sharesBefore = Math.floor(num(pos.shares));
-    const totalCost = num(pos.cost) * sharesBefore;
-    const cash = round2(ev.cashPerShare * sharesBefore);
-    const sharesAfter = ev.shareRatio > 0
-      ? Math.max(1, Math.floor(sharesBefore * (1 + ev.shareRatio / 10)))
-      : sharesBefore;
-    const remainCost = Math.max(0, totalCost - cash);
-    acc.cash = Math.max(0, round2(num(acc.cash) + cash));
-    acc.positions[ev.secid] = {
-      ...pos,
-      shares: sharesAfter,
-      cost: round4(remainCost / sharesAfter),
-      lockedShares: Math.min(sharesAfter, Math.max(0, Math.floor(num(pos.lockedShares)))),
-    };
+    const sharesBefore = Math.max(0, Math.floor(num(pos && pos.shares)));
+    const recordDate = ev.recordDate || prevTradingDay(ev.exDate, holidays);
+    const heldAtRecord = sharesHeldAt(acc, ev.secid, recordDate);
+    // 流水完整时按登记日持股算；流水被截断（老账户）时退回当前持仓，宁可少发也不多发
+    const entitled = heldAtRecord.truncated ? sharesBefore : heldAtRecord.shares;
+    if (!(entitled > 0)) continue;
+    const cash = round2(ev.cashPerShare * entitled);
+    // 送转股只加给「现在仍持有」的部分：登记日后已清仓的，股票已经卖出去了，不再补股
+    const bonus = ev.shareRatio > 0 && sharesBefore > 0
+      ? Math.floor(Math.min(entitled, sharesBefore) * (ev.shareRatio / 10))
+      : 0;
+    const sharesAfter = sharesBefore + bonus;
+    if (cash > 0) acc.cash = Math.max(0, round2(num(acc.cash) + cash));
+    if (sharesBefore > 0 && (cash > 0 || bonus > 0)) {
+      const totalCost = num(pos.cost) * sharesBefore;
+      const remainCost = Math.max(0, totalCost - cash);
+      acc.positions[ev.secid] = {
+        ...pos,
+        shares: sharesAfter,
+        cost: round4(remainCost / Math.max(1, sharesAfter)),
+        lockedShares: Math.min(sharesAfter, Math.max(0, Math.floor(num(pos.lockedShares)))),
+      };
+    }
     applied[key] = {
       at: Number(at) || Date.now(),
       eventId: ev.id,
       secid: ev.secid,
       exDate: ev.exDate,
+      recordDate,
+      entitled,
       cash,
       sharesBefore,
       sharesAfter,

@@ -13,7 +13,8 @@
  * - 逐日盈亏 = 当日收盘总资产 − 上一可用日总资产 − 当日入金（入金不算收益）。
  */
 
-const FEES = Object.freeze({ rate: 0.00025, min: 5, taxRate: 0.0005, slippageBps: 0 });
+// v2.26.0：新增 transferRate（过户费，默认 0 = 不模拟，后台可开）
+const FEES = Object.freeze({ rate: 0.00025, min: 5, taxRate: 0.0005, slippageBps: 0, transferRate: 0 });
 const PAPER_TRADES_KEEP = 1000;
 const PAPER_PNL_MAX_SECIDS = 20;
 const PAPER_DAYS_MIN = 60;
@@ -67,12 +68,15 @@ function shanghaiDateKey(input = Date.now()) {
 function normalizeFees(fees) {
   const src = fees && typeof fees === 'object' ? fees : {};
   const bps = Number(src.slippageBps);
+  const transfer = Number(src.transferRate);
   return {
     rate: Number.isFinite(Number(src.rate)) && Number(src.rate) >= 0 ? Number(src.rate) : FEES.rate,
     min: Number.isFinite(Number(src.min)) && Number(src.min) >= 0 ? Number(src.min) : FEES.min,
     taxRate: Number.isFinite(Number(src.taxRate)) && Number(src.taxRate) >= 0 ? Number(src.taxRate) : FEES.taxRate,
     // v2.12.0：滑点（万分之 N，买卖各让一点价），0 = 不模拟滑点
     slippageBps: Number.isFinite(bps) && bps >= 0 && bps <= 500 ? bps : 0,
+    // v2.26.0：过户费（万分之 N，双边），0 = 不模拟（默认，保持历史账目不变）
+    transferRate: Number.isFinite(transfer) && transfer >= 0 && transfer <= 100 ? transfer : 0,
   };
 }
 
@@ -86,9 +90,70 @@ function slippagePrice(price, side, fees) {
   return side === 'sell' ? Math.max(0.01, p - delta) : p + delta;
 }
 
-/** A 股 / 场内 ETF（0./1. + 6 位）按 100 股整手；其它标的 1 股起 */
+/** 代码部分（去掉 0./1. 市场前缀） */
+function codeOf(secid) {
+  const s = String(secid || '');
+  const i = s.indexOf('.');
+  return i >= 0 ? s.slice(i + 1) : s;
+}
+
+/**
+ * 印花税免征品种（v2.26.0）：ETF / LOF / 场内基金 / 可转债卖出不收印花税，
+ * 只有 A 股股票按 taxRate 征收。
+ */
+function taxExempt(secid) {
+  const code = codeOf(secid);
+  if (!/^\d{6}$/.test(code)) return false;
+  if (/^(1[568]|5[01268])\d{4}$/.test(code)) return true; // 15/16/18 开头与 50~58 开头：ETF / LOF / 场内基金 / REITs
+  if (/^(11|12)\d{4}$/.test(code)) return true;           // 可转债 / 可交换债
+  return false;
+}
+
+/** 过户费（双边，只对 A 股股票；默认 0 = 不模拟） */
+function transferOf(amount, fees, secid) {
+  const f = normalizeFees(fees);
+  if (!(f.transferRate > 0)) return 0;
+  const code = codeOf(secid);
+  // 场内基金 / 可转债不收过户费
+  if (taxExempt(secid)) return 0;
+  if (!/^\d{6}$/.test(code)) return 0;
+  return num(amount) * f.transferRate;
+}
+
+/**
+ * 申报数量规则（v2.26.0）：返回 { min, step }。
+ * - 科创板（688/689）：200 股起，之后可按 1 股递增；
+ * - 北交所（4/8/920 开头）：100 股起，之后可按 1 股递增；
+ * - 沪深主板 / 创业板 / 场内基金：100 股整数倍；
+ * - 其它（非 6 位代码，如美股）：1 股起、1 股递增。
+ */
+function lotRuleOf(secid) {
+  const code = codeOf(secid);
+  if (!/^\d{6}$/.test(code)) return { min: 1, step: 1 };
+  if (/^68/.test(code)) return { min: 200, step: 1 };
+  if (/^(4|8|920)/.test(code)) return { min: 100, step: 1 };
+  return { min: 100, step: 100 };
+}
+
+/** A 股 / 场内 ETF 按 100 股整手；其它标的 1 股起（v2.26.0 起改为 lotRuleOf 的 step） */
 function lotOf(secid) {
-  return /^[01]\.\d{6}$/.test(String(secid || '')) ? 100 : 1;
+  return lotRuleOf(secid).step;
+}
+
+/** 最小变动价位（v2.26.0）：场内基金 / ETF / 可转债 0.001 元，其余 A 股 0.01 元 */
+function tickSizeOf(secid) {
+  const code = codeOf(secid);
+  if (!/^\d{6}$/.test(code)) return 0.01;
+  if (/^(1[568]|5[01268])\d{4}$/.test(code)) return 0.001;
+  if (/^(11|12)\d{4}$/.test(code)) return 0.001;
+  return 0.01;
+}
+
+/** 按最小变动价位取整（涨跌停价 / 限价用） */
+function roundToTick(price, secid) {
+  const t = tickSizeOf(secid);
+  const v = Math.round(num(price) / t) * t;
+  return t === 0.001 ? round3(v) : round2(v);
 }
 
 /** 佣金：万 2.5，最低 5 元 */
@@ -97,35 +162,39 @@ function feeOf(amount, fees) {
   return Math.max(f.min, num(amount) * f.rate);
 }
 
-/** 印花税：卖出万 5 */
-function taxOf(amount, fees) {
+/** 印花税：卖出万 5，只对 A 股股票（ETF / 场内基金 / 可转债免征） */
+function taxOf(amount, fees, secid) {
+  if (secid !== undefined && taxExempt(secid)) return 0;
   return num(amount) * normalizeFees(fees).taxRate;
 }
 
-/** 买入总成本（成交额 + 佣金） */
-function buyCostOf(amount, fees) {
-  return num(amount) + feeOf(amount, fees);
+/** 买入总成本（成交额 + 佣金 + 过户费） */
+function buyCostOf(amount, fees, secid) {
+  return num(amount) + feeOf(amount, fees) + transferOf(amount, fees, secid);
 }
 
-/** 卖出净收入（成交额 − 佣金 − 印花税） */
-function sellProceedsOf(amount, fees) {
-  return num(amount) - feeOf(amount, fees) - taxOf(amount, fees);
+/** 卖出净收入（成交额 − 佣金 − 印花税 − 过户费） */
+function sellProceedsOf(amount, fees, secid) {
+  return num(amount) - feeOf(amount, fees) - taxOf(amount, fees, secid) - transferOf(amount, fees, secid);
 }
 
 /**
- * 当前资金最多能买多少股（含佣金预留，按整手向下取整）。
+ * 当前资金最多能买多少股（含佣金 / 过户费预留，按整手向下取整）。
  * 前端 app.js 的 paperMaxBuyShares 必须与这里同口径（有两处同值断言）。
  * 返回 { shares, amount, fee, cost }；资金不足一手时 shares=0。
+ * min 可选：不足最小申报数量时直接返回 0（科创板 200 股）。
  */
-function maxBuyShares({ price, cash, lot = 100, fees } = {}) {
+function maxBuyShares({ price, cash, lot = 100, min = 0, fees, secid = '' } = {}) {
   const p = num(price);
   const c = Math.max(0, num(cash));
   const step = Number.isFinite(Number(lot)) && Number(lot) > 0 ? Number(lot) : 1;
+  const floorShares = Math.max(0, Math.floor(num(min)));
   const f = normalizeFees(fees);
   if (!(p > 0) || !(c > 0)) return { shares: 0, amount: 0, fee: 0, cost: 0 };
-  let shares = Math.floor(c / (p * (1 + f.rate)) / step) * step;
+  let shares = Math.floor(c / (p * (1 + f.rate + f.transferRate)) / step) * step;
   if (!Number.isFinite(shares) || shares < 0) shares = 0;
-  const costOf = (n) => p * n + Math.max(f.min, p * n * f.rate);
+  if (shares > 0 && shares < floorShares) shares = 0;
+  const costOf = (n) => p * n + Math.max(f.min, p * n * f.rate) + transferOf(p * n, f, secid);
   // 逐手回退：最低佣金 5 元对低价 / 小资金更敏感，只算一次可能仍然差几毛
   let guard = 0;
   while (shares > 0 && costOf(shares) > c + CASH_EPS && guard < 100000) {
@@ -133,6 +202,8 @@ function maxBuyShares({ price, cash, lot = 100, fees } = {}) {
     guard += 1;
   }
   if (shares < 0) shares = 0;
+  // 回退到最小申报数量以下：这笔根本下不了（科创板 200 股起）
+  if (shares > 0 && shares < floorShares) shares = 0;
   if (shares === 0) return { shares: 0, amount: 0, fee: 0, cost: 0 };
   const amount = p * shares;
   const fee = feeOf(amount, f);
@@ -140,7 +211,7 @@ function maxBuyShares({ price, cash, lot = 100, fees } = {}) {
     shares,
     amount: round2(amount),
     fee: round2(fee),
-    cost: round2(amount + fee),
+    cost: round2(amount + fee + transferOf(amount, f, secid)),
   };
 }
 
@@ -415,14 +486,36 @@ function applyBuy(account, { quote, shares: rawShares, note = '', signal = null,
   if (!(shares > 0)) return { error: { status: 400, message: '股数必须是正整数' } };
   if (shares > MAX_SHARES_PER_ORDER) return { error: { status: 400, message: '单笔股数过大' } };
   const f = normalizeFees(fees);
-  const lot = lotOf(secid);
-  if (shares % lot !== 0) return { error: { status: 400, message: `A 股 / 场内 ETF 买入需 ${lot} 股整数倍` } };
+  const rule = lotRuleOf(secid);
+  const lot = rule.step;
+  // v2.26.0：按板块校验最小申报数量与递增步长（主板 100 股整数倍 / 科创板 200 股起 / 北交所 100 股起）
+  if (shares < rule.min) {
+    return {
+      error: {
+        status: 400,
+        message: rule.step === rule.min
+          ? `A 股 / 场内 ETF 买入需 ${rule.min} 股整数倍`
+          : `买入需至少 ${rule.min} 股，之后可按 ${rule.step} 股递增`,
+      },
+    };
+  }
+  if ((shares - rule.min) % rule.step !== 0) {
+    return {
+      error: {
+        status: 400,
+        message: rule.step === rule.min
+          ? `A 股 / 场内 ETF 买入需 ${rule.min} 股整数倍`
+          : `买入需至少 ${rule.min} 股，之后可按 ${rule.step} 股递增`,
+      },
+    };
+  }
   const ts = Number(at) || Date.now();
   const amount = price * shares;
   const commission = feeOf(amount, f);
-  const cost = amount + commission;
+  const transfer = transferOf(amount, f, secid);
+  const cost = amount + commission + transfer;
   if (cost > acc.cash + CASH_EPS) {
-    const max = maxBuyShares({ price, cash: acc.cash, lot, fees: f });
+    const max = maxBuyShares({ price, cash: acc.cash, lot, min: rule.min, fees: f, secid });
     return {
       error: {
         status: 400,
@@ -439,7 +532,7 @@ function applyBuy(account, { quote, shares: rawShares, note = '', signal = null,
   const pos = acc.positions[secid];
   if (pos && num(pos.shares) > 0) {
     const newShares = pos.shares + shares;
-    const newCost = (pos.cost * pos.shares + amount + commission) / newShares;
+    const newCost = (pos.cost * pos.shares + amount + commission + transfer) / newShares;
     // T+1：当日买入累加到 lockedShares；跨日买入则重新开始锁今天这笔
     const lockedShares = String(pos.lockedDate || '') === todayKey
       ? Math.max(0, num(pos.lockedShares)) + shares
@@ -456,7 +549,7 @@ function applyBuy(account, { quote, shares: rawShares, note = '', signal = null,
       code: code || (pos && pos.code) || '',
       name: name || (pos && pos.name) || '',
       shares,
-      cost: round4((amount + commission) / shares),
+      cost: round4((amount + commission + transfer) / shares),
       lockedShares: shares,
       lockedDate: todayKey,
       clearedDate: '',
@@ -485,8 +578,9 @@ function applyBuy(account, { quote, shares: rawShares, note = '', signal = null,
     price: round3(price),
     shares,
     amount: round2(amount),
-    fee: round2(commission),
+    fee: round2(commission + transfer),
     commission: round2(commission),
+    transferFee: round2(transfer),
     tax: 0,
     costBasis: null,
     realized: null,
@@ -535,8 +629,10 @@ function applySell(account, { quote, shares: rawShares, note = '', signal = null
   const ts = Number(at) || Date.now();
   const amount = price * shares;
   const commission = feeOf(amount, f);
-  const tax = taxOf(amount, f);
-  const proceeds = amount - commission - tax;
+  // v2.26.0：ETF / 场内基金 / 可转债免征印花税；过户费默认 0（后台可开）
+  const tax = taxOf(amount, f, secid);
+  const transfer = transferOf(amount, f, secid);
+  const proceeds = amount - commission - tax - transfer;
   const costBasis = round2(pos.cost * shares);
   const realized = round2(proceeds - costBasis);
   const realizedPct = costBasis > 0 ? roundPct((realized / costBasis) * 100) : null;
@@ -581,8 +677,9 @@ function applySell(account, { quote, shares: rawShares, note = '', signal = null
     price: round3(price),
     shares,
     amount: round2(amount),
-    fee: round2(commission + tax),
+    fee: round2(commission + tax + transfer),
     commission: round2(commission),
+    transferFee: round2(transfer),
     tax: round2(tax),
     costBasis,
     realized,
@@ -721,7 +818,7 @@ function frozenOf(account, fees) {
     const px = num(o.limitPrice);
     if (!(px > 0)) continue;
     const amount = px * remain;
-    cash += amount + feeOf(amount, f);
+    cash += amount + feeOf(amount, f) + transferOf(amount, f, secid);
   }
   return { cash: round2(cash), shares };
 }
@@ -900,14 +997,15 @@ function reconstructDailyPnl({ account, barsBySecid, days = 800, today, dividend
       const qty = Math.floor(num(t.shares));
       const amount = price * qty;
       if (t.side === 'buy') {
-        const fee = Math.max(f.min, amount * f.rate);
+        const fee = Math.max(f.min, amount * f.rate) + transferOf(amount, f, secid);
         cash -= amount + fee;
         const oldQty = shares[secid] || 0;
         const newQty = oldQty + qty;
         avgCost[secid] = (num(avgCost[secid]) * oldQty + amount + fee) / newQty;
         shares[secid] = newQty;
       } else {
-        cash += amount - Math.max(f.min, amount * f.rate) - amount * f.taxRate;
+        // v2.26.0：回放同样按品种免印花税、并计入过户费
+        cash += amount - Math.max(f.min, amount * f.rate) - taxOf(amount, f, secid) - transferOf(amount, f, secid);
         shares[secid] = (shares[secid] || 0) - qty;
         if (shares[secid] <= 0) { shares[secid] = 0; delete avgCost[secid]; }
       }
@@ -995,7 +1093,13 @@ module.exports = {
   availableShares,
   frozenOf,
   num,
+  codeOf,
   lotOf,
+  lotRuleOf,
+  tickSizeOf,
+  roundToTick,
+  taxExempt,
+  transferOf,
   feeOf,
   taxOf,
   buyCostOf,
