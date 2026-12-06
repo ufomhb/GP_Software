@@ -1,10 +1,11 @@
 {
-  "at": 1796454041824,
-  "ok": false,
-  "fromVersion": "2.22.0",
-  "imacVersion": "",
+  "at": 1796556105656,
+  "ok": true,
+  "fromVersion": "2.29.0",
+  "imacVersion": "2.29.0",
   "previousImacVersion": "2.20.0",
-  "image": "gp-terminal:2.22.0",
-  "durationMs": 417,
-  "error": "iMac 上找不到 gp-terminal 容器，无法确定回滚目标，请先手工恢复容器"
+  "image": "gp-terminal:2.29.0",
+  "durationMs": 98713,
+  "backup": "gp-before-2.29.0-20261206112006.tar.gz",
+  "dbSnapshot": "gp-before-2.29.0-20261206112006.sqlite"
 }
