@@ -4903,7 +4903,7 @@ function renderPaperQuote() {
   if (!target) {
     box.innerHTML = '<div class="empty small">先输入股票代码或名称，选中标的后显示实时报价与分时</div>';
     const chart = $('#paperIntraday');
-    if (chart) chart.innerHTML = '';
+    if (chart) { chart.innerHTML = ''; chart.hidden = true; }
     renderPaperPreview();
     return;
   }
@@ -4911,6 +4911,8 @@ function renderPaperQuote() {
   const held = paperHeldShares(target.secid);
   if (!q) {
     box.innerHTML = `<div class="paper-quote-main"><div><b>${esc(cleanName(target.name) || target.code || '')}</b> <span class="t-code">${esc(target.code || '')}</span></div><div class="muted small">报价加载中…</div></div>`;
+    const chart = $('#paperIntraday');
+    if (chart) { chart.innerHTML = ''; chart.hidden = true; }
     renderPaperPreview();
     return;
   }
@@ -4944,6 +4946,8 @@ function renderPaperQuote() {
         : `可卖 ${nf(sellable, 0)} 股${totalHeld > sellable ? `（持仓 ${nf(totalHeld, 0)} 股，${nf(totalHeld - sellable, 0)} 股锁定 / 委托冻结）` : ''}`}${limText ? ` · ${limText}` : ''}</div>
       ${intradayBits ? `<div class="paper-quote-meta muted small">${intradayBits}</div>` : ''}
     </div>`;
+  const chartBox = $('#paperIntraday');
+  if (chartBox) chartBox.hidden = false;
   renderPaperPreview();
 }
 

@@ -1,0 +1,336 @@
+{
+  "date": "2026-12-06",
+  "archivedAt": 1796540751039,
+  "source": "gp-terminal",
+  "snapshot": {
+    "version": "2.26.0",
+    "capturedAt": 1796540746061,
+    "battle": {
+      "date": "2026-12-04",
+      "dateKey": "20261204",
+      "indices": [
+        {
+          "code": "000001",
+          "name": "上证",
+          "price": 3618.69,
+          "pct": -1.24,
+          "amountYi": 9341.6
+        },
+        {
+          "code": "399001",
+          "name": "深证成指",
+          "price": 10701.06,
+          "pct": -3.03,
+          "amountYi": 10891
+        },
+        {
+          "code": "399006",
+          "name": "创业板指",
+          "price": 2354.09,
+          "pct": -4.48,
+          "amountYi": 5180.67
+        },
+        {
+          "code": "000300",
+          "name": "沪深300",
+          "price": 4005.79,
+          "pct": -1.33,
+          "amountYi": 5302.02
+        }
+      ],
+      "totalAmountYi": 20232.6,
+      "breadth": {
+        "up": 456,
+        "down": 4812,
+        "flat": 33,
+        "total": 5301,
+        "available": true,
+        "source": "ths",
+        "note": "同花顺沪市 + 深市口径，不含北交所"
+      },
+      "temp": {
+        "score": 16,
+        "label": "冰点",
+        "tone": "down"
+      },
+      "tempLabel": "",
+      "kpis": [
+        {
+          "key": "zt",
+          "label": "涨停",
+          "value": 37,
+          "unit": "家",
+          "sub": "封板率 58%"
+        },
+        {
+          "key": "dt",
+          "label": "跌停",
+          "value": 57,
+          "unit": "家",
+          "sub": "炸板 27 家"
+        },
+        {
+          "key": "breakRate",
+          "label": "炸板率",
+          "value": 42.2,
+          "unit": "%",
+          "sub": "炸板 / 触板"
+        },
+        {
+          "key": "maxBoard",
+          "label": "最高板",
+          "value": 3,
+          "unit": "板",
+          "sub": "大唐电信"
+        },
+        {
+          "key": "confirmed",
+          "label": "确认板块",
+          "value": 43,
+          "unit": "个",
+          "sub": "强确认 7 个"
+        },
+        {
+          "key": "alerts",
+          "label": "警报",
+          "value": 60,
+          "unit": "条",
+          "sub": "封板 / 炸板 / 脉冲"
+        }
+      ]
+    },
+    "sectors": {
+      "summary": {
+        "total": 169,
+        "industry": 49,
+        "concept": 120,
+        "strong": 7,
+        "confirmed": 43,
+        "watch": 55,
+        "pending": 71
+      },
+      "top": [
+        {
+          "code": "gn_bjgn",
+          "name": "白酒概念",
+          "type": "concept",
+          "score": 89,
+          "status": "强确认",
+          "pct": 2.01,
+          "mainYi": 26.29
+        },
+        {
+          "code": "BK0696",
+          "name": "国产软件",
+          "type": "concept",
+          "score": 84,
+          "status": "强确认",
+          "pct": -1.29,
+          "mainYi": 42.16
+        },
+        {
+          "code": "BK0693",
+          "name": "基因测序",
+          "type": "concept",
+          "score": 83,
+          "status": "强确认",
+          "pct": 0.56,
+          "mainYi": 11.9
+        },
+        {
+          "code": "BK0643",
+          "name": "上海自贸",
+          "type": "concept",
+          "score": 80,
+          "status": "强确认",
+          "pct": -0.29,
+          "mainYi": 8.84
+        },
+        {
+          "code": "BK0665",
+          "name": "电商概念",
+          "type": "concept",
+          "score": 79,
+          "status": "强确认",
+          "pct": -0.73,
+          "mainYi": 2.07
+        },
+        {
+          "code": "BK0808",
+          "name": "军民融合",
+          "type": "concept",
+          "score": 78,
+          "status": "强确认",
+          "pct": -1.77,
+          "mainYi": 13.02
+        },
+        {
+          "code": "BK0597",
+          "name": "水利建设",
+          "type": "concept",
+          "score": 78,
+          "status": "强确认",
+          "pct": -1.1,
+          "mainYi": 4.17
+        },
+        {
+          "code": "new_ljhy",
+          "name": "酿酒行业",
+          "type": "industry",
+          "score": 77,
+          "status": "已确认",
+          "pct": 2.16,
+          "mainYi": 26.93
+        },
+        {
+          "code": "BK1718",
+          "name": "外资背景",
+          "type": "concept",
+          "score": 77,
+          "status": "已确认",
+          "pct": -0.35,
+          "mainYi": 2.71
+        },
+        {
+          "code": "new_jdhy",
+          "name": "家电行业",
+          "type": "industry",
+          "score": 76,
+          "status": "已确认",
+          "pct": 1.93,
+          "mainYi": 26.12
+        },
+        {
+          "code": "gn_scp",
+          "name": "奢侈品",
+          "type": "concept",
+          "score": 76,
+          "status": "已确认",
+          "pct": 1.7,
+          "mainYi": 21.39
+        },
+        {
+          "code": "gn_swyz",
+          "name": "生物育种",
+          "type": "concept",
+          "score": 76,
+          "status": "已确认",
+          "pct": 1.04,
+          "mainYi": 20.07
+        },
+        {
+          "code": "new_kfq",
+          "name": "开发区",
+          "type": "industry",
+          "score": 76,
+          "status": "已确认",
+          "pct": 3.75,
+          "mainYi": 19.9
+        },
+        {
+          "code": "new_nlmy",
+          "name": "农林牧渔",
+          "type": "industry",
+          "score": 74,
+          "status": "已确认",
+          "pct": 0.23,
+          "mainYi": 15.12
+        },
+        {
+          "code": "new_fzhy",
+          "name": "纺织行业",
+          "type": "industry",
+          "score": 73,
+          "status": "已确认",
+          "pct": -0.34,
+          "mainYi": 19.18
+        }
+      ]
+    },
+    "distribution": {
+      "buckets": [
+        {
+          "key": "up10",
+          "label": ">10%",
+          "tone": "up",
+          "count": 24
+        },
+        {
+          "key": "up7_10",
+          "label": "7~10%",
+          "tone": "up",
+          "count": 30
+        },
+        {
+          "key": "up5_7",
+          "label": "5~7%",
+          "tone": "up",
+          "count": 24
+        },
+        {
+          "key": "up3_5",
+          "label": "3~5%",
+          "tone": "up",
+          "count": 68
+        },
+        {
+          "key": "up0_3",
+          "label": "0~3%",
+          "tone": "up",
+          "count": 314
+        },
+        {
+          "key": "flat",
+          "label": "平盘",
+          "tone": "flat",
+          "count": 25
+        },
+        {
+          "key": "down0_3",
+          "label": "0~-3%",
+          "tone": "down",
+          "count": 1160
+        },
+        {
+          "key": "down3_5",
+          "label": "-3~-5%",
+          "tone": "down",
+          "count": 1796
+        },
+        {
+          "key": "down5_7",
+          "label": "-5~-7%",
+          "tone": "down",
+          "count": 1473
+        },
+        {
+          "key": "down7_10",
+          "label": "-7~-10%",
+          "tone": "down",
+          "count": 577
+        },
+        {
+          "key": "down10",
+          "label": "<-10%",
+          "tone": "down",
+          "count": 89
+        }
+      ],
+      "total": 5580,
+      "up": 460,
+      "down": 5095,
+      "flat": 25,
+      "avgPct": -4.02,
+      "market": "cn",
+      "date": "2026-12-04",
+      "updatedAt": 1796540751039,
+      "source": "sina"
+    },
+    "ladder": {
+      "maxBoards": 3,
+      "zt": null,
+      "dt": null,
+      "zb": null
+    }
+  }
+}

@@ -3972,6 +3972,9 @@ tr.is-dim td { opacity: .62; }
 
   /* 下单弹窗：底部操作栏固定，键盘弹起也点得到「确认」 */
   .paper-trade-modal { padding: 14px 12px calc(14px + env(safe-area-inset-bottom)); }
+  /* 标签不折行：「备注」这类两字标签在窄屏里以前会被压成两行 */
+  .paper-trade-modal .input-wrap span,
+  .paper-auto-form .input-wrap span { white-space: nowrap; }
   .paper-trade-modal .modal-actions {
     position: sticky;
     bottom: 0;
@@ -3983,6 +3986,11 @@ tr.is-dim td { opacity: .62; }
     backdrop-filter: blur(8px);
   }
   .paper-trade-modal .modal-actions .btn { flex: 1 1 0; min-height: 44px; }
+
+  /* 委托表：表头不拆字（「操作」「类型 / 委托价」在 390px 里会被压成两行），
+     放不下时交给外层 .table-scroll 横向滑动 */
+  .paper-order-table th { white-space: nowrap; }
+  .paper-order-table .t-sub { white-space: normal; }
 
   /* 快捷标的一行横向滑动（以前是换行 + 纵向滚动，和「可左右滑动」的提示不一致） */
   .paper-picks {

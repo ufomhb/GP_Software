@@ -785,6 +785,18 @@
       "at": "",
       "nav": null,
       "kind": "holdings"
+    },
+    "000001": {
+      "pct": -1.87,
+      "at": "",
+      "nav": null,
+      "kind": "holdings"
+    },
+    "024418": {
+      "pct": -1.86,
+      "at": "",
+      "nav": null,
+      "kind": "etf"
     }
   }
 }
