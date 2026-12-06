@@ -23,6 +23,7 @@ const ORDER_STATUS_LABEL = {
 const CONDITION_LABEL = {
   takeProfit: '止盈（浮盈 ≥ %）',
   stopLoss: '止损（浮亏 ≥ %）',
+  trailingStop: '移动止损（距峰值回撤 ≥ %）',
   priceAbove: '价格 ≥',
   priceBelow: '价格 ≤',
 };
@@ -40,6 +41,7 @@ export function conditionText(c) {
   const v = Number(c.value);
   if (c.kind === 'takeProfit') return `浮盈 ≥ ${nf(v, 2)}%`;
   if (c.kind === 'stopLoss') return `浮亏 ≥ ${nf(Math.abs(v), 2)}%`;
+  if (c.kind === 'trailingStop') return `距峰值回撤 ≥ ${nf(Math.abs(v), 2)}%`;
   if (c.kind === 'priceAbove') return `价格 ≥ ${nf(v, 3)}`;
   if (c.kind === 'priceBelow') return `价格 ≤ ${nf(v, 3)}`;
   return String(c.kind || '');
@@ -251,7 +253,7 @@ function renderPaperAutoInner(opts = {}) {
 
   if (tab === 'condition') {
     box.innerHTML = `
-      <p class="note-tip muted small">${hintIcon('止盈 / 止损按「持仓收益率」触发，价格条件按现价触发；命中后按市价卖出（0 股 = 可用全部），服务端每分钟检查一次。', '条件单说明')}<span class="hint-label">条件单说明</span></p>
+      <p class="note-tip muted small">${hintIcon('止盈 / 止损 / 移动止损按「持仓收益率」或「距峰值回撤」触发；价格条件按现价触发，可以选买入（跌到某价建仓）或卖出（涨到某价减仓）。命中后按市价成交（0 股 = 可用全部），服务端每分钟检查一次。', '条件单说明')}<span class="hint-label">条件单说明</span></p>
       <div class="table-scroll"><table class="table paper-cond-table">
         <thead><tr><th>标的</th><th>条件</th><th>动作</th><th>状态</th><th>操作</th></tr></thead>
         <tbody>${conditions.map(conditionRow).join('') || '<tr><td colspan="5"><div class="empty small">还没有条件单。先在持仓里选一只，再填止盈/止损或价格条件。</div></td></tr>'}</tbody>
@@ -261,8 +263,13 @@ function renderPaperAutoInner(opts = {}) {
         <label class="input-wrap"><span>条件</span><select id="paperCondKind">
           <option value="takeProfit">止盈（浮盈 ≥ X%）</option>
           <option value="stopLoss">止损（浮亏 ≥ X%）</option>
+          <option value="trailingStop">移动止损（距峰值回撤 ≥ X%）</option>
           <option value="priceAbove">价格 ≥ X 元</option>
           <option value="priceBelow">价格 ≤ X 元</option>
+        </select></label>
+        <label class="input-wrap"><span>方向</span><select id="paperCondSide">
+          <option value="sell">卖出</option>
+          <option value="buy">买入</option>
         </select></label>
         <label class="input-wrap"><span>触发值</span><input id="paperCondValue" type="number" min="0" step="0.01" placeholder="如 8（% ）或 1500（元）"></label>
         <label class="input-wrap"><span>股数（0=全部）</span><input id="paperCondShares" type="number" min="0" step="100" value="0"></label>
@@ -277,23 +284,38 @@ function renderPaperAutoInner(opts = {}) {
       } catch (err) { toast(`取消失败：${err.message}`, 'err'); btn.disabled = false; }
     }));
     const form = $('#paperCondForm');
+    // v2.24.0：选「百分比类条件」时自动锁成卖出（它们本质是止损止盈）；
+    // 价格条件可以自己选买入（跌到某价买入）还是卖出（涨到某价减仓）。
+    const kindSel = $('#paperCondKind');
+    const sideSel = $('#paperCondSide');
+    const syncSideByKind = () => {
+      if (!kindSel || !sideSel) return;
+      const pctKind = ['takeProfit', 'stopLoss', 'trailingStop'].includes(kindSel.value);
+      sideSel.value = pctKind ? 'sell' : (kindSel.value === 'priceBelow' ? 'buy' : 'sell');
+      sideSel.disabled = pctKind;
+      sideSel.parentElement.classList.toggle('is-disabled', pctKind);
+    };
+    if (kindSel) kindSel.addEventListener('change', syncSideByKind);
+    syncSideByKind();
     if (form) form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const symbol = $('#paperCondSymbol');
       const opt = symbol && symbol.selectedOptions ? symbol.selectedOptions[0] : null;
       const secid = symbol ? symbol.value : '';
       if (!secid) { toast('先选一个持仓标的', 'warn'); return; }
+      const kind = $('#paperCondKind').value;
       const body = {
         secid,
         code: opt ? opt.dataset.code || '' : '',
         name: opt ? opt.dataset.name || '' : '',
-        kind: $('#paperCondKind').value,
+        kind,
         value: Number($('#paperCondValue').value),
         shares: Number($('#paperCondShares').value),
-        side: $('#paperCondKind').value === 'priceAbove' ? 'buy' : 'sell',
+        side: ['takeProfit', 'stopLoss', 'trailingStop'].includes(kind)
+          ? 'sell'
+          : ($('#paperCondSide') && $('#paperCondSide').value === 'buy' ? 'buy' : 'sell'),
       };
       if (!(body.value > 0)) { toast('触发值必须大于 0（止盈 / 止损填百分数，如 8 表示 8%）', 'warn'); return; }
-      if (body.kind === 'priceAbove' || body.kind === 'priceBelow') body.side = 'sell';
       try {
         await apiPost('/api/paper/condition', body);
         toast('条件单已保存', 'ok');

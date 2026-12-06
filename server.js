@@ -9764,6 +9764,42 @@ function savePaperConfig(patch = {}) {
 }
 
 /* ---------------------------------------------------------
+   休市日清单（v2.24.0，data/paper-holidays.json）
+   ---------------------------------------------------------
+   法定节假日没有实时成交价，成交本来就靠行情兜住；但「交易时段」状态、
+   「下次开盘」提示、定投排期只按工作日算，会把节假日误报成「交易中」。
+   这里由管理员维护一份休市日清单，所有日期判断都会跳过它；清空即恢复旧行为。
+   --------------------------------------------------------- */
+const PAPER_HOLIDAYS_FILE = path.join(__dirname, 'data', 'paper-holidays.json');
+let paperHolidayCache = { at: 0, val: null };
+
+function sanitizePaperHolidays(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (const v of list) {
+    const k = String(v || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
+    if (!out.includes(k)) out.push(k);
+  }
+  return out.sort().slice(0, 400);
+}
+
+function loadPaperHolidays(force = false) {
+  const now = Date.now();
+  if (!force && paperHolidayCache.val && now - paperHolidayCache.at < 5000) return paperHolidayCache.val;
+  const val = sanitizePaperHolidays(readJsonSafe(PAPER_HOLIDAYS_FILE, []));
+  paperHolidayCache = { at: now, val };
+  return val;
+}
+
+function savePaperHolidays(list) {
+  const val = sanitizePaperHolidays(list);
+  writeJsonSafe(PAPER_HOLIDAYS_FILE, val);
+  paperHolidayCache = { at: Date.now(), val };
+  return val;
+}
+
+/* ---------------------------------------------------------
    分红除权事件（v2.12.0，data/paper-dividends.json）
    ---------------------------------------------------------
    模拟盘不接实时分红源（公开接口口径不稳），改由管理员录入事件：
@@ -9980,8 +10016,10 @@ function paperCtxFor(quote, cfg = loadPaperConfig(), now = Date.now()) {
     limitCheck: cfg.trading.limitCheck !== false,
     suspend: cfg.trading.suspend !== false,
     hoursCheck: cfg.trading.hoursCheck !== false && process.env.GP_PAPER_HOURS_DISABLE !== '1',
-    sessionOpen: paperAuto.tradingSessionInfo(paperSessionNow()).open,
+    sessionOpen: paperAuto.tradingSessionInfo(paperSessionNow(), loadPaperHolidays()).open,
     limitRatio: lim.ratio,
+    // v2.24.0：定投排期要跳过休市日
+    holidays: loadPaperHolidays(),
   };
 }
 
@@ -10089,7 +10127,7 @@ async function getPaper(user) {
     })(),
     rules: paperRules(cfg),
     // v2.18.0：交易时段（前端据此提示「休市只能挂限价单」并禁用市价买卖）
-    tradingSession: paperAuto.tradingSessionInfo(paperSessionNow()),
+    tradingSession: paperAuto.tradingSessionInfo(paperSessionNow(), loadPaperHolidays()),
   };
 }
 
@@ -10108,7 +10146,7 @@ async function paperTrade(user, payload = {}) {
   const cfg = loadPaperConfig();
   // v2.18.0：交易时段规则放在服务端，批量 / 自动交易 / 跟单都绕不过去。
   // 非交易时段只能挂限价委托，市价单直接拒绝（批量操作逐笔调用这里，同样会被拒绝）。
-  const session = paperAuto.tradingSessionInfo(paperSessionNow());
+  const session = paperAuto.tradingSessionInfo(paperSessionNow(), loadPaperHolidays());
   if (orderType === 'market' && cfg.trading.hoursCheck !== false && process.env.GP_PAPER_HOURS_DISABLE !== '1' && !session.open) {
     throw bad(`现在是休市时段（A 股 ${session.sessions}），不能直接买入/卖出；可以改用「限价委托」先挂单，开盘后自动撮合${session.nextOpenLabel ? `（下次开盘 ${session.nextOpenLabel}）` : ''}`);
   }
@@ -10450,7 +10488,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
   // v2.18.0：休市时只保留挂单 / 条件单 / 计划，不撮合、不触发；开盘后的 tick 再处理
   const sessionOpen = process.env.GP_PAPER_HOURS_DISABLE === '1'
     ? true
-    : paperAuto.tradingSessionInfo(paperSessionNow()).open;
+    : paperAuto.tradingSessionInfo(paperSessionNow(), loadPaperHolidays()).open;
 
   return withPaperLock(() => {
     let account = getPaperAccount(user);
@@ -10886,6 +10924,7 @@ async function createPaperPlan(user, payload = {}) {
     if (plan.kind === 'dca') {
       plan.nextDateKey = paperAuto.dcaNextDate({
         freq: plan.freq, weekday: plan.weekday, dayOfMonth: plan.dayOfMonth, fromKey: shanghaiToday(),
+        holidays: loadPaperHolidays(),
       });
     }
     const activeCount = (account.plans || []).filter((p) => p.status === 'active').length;
@@ -11011,6 +11050,57 @@ async function setPaperAllowFollow(user, allow) {
   });
 }
 
+/* ---------------------------------------------------------
+   复盘基准（v2.24.0）：沪深300 / 上证指数同区间涨跌
+   ---------------------------------------------------------
+   用户做模拟盘最常问「我跑赢大盘了吗」。取账户首笔成交日到今天的指数收盘，
+   与账户累计收益率对比给出超额收益；指数取不到时整块置空，不影响复盘其它指标。
+   --------------------------------------------------------- */
+const PAPER_BASIS_INDICES = [
+  { secid: '1.000300', name: '沪深300' },
+  { secid: '1.000001', name: '上证指数' },
+];
+
+async function getPaperReviewBasis(account, { totalPct, todayKey } = {}) {
+  const trades = (account && account.trades) || [];
+  if (!trades.length) return null;
+  const firstTs = trades.reduce((m, t) => (t && t.ts > 0 && (m === 0 || t.ts < m) ? t.ts : m), 0);
+  if (!firstTs) return null;
+  const firstDate = paperLedger.shanghaiDateKey(firstTs);
+  const today = String(todayKey || shanghaiToday()).slice(0, 10);
+  if (!firstDate || firstDate > today) return null;
+  const spanDays = Math.max(60, Math.min(900, Math.ceil((Date.parse(`${today}T00:00:00+08:00`) - Date.parse(`${firstDate}T00:00:00+08:00`)) / 86400000) + 30));
+  return cached(`paperbasis:${firstDate}:${today}:${spanDays}`, 6 * 3600 * 1000, async () => {
+    const items = [];
+    for (const idx of PAPER_BASIS_INDICES) {
+      try {
+        const k = await getKline(idx.secid, 101, spanDays, 0);
+        const candles = ((k && k.candles) || []).filter((c) => c && /^\d{4}-\d{2}-\d{2}$/.test(String(c.d)) && Number(c.c) > 0);
+        if (candles.length < 2) continue;
+        let base = null;
+        for (const c of candles) { if (String(c.d) <= firstDate) base = c; else break; }
+        if (!base) base = candles[0];
+        const last = candles[candles.length - 1];
+        const baseClose = Number(base.c);
+        const lastClose = Number(last.c);
+        if (!(baseClose > 0) || !(lastClose > 0)) continue;
+        const pct = paperLedger.roundPct(((lastClose - baseClose) / baseClose) * 100);
+        items.push({
+          secid: idx.secid,
+          name: idx.name,
+          baseDate: String(base.d),
+          baseClose: paperLedger.round2(baseClose),
+          lastDate: String(last.d),
+          lastClose: paperLedger.round2(lastClose),
+          pct,
+          excessPct: Number.isFinite(Number(totalPct)) && pct !== null ? paperLedger.roundPct(Number(totalPct) - pct) : null,
+        });
+      } catch { /* 单个指数失败不影响另一个 */ }
+    }
+    return items.length ? { fromDate: firstDate, toDate: today, items } : null;
+  });
+}
+
 /** 复盘报告：胜率 / 盈亏比 / 最大回撤 / 集中度 + 权益曲线 */
 async function getPaperReview(user) {
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
@@ -11051,9 +11141,15 @@ async function getPaperReview(user) {
       }
     } catch { /* 重建失败时仍然返回原快照，页面会提示快照不足 */ }
   }
+  // v2.24.0：跑赢大盘了吗？指数区间涨跌 + 超额收益（取不到指数时为 null，不影响其它指标）
+  let basis = null;
+  try {
+    basis = await getPaperReviewBasis(account, { totalPct: metrics.totalPct, todayKey: today });
+  } catch { basis = null; }
   return {
     ok: true,
     ...metrics,
+    basis,
     curve,
     total: totals.total,
     principal: totals.principal,
@@ -11843,6 +11939,9 @@ const httpRoutes = createHttpRoutes({
   loadCorporateEvents,
   addCorporateEvent,
   removeCorporateEvent,
+  // v2.24.0：休市日清单（节假日）
+  loadPaperHolidays,
+  savePaperHolidays,
   fetchQuoteList,
   flushStats,
   fs,

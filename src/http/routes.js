@@ -75,6 +75,9 @@ function createHttpRoutes(deps) {
     getPaperReview,
     addCorporateEvent,
     removeCorporateEvent,
+    // v2.24.0：休市日清单
+    loadPaperHolidays,
+    savePaperHolidays,
     savePaperConfig,
     // v2.9.2：持仓多端合并 + 写入审计/快照
     portfolioRevOf,
@@ -462,6 +465,22 @@ async function handleAdmin(req, res, url) {
       reason: `模拟盘配置：初始资金 ${before.initial} → ${config.initial}，隐藏 ${config.hiddenUserIds.length} 人；${feeText}；${ruleText}`,
     });
     return { ok: true, config };
+  }
+  /* v2.24.0：休市日清单（节假日）
+     - GET  /api/admin/paper/holidays   读取
+     - POST /api/admin/paper/holidays   { days: ['2026-10-01', ...] } 整体覆盖 */
+  if (p === '/api/admin/paper/holidays') {
+    if (req.method === 'POST') {
+      const body = req.body || {};
+      const before = loadPaperHolidays();
+      const days = savePaperHolidays(body.days !== undefined ? body.days : body);
+      recordLoginEvent(req, {
+        user: actor, ok: true, action: 'paper',
+        reason: `模拟盘休市日清单：${before.length} → ${days.length} 天`,
+      });
+      return { ok: true, days };
+    }
+    return { ok: true, days: loadPaperHolidays() };
   }
   /* v2.12.0：分红除权事件（管理员录入）
      - POST /api/admin/paper/dividends          新增

@@ -64,6 +64,28 @@ function isWorkday(key) {
   return wd >= 1 && wd <= 5;
 }
 
+/* ---------------- 节假日（v2.24.0） ----------------
+   法定节假日没有行情（priceMode 不是 live），成交本来就靠行情兜住；
+   但「交易时段」的状态与「下次开盘」文案会因为只按工作日判断而误报「交易中」。
+   这里支持由后台维护一份休市日清单（data/paper-holidays.json），所有日期判断都会跳过它。
+   清单为空时行为与之前完全一致。 */
+function holidaySetOf(list) {
+  if (list instanceof Set) return list;
+  const out = new Set();
+  for (const v of (Array.isArray(list) ? list : [])) {
+    const k = dateKeyOf(v);
+    if (k) out.add(k);
+  }
+  return out;
+}
+
+/** 交易日 = 工作日 且 不在休市清单里 */
+function isTradingDay(key, holidays) {
+  const k = dateKeyOf(key);
+  if (!k || !isWorkday(k)) return false;
+  return !holidaySetOf(holidays).has(k);
+}
+
 /* ---------------- 交易时段（v2.18.0） ----------------
    模拟盘是 A 股口径：周一至周五 09:30–11:30、13:00–15:00（东八区）。
    非交易时段只能挂限价委托，不能直接成交；周末与节假日（行情没有实时成交价）一样不成交。
@@ -89,10 +111,11 @@ function shanghaiClock(now = Date.now()) {
   };
 }
 
-/** 下一次开盘（东八区时间戳）；周末 / 收盘后顺延到下一个工作日 09:30 */
-function nextTradingOpenAt(now = Date.now()) {
+/** 下一次开盘（东八区时间戳）；周末 / 节假日 / 收盘后顺延到下一个交易日 09:30 */
+function nextTradingOpenAt(now = Date.now(), holidays = null) {
   const c = shanghaiClock(now);
   const pad = (n) => String(n).padStart(2, '0');
+  const off = holidaySetOf(holidays);
   for (let i = 0; i < 14; i += 1) {
     const day = new Date(Date.UTC(c.year, c.month - 1, c.day + i));
     const wd = day.getUTCDay();
@@ -100,12 +123,14 @@ function nextTradingOpenAt(now = Date.now()) {
     const y = day.getUTCFullYear();
     const m = day.getUTCMonth() + 1;
     const d = day.getUTCDate();
+    const dayKey = `${y}-${pad(m)}-${pad(d)}`;
+    if (off.has(dayKey)) continue;
     for (const session of CN_TRADING_SESSIONS) {
       // 09:30 对应 UTC 01:30、13:00 对应 UTC 05:00
       const utcMinutes = session.start - 8 * 60;
       const ts = Date.UTC(y, m - 1, d, Math.floor(utcMinutes / 60), utcMinutes % 60, 0);
       if (ts > Number(now) + 1000) {
-        return { at: ts, key: `${y}-${pad(m)}-${pad(d)}`, label: `${y}-${pad(m)}-${pad(d)} ${session.label.slice(0, 5)}` };
+        return { at: ts, key: dayKey, label: `${dayKey} ${session.label.slice(0, 5)}` };
       }
     }
   }
@@ -113,28 +138,36 @@ function nextTradingOpenAt(now = Date.now()) {
 }
 
 /** 交易时段状态：open=true 才允许直接成交；非交易时段只允许挂限价单 */
-function tradingSessionInfo(now = Date.now()) {
+function tradingSessionInfo(now = Date.now(), holidays = null) {
   const c = shanghaiClock(now);
   const workday = c.weekday >= 1 && c.weekday <= 5;
-  const inSession = workday && CN_TRADING_SESSIONS.some((s) => c.secondsOfDay >= s.start * 60 && c.secondsOfDay <= s.end * 60);
-  const next = inSession ? null : nextTradingOpenAt(now);
+  const pad = (n) => String(n).padStart(2, '0');
+  const dayKey = `${c.year}-${pad(c.month)}-${pad(c.day)}`;
+  const holiday = holidaySetOf(holidays).has(dayKey);
+  const inSession = workday && !holiday
+    && CN_TRADING_SESSIONS.some((s) => c.secondsOfDay >= s.start * 60 && c.secondsOfDay <= s.end * 60);
+  const next = inSession ? null : nextTradingOpenAt(now, holidays);
   return {
     open: inSession,
     workday,
-    label: inSession ? '交易中' : '休市',
+    holiday,
+    label: inSession ? '交易中' : (holiday ? '休市（节假日）' : '休市'),
     sessions: CN_TRADING_SESSION_TEXT,
     nextOpenAt: next ? next.at : null,
     nextOpenLabel: next ? next.label : '',
     note: inSession
       ? `交易时段 ${CN_TRADING_SESSION_TEXT}：市价 / 限价都可成交`
-      : `非交易时段（A 股 ${CN_TRADING_SESSION_TEXT}）：只能挂限价委托，开盘后自动撮合`,
+      : holiday
+        ? `今天是休市日（节假日），只能挂限价委托，开盘后自动撮合${next ? `（下次开盘 ${next.label}）` : ''}`
+        : `非交易时段（A 股 ${CN_TRADING_SESSION_TEXT}）：只能挂限价委托，开盘后自动撮合`,
   };
 }
 
-function nextWorkday(key) {
+function nextWorkday(key, holidays = null) {
   let k = dateKeyOf(key);
-  for (let i = 0; i < 14 && k; i += 1) {
-    if (isWorkday(k)) return k;
+  const off = holidaySetOf(holidays);
+  for (let i = 0; i < 400 && k; i += 1) {
+    if (isWorkday(k) && !off.has(k)) return k;
     k = dateAddDays(k, 1);
   }
   return k;
@@ -806,32 +839,32 @@ function gridAction({ plan, price, pos, cash = 0, fees, t1, todayKey, available,
   return { action: 'hold', index: idx, newIndex: prev, shares: 0, message: '' };
 }
 
-/** 定投下一个执行日（只排交易日，周末顺延） */
-function dcaNextDate({ freq, weekday = 1, dayOfMonth = 1, fromKey } = {}) {
+/** 定投下一个执行日（只排交易日，周末与节假日顺延） */
+function dcaNextDate({ freq, weekday = 1, dayOfMonth = 1, fromKey, holidays = null } = {}) {
   const base = dateKeyOf(fromKey) || shanghaiDateKey();
-  if (freq === 'daily') return nextWorkday(dateAddDays(base, 1));
+  if (freq === 'daily') return nextWorkday(dateAddDays(base, 1), holidays);
   if (freq === 'weekly') {
     const target = Math.max(1, Math.min(5, Math.floor(num(weekday, 1))));
-    for (let i = 1; i <= 10; i += 1) {
-      const k = nextWorkday(dateAddDays(base, i));
+    for (let i = 1; i <= 20; i += 1) {
+      const k = nextWorkday(dateAddDays(base, i), holidays);
       if (weekdayOf(k) === target) return k;
     }
-    return nextWorkday(dateAddDays(base, 7));
+    return nextWorkday(dateAddDays(base, 7), holidays);
   }
-  // monthly：下个月的同一天，落到周末顺延到周一
+  // monthly：下个月的同一天，落到周末 / 节假日顺延到下一个交易日
   const y = Number(base.slice(0, 4));
   const m = Number(base.slice(5, 7));
   const day = Math.max(1, Math.min(28, Math.floor(num(dayOfMonth, 1))));
   const ny = m === 12 ? y + 1 : y;
   const nm = m === 12 ? 1 : m + 1;
-  return nextWorkday(`${ny}-${String(nm).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
+  return nextWorkday(`${ny}-${String(nm).padStart(2, '0')}-${String(day).padStart(2, '0')}`, holidays);
 }
 
 /** 定投今天该不该执行 */
-function dcaDue({ plan, todayKey } = {}) {
+function dcaDue({ plan, todayKey, holidays = null } = {}) {
   if (!plan || plan.kind !== 'dca' || plan.status !== 'active') return false;
   const tk = dateKeyOf(todayKey) || shanghaiDateKey();
-  if (!isWorkday(tk)) return false;
+  if (!isTradingDay(tk, holidays)) return false;
   const due = dateKeyOf(plan.nextDateKey);
   return !due || tk >= due;
 }
@@ -938,17 +971,18 @@ function gridTick({ plan, account, quote, ctx = {}, at = Date.now(), maxSteps = 
 function dcaTick({ plan, account, quote, ctx = {}, at = Date.now() } = {}) {
   const fees = normalizeFees(ctx.fees);
   const todayKey = ctx.todayKey || shanghaiDateKey(at);
+  const holidays = ctx.holidays || null;
   const acc = account;
   const p = plan;
   const trades = [];
-  if (!p || p.kind !== 'dca' || !dcaDue({ plan: p, todayKey })) {
+  if (!p || p.kind !== 'dca' || !dcaDue({ plan: p, todayKey, holidays })) {
     return { account: acc, plan: p, trades, changed: false };
   }
   // v2.24.0：每交易日最多一期
   if (p.todayKey === todayKey && num(p.todayRuns) >= 1) {
     return { account: acc, plan: p, trades, changed: false };
   }
-  const nextDate = dcaNextDate({ freq: p.freq, weekday: p.weekday, dayOfMonth: p.dayOfMonth, fromKey: todayKey });
+  const nextDate = dcaNextDate({ freq: p.freq, weekday: p.weekday, dayOfMonth: p.dayOfMonth, fromKey: todayKey, holidays });
   const price = num(quote && quote.price);
   const usableCash = Math.max(0, round2(num(acc.cash) - num(frozenOf(acc, fees).cash)));
   if (!(price > 0)) {
@@ -1313,6 +1347,39 @@ function reviewMetrics({ account, totalNow, positions, todayKey } = {}) {
   }
   const best = sells.reduce((m, t) => (m === null || Number(t.realized) > Number(m.realized) ? t : m), null);
   const worst = sells.reduce((m, t) => (m === null || Number(t.realized) < Number(m.realized) ? t : m), null);
+  // v2.24.0：按「成交时的大盘评分评级」分组复盘。signal 从 v2.11.0 起就记在每笔成交里，
+  // 但此前没有任何页面消费它 —— 这里把「什么行情下做的这笔最赚钱」回答出来。
+  const signalMap = new Map();
+  for (const t of trades) {
+    const sig = t.signal && typeof t.signal === 'object' ? t.signal : null;
+    const rating = String((sig && sig.rating) || '').trim() || '未记录';
+    const key = rating;
+    const cur = signalMap.get(key) || { rating: key, trades: 0, buys: 0, sells: 0, realized: 0, wins: 0, losses: 0, scoreSum: 0, scoreCount: 0 };
+    cur.trades += 1;
+    if (t.side === 'buy') cur.buys += 1;
+    else {
+      cur.sells += 1;
+      if (Number.isFinite(Number(t.realized))) {
+        cur.realized = round2(cur.realized + Number(t.realized));
+        if (Number(t.realized) > 0) cur.wins += 1;
+        else if (Number(t.realized) < 0) cur.losses += 1;
+      }
+    }
+    const sc = Number(sig && sig.score);
+    if (Number.isFinite(sc)) { cur.scoreSum += sc; cur.scoreCount += 1; }
+    signalMap.set(key, cur);
+  }
+  const signalStats = [...signalMap.values()]
+    .map((r) => ({
+      rating: r.rating,
+      trades: r.trades,
+      buys: r.buys,
+      sells: r.sells,
+      realized: round2(r.realized),
+      winRate: r.sells ? roundPct((r.wins / r.sells) * 100) : null,
+      avgScore: r.scoreCount ? round2(r.scoreSum / r.scoreCount) : null,
+    }))
+    .sort((a, b) => b.realized - a.realized);
   return {
     trades: trades.length,
     buys: trades.filter((t) => t.side === 'buy').length,
@@ -1342,6 +1409,7 @@ function reviewMetrics({ account, totalNow, positions, todayKey } = {}) {
     topWeight,
     topName,
     hhi,
+    signalStats,
   };
 }
 
@@ -1430,6 +1498,8 @@ module.exports = {
   dateAddDays,
   weekdayOf,
   isWorkday,
+  isTradingDay,
+  holidaySetOf,
   nextWorkday,
   expireAtOf,
   CN_TRADING_SESSIONS,
