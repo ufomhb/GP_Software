@@ -8,8 +8,28 @@ import {
   isNum, nf, signedFmt, toneClass, cleanName, esc, timeText, pctFmt, hintIcon, setNoteTip,
 } from '../util.js?v=2.24.0';
 import { $, $$, toast } from '../dom.js?v=2.24.0';
-import { apiPost } from '../api.js?v=2.24.0';
+import { api, apiPost } from '../api.js?v=2.24.0';
 import { fundPnlAreaChart } from '../charts.js?v=2.24.0';
+
+/** v2.24.0：把服务端给的 CSV 文本触发成下载（带 BOM，Excel 直接打开） */
+async function downloadPaperCsv(type, label = '数据') {
+  try {
+    const data = await api(`/api/paper/export?type=${encodeURIComponent(type)}`, 20000);
+    if (!data || !data.csv) { toast('没有可导出的数据', 'warn'); return; }
+    const blob = new Blob([data.csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = data.filename || `模拟盘${label}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    toast(`已导出 ${nf(data.count, 0)} 条${label}`, 'ok');
+  } catch (err) {
+    toast(`导出失败：${err.message}`, 'err');
+  }
+}
 
 const ORDER_STATUS_LABEL = {
   pending: '挂单中',
@@ -89,10 +109,15 @@ export function renderPaperOrders() {
       <td>${isActive ? `<button class="text-link" data-paper-cancel-order="${esc(o.id)}">撤单</button>` : '<span class="muted">--</span>'}</td>
     </tr>`;
   }).join('');
-  box.innerHTML = `<div class="table-scroll tall-table"><table class="table paper-order-table">
+  box.innerHTML = `<div class="paper-export-row"><button class="text-link" type="button" data-paper-export="orders">导出委托 CSV</button></div>
+    <div class="table-scroll tall-table"><table class="table paper-order-table">
     <thead><tr><th>委托时间</th><th>标的</th><th>方向</th><th>类型 / 委托价</th><th>已成交 / 委托</th><th>成交均价</th><th>状态</th><th>操作</th></tr></thead>
     <tbody>${rows}</tbody>
   </table></div>`;
+  $$('[data-paper-export]', box).forEach((btn) => btn.addEventListener('click', () => {
+    const type = btn.dataset.paperExport;
+    downloadPaperCsv(type, type === 'orders' ? '委托' : type === 'conditions' ? '条件单' : '成交');
+  }));
   if (meta) {
     meta.textContent = active.length
       ? `${active.length} 笔未结 · 共 ${orders.length} 笔委托（每 60 秒自动撮合一次）`
@@ -118,7 +143,8 @@ export function renderPaperOrders() {
 
 function holdingOptions(selected = '') {
   const list = (state.paper && state.paper.positions) || [];
-  return list.map((p) => `<option value="${esc(p.secid)}" data-code="${esc(p.code || '')}" data-name="${esc(p.name || '')}"${p.secid === selected ? ' selected' : ''}>${esc(cleanName(p.name) || p.code || p.secid)}（${nf(p.shares, 0)} 股）</option>`).join('');
+  // v2.24.0：清仓当天保留的 0 股行不参与「选标的」（它们只在持仓表里提供「再买」入口）
+  return list.filter((p) => Number(p.shares) > 0).map((p) => `<option value="${esc(p.secid)}" data-code="${esc(p.code || '')}" data-name="${esc(p.name || '')}"${p.secid === selected ? ' selected' : ''}>${esc(cleanName(p.name) || p.code || p.secid)}（${nf(p.shares, 0)} 股）</option>`).join('');
 }
 
 function conditionRow(c) {
@@ -143,11 +169,15 @@ function planRowsHtml() {
     const detail = p.kind === 'grid'
       ? `${nf(p.lower, 2)} ~ ${nf(p.upper, 2)} · ${nf(p.grids, 0)} 格 · 每格 ${nf(p.sharesPerGrid, 0)} 股${Number.isFinite(Number(p.gridIndex)) ? ` · 当前第 ${Number(p.gridIndex) + 1} 段` : ''}`
       : `每期 ${nf(p.amount, 0)} 元 · ${esc(FREQ_LABEL[p.freq] || p.freq)}${p.freq === 'weekly' ? `（${esc(WEEKDAY_LABEL[p.weekday] || '')}）` : ''}${p.freq === 'monthly' ? `（每月 ${nf(p.dayOfMonth, 0)} 日）` : ''} · 下次 ${esc(p.nextDateKey || '--')}`;
+    const st = p.stats || {};
+    const statText = Number(st.trades) > 0
+      ? `买 ${nf(st.buys, 0)} / 卖 ${nf(st.sells, 0)} 笔<div class="t-sub">已实现 <span class="${toneClass(st.realized)}">${signedFmt(st.realized, 2)}</span>${Number(st.sellShares) > 0 ? ` · 卖出 ${nf(st.sellShares, 0)} 股` : ''}</div>`
+      : '';
     return `<tr class="${active ? '' : 'is-dim'}">
       <td><span class="badge">${esc(PLAN_LABEL[p.kind] || p.kind)}</span></td>
       <td><span class="t-name">${esc(cleanName(p.name) || p.code || '')}</span><span class="t-sub">${esc(p.code || '')}</span></td>
       <td class="t-dim">${esc(detail)}</td>
-      <td>${nf(p.runs, 0)} 次${p.lastAction ? `<div class="t-sub">${esc(p.lastAction)}</div>` : ''}${p.lastError ? `<div class="t-sub tone-down">${esc(p.lastError)}</div>` : ''}</td>
+      <td>${nf(p.runs, 0)} 次${statText ? `<div class="t-sub">${statText}</div>` : ''}${p.lastAction ? `<div class="t-sub">${esc(p.lastAction)}</div>` : ''}${p.lastError ? `<div class="t-sub tone-down">${esc(p.lastError)}</div>` : ''}</td>
       <td><span class="badge ${active ? '' : 'muted'}">${active ? '运行中' : p.status === 'paused' ? '已暂停' : '已停止'}</span></td>
       <td>${pauseBtn} <button class="text-link" data-paper-plan-del="${esc(p.id)}">删除</button></td>
     </tr>`;
@@ -254,6 +284,7 @@ function renderPaperAutoInner(opts = {}) {
   if (tab === 'condition') {
     box.innerHTML = `
       <p class="note-tip muted small">${hintIcon('止盈 / 止损 / 移动止损按「持仓收益率」或「距峰值回撤」触发；价格条件按现价触发，可以选买入（跌到某价建仓）或卖出（涨到某价减仓）。命中后按市价成交（0 股 = 可用全部），服务端每分钟检查一次。', '条件单说明')}<span class="hint-label">条件单说明</span></p>
+      <div class="paper-export-row"><button class="text-link" type="button" data-paper-export="conditions">导出条件单 CSV</button></div>
       <div class="table-scroll"><table class="table paper-cond-table">
         <thead><tr><th>标的</th><th>条件</th><th>动作</th><th>状态</th><th>操作</th></tr></thead>
         <tbody>${conditions.map(conditionRow).join('') || '<tr><td colspan="5"><div class="empty small">还没有条件单。先在持仓里选一只，再填止盈/止损或价格条件。</div></td></tr>'}</tbody>
@@ -282,6 +313,9 @@ function renderPaperAutoInner(opts = {}) {
         toast('条件单已取消', 'ok');
         if (opts.reload) opts.reload();
       } catch (err) { toast(`取消失败：${err.message}`, 'err'); btn.disabled = false; }
+    }));
+    $$('[data-paper-export]', box).forEach((btn) => btn.addEventListener('click', () => {
+      downloadPaperCsv(btn.dataset.paperExport, btn.dataset.paperExport === 'conditions' ? '条件单' : '成交');
     }));
     const form = $('#paperCondForm');
     // v2.24.0：选「百分比类条件」时自动锁成卖出（它们本质是止损止盈）；
@@ -340,6 +374,7 @@ function renderPaperAutoInner(opts = {}) {
           <label class="input-wrap"><span>上界</span><input id="paperGridUpper" type="number" min="0" step="0.01" placeholder="如 20"></label>
           <label class="input-wrap"><span>格数</span><input id="paperGridGrids" type="number" min="2" max="30" step="1" value="6"></label>
           <label class="input-wrap"><span>每格股数</span><input id="paperGridShares" type="number" min="100" step="100" value="100"></label>
+          <label class="input-wrap"><span>建底仓份数（0=只记位置）</span><input id="paperGridBase" type="number" min="0" max="30" step="1" value="0"></label>
           <button class="btn small primary" type="submit">创建网格</button>
         </form>
         <form class="paper-auto-form" id="paperDcaForm" autocomplete="off">
@@ -386,6 +421,7 @@ function renderPaperAutoInner(opts = {}) {
         upper: Number($('#paperGridUpper').value),
         grids: Number($('#paperGridGrids').value),
         sharesPerGrid: Number($('#paperGridShares').value),
+        baseLots: Number(($('#paperGridBase') || {}).value) || 0,
       };
       if (!body.secid) { toast('先选一个持仓标的', 'warn'); return; }
       if (!(body.lower > 0) || !(body.upper > body.lower)) { toast('下界必须小于上界', 'warn'); return; }

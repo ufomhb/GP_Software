@@ -130,6 +130,8 @@ const PUSH_DEFAULTS = {
   holdings: {},
   lastSent: {},
   lastResult: null,
+  // v2.24.0：模拟盘委托成交 / 到期、自动交易（条件单 / 网格 / 定投）成交推送（默认关，用户自己开）
+  paperNotify: false,
 };
 
 // HH:MM 合法性：既要求两位格式，也要求 00:00–23:59（否则会算出 26:39 这种永远到不了的时段）

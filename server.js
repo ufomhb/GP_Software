@@ -10111,10 +10111,28 @@ async function getPaper(user) {
     // v2.12.0：委托 / 条件单 / 网格定投 / 跟单 / 分红入账 / 周期收益
     orders,
     conditions,
-    plans: (account.plans || []).map((p) => ({
-      ...p,
-      levels: p.kind === 'grid' ? paperAuto.gridLevels(p) : undefined,
-    })),
+    plans: (account.plans || []).map((p) => {
+      // v2.24.0：按计划统计成交（成交带 planId），网格 / 定投都能看到「真赚了多少」
+      const mine = (account.trades || []).filter((t) => t && String(t.planId || '') === String(p.id));
+      const buys = mine.filter((t) => t.side === 'buy');
+      const sells = mine.filter((t) => t.side === 'sell');
+      const realized = paperLedger.round2(sells.reduce((s, t) => s + (Number(t.realized) || 0), 0));
+      const buyShares = buys.reduce((s, t) => s + (Number(t.shares) || 0), 0);
+      const sellShares = sells.reduce((s, t) => s + (Number(t.shares) || 0), 0);
+      return {
+        ...p,
+        levels: p.kind === 'grid' ? paperAuto.gridLevels(p) : undefined,
+        stats: {
+          trades: mine.length,
+          buys: buys.length,
+          sells: sells.length,
+          realized,
+          buyShares,
+          sellShares,
+          lastAt: mine.length ? Number(mine[mine.length - 1].ts) || 0 : 0,
+        },
+      };
+    }),
     followers: account.followers || [],
     following: account.following || [],
     allowFollow: account.allowFollow !== false,
@@ -10139,6 +10157,9 @@ async function getPaper(user) {
 async function paperTrade(user, payload = {}) {
   const bad = (m) => Object.assign(new Error(m), { status: 400 });
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+  // v2.24.0：备用实例不接受模拟盘成交（切换窗口防重复撮合）
+  const standby = await paperWriteGuard();
+  if (standby) throw standby;
   const secid = String(payload.secid || '');
   if (!/^\d+\.[0-9A-Za-z]+$/.test(secid)) throw bad('标的不合法');
   const side = payload.side === 'sell' ? 'sell' : 'buy';
@@ -10440,9 +10461,37 @@ const PAPER_SWEEP_MIN_MS = 15000;
 const paperSweepAt = new Map();
 let paperTicking = false;
 
+/* ---------------------------------------------------------
+   双机容错下的写保护（v2.24.0）
+   ---------------------------------------------------------
+   线上切换（switchover）是「两台机器都可能跑着同一个版本」的形态。
+   本机身份明确是 standby 时，不应该再撮合 / 成交 / 写账户 —— 否则切换窗口里
+   两台机器各跑一遍 tick，同一笔限价单会被撮合两次。
+   - 只在 localRole=standby 时生效（身份未知 / 本机开发不拦，避免误伤本机验收）；
+   - GP_PAPER_ALLOW_STANDBY=1 可显式关闭（演练 / 排查用）。
+   --------------------------------------------------------- */
+async function paperStandbyInfo() {
+  if (process.env.GP_PAPER_ALLOW_STANDBY === '1') return null;
+  try {
+    const side = await resolveActiveSide();
+    if (side && String(side.selfRole || '') === 'standby') return side;
+  } catch { /* 身份探测失败时不拦，宁可重复也不要把交易全停 */ }
+  return null;
+}
+
+/** 模拟盘写操作前的备用实例守卫：返回错误对象或 null */
+async function paperWriteGuard() {
+  const standby = await paperStandbyInfo();
+  if (!standby) return null;
+  return Object.assign(new Error('当前这台是备用实例（standby），不会被线上切换选中；模拟盘只允许在 active 实例上交易'), { status: 503 });
+}
+
 /** 单账户扫一轮：分红入账 → 委托到期 → 撮合 → 条件单 → 网格 → 定投 → 权益快照 */
 async function paperSweepAccount(user, { now = Date.now(), force = false } = {}) {
   if (!user) return { changed: false, trades: 0 };
+  // v2.24.0：备用实例不撮合（避免切换窗口里两台机器重复成交）
+  const standby = await paperStandbyInfo();
+  if (standby) return { changed: false, trades: 0, skipped: 'standby', side: standby.side || '' };
   const last = paperSweepAt.get(user.id) || 0;
   if (!force && now - last < PAPER_SWEEP_MIN_MS) return { changed: false, throttled: true, trades: 0 };
   const snapshot = getPaperAccount(user);
@@ -10685,9 +10734,52 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
       savePaperAccount(user, account, { touch: hardChange || !equityOnly });
       // 自动交易（条件单/网格/定投）产生的成交也要分发给跟单人
       for (const t of trades) mirrorPaperFills(user, account, t);
+      // v2.24.0：成交 / 到期推送（不 await，避免推送网络耗时占住账户写锁）
+      if (trades.length || exp.expired) {
+        notifyPaperEvents(user, account, { trades, expired: exp.expired || 0 }).catch(() => {});
+      }
     }
     return { changed, trades: trades.length, equityOnly: equityOnly && !hardChange };
   });
+}
+
+/* ---------------------------------------------------------
+   模拟盘事件推送（v2.24.0）
+   ---------------------------------------------------------
+   委托被服务端撮合成交 / 到期失效、自动交易（条件单 / 网格 / 定投）成交时，
+   以前只能靠用户自己刷新页面才发现。这里按推送配置的 paperNotify 开关发一条，
+   默认关（不影响现有推送偏好），失败只记日志不影响撮合结果。
+   --------------------------------------------------------- */
+async function notifyPaperEvents(user, account, { trades = [], expired = 0 } = {}) {
+  if (!user || (!trades.length && !expired)) return false;
+  let cfg = null;
+  try { cfg = pushService.loadPushConfig(); } catch { return false; }
+  if (!cfg || !cfg.enabled || cfg.paperNotify !== true) return false;
+  const lines = [];
+  const srcLabel = (t) => (t.source === 'condition' ? '条件单' : t.source === 'grid' ? '网格' : t.source === 'dca' ? '定投' : t.source === 'follow' ? '跟单' : '限价委托');
+  for (const t of trades.slice(0, 8)) {
+    lines.push(`- ${srcLabel(t)}成交：${t.name || t.code} ${t.side === 'sell' ? '卖出' : '买入'} ${Math.floor(Number(t.shares) || 0)} 股 @ ${paperLedger.round3(t.price)}${t.realized !== null && t.realized !== undefined ? `（已实现 ${paperLedger.round2(t.realized)} 元）` : ''}`);
+  }
+  if (trades.length > 8) lines.push(`- 另有 ${trades.length - 8} 笔成交`);
+  if (expired) lines.push(`- ${expired} 笔委托到期失效（未成交部分已释放冻结）`);
+  try {
+    const totals = paperLedger.accountTotals(account, new Map());
+    lines.push(`- 当前总资产 ${paperLedger.round2(totals.total)} 元（现金 ${paperLedger.round2(totals.cash)}）`);
+  } catch { /* 汇总失败不影响推送 */ }
+  try {
+    await pushService.sendPushMessage({
+      title: `模拟盘${trades.length ? '成交' : '委托到期'}提醒 · ${user.username || ''}`,
+      content: [
+        `### 模拟盘${trades.length ? '成交' : '委托到期'}提醒`,
+        ...lines,
+        `- 时间：${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}`,
+        `- 账号：${user.username || ''}`,
+      ].join('\n'),
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** 主进程 60 秒 tick 调它：遍历所有有模拟账户的用户，撮合挂单 / 条件单 / 网格 / 定投 */
@@ -10842,6 +10934,9 @@ async function rebuildAllPaperEquity({ onlyTraded = true } = {}) {
 /* ---------------- 用户侧自动化接口 ---------------- */
 
 async function cancelPaperOrder(user, orderId) {
+  // v2.24.0：备用实例不接受模拟盘写操作
+  const standby = await paperWriteGuard();
+  if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   return withPaperLock(() => {
     const account = getPaperAccount(user);
@@ -10854,6 +10949,9 @@ async function cancelPaperOrder(user, orderId) {
 }
 
 async function createPaperCondition(user, payload = {}) {
+  // v2.24.0：备用实例不接受模拟盘写操作
+  const standby = await paperWriteGuard();
+  if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   const secid = String(payload.secid || '');
   if (!/^\d+\.[0-9A-Za-z]+$/.test(secid)) throw Object.assign(new Error('标的不合法'), { status: 400 });
@@ -10895,6 +10993,9 @@ async function createPaperCondition(user, payload = {}) {
 }
 
 async function cancelPaperCondition(user, id) {
+  // v2.24.0：备用实例不接受模拟盘写操作
+  const standby = await paperWriteGuard();
+  if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   const key = String(id || '');
   return withPaperLock(() => {
@@ -10910,6 +11011,9 @@ async function cancelPaperCondition(user, id) {
 }
 
 async function createPaperPlan(user, payload = {}) {
+  // v2.24.0：备用实例不接受模拟盘写操作
+  const standby = await paperWriteGuard();
+  if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   return withPaperLock(() => {
     const account = getPaperAccount(user);
@@ -10943,6 +11047,9 @@ async function createPaperPlan(user, payload = {}) {
 }
 
 async function updatePaperPlan(user, payload = {}) {
+  // v2.24.0：备用实例不接受模拟盘写操作
+  const standby = await paperWriteGuard();
+  if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   const id = String(payload.id || '');
   return withPaperLock(() => {
@@ -10972,6 +11079,9 @@ async function updatePaperPlan(user, payload = {}) {
 }
 
 async function deletePaperPlan(user, id) {
+  // v2.24.0：备用实例不接受模拟盘写操作
+  const standby = await paperWriteGuard();
+  if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   const key = String(id || '');
   return withPaperLock(() => {
@@ -10986,6 +11096,9 @@ async function deletePaperPlan(user, id) {
 
 /** 跟单：订阅某个人的成交（只复制一层，不链式扩散） */
 async function followPaperUser(user, payload = {}) {
+  // v2.24.0：备用实例不接受模拟盘写操作
+  const standby = await paperWriteGuard();
+  if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   const targetName = String(payload.username || payload.target || '').trim();
   if (!targetName) throw Object.assign(new Error('缺少被跟单用户名'), { status: 400 });
@@ -11023,6 +11136,9 @@ async function followPaperUser(user, payload = {}) {
 }
 
 async function unfollowPaperUser(user, username) {
+  // v2.24.0：备用实例不接受模拟盘写操作
+  const standby = await paperWriteGuard();
+  if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   const name = String(username || '').trim().toLowerCase();
   const users = loadUsers().users || [];
@@ -11098,6 +11214,171 @@ async function getPaperReviewBasis(account, { totalPct, todayKey } = {}) {
       } catch { /* 单个指数失败不影响另一个 */ }
     }
     return items.length ? { fromDate: firstDate, toDate: today, items } : null;
+  });
+}
+
+/* ---------------------------------------------------------
+   模拟盘导出 CSV（v2.24.0）
+   ---------------------------------------------------------
+   复盘 / 对账经常需要把成交、委托、条件单搬到 Excel 里看。
+   这里返回 { filename, csv }（带 BOM，Excel 直接打开不乱码），由前端触发下载，
+   不占用 HTTP 层的原始响应通道。
+   --------------------------------------------------------- */
+function csvCell(v) {
+  const s = v === null || v === undefined ? '' : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function csvOf(headers, rows) {
+  const lines = [headers.map(csvCell).join(',')];
+  for (const r of rows) lines.push(r.map(csvCell).join(','));
+  // BOM：Excel 打开中文不乱码
+  return `\uFEFF${lines.join('\r\n')}\r\n`;
+}
+
+function paperExportCsv(user, type = 'trades') {
+  if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+  const account = getPaperAccount(user);
+  const today = shanghaiToday();
+  const stamp = today.replace(/-/g, '');
+  const kind = ['trades', 'orders', 'conditions'].includes(type) ? type : 'trades';
+  if (kind === 'trades') {
+    const rows = (account.trades || []).slice().sort((a, b) => Number(a.ts) - Number(b.ts)).map((t) => [
+      new Date(Number(t.ts) || 0).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }),
+      t.code || '', t.name || '', t.side === 'sell' ? '卖出' : '买入',
+      paperLedger.round3(t.price), Math.floor(Number(t.shares) || 0),
+      paperLedger.round2(t.amount), paperLedger.round2(t.commission !== undefined ? t.commission : t.fee),
+      paperLedger.round2(t.tax || 0),
+      t.realized === null || t.realized === undefined ? '' : paperLedger.round2(t.realized),
+      t.realizedPct === null || t.realizedPct === undefined ? '' : t.realizedPct,
+      t.source === 'condition' ? '条件单' : t.source === 'grid' ? '网格' : t.source === 'dca' ? '定投' : t.source === 'follow' ? '跟单' : '手动',
+      t.note || '',
+      t.signal && Number.isFinite(Number(t.signal.score)) ? Number(t.signal.score) : '',
+      (t.signal && t.signal.rating) || '',
+    ]);
+    return {
+      filename: `模拟盘成交_${stamp}.csv`,
+      csv: csvOf(['时间', '代码', '名称', '方向', '成交价', '股数', '成交额', '佣金', '印花税', '已实现', '已实现%', '来源', '备注', '大盘评分', '评级'], rows),
+      count: rows.length,
+    };
+  }
+  if (kind === 'orders') {
+    const rows = (account.orders || []).slice().sort((a, b) => Number(a.createdAt) - Number(b.createdAt)).map((o) => [
+      new Date(Number(o.createdAt) || 0).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }),
+      o.code || '', o.name || '', o.side === 'sell' ? '卖出' : '买入',
+      o.type === 'limit' ? '限价' : '市价',
+      o.type === 'limit' ? paperLedger.round3(o.limitPrice) : '',
+      Math.floor(Number(o.shares) || 0), Math.floor(Number(o.filledShares) || 0),
+      o.avgPrice === null || o.avgPrice === undefined ? '' : paperLedger.round3(o.avgPrice),
+      { pending: '挂单中', partial: '部分成交', filled: '已成交', cancelled: '已撤单', expired: '已失效', rejected: '已拒绝' }[o.status] || o.status || '',
+      o.source === 'condition' ? '条件单' : o.source === 'grid' ? '网格' : o.source === 'dca' ? '定投' : o.source === 'follow' ? '跟单' : '手动',
+      o.expiresAt ? new Date(Number(o.expiresAt)).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '',
+      o.cancelReason || o.rejectReason || o.note || '',
+    ]);
+    return {
+      filename: `模拟盘委托_${stamp}.csv`,
+      csv: csvOf(['委托时间', '代码', '名称', '方向', '类型', '委托价', '委托股数', '已成交', '成交均价', '状态', '来源', '到期', '备注'], rows),
+      count: rows.length,
+    };
+  }
+  const rows = (account.conditions || []).slice().map((c) => [
+    new Date(Number(c.createdAt) || 0).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }),
+    c.code || '', c.name || '', paperAuto.conditionLabel(c),
+    c.side === 'buy' ? '买入' : '卖出',
+    Number(c.shares) > 0 ? Math.floor(Number(c.shares)) : '可用全部',
+    { active: '监控中', triggered: '已触发', cancelled: '已取消', failed: '失败' }[c.status] || c.status || '',
+    c.triggeredAt ? new Date(Number(c.triggeredAt)).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '',
+    c.lastError || c.note || '',
+  ]);
+  return {
+    filename: `模拟盘条件单_${stamp}.csv`,
+    csv: csvOf(['创建时间', '代码', '名称', '条件', '方向', '股数', '状态', '触发时间', '备注'], rows),
+    count: rows.length,
+  };
+}
+
+/* ---------------------------------------------------------
+   幽灵成交修复（v2.24.0）
+   ---------------------------------------------------------
+   背景：v2.24.0 之前服务端 tick 撮合只改委托状态、不写账户，
+   于是历史数据里可能存在「委托显示已成交，但现金/持仓/流水没动」的账户。
+   这里按委托的 fills 明细核对成交流水：缺的补记一笔（金额取 fills 汇总，
+   时间取最后一笔 fill 的时间），现金/持仓/已实现都走账本的 applyBuy/applySell，
+   口径与正常成交完全一致。资金或份额不够的订单不硬补，列入无法修复清单。
+   dryRun=true 只报告不写盘。
+   --------------------------------------------------------- */
+async function repairPaperFills(user, { dryRun = true } = {}) {
+  if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+  return withPaperLock(() => {
+    let account = getPaperAccount(user);
+    const cfg = loadPaperConfig();
+    const today = shanghaiToday();
+    const haveByOrder = new Set(
+      (account.trades || []).map((t) => String(t.orderId || '')).filter(Boolean),
+    );
+    const candidates = (account.orders || [])
+      .filter((o) => o && o.id && (o.status === 'filled' || o.status === 'partial'))
+      .filter((o) => !haveByOrder.has(String(o.id)))
+      .filter((o) => Array.isArray(o.fills) && o.fills.length)
+      .slice()
+      .sort((a, b) => {
+        const fa = (a.fills[a.fills.length - 1] || {}).ts || a.updatedAt || a.createdAt || 0;
+        const fb = (b.fills[b.fills.length - 1] || {}).ts || b.updatedAt || b.createdAt || 0;
+        return Number(fa) - Number(fb);
+      });
+    const fixed = [];
+    const failed = [];
+    for (const o of candidates) {
+      const shares = o.fills.reduce((s, f) => s + Math.max(0, Math.floor(Number(f.shares) || 0)), 0);
+      if (!(shares > 0)) continue;
+      const notional = o.fills.reduce((s, f) => s + Math.max(0, Number(f.price) || 0) * Math.max(0, Math.floor(Number(f.shares) || 0)), 0);
+      const fee = o.fills.reduce((s, f) => s + Math.max(0, Number(f.fee) || 0), 0);
+      const tax = o.fills.reduce((s, f) => s + Math.max(0, Number(f.tax) || 0), 0);
+      const avgPrice = paperLedger.round3(notional / shares);
+      const at = Number((o.fills[o.fills.length - 1] || {}).ts || o.updatedAt || o.createdAt) || Date.now();
+      const quote = { secid: o.secid, code: o.code, name: o.name, price: avgPrice, priceMode: 'live' };
+      const res = o.side === 'buy'
+        ? paperLedger.applyBuy(account, {
+          quote, shares, note: `${o.note || ''}（修复补记）`.slice(0, 80), fees: cfg.fees,
+          at, today: paperLedger.shanghaiDateKey(at), orderId: o.id, source: o.source || 'repair',
+        })
+        : paperLedger.applySell(account, {
+          quote, shares, note: `${o.note || ''}（修复补记）`.slice(0, 80), fees: cfg.fees,
+          at, today: paperLedger.shanghaiDateKey(at), orderId: o.id, source: o.source || 'repair',
+          t1: false,
+        });
+      if (res.error) {
+        failed.push({ orderId: o.id, secid: o.secid, name: o.name, side: o.side, shares, reason: res.error.message });
+        continue;
+      }
+      // fills 里的费用是成交时记的，用它的合计覆盖账本默认佣金/印花税口径
+      const trade = res.trade;
+      const idx = res.account.trades.length - 1;
+      res.account.trades[idx] = {
+        ...trade,
+        fee: paperLedger.round2(fee + tax),
+        commission: paperLedger.round2(fee),
+        tax: paperLedger.round2(tax),
+        amount: paperLedger.round2(notional),
+        repaired: true,
+      };
+      account = res.account;
+      fixed.push({ orderId: o.id, secid: o.secid, name: o.name, side: o.side, shares, price: avgPrice, at, amount: paperLedger.round2(notional) });
+    }
+    if (!dryRun && fixed.length) {
+      savePaperAccount(user, account);
+    }
+    return {
+      ok: true,
+      dryRun: dryRun !== false,
+      username: user.username,
+      scanned: (account.orders || []).length,
+      missing: candidates.length,
+      fixed: fixed.length,
+      items: fixed,
+      failed,
+      total: paperLedger.round2(fixed.reduce((s, r) => s + (r.amount || 0), 0)),
+    };
   });
 }
 
@@ -11243,8 +11524,9 @@ async function getPaperRanking() {
         mddFrom: periods.mddFrom,
         mddTo: periods.mddTo,
         equityDays: periods.equityDays,
-        positionCount: positions.length,
-        positions: positions.slice(0, 10),
+        // v2.24.0：清仓当天保留的 0 股行不算「持仓」（只用于用户自己的持仓列表里直接再买）
+        positionCount: positions.filter((p) => Number(p.shares) > 0).length,
+        positions: positions.filter((p) => Number(p.shares) > 0).slice(0, 10),
         updatedAt: account.updatedAt,
       };
     });
@@ -11333,7 +11615,8 @@ async function getPaperAdminOverview() {
       total,
       profit,
       profitPct: principal ? Math.round((profit / principal) * 10000) / 100 : 0,
-      positionCount: positions.length,
+      // v2.24.0：0 股（清仓当天保留的行）不算持仓数量
+      positionCount: positions.filter((p) => Number(p.shares) > 0).length,
       positions,
       realized: paperLedger.realizedRows(account, qmap),
       trades: account.trades.slice(-10).reverse(),
@@ -11936,6 +12219,8 @@ const httpRoutes = createHttpRoutes({
   unfollowPaperUser,
   setPaperAllowFollow,
   getPaperReview,
+  paperExportCsv,
+  repairPaperFills,
   loadCorporateEvents,
   addCorporateEvent,
   removeCorporateEvent,

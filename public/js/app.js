@@ -5077,10 +5077,16 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
   const watchPicks = (state.watchlist || [])
     .filter((w) => w && w.secid)
     .map((w) => ({ secid: w.secid, code: w.code, name: w.name, extra: '' }));
+  // v2.24.0：卖出快捷入口按「市值从大到小」排（以前固定取前 6 只，重仓股可能排不进去），
+  // 最多给 24 只，交给横向滑动；清仓留下的 0 股行不参与。
+  const sellPicks = (d.positions || [])
+    .filter((p) => Number(p.shares) > 0)
+    .slice()
+    .sort((a, b) => Number(b.marketValue || 0) - Number(a.marketValue || 0));
   const picks = (isSell
-    ? ((d.positions || []).map((p) => ({ secid: p.secid, code: p.code, name: p.name, extra: `${nf(p.shares, 0)} 股` })))
+    ? sellPicks.map((p) => ({ secid: p.secid, code: p.code, name: p.name, extra: `${nf(p.shares, 0)} 股` }))
     : watchPicks
-  ).slice(0, isSell ? 6 : 24);
+  ).slice(0, 24);
   const picksTitle = isSell
     ? '持仓快捷卖出'
     : (watchPicks.length ? `从自选股选择（${watchPicks.length} 只，可左右滑动）` : '');

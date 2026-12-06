@@ -73,6 +73,8 @@ function createHttpRoutes(deps) {
     unfollowPaperUser,
     setPaperAllowFollow,
     getPaperReview,
+    paperExportCsv,
+    repairPaperFills,
     addCorporateEvent,
     removeCorporateEvent,
     // v2.24.0：休市日清单
@@ -546,6 +548,23 @@ async function handleAdmin(req, res, url) {
       ok: true,
       action: 'paper',
       reason: `重算模拟盘日终权益：重建 ${res.rebuilt} 个账户，跳过 ${res.skipped}，失败 ${res.failed}`,
+    });
+    return res;
+  }
+  /* v2.24.0：幽灵成交修复（历史版本服务端撮合没写账户）
+     - POST /api/admin/paper/repair-fills  { id, dryRun=true|false } */
+  if (p === '/api/admin/paper/repair-fills' && req.method === 'POST') {
+    const body = req.body || {};
+    const id = String(body.id || '');
+    const target = loadUsers().users.find((u) => u.id === id);
+    if (!target) throw Object.assign(new Error('用户不存在'), { status: 404 });
+    const dryRun = body.dryRun !== false;
+    const res = await repairPaperFills(target, { dryRun });
+    recordLoginEvent(req, {
+      user: actor,
+      ok: true,
+      action: 'paper',
+      reason: `修复幽灵成交${dryRun ? '（预演）' : ''}：${target.username} 缺 ${res.missing} 笔，补记 ${res.fixed} 笔，失败 ${res.failed.length} 笔`,
     });
     return res;
   }
@@ -1725,6 +1744,13 @@ async function handleApi(req, res, url) {
     const user = currentUser(req);
     if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
     return getPaperReview(user);
+  }
+  // v2.24.0：导出成交 / 委托 / 条件单 CSV（返回 { filename, csv }，前端触发下载）
+  if (p === '/api/paper/export') {
+    const user = currentUser(req);
+    if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+    const type = ['trades', 'orders', 'conditions'].includes(q.get('type')) ? q.get('type') : 'trades';
+    return { ok: true, ...paperExportCsv(user, type) };
   }
   if (p === '/api/paper/follow' && req.method === 'POST') {
     const user = currentUser(req);
