@@ -73,7 +73,7 @@ const PORT = Number(
 const HOST =
   (process.argv.find((a) => a.startsWith('--host=')) || '').split('=')[1] || process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '2.24.0';
+const VERSION = '2.25.0';
 
 /* =========================================================
    P0 安全基线的运行配置（纯函数实现已抽到 src/lib/security.js）
@@ -10158,7 +10158,7 @@ async function paperTrade(user, payload = {}) {
   const bad = (m) => Object.assign(new Error(m), { status: 400 });
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   // v2.24.0：备用实例不接受模拟盘成交（切换窗口防重复撮合）
-  const standby = await paperWriteGuard();
+  const standby = paperWriteGuard();
   if (standby) throw standby;
   const secid = String(payload.secid || '');
   if (!/^\d+\.[0-9A-Za-z]+$/.test(secid)) throw bad('标的不合法');
@@ -10479,19 +10479,34 @@ async function paperStandbyInfo() {
   return null;
 }
 
-/** 模拟盘写操作前的备用实例守卫：返回错误对象或 null */
-async function paperWriteGuard() {
-  const standby = await paperStandbyInfo();
-  if (!standby) return null;
+/*
+ * 身份状态缓存：由 60 秒 tick 刷新，写操作只读缓存。
+ * 关键取舍：绝不在「下单 / 撤单」这类请求路径上打公网健康探测（一次 8 秒），
+ * 否则切换探测一慢，用户下单就跟着卡住。身份未知时一律放行（宁可重复也不停摆）。
+ */
+let paperStandbyCache = { at: 0, standby: false, side: '' };
+
+async function refreshPaperStandby() {
+  const info = await paperStandbyInfo();
+  paperStandbyCache = {
+    at: Date.now(),
+    standby: Boolean(info),
+    side: info ? String(info.side || '') : '',
+  };
+  return paperStandbyCache;
+}
+
+/** 写操作守卫（同步读缓存）：备用实例返回 503 错误对象，否则 null */
+function paperWriteGuard() {
+  if (!paperStandbyCache.standby) return null;
   return Object.assign(new Error('当前这台是备用实例（standby），不会被线上切换选中；模拟盘只允许在 active 实例上交易'), { status: 503 });
 }
 
 /** 单账户扫一轮：分红入账 → 委托到期 → 撮合 → 条件单 → 网格 → 定投 → 权益快照 */
 async function paperSweepAccount(user, { now = Date.now(), force = false } = {}) {
   if (!user) return { changed: false, trades: 0 };
-  // v2.24.0：备用实例不撮合（避免切换窗口里两台机器重复成交）
-  const standby = await paperStandbyInfo();
-  if (standby) return { changed: false, trades: 0, skipped: 'standby', side: standby.side || '' };
+  // v2.24.0：备用实例不撮合（避免切换窗口里两台机器重复成交）；状态由 tick 缓存，不阻塞
+  if (paperStandbyCache.standby) return { changed: false, trades: 0, skipped: 'standby', side: paperStandbyCache.side };
   const last = paperSweepAt.get(user.id) || 0;
   if (!force && now - last < PAPER_SWEEP_MIN_MS) return { changed: false, throttled: true, trades: 0 };
   const snapshot = getPaperAccount(user);
@@ -10787,6 +10802,8 @@ async function paperSweepTick() {
   if (paperTicking) return;
   paperTicking = true;
   try {
+    // v2.24.0：刷新「本机是不是 standby」的缓存（写操作只读这份缓存，不在请求路径上探测）
+    await refreshPaperStandby().catch(() => {});
     const owners = dataStore.listUserExtraOwners('paper').slice(0, 60);
     if (!owners.length) return;
     const users = loadUsers().users || [];
@@ -10935,7 +10952,7 @@ async function rebuildAllPaperEquity({ onlyTraded = true } = {}) {
 
 async function cancelPaperOrder(user, orderId) {
   // v2.24.0：备用实例不接受模拟盘写操作
-  const standby = await paperWriteGuard();
+  const standby = paperWriteGuard();
   if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   return withPaperLock(() => {
@@ -10950,7 +10967,7 @@ async function cancelPaperOrder(user, orderId) {
 
 async function createPaperCondition(user, payload = {}) {
   // v2.24.0：备用实例不接受模拟盘写操作
-  const standby = await paperWriteGuard();
+  const standby = paperWriteGuard();
   if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   const secid = String(payload.secid || '');
@@ -10994,7 +11011,7 @@ async function createPaperCondition(user, payload = {}) {
 
 async function cancelPaperCondition(user, id) {
   // v2.24.0：备用实例不接受模拟盘写操作
-  const standby = await paperWriteGuard();
+  const standby = paperWriteGuard();
   if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   const key = String(id || '');
@@ -11012,7 +11029,7 @@ async function cancelPaperCondition(user, id) {
 
 async function createPaperPlan(user, payload = {}) {
   // v2.24.0：备用实例不接受模拟盘写操作
-  const standby = await paperWriteGuard();
+  const standby = paperWriteGuard();
   if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   return withPaperLock(() => {
@@ -11048,7 +11065,7 @@ async function createPaperPlan(user, payload = {}) {
 
 async function updatePaperPlan(user, payload = {}) {
   // v2.24.0：备用实例不接受模拟盘写操作
-  const standby = await paperWriteGuard();
+  const standby = paperWriteGuard();
   if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   const id = String(payload.id || '');
@@ -11080,7 +11097,7 @@ async function updatePaperPlan(user, payload = {}) {
 
 async function deletePaperPlan(user, id) {
   // v2.24.0：备用实例不接受模拟盘写操作
-  const standby = await paperWriteGuard();
+  const standby = paperWriteGuard();
   if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   const key = String(id || '');
@@ -11097,7 +11114,7 @@ async function deletePaperPlan(user, id) {
 /** 跟单：订阅某个人的成交（只复制一层，不链式扩散） */
 async function followPaperUser(user, payload = {}) {
   // v2.24.0：备用实例不接受模拟盘写操作
-  const standby = await paperWriteGuard();
+  const standby = paperWriteGuard();
   if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   const targetName = String(payload.username || payload.target || '').trim();
@@ -11137,7 +11154,7 @@ async function followPaperUser(user, payload = {}) {
 
 async function unfollowPaperUser(user, username) {
   // v2.24.0：备用实例不接受模拟盘写操作
-  const standby = await paperWriteGuard();
+  const standby = paperWriteGuard();
   if (standby) throw standby;
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
   const name = String(username || '').trim().toLowerCase();

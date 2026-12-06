@@ -599,9 +599,10 @@ test('v2.24.0 修复幽灵成交：预演不写盘；有幽灵委托时能补记
     };
     const { writeFileSync, mkdirSync } = await import('node:fs');
     const { join } = await import('node:path');
-    // 直接写隔离实例的 userdata 文件（测试实例的 data/ 是临时目录，user_extras 就是 { paper: ... }）
+    // 直接写隔离实例的 user_extras 文件（json 模式：data/userdata/<id>.extras.json = { paper: ... }）
+    const safeId = String(id).replace(/[^a-zA-Z0-9_-]/g, '');
     mkdirSync(join(app.dataDir, 'userdata'), { recursive: true });
-    writeFileSync(join(app.dataDir, 'userdata', `${id}.json`), JSON.stringify({ paper: seed }, null, 2));
+    writeFileSync(join(app.dataDir, 'userdata', `${safeId}.extras.json`), JSON.stringify({ paper: seed }, null, 2));
 
     const preview = await admin.post('/api/admin/paper/repair-fills', { id, dryRun: true });
     assert.equal(preview.status, 200);
