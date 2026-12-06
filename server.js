@@ -9139,6 +9139,70 @@ async function getScreener(params = {}) {
   };
 }
 
+/* ---------------------------------------------------------
+   条件选股 · 附加技术评分（v2.24.0）
+   ---------------------------------------------------------
+   选股列表本身只读一次全市场快照（70 页），没有逐只 K 线，所以给不了技术评分。
+   这里提供一个独立入口：对当前列表里最多 20 只补算技术评分（与个股详情、自选股同一函数），
+   60 秒缓存，避免反复打上游。评分口径与全站一致（50 起步 + 均线/RSI/MACD/量价/位置加减分）。
+   --------------------------------------------------------- */
+const SCREENER_SCORE_MAX = 20;
+const screenerScoreCache = new Map(); // secid → { at, row }
+
+async function scoreScreenerStocks(secids) {
+  const list = [...new Set((Array.isArray(secids) ? secids : [])
+    .map((s) => String(s || '').trim())
+    .filter((s) => /^\d+\.[0-9A-Za-z]+$/.test(s)))]
+    .slice(0, SCREENER_SCORE_MAX);
+  if (!list.length) {
+    return { ok: true, items: [], count: 0, note: `一次最多给 ${SCREENER_SCORE_MAX} 只补评分，请先筛选出结果` };
+  }
+  const rows = await mapLimit(list, 3, async (secid) => {
+    const hit = screenerScoreCache.get(secid);
+    if (hit && Date.now() - hit.at < 60 * 1000) return hit.row;
+    let row;
+    try {
+      const k = await getKline(secid, 101, 150);
+      const candles = ((k && k.candles) || [])
+        .map((c) => ({
+          d: String(c.d || '').slice(0, 10),
+          o: num(c.o), h: num(c.h), l: num(c.l), c: num(c.c), v: num(c.v),
+          pct: num(c.pct),
+        }))
+        .filter((c) => c.c > 0);
+      if (candles.length < 20) throw new Error('K 线不足 20 根');
+      const last = candles[candles.length - 1];
+      const prev = candles[candles.length - 2];
+      const pct = Number.isFinite(Number(last.pct))
+        ? Number(last.pct)
+        : (prev && prev.c > 0 ? ((last.c - prev.c) / prev.c) * 100 : 0);
+      const advice = stockAdvice({ name: (k && k.name) || '', price: last.c, pct }, candles, { risk: 'balanced' });
+      const ma20 = advice && advice.levels ? advice.levels.ma20 : null;
+      row = {
+        secid,
+        score: advice && Number.isFinite(Number(advice.score)) ? Number(advice.score) : null,
+        rating: (advice && advice.rating && advice.rating.label) || '',
+        trend: (advice && advice.analysis && advice.analysis.trend) || '',
+        ma20: Number.isFinite(Number(ma20)) ? Number(ma20) : null,
+        aboveMa20: Number.isFinite(Number(ma20)) ? last.c >= Number(ma20) : null,
+        pct,
+        price: last.c,
+      };
+    } catch (err) {
+      row = { secid, score: null, rating: '', trend: '', ma20: null, aboveMa20: null, error: (err && err.message) || '取数失败' };
+    }
+    screenerScoreCache.set(secid, { at: Date.now(), row });
+    return row;
+  });
+  return {
+    ok: true,
+    items: rows.filter(Boolean),
+    count: rows.filter(Boolean).length,
+    note: '技术评分与个股详情、自选股同一口径（50 起步 + 均线/RSI/MACD/量价/位置）；一次最多 20 只，60 秒缓存。',
+    updatedAt: Date.now(),
+  };
+}
+
 /* =========================================================
    服务端预警（阶段 2.4，schema v3）
    ---------------------------------------------------------
@@ -11570,6 +11634,7 @@ const httpRoutes = createHttpRoutes({
   getOverview,
   getRank,
   getScreener,
+  scoreScreenerStocks,
   getSearch,
   getSectorConfirm,
   getSectorExport,

@@ -9703,17 +9703,33 @@ function renderScreener() {
   }
   if ($('#screenerMeta')) {
     $('#screenerMeta').textContent = d
-      ? `样本 ${d.poolSize} 只 · 扫描 ${d.scannedPages} 页 · 命中 ${d.matched} 只`
+      ? `样本 ${d.poolSize} 只 · 扫描 ${d.scannedPages} 页 · 命中 ${d.matched} 只${state.screenerScored ? ' · 已补评分' : ''}`
       : '样本池 = 新浪全市场快照';
   }
   if ($('#screenerNote') && d && d.note) setNoteTip($('#screenerNote'), d.note);
+  // v2.24.0：补过评分才显示「按评分排序」
+  const sortBtn = $('#scrScoreSort');
+  if (sortBtn) {
+    sortBtn.hidden = !state.screenerScored;
+    sortBtn.textContent = state.screenerSortByScore ? '恢复默认排序' : '按评分排序';
+  }
   if (!d || !(d.items || []).length) {
     table.innerHTML = `<tbody><tr><td><div class="empty">没有符合条件的股票，放宽条件再试</div></td></tr></tbody>`;
     return;
   }
-  table.innerHTML = `<thead><tr><th>股票</th><th>现价</th><th>涨跌幅</th><th>换手</th><th>成交额</th><th>PE</th><th>PB</th><th>总市值</th><th>流通市值</th></tr></thead>
-    <tbody>${d.items.map((x) => `<tr data-stock-secid="${esc(x.secid)}" title="查看该股详情">
+  const items = state.screenerSortByScore
+    ? [...d.items].sort((a, b) => (Number(b.score ?? -1) - Number(a.score ?? -1)))
+    : d.items;
+  const scoreCell = (x) => {
+    if (x.score === null || x.score === undefined) return '<span class="muted">--</span>';
+    const s = Number(x.score);
+    const cls = s >= 60 ? 'hot' : s < 45 ? 'cold' : '';
+    return `<span class="scr-score ${cls}" title="${esc(x.rating || '')}${x.trend ? ` · 趋势 ${esc(x.trend)}` : ''}">${s}</span>`;
+  };
+  table.innerHTML = `<thead><tr><th>股票</th><th>评分</th><th>现价</th><th>涨跌幅</th><th>换手</th><th>成交额</th><th>PE</th><th>PB</th><th>总市值</th><th>流通市值</th><th>操作</th></tr></thead>
+    <tbody>${items.map((x) => `<tr data-stock-secid="${esc(x.secid)}" title="查看该股详情">
       <td><span class="t-name">${esc(cleanName(x.name))}</span><span class="t-sub">${esc(x.code)}</span></td>
+      <td>${scoreCell(x)}</td>
       <td>${nf(x.price, 2)}</td>
       <td class="${toneClass(x.pct)}">${pctFmt(x.pct)}</td>
       <td>${nf(x.turnover, 2)}%</td>
@@ -9722,7 +9738,40 @@ function renderScreener() {
       <td>${x.pb === null ? '--' : nf(x.pb, 2)}</td>
       <td>${nf(x.mktCapYi, 1)} 亿</td>
       <td>${nf(x.floatCapYi, 1)} 亿</td>
+      <td><button class="text-link" data-scr-add="${esc(x.secid)}" title="加入自选（会同时出现在首页自选与个股评分里）">+自选</button></td>
     </tr>`).join('')}</tbody>`;
+}
+
+/* v2.24.0：条件选股补算技术评分（一次最多 20 只，服务端 60 秒缓存） */
+async function scoreScreener() {
+  const btn = $('#scrScore');
+  const d = state.screener;
+  if (!d || !(d.items || []).length) {
+    toast('先点「开始筛选」出结果，再补算评分', 'warn');
+    return;
+  }
+  const secids = d.items.slice(0, 20).map((x) => x.secid);
+  if (btn) { btn.disabled = true; btn.textContent = '评分中…'; }
+  try {
+    const res = await apiPost('/api/screener/score', { secids }, 90000);
+    const map = new Map(((res && res.items) || []).map((x) => [x.secid, x]));
+    let scored = 0;
+    for (const it of d.items) {
+      const s = map.get(it.secid);
+      if (!s) continue;
+      it.score = s.score === null || s.score === undefined ? null : s.score;
+      it.rating = s.rating || '';
+      it.trend = s.trend || '';
+      if (it.score !== null) scored += 1;
+    }
+    state.screenerScored = true;
+    renderScreener();
+    toast(scored ? `已补算 ${scored} 只技术评分（一次最多 20 只）` : '评分暂时取不到，稍后再试', scored ? 'ok' : 'warn');
+  } catch (err) {
+    toast(`补评分失败：${err.message}`, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '计算技术评分'; }
+  }
 }
 
 function loadDataCenter() {

@@ -123,6 +123,7 @@ function createHttpRoutes(deps) {
     getOverview,
     getRank,
     getScreener,
+    scoreScreenerStocks,
     getSearch,
     getSectorConfirm,
     getSectorExport,
@@ -1496,6 +1497,16 @@ async function handleApi(req, res, url) {
     }
     if (q.get('excludeSt') === '0') params.excludeSt = false;
     return getScreener(params);
+  }
+  /* 条件选股 · 附加技术评分（v2.24.0）：登录用户可用，一次最多 20 只 */
+  if (p === '/api/screener/score' && req.method === 'POST') {
+    const user = currentUser(req);
+    if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+    const body = req.body || {};
+    if (typeof scoreScreenerStocks !== 'function') {
+      throw Object.assign(new Error('评分服务不可用'), { status: 503 });
+    }
+    return scoreScreenerStocks(body.secids);
   }
   if (p === '/api/hk/quotes') {
     const codes = (q.get('codes') || '').split(',').map((s) => s.trim()).filter(Boolean);
