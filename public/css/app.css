@@ -4574,3 +4574,12 @@ html[data-theme="light"] .table-scroll { scrollbar-color: rgba(15, 23, 42, 0.2) 
 html[data-theme="light"] .mtab-edit-row { background: #ffffff; }
 html[data-theme="light"] .mtab-preview i { background: rgba(14, 131, 196, 0.12); color: #0e83c4; }
 html[data-theme="light"] .mtab-preview i.is-more { background: rgba(15, 23, 42, 0.06); color: #64748b; }
+
+/* 窄屏（≤360px，含 360 安卓 + 特大字号）：持仓表少一列也不让「卖出」出屏。
+   已实现收益在「个股累计收益」表里仍可查，这里只省横向空间。 */
+@media (max-width: 360px) {
+  #paperPanel .paper-pos-table th:nth-child(10),
+  #paperPanel .paper-pos-table td:nth-child(10) { display: none; }
+  .paper-pos-actions { gap: 6px; }
+  .paper-pos-actions .text-link { min-width: 40px; padding: 4px 3px; }
+}
