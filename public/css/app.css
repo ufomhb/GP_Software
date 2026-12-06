@@ -4381,12 +4381,17 @@ html[data-theme="light"] .paper-msg-item.is-unread { background: rgba(14, 131, 1
 html[data-theme="light"] .pull-refresh { background: rgba(255, 255, 255, 0.96); }
 html[data-theme="light"] .sitefoot { border-top-color: var(--line); }
 
-/* ---------- 手机端（≤780px）：底部 Tab 接管导航 ---------- */
-@media (max-width: 780px) {
+/* ---------- 手机端（≤780px）：底部 Tab 接管导航 ----------
+   横屏手机（844×390）宽度会超过 780，所以横屏且矮的屏幕也算手机端；
+   桌面窗口（宽 > 1000）即使很矮也不会被误判。 */
+@media (max-width: 780px), ((orientation: landscape) and (max-height: 520px) and (max-width: 1000px)) {
   /* 顶部 12 个标签在手机上换成底部 5 个入口；顶部只留品牌 + 连接状态 + 时钟 */
   .mainnav .nav-tab { display: none; }
   .mainnav { top: 52px; }
   .nav-inner { justify-content: space-between; padding: 6px 12px; }
+  /* 手机上持仓表裁掉「仓位」列（行业分布卡里仍能看到占比），避免多一列横向溢出 */
+  #paperPanel .paper-pos-table th:nth-child(7),
+  #paperPanel .paper-pos-table td:nth-child(7) { display: none; }
   .mobile-tabs {
     position: fixed;
     right: 0;
@@ -4437,7 +4442,7 @@ html[data-theme="light"] .sitefoot { border-top-color: var(--line); }
 }
 
 /* ---------- 横屏（手机横放 / 小屏平板）：压缩纵向占用 ---------- */
-@media (orientation: landscape) and (max-height: 520px) {
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 1000px) {
   .topbar { position: static; }
   .mainnav { position: static; top: auto; }
   .mobile-tabs { padding-bottom: 2px; }
@@ -4453,3 +4458,43 @@ html[data-theme="light"] .sitefoot { border-top-color: var(--line); }
   .sector-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+
+/* v2.27.0：手机端资金流水 / 交割单只留「时间 / 类型 / 标的 / 现金 / 余额」，
+   股数与价格在桌面端才有（手机上挤不下，会让现金与余额滚到屏幕外）。 */
+@media (max-width: 780px), ((orientation: landscape) and (max-height: 520px) and (max-width: 1000px)) {
+  .paper-flow-table.is-flow th:nth-child(4), .paper-flow-table.is-flow td:nth-child(4),
+  .paper-flow-table.is-flow th:nth-child(5), .paper-flow-table.is-flow td:nth-child(5),
+  .paper-flow-table.is-flow th:nth-child(6), .paper-flow-table.is-flow td:nth-child(6),
+  .paper-flow-table.is-stmt th:nth-child(4), .paper-flow-table.is-stmt td:nth-child(4),
+  .paper-flow-table.is-stmt th:nth-child(5), .paper-flow-table.is-stmt td:nth-child(5) { display: none; }
+  .paper-flow-table { min-width: 0; }
+  .paper-flow-table td { white-space: normal; }
+  .paper-flow-table td:nth-child(3) { min-width: 92px; }
+}
+
+/* v2.27.0（修正）：手机端资金流水 / 交割单用固定表格布局，只留
+   时间 / 类型 / 标的 / 现金变动（余额作为副行显示在现金变动下面），
+   避免现金与余额两列被挤到屏幕外。 */
+@media (max-width: 780px), ((orientation: landscape) and (max-height: 520px) and (max-width: 1000px)) {
+  .paper-flow-table { width: 100%; min-width: 0; table-layout: fixed; }
+  .paper-flow-table th,
+  .paper-flow-table td { padding-left: 5px; padding-right: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 流水：隐藏 股数(4) / 价格(5) / 费用(6) / 余额(8) */
+  .paper-flow-table.is-flow th:nth-child(4), .paper-flow-table.is-flow td:nth-child(4),
+  .paper-flow-table.is-flow th:nth-child(5), .paper-flow-table.is-flow td:nth-child(5),
+  .paper-flow-table.is-flow th:nth-child(6), .paper-flow-table.is-flow td:nth-child(6),
+  .paper-flow-table.is-flow th:nth-child(8), .paper-flow-table.is-flow td:nth-child(8) { display: none; }
+  .paper-flow-table.is-flow th:nth-child(1), .paper-flow-table.is-flow td:nth-child(1) { width: 23%; }
+  .paper-flow-table.is-flow th:nth-child(2), .paper-flow-table.is-flow td:nth-child(2) { width: 19%; }
+  .paper-flow-table.is-flow th:nth-child(3), .paper-flow-table.is-flow td:nth-child(3) { width: 26%; }
+  .paper-flow-table.is-flow th:nth-child(7), .paper-flow-table.is-flow td:nth-child(7) { width: 32%; }
+  /* 交割单：隐藏 股数(4) / 价格(5) / 余额(7) */
+  .paper-flow-table.is-stmt th:nth-child(4), .paper-flow-table.is-stmt td:nth-child(4),
+  .paper-flow-table.is-stmt th:nth-child(5), .paper-flow-table.is-stmt td:nth-child(5),
+  .paper-flow-table.is-stmt th:nth-child(7), .paper-flow-table.is-stmt td:nth-child(7) { display: none; }
+  .paper-flow-table.is-stmt th:nth-child(1), .paper-flow-table.is-stmt td:nth-child(1) { width: 23%; }
+  .paper-flow-table.is-stmt th:nth-child(2), .paper-flow-table.is-stmt td:nth-child(2) { width: 19%; }
+  .paper-flow-table.is-stmt th:nth-child(3), .paper-flow-table.is-stmt td:nth-child(3) { width: 26%; }
+  .paper-flow-table.is-stmt th:nth-child(6), .paper-flow-table.is-stmt td:nth-child(6) { width: 32%; }
+  .paper-flow-table .tag { white-space: nowrap; }
+}

@@ -4156,7 +4156,7 @@ function paperFlowTableHtml(res) {
       <td>${r.shares ? nf(r.shares, 0) : '--'}</td>
       <td>${r.price ? nf(r.price, 3) : '--'}</td>
       <td>${r.fee ? nf(r.fee, 2) : '--'}</td>
-      <td class="${r.cash >= 0 ? 'tone-up' : 'tone-down'}">${r.cash >= 0 ? '+' : ''}${nf(r.cash, 2)}</td>
+      <td class="${r.cash >= 0 ? 'tone-up' : 'tone-down'}">${r.cash >= 0 ? '+' : ''}${nf(r.cash, 2)}<div class="t-sub only-mobile">余额 ${nf(r.balance, 2)}</div></td>
       <td>${nf(r.balance, 2)}</td>
     </tr>`).join('');
   const mismatch = Number(res.mismatch) || 0;
@@ -4168,7 +4168,7 @@ function paperFlowTableHtml(res) {
       <span class="muted">${nf(s.count, 0)} 笔${res.initial ? ` · 期初 ${nf(res.initial, 2)}` : ''}${res.cashNow !== undefined ? ` · 当前现金 ${nf(res.cashNow, 2)}` : ''}</span>
       ${Math.abs(mismatch) >= 0.01 ? `<span class="paper-mix-warn">逐笔累加与账户现金差 ${nf(mismatch, 2)} 元（历史费用口径变化导致，属正常）</span>` : ''}
     </div>
-    <div class="table-scroll tall-table"><table class="table paper-flow-table">
+    <div class="table-scroll tall-table"><table class="table paper-flow-table is-flow">
       <thead><tr><th>时间</th><th>类型</th><th>标的 / 说明</th><th>股数</th><th>价格</th><th>费用</th><th>现金变动</th><th>余额</th></tr></thead>
       <tbody>${body}</tbody>
     </table></div>`;
@@ -4184,7 +4184,7 @@ function paperStatementHtml(res) {
         <td>${r.code ? `<span class="t-name">${esc(cleanName(r.name) || r.code)}</span><span class="t-sub">${esc(r.code)}</span>` : esc(r.note || r.sourceLabel || '')}</td>
         <td>${r.shares ? nf(r.shares, 0) : '--'}</td>
         <td>${r.price ? nf(r.price, 3) : '--'}</td>
-        <td class="${r.cash >= 0 ? 'tone-up' : 'tone-down'}">${r.cash >= 0 ? '+' : ''}${nf(r.cash, 2)}</td>
+        <td class="${r.cash >= 0 ? 'tone-up' : 'tone-down'}">${r.cash >= 0 ? '+' : ''}${nf(r.cash, 2)}<div class="t-sub only-mobile">余额 ${nf(r.balance, 2)}</div></td>
         <td>${nf(r.balance, 2)}</td>
       </tr>`).join('');
     return `<div class="paper-stmt-day">
@@ -4192,7 +4192,7 @@ function paperStatementHtml(res) {
         <b>${esc(day.date)}</b>
         <span class="muted small">期初 ${nf(day.openCash, 2)} → 期末 ${nf(day.closeCash, 2)} · ${nf(day.count, 0)} 笔 · 费用 ${nf(day.fee, 2)}</span>
       </div>
-      <div class="table-scroll"><table class="table paper-flow-table">
+      <div class="table-scroll"><table class="table paper-flow-table is-stmt">
         <thead><tr><th>时间</th><th>类型</th><th>标的 / 说明</th><th>股数</th><th>价格</th><th>现金变动</th><th>余额</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
@@ -12772,6 +12772,8 @@ async function init() {
   $$('.nav-tab').forEach((tab) => tab.classList.toggle('is-active', tab.dataset.view === initial));
   $$('.view').forEach((section) => section.classList.toggle('is-active', section.id === `view-${initial}`));
   scrollActiveNavTab();
+  // v2.27.0：首屏是深链（#paper 等）时，底部 Tab 的高亮也要跟着首屏视图走
+  syncMobileTabs(initial);
 
   await loadOverview();
   loadSectors('industry');
