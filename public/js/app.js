@@ -3799,6 +3799,17 @@ async function loadAlertCenter(force = false) {
   }
 }
 
+/** 预警中心的条件文案：模拟盘 / 基金类规则的 kind 不在前端标签表里，用服务端下发的 kindLabel */
+function acConditionText(a, labels) {
+  const kind = a && a.kind;
+  const label = (labels && labels[kind]) || ALERT_KIND_LABEL[kind] || kind || '';
+  const pctLike = ['holdingPct', 'accountPct', 'fundPct', 'fundProfitPct'].includes(kind);
+  if (pctLike) {
+    return `${label} ${a.op === 'below' ? '低于' : '高于'} ${nf(a.value, 2)}%`;
+  }
+  return alertConditionText(a);
+}
+
 function renderAlertCenter() {
   const panel = $('#alertCenterPanel');
   if (!panel) return;
@@ -3824,7 +3835,7 @@ function renderAlertCenter() {
         rows.push(`<div class="alert-center-row">
           <span class="ac-scope-tag ${s.key}">${esc(s.label)}</span>
           <b>${esc(cleanName(a.name || a.code || a.secid || '模拟账户'))}</b>
-          <span class="muted small">${esc(alertConditionText(a))}</span>
+          <span class="muted small">${esc(acConditionText(a, d && d.kindLabel))}</span>
           ${a.triggerNote ? `<span class="muted small">· ${esc(a.triggerNote)}</span>` : ''}
           <span class="ac-state ${a.active ? '' : 'hit'}">${a.active ? '监控中' : '已触发'}</span>
           <button class="ac-del" data-ac-del="${esc(a.id)}" data-ac-scope="${s.key}" title="删除该条预警">×</button>
@@ -11713,6 +11724,8 @@ export {
   // v2.10.0：基金页新增子页 + 自选基金多组合 / 盈亏日历 / 组合对比（供 dom-smoke 直接渲染与断言）
   renderFundDistribution, renderFundThemeOverview, renderFundBoard,
   renderPortfolioTabs, renderFundTopMovers, renderFundPnlCalendar, renderFundVsIndex,
+  // v2.24.0：组合体检 / 策略成绩单 / 云端预警中心（供 dom-smoke 直接渲染与断言）
+  renderPortfolioHealth, renderStrategyPerformance, renderAlertCenter,
   activePortfolio, activeHoldings, switchPortfolio, settleActivePortfolio,
   applyFundModuleVisibility, fundModuleVisible, visibleFundViews, loadUiConfig,
   // v2.10.4：板块总览表头排序 / 场外基金对比条

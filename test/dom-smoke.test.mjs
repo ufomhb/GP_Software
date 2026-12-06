@@ -3151,3 +3151,83 @@ test('CSS：v2.19.0 主面板持仓表第 2 列实际 display:none，排行榜�
   const appSrc = readFileSync(join(ROOT, 'public', 'js', 'app.js'), 'utf8');
   assert.match(appSrc, /<th>标的<\/th><th>股数<\/th>/, '排行榜详情弹窗表头保留股数');
 });
+
+/* ---------------- v2.24.0：组合体检 / 策略成绩单 / 预警中心的渲染与转义 ---------------- */
+
+test('DOM：持仓体检渲染集中度/相关性/回撤，恶意名称被转义', () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  app.renderPortfolioHealth({
+    ok: true,
+    empty: false,
+    notEnough: false,
+    days: 60,
+    from: '2026-09-01',
+    to: '2026-12-04',
+    sampleDays: 60,
+    totals: { count: 2, top1Weight: 70, top3Weight: 100, hhi: 0.58, effectiveN: 1.72, marketValue: 10000 },
+    portfolio: { mdd: -8.5, mddFrom: '2026-10-10', mddTo: '2026-10-20', vol: 18.2, dailyStd: 1.15, avgCorr: 0.72, maxCorr: 0.88 },
+    holdings: [
+      { code: '110022', name: evil, weight: 70, category: '行业', vol: 22.5, contribPct: -6.1, mddShare: 0.7 },
+      { code: '000001', name: '债基样本', weight: 30, category: '债/货币', vol: 3.1, contribPct: -2.4, mddShare: 0.3 },
+    ],
+    pairs: [{ a: '110022', b: '000001', corr: 0.88, n: 60 }],
+    warnings: [{ level: 'warn', text: '单一持仓占比 70.0%' }],
+    notes: ['权重按当前市值占比近似'],
+  });
+  const box = document.querySelector('#fundHealthBody');
+  const html = box.innerHTML;
+  assert.match(html, /&lt;imgsrc=xonerror=alert\(1\)&gt;/, '恶意名称必须被转义');
+  assert.ok(!/<img src=x/i.test(html), '不能出现真实 img 标签');
+  assert.match(box.textContent, /70\.0%/, '要显示第一大持仓占比');
+  assert.match(box.textContent, /-8\.50%|8\.50%/, '要显示最大回撤');
+  assert.match(box.textContent, /0\.88/, '要显示最高相关性');
+  assert.match(document.querySelector('#fundHealthMeta').textContent, /60 个交易日/);
+});
+
+test('DOM：持仓体检空态与样本不足都给可读文案', () => {
+  app.renderPortfolioHealth({ ok: true, empty: true, reason: '还没有录入持仓份额', holdings: [] });
+  assert.match(document.querySelector('#fundHealthBody').textContent, /还没有录入持仓份额/);
+  app.renderPortfolioHealth({ ok: true, empty: false, notEnough: true, reason: '净值历史不足（至少需要 20 个交易日）', holdings: [] });
+  assert.match(document.querySelector('#fundHealthBody').textContent, /净值历史不足/);
+});
+
+test('DOM：策略成绩单渲染命中率/覆盖率/量化对比，不含持仓明细', () => {
+  app.renderStrategyPerformance({
+    ok: true,
+    scope: '主账号持仓（系统级口径）',
+    lastEvaluated: '2026-12-04',
+    all: { days: 30, items: 60, right: 33, wrong: 17, flat: 10, skipped: 0, decided: 50, total: 60, hitRate: 0.66, coverageRate: 0.833 },
+    live: { days: 12 }, backfill: { days: 18 },
+    byAction: { add: { n: 20, right: 12, wrong: 8, hitRate: 0.6 }, cut: { n: 10, right: 7, wrong: 3, hitRate: 0.7 }, hold: { n: 30, right: 14, wrong: 6, hitRate: 0.7 } },
+    quant: { enabled: true, usable: true, auc: 0.582, compare: { baseline: { hitRate: 0.52, coverageRate: 0.61 }, quant: { hitRate: 0.57, coverageRate: 0.55 }, hitRateDelta: 0.05 } },
+    note: '方向性命中率 = 对 / (对 + 错)。不构成投资建议。',
+  });
+  const body = document.querySelector('#fundStrategyBody').textContent;
+  assert.match(body, /66\.0%/, '要显示方向性命中率');
+  assert.match(body, /83\.3%/, '要显示覆盖率');
+  assert.match(body, /12 \/ 18 天/, '要显示实盘/回测拆分');
+  assert.match(body, /\+5\.0 个百分点/, '要显示量化对比');
+  assert.match(document.querySelector('#fundStrategyMeta').textContent, /2026-12-04/);
+});
+
+test('DOM：预警中心渲染三类开关与规则列表，恶意名称被转义', () => {
+  const evil = '<b onmouseover=alert(1)>';
+  app.state.alertCenter = {
+    ok: true,
+    totalActive: 2,
+    stock: { enabled: true, total: 1, active: 0, items: [{ id: 's1', name: evil, code: '600519', kind: 'price', op: 'above', value: 1800, active: false, triggerNote: '最新价 1810' }] },
+    paper: { enabled: false, total: 1, active: 1, items: [{ id: 'p1', name: '模拟持仓', kind: 'holdingPct', op: 'below', value: -5, active: true }] },
+    fund: { enabled: true, total: 1, active: 1, items: [{ id: 'f1', code: '110022', name: '基金样本', kind: 'fundPct', op: 'above', value: 2, active: true }] },
+  };
+  app.state.fundWatchlist = [{ code: '110022', name: '基金样本' }];
+  app.renderAlertCenter();
+  const html = document.querySelector('#alertCenterList').innerHTML;
+  assert.match(html, /&lt;bonmouseover=alert\(1\)&gt;/, '恶意名称必须被转义');
+  assert.ok(!/<b onmouseover/i.test(html), '不能出现真实标签');
+  assert.equal(document.querySelectorAll('#alertCenterToggles input[data-ac-toggle]').length, 3, '三类开关都要渲染');
+  assert.match(document.querySelector('#alertCenterMeta').textContent, /监控中 2 条/);
+  assert.match(html, /监控中/);
+  assert.match(html, /已触发/);
+  assert.equal(document.querySelectorAll('#alertCenterList [data-ac-del]').length, 3, '每条规则都要有删除按钮');
+  assert.match(document.querySelector('#acFund').innerHTML, /110022/);
+});
