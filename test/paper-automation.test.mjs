@@ -537,3 +537,176 @@ test('交易时段：休市时 tradeGuard 拦住直接成交，关掉 hoursCheck
   assert.equal(A.tradeGuard({ quote: q, side: 'buy', ctx: { sessionOpen: false, hoursCheck: false, suspend: true } }).blocked, false);
   assert.equal(A.tradeGuard({ quote: q, side: 'buy', ctx: { sessionOpen: true, hoursCheck: true, suspend: true } }).blocked, false);
 });
+
+/* ---------------- v2.24.0：批量撮合必须落账（回归 B1） ---------------- */
+
+test('matchOrders：服务端 tick 撮合后，现金 / 持仓 / 流水 / 已实现都要落到账户上', () => {
+  const acc = emptyAcc(100000);
+  const order = A.newOrder({ secid: '1.600519', side: 'buy', type: 'limit', limitPrice: 15, shares: 100, todayKey: TODAY, at: NOW_AM });
+  const qmap = new Map([['1.600519', quote('1.600519', 14.5)]]);
+  const r = A.matchOrders({
+    account: { ...acc, orders: [order] },
+    orders: [order],
+    quoteMap: qmap,
+    ctx: { now: NOW_AM, todayKey: TODAY, fees: {}, sessionOpen: true },
+  });
+  assert.equal(r.trades.length, 1, '应有一笔成交');
+  assert.equal(r.orders[0].status, 'filled', '委托状态要变成已成交');
+  // 关键回归：账户真的被改了
+  assert.equal(r.account.positions['1.600519'].shares, 100, '持仓要加 100 股');
+  assert.equal(r.account.trades.length, 1, '成交流水要落账');
+  assert.ok(r.account.cash < 100000, '现金要被扣掉');
+  const spent = 100000 - r.account.cash;
+  assert.equal(Math.round(spent * 100) / 100, Math.round((14.5 * 100 + 5) * 100) / 100, '成交额 + 最低佣金 5 元');
+  assert.equal(r.lastCheckOnly, false, '有成交时不是软变化');
+});
+
+test('matchOrders：同一 tick 两笔限价单依次成交，钱按顺序扣（不会互相覆盖）', () => {
+  const acc = emptyAcc(100000);
+  const o1 = A.newOrder({ secid: '1.600519', side: 'buy', type: 'limit', limitPrice: 15, shares: 100, todayKey: TODAY, at: NOW_AM });
+  const o2 = A.newOrder({ secid: '0.000001', side: 'buy', type: 'limit', limitPrice: 10, shares: 100, todayKey: TODAY, at: NOW_AM });
+  const qmap = new Map([
+    ['1.600519', quote('1.600519', 14.5)],
+    ['0.000001', quote('0.000001', 9.5)],
+  ]);
+  const r = A.matchOrders({
+    account: { ...acc, orders: [o1, o2] },
+    orders: [o1, o2],
+    quoteMap: qmap,
+    ctx: { now: NOW_AM, todayKey: TODAY, fees: {}, sessionOpen: true },
+  });
+  assert.equal(r.trades.length, 2, '两笔都应成交');
+  assert.equal(r.account.positions['1.600519'].shares, 100);
+  assert.equal(r.account.positions['0.000001'].shares, 100);
+  assert.equal(r.account.trades.length, 2);
+  const spent = Math.round((100000 - r.account.cash) * 100) / 100;
+  assert.equal(spent, Math.round((1450 + 5 + 950 + 5) * 100) / 100, '两笔的成交额与佣金都要扣');
+});
+
+test('matchOrders：买入撮合要扣掉其它未结委托的冻结（不能把别人预留的钱花光）', () => {
+  // 现金 1900，B 的限价单已冻结 5×100+5 = 505 → A 只剩 1395 能用（不够 100 股 @14.5 的 1455）
+  const acc = emptyAcc(1900);
+  const a = A.newOrder({ secid: '1.600519', side: 'buy', type: 'limit', limitPrice: 15, shares: 100, todayKey: TODAY, at: NOW_AM });
+  const b = A.newOrder({ secid: '0.000001', side: 'buy', type: 'limit', limitPrice: 5, shares: 100, todayKey: TODAY, at: NOW_AM });
+  const qmap = new Map([
+    ['1.600519', quote('1.600519', 14.5)],
+    ['0.000001', quote('0.000001', 5)],
+  ]);
+  // 资金只够一笔大额成交：A 若吃掉全部现金，B 的预留就落空
+  const r = A.matchOrders({
+    account: { ...acc, orders: [a, b] },
+    orders: [a, b],
+    quoteMap: qmap,
+    ctx: { now: NOW_AM, todayKey: TODAY, fees: {}, sessionOpen: true },
+  });
+  assert.equal(r.trades.length, 0, 'A 需要 1455 元，但扣掉 B 的 505 冻结后只剩 1395 → 不能成交');
+  assert.equal(r.orders.find((o) => o.secid === '1.600519').status, 'pending');
+  assert.ok(r.account.cash >= 0, '不会出现负现金');
+  // 放宽资金后两笔都能成交
+  const rich = A.matchOrders({
+    account: { ...emptyAcc(3000), orders: [a, b] },
+    orders: [a, b],
+    quoteMap: qmap,
+    ctx: { now: NOW_AM, todayKey: TODAY, fees: {}, sessionOpen: true },
+  });
+  assert.equal(rich.trades.length, 2, '资金充足时两笔依次成交');
+  assert.equal(rich.account.positions['1.600519'].shares, 100);
+  assert.equal(rich.account.positions['0.000001'].shares, 100);
+});
+
+/* ---------------- v2.24.0：网格补格 / 建底仓 ---------------- */
+
+test('网格：跳空跨多格时按 catchUp 补格（默认 2 格）', () => {
+  const plan = { secid: '1.600519', lower: 10, upper: 20, grids: 5, sharesPerGrid: 100, gridIndex: 4 };
+  const one = A.gridAction({ plan, price: 11.5, cash: 100000, pos: null, fees: {} });
+  assert.equal(one.action, 'buy');
+  assert.equal(one.shares, 100, '不补格时只买一格');
+  const two = A.gridAction({ plan, price: 11.5, cash: 100000, pos: null, fees: {}, catchUp: 2 });
+  assert.equal(two.shares, 200, 'catchUp=2 补两格');
+  assert.equal(two.newIndex, 2, '位置前移两格');
+  const three = A.gridAction({ plan, price: 11.5, cash: 100000, pos: null, fees: {}, catchUp: 10 });
+  assert.equal(three.shares, 400, '11.5 落在第 0 格，4→0 共 4 格');
+});
+
+test('网格：建底仓按「每格股数 × 份数」买入，资金不够只买能买的', () => {
+  const plan = {
+    id: 'p1', secid: '1.600519', kind: 'grid', status: 'active',
+    lower: 10, upper: 20, grids: 5, sharesPerGrid: 100, baseLots: 2, gridIndex: null,
+  };
+  const acc = emptyAcc(100000);
+  const r = A.gridTick({ plan, account: acc, quote: quote('1.600519', 15), ctx: { now: NOW_AM, todayKey: TODAY, fees: {} }, at: NOW_AM });
+  assert.equal(r.trades.length, 1, '建底仓应成交');
+  assert.equal(r.account.positions['1.600519'].shares, 200, '2 份 × 100 股');
+  assert.equal(r.plan.gridIndex, 2, '位置记为当前格');
+  assert.equal(r.plan.lastAction, '建底仓买入 200 股');
+  assert.equal(r.trades[0].planId, 'p1', '成交要带计划 id（网格统计用）');
+  // 资金不足：只买得起的部分
+  const poor = emptyAcc(1600);
+  const r2 = A.gridTick({ plan, account: poor, quote: quote('1.600519', 15), ctx: { now: NOW_AM, todayKey: TODAY, fees: {} }, at: NOW_AM });
+  assert.equal(r2.account.positions['1.600519'].shares, 100, '1600 元只够一手');
+});
+
+test('网格：没有底仓时初始化只记位置，不成交', () => {
+  const plan = { secid: '1.600519', kind: 'grid', lower: 10, upper: 20, grids: 5, sharesPerGrid: 100, gridIndex: null };
+  const acc = emptyAcc(100000);
+  const r = A.gridTick({ plan, account: acc, quote: quote('1.600519', 15), ctx: { todayKey: TODAY, fees: {} }, at: NOW_AM });
+  assert.equal(r.trades.length, 0);
+  assert.equal(r.plan.gridIndex, 2);
+  assert.equal(r.account.cash, 100000, '不动资金');
+});
+
+/* ---------------- v2.24.0：定投每日限一期 ---------------- */
+
+test('定投：同一交易日只买一期，第二次调用不再成交', () => {
+  const plan = {
+    id: 'd1', secid: '1.600519', kind: 'dca', status: 'active', amount: 5000,
+    freq: 'daily', weekday: 1, dayOfMonth: 1, nextDateKey: TODAY,
+  };
+  const acc = emptyAcc(100000);
+  const q = quote('1.600519', 10);
+  const first = A.dcaTick({ plan, account: acc, quote: q, ctx: { todayKey: TODAY, fees: {} }, at: NOW_AM });
+  assert.equal(first.trades.length, 1, '第一期应成交');
+  assert.equal(first.plan.todayRuns, 1);
+  assert.equal(first.plan.todayKey, TODAY);
+  const second = A.dcaTick({ plan: first.plan, account: first.account, quote: q, ctx: { todayKey: TODAY, fees: {} }, at: NOW_AM + 60000 });
+  assert.equal(second.trades.length, 0, '同一天不再买第二期');
+});
+
+test('定投：买不到一手时跳到下一期并把错误记在计划上', () => {
+  const plan = {
+    id: 'd1', secid: '1.600519', kind: 'dca', status: 'active', amount: 1000,
+    freq: 'weekly', weekday: 1, dayOfMonth: 1, nextDateKey: TODAY,
+  };
+  const acc = emptyAcc(1000000);
+  // 现价 15 元，每手 1500 元 > 1000 元预算
+  const r = A.dcaTick({ plan, account: acc, quote: quote('1.600519', 15), ctx: { todayKey: TODAY, fees: {} }, at: NOW_AM });
+  assert.equal(r.trades.length, 0);
+  assert.match(r.plan.lastError, /买不到一手/);
+  assert.ok(r.plan.nextDateKey > TODAY, '顺延到下一期');
+});
+
+/* ---------------- v2.24.0：移动止损 ---------------- */
+
+test('移动止损：按峰值回撤判定，峰值取持仓 peakPrice', () => {
+  const cond = { kind: 'trailingStop', value: 8, status: 'active', secid: '1.600519' };
+  // 峰值 20，现价 18.5 → 回撤 -7.5%，未触发
+  assert.equal(A.evalCondition({ cond, quote: { price: 18.5 }, pos: { shares: 100, cost: 15, peakPrice: 20 } }).hit, false);
+  // 现价 18.4 → -8% 触发
+  assert.equal(A.evalCondition({ cond, quote: { price: 18.4 }, pos: { shares: 100, cost: 15, peakPrice: 20 } }).hit, true);
+  // 没有 peakPrice 时回退成本价
+  assert.equal(A.evalCondition({ cond, quote: { price: 13.8 }, pos: { shares: 100, cost: 15 } }).hit, true);
+  // 没有持仓永不触发
+  assert.equal(A.evalCondition({ cond, quote: { price: 1 }, pos: null }).hit, false);
+  assert.match(A.conditionLabel(cond), /移动止损/);
+});
+
+test('移动止损：加仓只抬峰值不降，清仓后重新建仓重新计峰', () => {
+  const acc = emptyAcc(100000);
+  let a = L.applyBuy(acc, { quote: quote('1.600519', 10), shares: 100, today: TODAY }).account;
+  assert.equal(a.positions['1.600519'].peakPrice, 10);
+  a = L.applyBuy(a, { quote: quote('1.600519', 20), shares: 100, today: TODAY }).account;
+  assert.equal(a.positions['1.600519'].peakPrice, 20, '加仓价高于峰值 → 抬到 20');
+  a = L.applyBuy(a, { quote: quote('1.600519', 15), shares: 100, today: TODAY }).account;
+  assert.equal(a.positions['1.600519'].peakPrice, 20, '加仓价低于峰值 → 峰值不动');
+});
+

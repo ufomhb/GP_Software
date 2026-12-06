@@ -508,18 +508,20 @@ function matchOrders({ account, orders, quoteMap, ctx = {}, ctxFor = null } = {}
   const trades = [];
   let changed = false;
   let lastCheckOnly = true;
-  for (const o of (Array.isArray(orders) ? orders : [])) {
+  const list = Array.isArray(orders) ? orders : [];
+  for (let i = 0; i < list.length; i += 1) {
+    const o = list[i];
     if (!o || !(o.status === 'pending' || o.status === 'partial')) { next.push(o); continue; }
     const q = qmap.get(String(o.secid || '')) || null;
     const orderCtx = typeof ctxFor === 'function' ? (ctxFor(o, q) || ctx) : ctx;
-    // v2.24.0：买入撮合的可用资金 = 现金 − 其它未结买单冻结（本单自己的冻结要先放回来）
+    // v2.24.0：买入撮合的可用资金 = 现金 − 其它未结委托冻结（本单自己的冻结随成交释放）
     let cashOverride;
     if (o.side === 'buy') {
-      const fz = frozenOf(acc, fees);
-      const ownRemain = Math.max(0, Math.floor(num(o.shares)) - Math.floor(num(o.filledShares)));
-      const ownLimit = num(o.limitPrice);
-      const ownFrozen = ownLimit > 0 ? ownLimit * ownRemain + feeOf(ownLimit * ownRemain, fees) : 0;
-      cashOverride = Math.max(0, num(acc.cash) - num(fz.cash) + ownFrozen);
+      // 冻结口径要基于「本 tick 进行到此刻」的委托状态：已处理用新状态、未处理保持原状态。
+      // 当前这笔不在 liveOrders 里，所以 fz.cash 天然就是「其它委托占用的钱」。
+      const liveOrders = [...next, ...list.slice(i + 1)];
+      const fz = frozenOf({ orders: liveOrders }, fees);
+      cashOverride = Math.max(0, num(acc.cash) - num(fz.cash));
     }
     const r = matchOrder({
       account: acc,
@@ -635,7 +637,8 @@ function evalCondition({ cond, quote, pos, todayKey } = {}) {
     // 峰值优先用持仓记录的 peakPrice（服务端 sweep 逐 tick 只抬不降），老数据回退成本价
     const peak = num(pos && pos.peakPrice) > 0 ? num(pos.peakPrice) : cost;
     const dd = ((price - peak) / peak) * 100;
-    const hit = dd <= -Math.abs(Number(cond.value));
+    // 1e-6 容差：18.4 / 20 在浮点里是 -7.999999999999998，不能因为差 2e-15 就漏触发
+    const hit = dd <= -Math.abs(Number(cond.value)) + 1e-6;
     return {
       hit,
       price,
