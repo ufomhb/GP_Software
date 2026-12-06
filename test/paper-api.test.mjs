@@ -474,3 +474,154 @@ test('v2.18.0 休市：市价买卖被服务端拒绝，限价可以挂但不开
     await app.stop();
   }
 });
+
+/* ---------------- v2.24.0：休市日清单 ---------------- */
+
+test('v2.24.0 休市日：后台可保存 / 读回，非法日期被丢弃，交易时段状态随之变化', async (t) => {
+  const tradingAt = Date.parse('2026-11-24T10:00:00+08:00'); // 周二上午
+  const app = await startApp({
+    env: { ALLOW_REGISTER: '1', GP_PAPER_HOURS_DISABLE: '0', GP_PAPER_CLOCK: String(tradingAt) },
+  });
+  try {
+    const c = app.client();
+    const reg = await c.post('/api/auth/register', { username: 'hol1', password: 'hol-pw-100' });
+    assert.ok([200, 201].includes(reg.status), JSON.stringify(reg.body));
+
+    // 未配置时：周二上午在交易时段
+    const before = await c.get('/api/paper');
+    assert.equal(before.body.tradingSession.open, true);
+    assert.equal(before.body.tradingSession.holiday, false);
+
+    const save = await c.post('/api/admin/paper/holidays', { days: ['2026-11-24', 'bad-date', '2026-11-24', '2026-10-01'] });
+    assert.equal(save.status, 200);
+    assert.deepEqual(save.body.days, ['2026-10-01', '2026-11-24'], '去重 + 丢弃非法值 + 排序');
+
+    const read = await c.get('/api/admin/paper/holidays');
+    assert.deepEqual(read.body.days, ['2026-10-01', '2026-11-24']);
+
+    // 标成休市后：不再算交易中，并说明是节假日
+    const after = await c.get('/api/paper');
+    assert.equal(after.body.tradingSession.open, false);
+    assert.equal(after.body.tradingSession.holiday, true);
+    assert.match(after.body.tradingSession.label, /节假日/);
+    assert.ok(after.body.tradingSession.nextOpenAt > tradingAt, '应给出下次开盘时间');
+
+    // 清空后恢复
+    await c.post('/api/admin/paper/holidays', { days: [] });
+    assert.equal((await c.get('/api/paper')).body.tradingSession.open, true);
+  } finally {
+    await app.stop();
+  }
+});
+
+/* ---------------- v2.24.0：CSV 导出 ---------------- */
+
+test('v2.24.0 导出：成交 / 委托 / 条件单都能拿到带 BOM 的 CSV', async () => {
+  await withUsers(async (c) => {
+    const trades = await c.get('/api/paper/export?type=trades');
+    assert.equal(trades.status, 200);
+    assert.equal(trades.body.ok, true);
+    assert.match(trades.body.filename, /\.csv$/);
+    assert.ok(trades.body.csv.startsWith('\uFEFF'), 'Excel 需要 BOM 才不乱码');
+    assert.match(trades.body.csv, /时间,代码,名称,方向/);
+    assert.equal(typeof trades.body.count, 'number');
+
+    for (const type of ['orders', 'conditions']) {
+      const r = await c.get(`/api/paper/export?type=${type}`);
+      assert.equal(r.status, 200, type);
+      assert.ok(r.body.csv.startsWith('\uFEFF'));
+    }
+    // 非法 type 回落成成交
+    const bad = await c.get('/api/paper/export?type=nope');
+    assert.equal(bad.status, 200);
+    assert.match(bad.body.filename, /成交/);
+    // 未登录 401
+    const anon = await c.get('/api/paper/export?type=trades', { cookie: '' });
+    assert.equal(anon.status, 401);
+  });
+});
+
+/* ---------------- v2.24.0：复盘基准 + 信号复盘 ---------------- */
+
+test('v2.24.0 复盘：带指数基准字段与按评级分组的统计（没有成交时为空）', async () => {
+  await withUsers(async (c) => {
+    const r = await c.get('/api/paper/review');
+    assert.equal(r.status, 200);
+    assert.ok('basis' in r.body, '复盘要带指数基准字段');
+    assert.ok(Array.isArray(r.body.signalStats), '要带按评级分组的统计');
+    assert.equal(r.body.basis, null, '没有成交时不给基准（不编造区间）');
+    assert.deepEqual(r.body.signalStats, []);
+  });
+});
+
+/* ---------------- v2.24.0：幽灵成交修复 ---------------- */
+
+test('v2.24.0 修复幽灵成交：预演不写盘；有幽灵委托时能补记成交流水', async () => {
+  await withUsers(async (admin, clients, app) => {
+    const overview = await admin.get('/api/admin/paper');
+    assert.equal(overview.status, 200);
+    const id = (overview.body.users[0] || {}).id;
+    assert.ok(id, '要能拿到自己的 userId');
+
+    // 干净账户：没有需要修复的委托
+    const clean = await admin.post('/api/admin/paper/repair-fills', { id, dryRun: true });
+    assert.equal(clean.status, 200);
+    assert.equal(clean.body.ok, true);
+    assert.equal(clean.body.dryRun, true);
+    assert.equal(clean.body.missing, 0);
+    assert.deepEqual(clean.body.items, []);
+
+    // 造一个「委托显示已成交、但没有成交流水」的账户数据
+    const seed = {
+      initial: 1000000,
+      cash: 1000000,
+      positions: {},
+      trades: [],
+      realized: {},
+      capital: { injected: 0, events: [] },
+      orders: [{
+        id: 'o-ghost-1',
+        secid: '1.600519',
+        code: '600519',
+        name: '贵州茅台',
+        side: 'buy',
+        type: 'limit',
+        limitPrice: 10,
+        shares: 100,
+        filledShares: 100,
+        avgPrice: 10,
+        status: 'filled',
+        createdAt: Date.parse('2026-11-20T10:00:00+08:00'),
+        updatedAt: Date.parse('2026-11-20T10:00:00+08:00'),
+        expiresAt: Date.parse('2026-11-20T15:00:00+08:00'),
+        fills: [{ ts: Date.parse('2026-11-20T10:00:00+08:00'), shares: 100, price: 10, fee: 5, tax: 0 }],
+      }],
+    };
+    const { writeFileSync, mkdirSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    // 直接写隔离实例的 userdata 文件（测试实例的 data/ 是临时目录，user_extras 就是 { paper: ... }）
+    mkdirSync(join(app.dataDir, 'userdata'), { recursive: true });
+    writeFileSync(join(app.dataDir, 'userdata', `${id}.json`), JSON.stringify({ paper: seed }, null, 2));
+
+    const preview = await admin.post('/api/admin/paper/repair-fills', { id, dryRun: true });
+    assert.equal(preview.status, 200);
+    assert.equal(preview.body.missing, 1, '识别出 1 笔幽灵成交');
+    assert.equal(preview.body.fixed, 1, '预演也能算出补记方案');
+    assert.equal(preview.body.items[0].shares, 100);
+    // 预演不写盘
+    assert.equal((await admin.get('/api/admin/paper')).body.users[0].positions.length, 0);
+
+    const applied = await admin.post('/api/admin/paper/repair-fills', { id, dryRun: false });
+    assert.equal(applied.status, 200);
+    assert.equal(applied.body.fixed, 1);
+    const after = (await admin.get('/api/admin/paper')).body.users[0];
+    assert.equal(after.positions.length, 1, '补记后持仓应有 1 只');
+    assert.equal(after.positions[0].shares, 100);
+    // 再跑一次不重复补记（流水里已有该 orderId）
+    const again = await admin.post('/api/admin/paper/repair-fills', { id, dryRun: true });
+    assert.equal(again.body.missing, 0, '同一条委托不会被补第二次');
+
+    const missingUser = await admin.post('/api/admin/paper/repair-fills', { id: 'nope' });
+    assert.equal(missingUser.status, 404, '用户不存在');
+  });
+});

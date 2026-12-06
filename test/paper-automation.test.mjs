@@ -710,3 +710,61 @@ test('移动止损：加仓只抬峰值不降，清仓后重新建仓重新计�
   assert.equal(a.positions['1.600519'].peakPrice, 20, '加仓价低于峰值 → 峰值不动');
 });
 
+/* ---------------- v2.24.0：节假日（休市日清单） ---------------- */
+
+test('节假日：清单里的工作日算休市，下次开盘顺延到下一个交易日', () => {
+  const at = (s) => Date.parse(s);
+  // 2026-11-24 周二 10:00 本来在交易时段
+  assert.equal(A.tradingSessionInfo(at('2026-11-24T10:00:00+08:00')).open, true);
+  // 把这一天标成休市 → 不再算交易中，并给出「休市（节假日）」
+  const info = A.tradingSessionInfo(at('2026-11-24T10:00:00+08:00'), ['2026-11-24']);
+  assert.equal(info.open, false);
+  assert.equal(info.holiday, true);
+  assert.match(info.label, /节假日/);
+  assert.match(info.note, /休市日/);
+  // 下次开盘越过节假日
+  assert.equal(info.nextOpenAt, at('2026-11-25T09:30:00+08:00'));
+  // 只跳过清单里的那天：第二天照常
+  assert.equal(A.tradingSessionInfo(at('2026-11-25T10:00:00+08:00'), ['2026-11-24']).open, true);
+});
+
+test('节假日：定投排期跳过休市日', () => {
+  // 2026-11-24 周二标记休市 → 下一个「每日」执行日是 25 号
+  assert.equal(A.dcaNextDate({ freq: 'daily', fromKey: '2026-11-23', holidays: ['2026-11-24'] }), '2026-11-25');
+  // 每周一：2026-11-27 周五之后，下周一 11-30 若休市则顺延到 12-01
+  assert.equal(A.dcaNextDate({ freq: 'weekly', weekday: 1, fromKey: '2026-11-27', holidays: ['2026-11-30'] }), '2026-12-01');
+  // 休市日当天不执行
+  assert.equal(A.dcaDue({ plan: { kind: 'dca', status: 'active', nextDateKey: '2026-11-24' }, todayKey: '2026-11-24', holidays: ['2026-11-24'] }), false);
+  // 清单为空时行为与旧版一致
+  assert.equal(A.dcaNextDate({ freq: 'daily', fromKey: '2026-11-27' }), '2026-11-30');
+});
+
+/* ---------------- v2.24.0：按大盘评级复盘 ---------------- */
+
+test('复盘：按成交时的大盘评级分组统计笔数 / 已实现 / 胜率', () => {
+  const acc = {
+    initial: 100000, cash: 100000, positions: {}, realized: {}, capital: { injected: 0, events: [] },
+    equity: {},
+    trades: [
+      { ts: 1, secid: '1.600519', side: 'buy', shares: 100, price: 10, realized: null, signal: { score: 80, rating: '偏多' } },
+      { ts: 2, secid: '1.600519', side: 'sell', shares: 100, price: 11, realized: 100, signal: { score: 60, rating: '中性' } },
+      { ts: 3, secid: '0.000001', side: 'sell', shares: 100, price: 9, realized: -50, signal: { score: 55, rating: '中性' } },
+      { ts: 4, secid: '0.000001', side: 'buy', shares: 100, price: 9, realized: null },
+    ],
+  };
+  const r = A.reviewMetrics({ account: acc, totalNow: 100000, positions: [], todayKey: TODAY });
+  assert.ok(Array.isArray(r.signalStats));
+  const neutral = r.signalStats.find((s) => s.rating === '中性');
+  assert.equal(neutral.trades, 2);
+  assert.equal(neutral.sells, 2);
+  assert.equal(neutral.realized, 50, '100 + (-50)');
+  assert.equal(neutral.winRate, 50, '1 胜 1 负');
+  const bull = r.signalStats.find((s) => s.rating === '偏多');
+  assert.equal(bull.trades, 1);
+  assert.equal(bull.avgScore, 80);
+  // 没有 signal 的老成交归到「未记录」
+  assert.equal(r.signalStats.find((s) => s.rating === '未记录').trades, 1);
+  // 按已实现从高到低排
+  assert.equal(r.signalStats[0].realized >= r.signalStats[r.signalStats.length - 1].realized, true);
+});
+

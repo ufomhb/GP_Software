@@ -1235,6 +1235,8 @@ async function handlePushApi(req, res, url) {
     for (const key of ['enabled', 'channel', 'token', 'webhook', 'weekdaysOnly']) {
       if (body[key] !== undefined) patch[key] = body[key];
     }
+    // v2.24.0：模拟盘成交 / 到期即时推送开关
+    if (body.paperNotify !== undefined) patch.paperNotify = body.paperNotify === true;
     if (body.time && isValidClockTime(body.time)) patch.time = String(body.time).slice(0, 5);
     if (Array.isArray(body.slots)) {
       const slots = body.slots

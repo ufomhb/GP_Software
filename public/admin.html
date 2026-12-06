@@ -620,6 +620,30 @@
         </article>
         <article class="admin-card">
           <div class="admin-card-head">
+            <h2>休市日清单（节假日）</h2>
+            <span class="muted small">法定节假日没有实时成交价，成交本来就靠行情兜住；填在这里可以让「交易时段」状态、下次开盘提示与定投排期不再把节假日当交易日。</span>
+          </div>
+          <div class="admin-actions">
+            <label class="admin-inline-field" style="flex:1;min-width:260px"><span>休市日（逗号或换行分隔，YYYY-MM-DD）</span><input type="text" id="paperHolidaysInput" placeholder="如 2026-10-01,2026-10-02"></label>
+            <button type="button" class="admin-btn primary" id="paperSaveHolidays">保存休市日</button>
+          </div>
+          <p class="admin-note" id="paperHolidaysHint">当前：--（留空即只按周末判断）</p>
+        </article>
+        <article class="admin-card">
+          <div class="admin-card-head">
+            <h2>幽灵成交修复</h2>
+            <span class="muted small">旧版本服务端撮合只改委托状态、没写账户：委托显示已成交但现金/持仓没动。这里按委托的成交明细核对并补记。</span>
+          </div>
+          <div class="admin-actions">
+            <label class="admin-inline-field"><span>用户</span><select id="paperRepairUser"></select></label>
+            <button type="button" class="admin-btn" id="paperRepairPreview">预演（只报告）</button>
+            <button type="button" class="admin-btn primary" id="paperRepairApply">确认补记</button>
+          </div>
+          <p class="admin-note" id="paperRepairHint">先点「预演」看清楚补哪几笔，再点「确认补记」写盘；资金/份额不够的订单不会硬补。</p>
+          <div id="paperRepairResult" class="admin-table-wrap"></div>
+        </article>
+        <article class="admin-card">
+          <div class="admin-card-head">
             <h2>分红除权记账</h2>
             <span class="muted small">模拟盘不接实时分红源，除权日按这里录入的事件给持仓账户入账（现金分红进现金、送转股增加股数、每股成本摊薄）。</span>
           </div>
@@ -678,6 +702,9 @@
                 <label class="admin-row"><span><b>当日基金净值 / 估值</b><small>19:30 后发，只认已公布净值</small></span><input type="checkbox" id="slotValuationEnabled"></label>
                 <div class="admin-slot-line"><input type="time" id="slotValuationTime" value="19:30"><button type="button" class="admin-btn" data-push-preview="valuation">预览</button><button type="button" class="admin-btn" data-push-test="valuation">测试</button></div>
               </div>
+            </div>
+            <div class="admin-form">
+              <label class="admin-row"><span><b>模拟盘成交提醒</b><small>限价单被服务端撮合成交 / 委托到期 / 网格定投条件单成交时即时推送（与上面的定时推送独立）</small></span><input type="checkbox" id="pushPaperNotify"></label>
             </div>
             <div class="admin-actions"><button type="button" class="admin-btn primary" id="pushSave">保存推送设置</button></div>
             <p class="admin-note" id="pushStatus">--</p>

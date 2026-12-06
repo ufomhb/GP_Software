@@ -3908,3 +3908,16 @@ tr.is-dim td { opacity: .62; }
   background: rgba(7, 11, 18, 0.72); border: 1px solid var(--line-strong); border-radius: 8px; outline: none;
 }
 .alert-center-form input { width: 100px; }
+
+/* v2.24.0：模拟盘 CSV 导出行（默认按可点击文本链接，不抢主视觉） */
+.paper-export-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.paper-export-row .text-link {
+  font-size: 12px;
+  opacity: .82;
+}
+.paper-export-row .text-link:hover { opacity: 1; }

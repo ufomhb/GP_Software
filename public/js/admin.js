@@ -768,6 +768,8 @@ function collectPushBody() {
     enabled: $('#pushEnabled').checked,
     channel,
     weekdaysOnly: true,
+    // v2.24.0：模拟盘委托成交 / 到期、自动交易成交推送
+    paperNotify: Boolean($('#pushPaperNotify') && $('#pushPaperNotify').checked),
     slots: [
       { key: 'strategy', label: '持仓策略（加仓/减仓/不变）', time: String($('#slotStrategyTime').value || '14:30').slice(0, 5), enabled: $('#slotStrategyEnabled').checked },
       { key: 'valuation', label: '当日基金估值', time: String($('#slotValuationTime').value || '19:30').slice(0, 5), enabled: $('#slotValuationEnabled').checked },
@@ -853,6 +855,9 @@ async function loadPush() {
     $('#slotStrategyTime').value = st.time || '14:30';
     $('#slotValuationEnabled').checked = va.enabled !== false;
     $('#slotValuationTime').value = va.time || '19:30';
+    // v2.24.0：模拟盘成交 / 到期推送开关
+    const pn = $('#pushPaperNotify');
+    if (pn) pn.checked = cfg.paperNotify === true;
     $('#pushStatus').textContent = cfg.lastResult
       ? `最近发送：${fmtDateTime(cfg.lastResult.at)} · ${cfg.lastResult.label || cfg.lastResult.slot || ''} · ${cfg.lastResult.summary || ''}`
       : '还没有发送记录';
@@ -3053,6 +3058,8 @@ async function loadPaper() {
     const data = await api('/api/admin/paper', 30000);
     state.paper = data;
     renderPaperAdmin(data);
+    // v2.24.0：休市日清单单独接口，异步补上（失败不影响模拟盘主体）
+    loadPaperHolidaysAdmin();
   } catch (err) {
     const box = $('#paperUsers');
     if (box) box.innerHTML = `<div class="admin-empty">读取失败：${esc(err.message)}</div>`;
@@ -3107,6 +3114,13 @@ function renderPaperAdmin(data) {
   }
   renderPaperCapitalBatches(cfg.capitalBatches || []);
   renderPaperDividendList(data.corporateEvents || []);
+  // v2.24.0：幽灵成交修复用的用户下拉
+  const repairSel = $('#paperRepairUser');
+  if (repairSel) {
+    const prev = repairSel.value;
+    repairSel.innerHTML = users.map((u) => `<option value="${esc(u.id)}">${esc(u.username)}${u.primary ? '（主账号）' : ''}</option>`).join('');
+    if (prev && users.some((u) => u.id === prev)) repairSel.value = prev;
+  }
   const meta = $('#paperMeta');
   if (meta) {
     meta.textContent = `${users.length} 个用户 · 隐藏 ${n(totals.hidden)} 个 · 初始资金 ${n(cfg.initial).toLocaleString('zh-CN')} 元 · 未结委托 ${n(totals.activeOrders || 0)} 笔 · 持仓取价：${data.estimated ? '部分按成本估算' : '实时'}`;
@@ -3440,6 +3454,13 @@ function bindPaper() {
   if (ruleBtn) ruleBtn.addEventListener('click', savePaperTrading);
   const divBtn = $('#paperDivAdd');
   if (divBtn) divBtn.addEventListener('click', addPaperDividend);
+  // v2.24.0：休市日清单 + 幽灵成交修复
+  const holBtn = $('#paperSaveHolidays');
+  if (holBtn) holBtn.addEventListener('click', savePaperHolidays);
+  const rpPreview = $('#paperRepairPreview');
+  if (rpPreview) rpPreview.addEventListener('click', () => runPaperRepair(true));
+  const rpApply = $('#paperRepairApply');
+  if (rpApply) rpApply.addEventListener('click', () => runPaperRepair(false));
   // 改了金额 / 范围 / 备注就当成新的批次，避免沿用上一次的 batchId 被幂等吞掉
   ['#paperCapitalAmount', '#paperCapitalNote', '#paperCapitalOnlyTraded'].forEach((sel) => {
     const el = $(sel);
@@ -3449,6 +3470,66 @@ function bindPaper() {
   });
   const close = $('#paperDetailClose');
   if (close) close.addEventListener('click', () => { const wrap = $('#paperDetailWrap'); if (wrap) wrap.hidden = true; });
+}
+
+/* v2.24.0：休市日清单（data/paper-holidays.json） */
+async function loadPaperHolidaysAdmin() {
+  try {
+    const data = await api('/api/admin/paper/holidays', 15000);
+    const days = (data && data.days) || [];
+    const input = $('#paperHolidaysInput');
+    if (input && document.activeElement !== input) input.value = days.join(', ');
+    const hint = $('#paperHolidaysHint');
+    if (hint) {
+      hint.textContent = days.length
+        ? `当前共 ${days.length} 天休市：${days.slice(0, 12).join('、')}${days.length > 12 ? ` 等 ${days.length} 天` : ''}`
+        : '当前：未配置休市日（只按周末判断）';
+    }
+  } catch (err) {
+    const hint = $('#paperHolidaysHint');
+    if (hint) hint.textContent = `读取失败：${err.message}`;
+  }
+}
+
+async function savePaperHolidays() {
+  const input = $('#paperHolidaysInput');
+  if (!input) return;
+  const days = String(input.value || '')
+    .split(/[\s,，、;；]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  try {
+    const res = await apiPost('/api/admin/paper/holidays', { days }, 15000);
+    toast(`已保存 ${((res && res.days) || []).length} 天休市日`, 'ok');
+    loadPaperHolidaysAdmin();
+    loadPaper();
+  } catch (err) {
+    toast(`保存失败：${err.message}`, 'err');
+  }
+}
+
+/* v2.24.0：幽灵成交修复（按委托 fills 补记缺失的成交流水） */
+async function runPaperRepair(dryRun) {
+  const sel = $('#paperRepairUser');
+  const id = sel ? sel.value : '';
+  if (!id) { toast('先选一个用户', 'warn'); return; }
+  if (!dryRun && !window.confirm('确认把缺失的成交补记到该账户？补记会立即改变现金与持仓。')) return;
+  const box = $('#paperRepairResult');
+  if (box) box.innerHTML = '<div class="admin-empty">处理中…</div>';
+  try {
+    const res = await apiPost('/api/admin/paper/repair-fills', { id, dryRun }, 60000);
+    const items = res.items || [];
+    const failed = res.failed || [];
+    if (box) {
+      box.innerHTML = `<p class="admin-note">${res.dryRun ? '预演' : '已补记'}：扫描 ${n(res.scanned)} 笔委托，缺成交 ${n(res.missing)} 笔，${res.dryRun ? '将补' : '已补'} ${n(res.fixed)} 笔，失败 ${n(failed.length)} 笔，金额合计 ${n(res.total).toLocaleString('zh-CN')} 元。</p>`
+        + (items.length ? `<table class="admin-table"><thead><tr><th>时间</th><th>标的</th><th>方向</th><th>股数</th><th>均价</th><th>金额</th></tr></thead><tbody>${items.map((r) => `<tr><td>${esc(new Date(r.at || 0).toLocaleString('zh-CN'))}</td><td>${esc(r.name || r.secid || '')}</td><td>${r.side === 'sell' ? '卖出' : '买入'}</td><td class="num">${n(r.shares)}</td><td class="num">${n(r.price)}</td><td class="num">${n(r.amount).toLocaleString('zh-CN')}</td></tr>`).join('')}</tbody></table>` : '')
+        + (failed.length ? `<table class="admin-table mt8"><thead><tr><th>标的</th><th>方向</th><th>股数</th><th>无法修复原因</th></tr></thead><tbody>${failed.map((r) => `<tr><td>${esc(r.name || r.secid || '')}</td><td>${r.side === 'sell' ? '卖出' : '买入'}</td><td class="num">${n(r.shares)}</td><td>${esc(r.reason || '')}</td></tr>`).join('')}</tbody></table>` : '');
+    }
+    if (!dryRun) { toast('补记完成', 'ok'); loadPaper(); }
+  } catch (err) {
+    if (box) box.innerHTML = `<div class="admin-empty">失败：${esc(err.message)}</div>`;
+    toast(`修复失败：${err.message}`, 'err');
+  }
 }
 
 /* ---------------- 持仓保存历史 / 本机 ⇄ NAS 数据互通（v2.9.2） ----------------

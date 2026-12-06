@@ -621,7 +621,24 @@ export function renderPaperReview() {
   const topW = isNum(data.topWeight) ? `${nf(data.topWeight, 1)}%` : '--';
   const toneWin = Number(data.winRate) >= 50 ? 'tone-up' : Number(data.winRate) > 0 ? 'tone-down' : 'muted';
   const tonePf = Number(data.profitFactor) >= 1 ? 'tone-up' : Number(data.profitFactor) > 0 ? 'tone-down' : 'muted';
-  box.innerHTML = `<div class="fund-summary-grid">
+  // v2.24.0：跑赢大盘了吗（指数区间涨跌 + 超额收益）
+  const basis = data.basis && Array.isArray(data.basis.items) ? data.basis : null;
+  const basisRows = basis ? basis.items.map((b) => `<tr>
+      <td>${esc(b.name)}</td>
+      <td>${pctCell(b.pct)}</td>
+      <td class="${toneClass(b.excessPct)}">${isNum(b.excessPct) ? `${Number(b.excessPct) >= 0 ? '+' : ''}${nf(b.excessPct, 2)}%` : '--'}</td>
+      <td class="t-dim">${esc(b.baseDate)} → ${esc(b.lastDate)}</td>
+    </tr>`).join('') : '';
+  const signals = Array.isArray(data.signalStats) ? data.signalStats.filter((s) => s.trades > 0) : [];
+  const signalRows = signals.map((s) => `<tr>
+      <td>${esc(s.rating)}</td>
+      <td>${nf(s.trades, 0)}${isNum(s.avgScore) ? `<div class="t-sub">均分 ${nf(s.avgScore, 0)}</div>` : ''}</td>
+      <td>${nf(s.buys, 0)} / ${nf(s.sells, 0)}</td>
+      <td class="${toneClass(s.realized)}">${signedFmt(s.realized, 2)}</td>
+      <td>${isNum(s.winRate) ? `${nf(s.winRate, 1)}%` : '--'}</td>
+    </tr>`).join('');
+  box.innerHTML = `<div class="paper-export-row"><button class="text-link" type="button" data-paper-export="trades">导出成交 CSV</button></div>
+    <div class="fund-summary-grid">
       ${reviewCard('胜率', winRate, `${nf(data.winCount, 0)} 胜 / ${nf(data.sells, 0)} 笔卖出`, toneWin)}
       ${reviewCard('盈亏比', payoff, `平均盈 ${nf(data.avgWin, 2)} / 平均亏 ${nf(data.avgLoss, 2)}`, isNum(data.payoffRatio) && data.payoffRatio >= 1 ? 'tone-up' : 'tone-down')}
       ${reviewCard('利润因子', pf, `总盈利 / 总亏损`, tonePf)}
@@ -639,7 +656,20 @@ export function renderPaperReview() {
         <tr><td>最好的一笔</td><td class="${toneClass(data.bestTrade && data.bestTrade.realized)}">${data.bestTrade ? `${signedFmt(data.bestTrade.realized, 2)} · ${esc(cleanName(data.bestTrade.name) || data.bestTrade.code || '')}` : '--'}</td><td class="t-dim">${data.bestTrade && data.bestTrade.at ? esc(timeText(data.bestTrade.at)) : ''}</td></tr>
         <tr><td>最差的一笔</td><td class="${toneClass(data.worstTrade && data.worstTrade.realized)}">${data.worstTrade ? `${signedFmt(data.worstTrade.realized, 2)} · ${esc(cleanName(data.worstTrade.name) || data.worstTrade.code || '')}` : '--'}</td><td class="t-dim">${data.worstTrade && data.worstTrade.at ? esc(timeText(data.worstTrade.at)) : ''}</td></tr>
       </tbody>
-    </table></div>`;
+    </table></div>
+    ${basisRows ? `<div class="modal-section-title mt12">跑赢大盘了吗（${esc(basis.fromDate)} 起）</div>
+    <div class="table-scroll"><table class="table paper-review-table">
+      <thead><tr><th>指数</th><th>同期涨跌</th><th>你的超额</th><th>区间</th></tr></thead>
+      <tbody>${basisRows}</tbody>
+    </table></div>` : ''}
+    ${signalRows ? `<div class="modal-section-title mt12">按成交时的大盘评级复盘</div>
+    <div class="table-scroll"><table class="table paper-review-table">
+      <thead><tr><th>当时评级</th><th>成交笔数</th><th>买 / 卖</th><th>已实现</th><th>胜率</th></tr></thead>
+      <tbody>${signalRows}</tbody>
+    </table></div>` : ''}`;
+  $$('[data-paper-export]', box).forEach((btn) => btn.addEventListener('click', () => {
+    downloadPaperCsv(btn.dataset.paperExport, '成交');
+  }));
   if (chart) {
     const points = (data.curve || []).map((p) => ({ d: p.d, v: p.v }));
     fundPnlAreaChart(chart, points, { label: '总资产', emptyText: '权益快照不足两天，暂时画不出曲线' });

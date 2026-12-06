@@ -845,9 +845,11 @@ function dcaNextDate({ freq, weekday = 1, dayOfMonth = 1, fromKey, holidays = nu
   if (freq === 'daily') return nextWorkday(dateAddDays(base, 1), holidays);
   if (freq === 'weekly') {
     const target = Math.max(1, Math.min(5, Math.floor(num(weekday, 1))));
-    for (let i = 1; i <= 20; i += 1) {
-      const k = nextWorkday(dateAddDays(base, i), holidays);
-      if (weekdayOf(k) === target) return k;
+    // 先找到下一个「目标星期几」（不跳过节假日），再把它顺延到最近的交易日：
+    // 这样「每周一」遇到周一是节假日时，会在节后第一个交易日执行，而不是直接跳到下周一。
+    for (let i = 1; i <= 14; i += 1) {
+      const raw = dateAddDays(base, i);
+      if (weekdayOf(raw) === target) return nextWorkday(raw, holidays);
     }
     return nextWorkday(dateAddDays(base, 7), holidays);
   }
