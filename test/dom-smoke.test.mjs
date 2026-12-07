@@ -3102,9 +3102,9 @@ test('DOM：v2.18.1 长按 ↑ 连续加价，松手立刻停止', async () => {
   app.state.paper = prev;
 });
 
-/* ---------------- v2.19.0：持仓一览隐藏【股数】列（只改 CSS，不动结构） ---------------- */
+/* ---------------- v2.31.0：持仓一览恢复【股数】列（v2.19.0 起的 CSS 隐藏已撤销） ---------------- */
 
-test('DOM：持仓表结构（v2.27.0 起 11 列，第二列仍是「股数」）', () => {
+test('DOM：持仓表结构（11 列，第二列是「股数」且有数据）', () => {
   const prev = app.state.paper;
   app.state.paper = paperFixture(1);
   app.renderPaper();
@@ -3113,7 +3113,7 @@ test('DOM：持仓表结构（v2.27.0 起 11 列，第二列仍是「股数」�
   const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim());
   // v2.27.0：新增「仓位」列（持仓分析），其余列顺序不变
   assert.equal(heads.length, 11, '持仓表 11 列（v2.27.0 新增仓位列）');
-  assert.equal(heads[1], '股数', '第二列仍是股数（DOM 保留，由 CSS 隐藏）');
+  assert.equal(heads[1], '股数', '第二列仍是股数');
   assert.equal(heads[6], '仓位', '第 7 列是仓位占比');
 
   const cells = table.querySelector('tbody tr').querySelectorAll('td');
@@ -3122,11 +3122,11 @@ test('DOM：持仓表结构（v2.27.0 起 11 列，第二列仍是「股数」�
   app.state.paper = prev;
 });
 
-test('CSS：v2.19.0 主面板持仓表第 2 列实际 display:none，排行榜详情弹窗保留', () => {
+test('CSS：v2.31.0 主面板持仓表第 2 列恢复显示，排行榜详情弹窗也保留', () => {
   const css = readFileSync(join(ROOT, 'public', 'css', 'app.css'), 'utf8');
-  // 源码层护栏：不允许出现不带 #paperPanel 前缀、直接隐藏第 2 列的全局规则
-  const global = /(?:^|\})\s*\.paper-pos-table\s+th:nth-child\(2\)[^{]*\{[^}]*display:\s*none/m;
-  assert.doesNotMatch(css, global, '不能用全局选择器隐藏第 2 列（会连带排行榜详情弹窗）');
+  // 源码层护栏：主面板不能再有任何隐藏第 2 列（股数）的规则
+  assert.doesNotMatch(css, /#paperPanel\s+\.paper-pos-table\s+(?:th|td):nth-child\(2\)/, '主面板不能隐藏第 2 列（股数）');
+  assert.doesNotMatch(css, /(?:^|\})\s*\.paper-pos-table\s+th:nth-child\(2\)[^{]*\{[^}]*display:\s*none/m, '不能用全局选择器隐藏第 2 列');
 
   // 行为层：把真 CSS 灌进 jsdom，算两条路径下的实际 display
   const probe = new JSDOM(`<!DOCTYPE html><html><head><style>${css}</style></head><body>
@@ -3142,8 +3142,8 @@ test('CSS：v2.19.0 主面板持仓表第 2 列实际 display:none，排行榜�
   const detailTable = pw.document.querySelector('.paper-detail-modal .paper-pos-table');
   const disp = (t, tag, i) => pw.getComputedStyle(t.querySelectorAll(tag)[i - 1]).display;
 
-  assert.equal(disp(mainTable, 'thead th', 2), 'none', '主面板表头「股数」必须隐藏');
-  assert.equal(disp(mainTable, 'tbody td', 2), 'none', '主面板单元格「股数」必须隐藏');
+  assert.equal(disp(mainTable, 'thead th', 2), 'table-cell', '主面板表头「股数」必须显示');
+  assert.equal(disp(mainTable, 'tbody td', 2), 'table-cell', '主面板单元格「股数」必须显示');
   assert.equal(disp(mainTable, 'thead th', 1), 'table-cell', '主面板「持仓」列要留着');
   assert.equal(disp(detailTable, 'thead th', 2), 'table-cell', '排行榜详情弹窗的股数列必须保留');
   assert.equal(disp(detailTable, 'tbody td', 2), 'table-cell', '详情弹窗股数单元格也要保留');
@@ -3359,7 +3359,7 @@ test('DOM：v2.26.0 委托面板有状态筛选、全部撤单与成交明细', 
    v2.27.0（P2-1 / P2-4 / P2-6 / P2-7 / P2-9）
    ========================================================= */
 
-test('DOM：v2.27.0 五档盘口渲染 5 档买卖，点档位切限价并填价', () => {
+test('DOM：v2.31.0 模拟买入不再渲染五档盘口，报价与价格笼子仍在', () => {
   const prev = app.state.paper;
   app.state.paper = paperFixture(1);
   const q = {
@@ -3367,17 +3367,7 @@ test('DOM：v2.27.0 五档盘口渲染 5 档买卖，点档位切限价并填价
     price: 1600, prevClose: 1580, pct: 1.27, open: 1585, high: 1610, low: 1578,
     volume: 50000, industry: '白酒', priceMode: 'live',
   };
-  const book = app.paperOrderBookOf(q, '1.600519');
-  assert.ok(book, '能算出盘口');
-  assert.equal(book.bids.length, 5);
-  assert.equal(book.asks.length, 5);
-  assert.equal(book.bids[0].price, 1599.99, '买一 = 最新价 − 一档');
-  assert.equal(book.asks[0].price, 1600.01, '卖一 = 最新价 + 一档');
-  assert.equal(book.bids[1].price, 1599.98);
-  assert.ok(book.bids[0].qty > 0, '挂单量是示意值（按成交量分摊）');
-  assert.ok(book.ratio !== null, '给出委比');
-
-  // 渲染到弹窗里：手工搭一个最小骨架（不调 openPaperTrade，避免它启动 5 秒报价轮询把进程挂住）
+  // 手工搭一个最小骨架（不调 openPaperTrade，避免它启动 5 秒报价轮询把进程挂住）
   document.querySelector('#overlayRoot').innerHTML = `<div class="overlay"><div class="modal">
     <div class="paper-quote" id="paperQuote"></div>
     <div id="paperIntraday"></div>
@@ -3392,22 +3382,35 @@ test('DOM：v2.27.0 五档盘口渲染 5 档买卖，点档位切限价并填价
     quote: q, orderType: 'market', limitPrice: null, validDays: 1, intraday: null,
   };
   app.renderPaperQuote();
-  const rows = document.querySelectorAll('#paperBook .paper-book-row');
-  assert.equal(rows.length, 10, '五档买卖共 10 行');
-  const bidRows = document.querySelectorAll('#paperBook .paper-book-row.bid');
-  assert.equal(bidRows.length, 5);
-  assert.match(document.querySelector('#paperBook').textContent, /五档盘口/);
-
-  // 点第三档买入价
-  const target = Number(bidRows[2].dataset.paperLevel);
-  app.paperPickLevel(target);
-  const lp = document.querySelector('#paperLimitPrice');
-  assert.equal(Number(lp.value), target, '点档位把价格填进限价框');
-  assert.equal(app.state.paperTrade.orderType, 'limit', '点档位自动切到限价');
-  assert.equal(document.querySelector('#paperLimitWrap').hidden, false, '限价行要露出来');
+  const box = document.querySelector('#paperQuote');
+  assert.ok(box.querySelector('.paper-quote-price'), '报价仍要渲染');
+  assert.equal(document.querySelector('#paperBook'), null, '不能再有盘口容器');
+  assert.equal(document.querySelector('.paper-book-row'), null, '不能再有档位行');
+  assert.doesNotMatch(box.textContent, /五档盘口/, '不再出现「五档盘口」字样');
+  assert.match(box.textContent, /1,600/, '最新价仍在');
+  assert.match(box.textContent, /涨停/, '涨跌停提示仍在');
+  assert.equal(app.paperOrderBookOf, undefined, '五档盘口计算函数已移除（不留死代码）');
   document.querySelector('#overlayRoot').innerHTML = '';
   document.body.style.overflow = '';
   app.state.paperTrade = null;
+  app.state.paper = prev;
+});
+
+test('DOM：v2.31.0 交易时段徽标配色反过来（交易中绿 / 休市红）', () => {
+  const prev = app.state.paper;
+  app.state.paper = paperFixture(1);
+  app.renderPaper();
+  const badge = document.querySelector('#paperPanel .badge');
+  assert.ok(badge, '要有交易时段徽标');
+  const text = badge.textContent.trim();
+  if (text.startsWith('休市')) {
+    assert.ok(badge.classList.contains('tone-up'), '休市要用红色（tone-up）');
+    assert.ok(!badge.classList.contains('tone-down'), '休市不能再用绿色');
+  } else {
+    assert.ok(text.startsWith('交易中'), '徽标文案只能是交易中 / 休市');
+    assert.ok(badge.classList.contains('tone-down'), '交易中要用绿色（tone-down）');
+    assert.ok(!badge.classList.contains('tone-up'), '交易中不能再用红色');
+  }
   app.state.paper = prev;
 });
 

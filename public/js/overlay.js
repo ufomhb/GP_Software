@@ -5,7 +5,7 @@
    `ReferenceError: pushOverlay is not defined`（弹窗打不开、也没有任何提示）。
    这里把这三个纯 DOM 函数独立成模块，app.js 与各视图共用同一份实现；
    关闭路径仍留在 app.js 的 closeOverlay()——它还要清 state、退 hash、释放滚动锁。 */
-import { $, $$ } from './dom.js?v=2.30.0';
+import { $, $$ } from './dom.js?v=2.31.0';
 
 /** 新建弹层基座：会顶掉之前的所有叠加层（多个弹窗互跳时避免残留） */
 export function mountOverlay(html, className = '') {

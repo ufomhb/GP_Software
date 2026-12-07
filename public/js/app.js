@@ -26,7 +26,7 @@ import {
   intradayCompareChart,
   compareTrendChart,
   COLORS,
-} from './charts.js?v=2.30.0';
+} from './charts.js?v=2.31.0';
 
 // 纯格式化/转义工具（见 util.js）
 import {
@@ -46,15 +46,15 @@ import {
   timeText,
   hintIcon,
   setNoteTip,
-} from './util.js?v=2.30.0';
+} from './util.js?v=2.31.0';
 
 // DOM 小工具与 HTTP 封装（见 dom.js / api.js）
-import { $, $$, toast, debounce } from './dom.js?v=2.30.0';
-import { redirectToLogin, api, apiPost } from './api.js?v=2.30.0';
+import { $, $$, toast, debounce } from './dom.js?v=2.31.0';
+import { redirectToLogin, api, apiPost } from './api.js?v=2.31.0';
 // 弹层挂载（见 overlay.js）：v2.29.0 起与视图模块共用，视图里也能开弹窗
-import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.30.0';
+import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.31.0';
 // v2.30.0：重绘时的页面纵向位置复位（自动刷新不再把滚动条往上挪）
-import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.30.0';
+import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.31.0';
 
 // 版本号、存储键、本地存储与全局状态（见 core.js）
 import {
@@ -67,7 +67,7 @@ import {
   scopedKey, applyAccountScope, migrateLegacyStore, loadJSON, saveJSON,
   state, loadScopedState,
   ALERT_KINDS, ALERT_KIND_LABEL, ALERT_OP_LABEL, normalizeAlerts, isTrendAlert,
-} from './core.js?v=2.30.0';
+} from './core.js?v=2.31.0';
 
 // 基金页渲染（见 views/funds.js）
 import {
@@ -84,7 +84,7 @@ import {
   renderFundWatchTable,
   renderFundHoldSummary,
   renderFundHoldTable,
-} from './views/funds.js?v=2.30.0';
+} from './views/funds.js?v=2.31.0';
 
 // 基金页新增子页渲染（v2.10.0：涨跌分布 / 板块总览 / 场外基金四榜，见 views/fundpanes.js）
 import {
@@ -94,7 +94,7 @@ import {
   renderFundBoard,
   renderFundBoardCompareBar,
   sortFundThemes,
-} from './views/fundpanes.js?v=2.30.0';
+} from './views/fundpanes.js?v=2.31.0';
 
 // 自选基金：多组合 / 今日 TOP5 / 盈亏日历 / 组合 vs 上证（v2.10.0）
 import {
@@ -106,7 +106,7 @@ import {
   renderStrategyPerformance,
   activePortfolio,
   activeHoldings,
-} from './views/fundwatch.js?v=2.30.0';
+} from './views/fundwatch.js?v=2.31.0';
 import {
   computeFundPnl,
   computeFundDailyPnl,
@@ -118,7 +118,7 @@ import {
   portfolioVsIndex,
   intradayVsIndex,
   fundTopMovers,
-} from './views/fundpnl.js?v=2.30.0';
+} from './views/fundpnl.js?v=2.31.0';
 
 // 模拟盘盈亏日历 / 资产曲线 / 个股累计收益（v2.11.0，见 views/paperpnl.js）
 import {
@@ -128,7 +128,7 @@ import {
   paperCalendarBuckets,
   paperPnlSummary,
   paperMonthlyBars,
-} from './views/paperpnl.js?v=2.30.0';
+} from './views/paperpnl.js?v=2.31.0';
 
 // 模拟盘自动化：委托 / 条件单 / 网格定投 / 跟单 / 持仓预警 / 复盘（v2.12.0，见 views/paperauto.js）
 import {
@@ -138,7 +138,7 @@ import {
   paperOrderStatusLabel,
   conditionText,
   openPaperReplaceOrder,
-} from './views/paperauto.js?v=2.30.0';
+} from './views/paperauto.js?v=2.31.0';
 
 // 全景页行情渲染（v2.4.0 从 app.js 拆出，见 views/market.js）
 import {
@@ -148,7 +148,7 @@ import {
   renderIndexGrid, renderAssetRibbon,
   renderSectorPanel, renderPulse,
   renderNewsList, renderDashWatch, renderSessions, renderGlobalMini,
-} from './views/market.js?v=2.30.0';
+} from './views/market.js?v=2.31.0';
 
 
 /* =========================================================
@@ -4485,7 +4485,8 @@ function renderPaper() {
   const closed = !session.open && trading.hoursCheck !== false;
   const ruleText = `佣金 ${nf(Number(fees.rate) * 10000, 2)} 万（最低 ${nf(fees.min, 0)} 元）、卖出印花税 ${nf(Number(fees.taxRate) * 10000, 2)} 万${Number(fees.slippageBps) > 0 ? `、滑点 ${nf(fees.slippageBps, 0)} bp` : ''}`
     + `；${trading.t1 ? 'T+1' : 'T+0'}${trading.limitCheck ? ' · 涨跌停校验' : ''}${trading.suspend ? ' · 停牌不成交' : ''}${trading.hoursCheck === false ? '' : ' · 非交易时段只能挂限价单'}（后台可调）`;
-  const sessionBadge = `<span class="badge ${closed ? 'tone-down' : 'tone-up'}" title="${esc(session.note || '')}">${closed ? '休市' : '交易中'} ${esc(session.sessions || '')}</span>`;
+  // v2.31.0：交易中用绿色、休市用红色（和涨跌红绿口径相反，只表达「能不能马上成交」）
+  const sessionBadge = `<span class="badge ${closed ? 'tone-up' : 'tone-down'}" title="${esc(session.note || '')}">${closed ? '休市' : '交易中'} ${esc(session.sessions || '')}</span>`;
   // v2.27.0：周期收益（接口早就算好了，以前只在排行榜「看持仓」里用）
   const periods = d.periods || {};
   const pctOrDash = (v) => (isNum(v) ? `${v > 0 ? '+' : ''}${nf(v, 2)}%` : '--');
@@ -5316,119 +5317,6 @@ function paperTotalShares(secid) {
   return pos ? Number(pos.shares) || 0 : 0;
 }
 
-/* ---------------------------------------------------------
-   五档盘口（v2.27.0）
-   ---------------------------------------------------------
-   行情源（东财 / 腾讯 / 新浪的公开接口）只有成交价，没有买卖五档，
-   所以这里按「最新价 ± 最小变动价位」推算档位价格，挂单量按当日成交量
-   的固定比例分摊并加一点确定性扰动 —— 界面上一律标注「模拟档位」，
-   点档位只是把限价填好，不会假装那是真实盘口深度。
-   --------------------------------------------------------- */
-function paperOrderBookOf(q, secid) {
-  const price = Number(q && q.price);
-  const tick = paperTickOf(secid);
-  if (!(price > 0)) return null;
-  const roundTick = (v) => (tick === 0.001 ? Math.round(v * 1000) / 1000 : Math.round(v * 100) / 100);
-  const prevClose = paperPrevCloseOf(q);
-  const ratio = paperLimitRatioOf(q);
-  const limitUp = prevClose > 0 && ratio > 0 ? roundTick(prevClose * (1 + ratio)) : null;
-  const limitDown = prevClose > 0 && ratio > 0 ? roundTick(prevClose * (1 - ratio)) : null;
-  // 成交量单位按「手」处理（A 股行情口径），换成股后取 0.6% 作为单档基准量
-  const dayShares = Number(q.volume) > 0 ? Number(q.volume) * 100 : 0;
-  const seed = String(secid || '').split('').reduce((s, c) => s + c.charCodeAt(0), 0) || 7;
-  const base = dayShares > 0 ? Math.max(100, Math.round((dayShares * 0.006) / 100) * 100) : 0;
-  const qtyOf = (i, dir) => {
-    if (!(base > 0)) return null;
-    const jitter = 1 + (((seed * (i + 3) * (dir > 0 ? 7 : 11)) % 41) - 20) / 100;
-    return Math.max(100, Math.round((base * jitter * (1 + i * 0.12)) / 100) * 100);
-  };
-  const bids = [];
-  const asks = [];
-  for (let i = 1; i <= 5; i += 1) {
-    const bid = roundTick(price - i * tick);
-    const ask = roundTick(price + i * tick);
-    bids.push({
-      level: i,
-      price: limitDown !== null && bid < limitDown ? limitDown : bid,
-      qty: qtyOf(i, -1),
-      atLimit: limitDown !== null && bid <= limitDown,
-    });
-    asks.push({
-      level: i,
-      price: limitUp !== null && ask > limitUp ? limitUp : ask,
-      qty: qtyOf(i, 1),
-      atLimit: limitUp !== null && ask >= limitUp,
-    });
-  }
-  const sumBid = bids.reduce((s, b) => s + (b.qty || 0), 0);
-  const sumAsk = asks.reduce((s, b) => s + (b.qty || 0), 0);
-  const total = sumBid + sumAsk;
-  return {
-    bids,
-    asks,
-    limitUp,
-    limitDown,
-    sumBid,
-    sumAsk,
-    // 委比 =（买盘 − 卖盘）/（买盘 + 卖盘）× 100%
-    ratio: total > 0 ? Math.round(((sumBid - sumAsk) / total) * 1000) / 10 : null,
-    simulated: true,
-    tick,
-  };
-}
-
-/** 点档位 → 切到限价并填价（v2.27.0） */
-function paperPickLevel(price) {
-  const t = state.paperTrade;
-  if (!t || !(Number(price) > 0)) return;
-  const tick = paperTickOf(t.target && t.target.secid);
-  const val = tick === 0.001 ? Number(price).toFixed(3) : Number(price).toFixed(2);
-  t.limitPrice = Number(val);
-  if (t.orderType !== 'limit') {
-    t.orderType = 'limit';
-    $$('#paperOrderTypeSeg button').forEach((b) => b.classList.toggle('is-active', b.dataset.paperOrderType === 'limit'));
-    const lw = $('#paperLimitWrap');
-    const vw = $('#paperValidWrap');
-    if (lw) lw.hidden = false;
-    if (vw) vw.hidden = false;
-  }
-  const lp = $('#paperLimitPrice');
-  if (lp) lp.value = val;
-  renderPaperLimitPct();
-  renderPaperPreview();
-  schedulePaperTradeChart();
-  const shares = $('#paperShares');
-  if (shares && !shares.value) { try { shares.focus(); } catch { /* 忽略 */ } }
-}
-
-function paperOrderBookHtml(book, secid) {
-  if (!book) return '';
-  const toneOf = (p) => {
-    const base = Number((state.paperTrade && state.paperTrade.quote && state.paperTrade.quote.price) || 0);
-    if (!(base > 0)) return 'muted';
-    return p > base ? 'tone-up' : p < base ? 'tone-down' : 'muted';
-  };
-  const digits = book.tick === 0.001 ? 3 : 2;
-  const qtyText = (v) => (v === null ? '--' : v >= 10000 ? `${nf(v / 10000, 2)} 万` : nf(v, 0));
-  const row = (x, cls) => `<button type="button" class="paper-book-row ${cls}" data-paper-level="${x.price}" title="点一下把限价填成 ${nf(x.price, digits)} 元">
-      <span class="pb-lv">${cls === 'ask' ? '卖' : '买'}${x.level}</span>
-      <span class="pb-px ${toneOf(x.price)}">${nf(x.price, digits)}${x.atLimit ? '<i class="pb-limit">停</i>' : ''}</span>
-      <span class="pb-qty">${qtyText(x.qty)}</span>
-    </button>`;
-  return `<div class="paper-book" id="paperBook">
-    <div class="paper-book-head"><span>五档盘口</span><span class="muted small">${hintIcon('行情源没有买卖五档：档位价格按最新价 ± 一档推算，挂单量为按当日成交量分摊的示意值，只用来点价，不代表真实挂单深度。', '关于模拟盘口')}</span></div>
-    <div class="paper-book-cols">
-      <div class="paper-book-col">${book.asks.slice().reverse().map((x) => row(x, 'ask')).join('')}</div>
-      <div class="paper-book-col">${book.bids.map((x) => row(x, 'bid')).join('')}</div>
-    </div>
-    <div class="paper-book-foot">
-      <span class="muted small">委比 ${book.ratio === null ? '--' : `${book.ratio > 0 ? '+' : ''}${book.ratio}%`}</span>
-      <span class="muted small">买盘 ${qtyText(book.sumBid)} / 卖盘 ${qtyText(book.sumAsk)}</span>
-      ${book.limitUp && book.limitDown ? `<span class="muted small">涨停 ${nf(book.limitUp, digits)} / 跌停 ${nf(book.limitDown, digits)}</span>` : ''}
-    </div>
-  </div>`;
-}
-
 function renderPaperQuote() {
   const box = $('#paperQuote');
   const t = state.paperTrade;
@@ -5474,9 +5362,7 @@ function renderPaperQuote() {
     q.industry ? esc(q.industry) : '',
   ].filter(Boolean).join(' · ');
   const updatedLabel = t.quoteAt ? `更新 ${timeText(t.quoteAt)}` : '';
-  // v2.27.0：五档盘口 + 价格笼子提示
-  const book = paperOrderBookOf(q, target.secid);
-  t.book = book;
+  // v2.31.0：五档盘口下线（行情源没有真实买卖档，示意值没意义）；只保留价格笼子提示
   const tradingCfg = (d.rules && d.rules.trading) || {};
   let cageText = '';
   if (tradingCfg.priceCage === true && prevClose > 0) {
@@ -5494,12 +5380,7 @@ function renderPaperQuote() {
         ? `可用资金 ${nf(paperAvailableCash(d), 2)} 元${d.frozenCash ? `（委托冻结 ${nf(d.frozenCash, 2)}）` : ''} · 最多可买 ${nf(paperMaxBuyShares({ price: q.price, cash: paperAvailableCash(d), secid: target.secid }), 0)} 股`
         : `可卖 ${nf(sellable, 0)} 股${totalHeld > sellable ? `（持仓 ${nf(totalHeld, 0)} 股，${nf(totalHeld - sellable, 0)} 股锁定 / 委托冻结）` : ''}`}${limText ? ` · ${limText}` : ''}${cageText}</div>
       ${intradayBits ? `<div class="paper-quote-meta muted small">${intradayBits}</div>` : ''}
-    </div>
-    ${paperOrderBookHtml(book, target.secid)}`;
-  // 点档位填限价
-  $$('#paperBook [data-paper-level]', box).forEach((btn) => btn.addEventListener('click', () => {
-    paperPickLevel(Number(btn.dataset.paperLevel));
-  }));
+    </div>`;
   const chartBox = $('#paperIntraday');
   if (chartBox) chartBox.hidden = false;
   renderPaperPreview();
@@ -13055,8 +12936,8 @@ export {
   computeFundDailyPnl, fundCalendarBuckets, portfolioVsIndex, intradayVsIndex, fundTopMovers, fundPnlPending,
   // v2.10.3：持仓调整 / 删除（后台回收站可恢复）
   openPortfolioAdjust, savePortfolioHoldingsBatch, saveFundHolding, deleteFundHolding, commitPortfolioHoldings,
-  // v2.27.0：五档盘口 / 改单入口 / 持仓分析 / 资金流水 / 消息中心 / 手机端外壳
-  paperOrderBookOf, paperPickLevel, paperCageRatioOf, paperMixHtml,
+  // v2.27.0：改单入口 / 持仓分析 / 资金流水 / 消息中心 / 手机端外壳
+  paperCageRatioOf, paperMixHtml,
   exportPaperCsvByType, paperFlowTableHtml, paperStatementHtml,
   openPaperFlowModal, openPaperMsgCenter, openPaperToolsSheet,
   paperMsgEvents, paperMsgUnread, paperMsgMarkRead, notifyNewPaperEvents,
