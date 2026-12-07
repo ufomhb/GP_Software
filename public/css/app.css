@@ -3018,11 +3018,8 @@ button[hidden] { display: none !important; }
 .cloud-alert-row .muted.small { margin-left: auto; }
 
 .paper-kpis { margin-top: 12px; }
-/* v2.19.0：模拟交易「我的持仓一览」按要求隐藏【股数】列（全端生效，不分屏宽）。
-   只作用于主面板 #paperPanel；排行榜「看持仓」弹窗（.paper-detail-modal）里的同名表保留股数列。
-   数据仍在行内（含「今日已清仓」「可卖 N（T+1 / 委托冻结 N）」副行），只是不占列宽。 */
-#paperPanel .paper-pos-table th:nth-child(2),
-#paperPanel .paper-pos-table td:nth-child(2) { display: none; }
+/* v2.31.0：把「我的持仓一览」的【股数】列加回来（v2.19.0 起曾被 CSS 全局隐藏，全端生效）。
+   排行榜「看持仓」弹窗（.paper-detail-modal）的同名表本来就有这一列，两处现在一致。 */
 .paper-pos-table td,
 .paper-trade-table td { vertical-align: middle; }
 .paper-pos-table .tag,
@@ -3446,8 +3443,8 @@ tr.is-dim td { opacity: .62; }
   .paper-detail-modal .paper-pos-table,
   .paper-detail-modal .paper-realized-table { min-width: 0; }
 
-  /* 持仓：留「持仓 / 现价 / 当日 / 浮盈(含收益率) / 卖出」。
-     v2.19.0 起「股数」列在主面板已全局隐藏（见 #paperPanel .paper-pos-table 规则），
+  /* 持仓：留「持仓 / 股数 / 现价 / 当日 / 浮盈(含收益率) / 卖出」。
+     v2.31.0 起「股数」列恢复显示（v2.19.0~v2.30.0 曾在主面板被全局隐藏），
      这里继续裁掉 成本(3) / 市值(6) / 收益率(8) / 已实现(9)；排行榜弹窗的同名表沿用本规则不受影响。 */
   .paper-pos-table th:nth-child(3), .paper-pos-table td:nth-child(3),
   .paper-pos-table th:nth-child(6), .paper-pos-table td:nth-child(6),
@@ -4028,67 +4025,10 @@ tr.is-dim td { opacity: .62; }
 
 /* =========================================================
    v2.27.0（2026-12-06）P2 批次
-   P2-1 五档盘口 / P2-2 改单 / P2-3 资金流水·交割单 / P2-4 持仓分析
+   P2-2 改单 / P2-3 资金流水·交割单 / P2-4 持仓分析
    P2-6 消息中心 / P2-7 手机底部 Tab / P2-8 PWA / P2-9 主题·字号·横屏·下拉刷新
+   （P2-1 五档盘口已于 v2.31.0 下线：行情源没有真实买卖档，示意值没有意义）
    ========================================================= */
-
-/* ---------- P2-1 五档盘口 ---------- */
-.paper-book {
-  margin-top: 8px;
-  padding: 8px 8px 6px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: rgba(8, 14, 24, 0.55);
-}
-.paper-book-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-  color: var(--muted);
-  font-size: 10px;
-  letter-spacing: 0.06em;
-}
-.paper-book-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.paper-book-col { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.paper-book-row {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.12s ease;
-}
-.paper-book-row:hover,
-.paper-book-row:focus-visible { background: rgba(56, 189, 248, 0.1); outline: none; }
-.pb-lv { color: var(--muted); font-size: 9px; }
-.pb-px { font-family: var(--num); font-size: 12px; font-weight: 600; }
-.pb-qty { color: #7f8fa8; font-family: var(--num); font-size: 10px; text-align: right; }
-.pb-limit {
-  margin-left: 3px;
-  padding: 0 3px;
-  border-radius: 3px;
-  background: rgba(255, 77, 94, 0.16);
-  color: var(--up);
-  font-size: 8px;
-  font-style: normal;
-}
-.paper-book-foot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--line);
-}
 
 /* 持仓表里的仓位占比条 */
 .paper-weight {
@@ -4323,8 +4263,6 @@ html:not([data-font="m"]) .modal-title h2 { font-size: calc(16px * var(--fs-scal
 html:not([data-font="m"]) .nav-tab span { font-size: calc(11px * var(--fs-scale)); }
 html:not([data-font="m"]) .sheet-item span { font-size: calc(12px * var(--fs-scale)); }
 html:not([data-font="m"]) .paper-quote-price { font-size: calc(26px * var(--fs-scale)); }
-html:not([data-font="m"]) .pb-px { font-size: calc(12px * var(--fs-scale)); }
-html:not([data-font="m"]) .paper-book-row { padding-top: calc(4px * var(--fs-scale)); padding-bottom: calc(4px * var(--fs-scale)); }
 html:not([data-font="m"]) .mtab span { font-size: calc(10px * var(--fs-scale)); }
 
 /* ---------- P2-9 浅色主题（覆盖变量 + 少量写死的深色面） ---------- */
@@ -4366,7 +4304,6 @@ html[data-theme="light"] .table .t-price { color: #101a2b; }
 html[data-theme="light"] .summary-card { background: #ffffff; }
 html[data-theme="light"] .summary-card .sc-sub { color: #7b8a9e; }
 html[data-theme="light"] .sheet-item,
-html[data-theme="light"] .paper-book,
 html[data-theme="light"] .paper-mix,
 html[data-theme="light"] .paper-flow-sum,
 html[data-theme="light"] .paper-msg-item,
@@ -4445,8 +4382,6 @@ html[data-theme="light"] .sitefoot { border-top-color: var(--line); }
   .paper-tools-modal { width: 100%; max-height: 88vh; }
   .sheet-grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
   .sheet-item { padding: 12px 12px; min-height: 52px; }
-  .paper-book-row { padding: 6px 6px; }
-  .pb-px { font-size: 13px; }
   .paper-mix-row { grid-template-columns: minmax(56px, 92px) minmax(0, 1fr) 44px; }
   .paper-msg-list { max-height: 58vh; }
   .paper-flow-body { max-height: 58vh; }

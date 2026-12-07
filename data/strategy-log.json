@@ -41799,6 +41799,322 @@
           "reason": "技术评分 39（基金 45，市场氛围 -6） 偏弱，但当日已跌 3.83%（≥ 3%），不追跌减仓，等反弹或次日确认"
         }
       ],
+      "eval": {
+        "evaluatedAt": 1796646311754,
+        "windowEnd": "2026-12-09",
+        "basis": "次日已公布净值",
+        "items": [
+          {
+            "code": "000960",
+            "name": "招商医药健康产业股票",
+            "action": "cut",
+            "rule": "score-weak",
+            "shares": 4557,
+            "targetShares": 4057,
+            "delta": 500,
+            "price": 2.3781,
+            "pct": -1.24,
+            "pctKind": "holdings",
+            "navPct": -1.24,
+            "decisionBasis": "holdings",
+            "navDate": "2026-12-03",
+            "weight": 17.65,
+            "score": 39,
+            "fundScore": 45,
+            "marketAdj": -6,
+            "atrPct": 2.5983256813104023,
+            "holdBandUsed": null,
+            "reason": "技术评分 39（基金 45，市场氛围 -6） 偏弱，穿透估算·重仓下跌 1.24%，建议减 1 成",
+            "evalPct": -0.76,
+            "evalDate": "2026-12-07",
+            "verdict": "right",
+            "note": "次日 -0.76%，减仓躲开下跌"
+          },
+          {
+            "code": "016531",
+            "name": "鹏华碳中和主题混合C",
+            "action": "hold",
+            "rule": "no-signal",
+            "shares": 3288,
+            "targetShares": 3288,
+            "delta": 0,
+            "price": 1.6629,
+            "pct": -0.98,
+            "pctKind": "holdings",
+            "navPct": -0.98,
+            "decisionBasis": "holdings",
+            "navDate": "2026-12-03",
+            "weight": 8.9,
+            "score": 75,
+            "fundScore": 81,
+            "marketAdj": -6,
+            "atrPct": 4.140196783438979,
+            "holdBandUsed": 2.28,
+            "reason": "评级「强势偏多」，参考仓位 6-8 成",
+            "evalPct": -1.19,
+            "evalDate": "2026-12-07",
+            "verdict": "right",
+            "note": "次日 -1.19%，波动在 ±2.28% 内，不动合理"
+          },
+          {
+            "code": "017811",
+            "name": "东方人工智能主题混合C",
+            "action": "hold",
+            "rule": "no-signal",
+            "shares": 4137,
+            "targetShares": 4137,
+            "delta": 0,
+            "price": 2.6912,
+            "pct": 0.72,
+            "pctKind": "holdings",
+            "navPct": 0.72,
+            "decisionBasis": "holdings",
+            "navDate": "2026-12-03",
+            "weight": 18.13,
+            "score": 75,
+            "fundScore": 81,
+            "marketAdj": -6,
+            "atrPct": 3.206837223225444,
+            "holdBandUsed": 1.76,
+            "reason": "评级「强势偏多」，参考仓位 6-8 成",
+            "evalPct": -1.28,
+            "evalDate": "2026-12-07",
+            "verdict": "right",
+            "note": "次日 -1.28%，波动在 ±1.76% 内，不动合理"
+          }
+        ],
+        "summary": {
+          "right": 3,
+          "wrong": 0,
+          "flat": 0,
+          "skipped": 0,
+          "total": 3,
+          "decided": 3,
+          "hitRate": 1,
+          "coverageRate": 1,
+          "neutralRate": 0
+        }
+      }
+    },
+    {
+      "date": "2026-12-07",
+      "slotTime": "14:30",
+      "source": "auto",
+      "late": true,
+      "decisionBasis": "estimate",
+      "createdAt": 1796646328701,
+      "rules": {
+        "addScore": 75,
+        "addDip": 1.2,
+        "strongScore": 80,
+        "strongDip": 2,
+        "cutScore": 45,
+        "cutRise": 0.8,
+        "cutDip": 1.2,
+        "weakScore": 35,
+        "baseRatio": 10,
+        "strongRatio": 20,
+        "marketWeight": 1,
+        "concentrationPct": 40,
+        "concentrationTargetPct": 30,
+        "addTrendConfirm": true,
+        "cutMaxDip": 3,
+        "maxActionsPerDay": 3,
+        "volNormalize": false,
+        "quantWeight": 0.35,
+        "quantAddProb": 0.55,
+        "quantCutProb": 0.55,
+        "quantVeto": "soft"
+      },
+      "bands": {
+        "addBand": 0.3,
+        "cutBand": 0.3,
+        "holdBand": 0.8,
+        "evalWindow": 3
+      },
+      "market": {
+        "available": true,
+        "verdict": "偏空",
+        "score": -3,
+        "cnScore": -3.7,
+        "extScore": -2,
+        "summary": "上证 -0.50% ｜ 创业板 -2.25% ｜ 涨跌 1560:3593 ｜ 两市成交 15743 亿 ｜ 主力 +0 亿",
+        "ext": "纳指 -2.59% ｜ 标普 -1.47% ｜ 恒生 +0.36% ｜ 伦敦金 -0.99%",
+        "lines": [
+          "- 今日盘面：上证 3600.62（-0.50%） ｜ 深证 -0.95% ｜ 创业板 -2.25% ｜ 科创50 -2.40% ｜ 涨跌 1560:3593 ｜ 两市成交 15743 亿",
+          "- 外围隔夜：纳指 -2.59% ｜ 标普 -1.47% ｜ 道指 -0.77% ｜ 恒生 +0.36% ｜ 伦敦金 -0.99% ｜ 离岸人民币 6.6662",
+          "- 倾向：🟩 **偏空**（强度 -3）",
+          "- 关注：1) 涨跌家数 1560:3593，赚钱效应差，反弹需要成交量配合；2) 上证 位于 20 日线（3602.34），反弹仍受压制；当日区间 3578.00~3622.40",
+          "- 仓位建议：总仓位压到 5~6 成以下，减仓优先执行，反弹再减、不追跌",
+          "- 与今日动作的配合：今天触发的加仓只做第一批（一半），剩余等明天确认；减仓按建议执行。"
+        ]
+      },
+      "snapshot": {
+        "today": "2026-12-07",
+        "marketValue": 60038.192200000005,
+        "portfolioPct": -1.5200398211592743,
+        "dayProfit": -533.7763810172651,
+        "profit": -7691.367699999988,
+        "marketVerdict": "偏空",
+        "marketScore": -3,
+        "counts": {
+          "add": 0,
+          "cut": 0,
+          "hold": 4,
+          "pending": 1,
+          "observe": 1
+        }
+      },
+      "items": [
+        {
+          "code": "000960",
+          "name": "招商医药健康产业股票",
+          "action": "hold",
+          "rule": "no-signal",
+          "shares": 4557,
+          "targetShares": 4557,
+          "delta": 0,
+          "price": 2.335,
+          "pct": -0.45,
+          "pctKind": "holdings",
+          "navPct": -0.76,
+          "decisionBasis": "holdings",
+          "navDate": "2026-12-07",
+          "weight": 17.72,
+          "score": 32,
+          "fundScore": 36,
+          "marketAdj": -4,
+          "atrPct": 2.5479597950797195,
+          "holdBandUsed": 1.4,
+          "reason": "评级「偏空」，参考仓位 1-2.5 成",
+          "quant": {
+            "pUp": 0.4919,
+            "pFlat": 0.0746,
+            "pDown": 0.4335,
+            "expRet": 0.2869,
+            "score": 52.92,
+            "confidence": "medium",
+            "vetoed": false,
+            "model": "q1"
+          }
+        },
+        {
+          "code": "016531",
+          "name": "鹏华碳中和主题混合C",
+          "action": "hold",
+          "rule": "no-signal",
+          "shares": 3288,
+          "targetShares": 3288,
+          "delta": 0,
+          "price": 1.6206,
+          "pct": -0.17,
+          "pctKind": "holdings",
+          "navPct": -1.19,
+          "decisionBasis": "holdings",
+          "navDate": "2026-12-07",
+          "weight": 8.88,
+          "score": 73,
+          "fundScore": 77,
+          "marketAdj": -4,
+          "atrPct": 4.010236777319538,
+          "holdBandUsed": 2.21,
+          "reason": "评级「强势偏多」，参考仓位 6-8 成",
+          "quant": {
+            "pUp": 0.5097,
+            "pFlat": 0.0394,
+            "pDown": 0.4509,
+            "expRet": 0.2915,
+            "score": 52.94,
+            "confidence": "medium",
+            "vetoed": false,
+            "model": "q1"
+          }
+        },
+        {
+          "code": "017811",
+          "name": "东方人工智能主题混合C",
+          "action": "hold",
+          "rule": "no-signal",
+          "shares": 4137,
+          "targetShares": 4137,
+          "delta": 0,
+          "price": 2.6251,
+          "pct": -1.51,
+          "pctKind": "holdings",
+          "navPct": -1.28,
+          "decisionBasis": "holdings",
+          "navDate": "2026-12-07",
+          "weight": 18.09,
+          "score": 75,
+          "fundScore": 79,
+          "marketAdj": -4,
+          "atrPct": 3.152089968168449,
+          "holdBandUsed": 1.73,
+          "reason": "评级「强势偏多」，参考仓位 6-8 成",
+          "quant": {
+            "pUp": 0.4134,
+            "pFlat": 0.0404,
+            "pDown": 0.5462,
+            "expRet": -0.2435,
+            "score": 43.36,
+            "confidence": "medium",
+            "vetoed": false,
+            "model": "q1"
+          }
+        },
+        {
+          "code": "012863",
+          "name": "汇添富中证电池主题ETF发起式联接C",
+          "action": "hold",
+          "rule": "no-signal",
+          "shares": 7744,
+          "targetShares": 7744,
+          "delta": 0,
+          "price": 0.5044,
+          "pct": -1.16,
+          "pctKind": "etf",
+          "navPct": -1.12,
+          "decisionBasis": "etf",
+          "navDate": "2026-12-07",
+          "weight": 6.51,
+          "score": 32,
+          "fundScore": 36,
+          "marketAdj": -4,
+          "atrPct": 2.301772987352486,
+          "holdBandUsed": 1.27,
+          "reason": "评级「偏空」，参考仓位 1-2.5 成",
+          "quant": {
+            "pUp": 0.4685,
+            "pFlat": 0.0788,
+            "pDown": 0.4526,
+            "expRet": 0.1678,
+            "score": 50.795,
+            "confidence": "medium",
+            "vetoed": false,
+            "model": "q1"
+          }
+        }
+      ],
+      "pending": [
+        {
+          "code": "021277",
+          "name": "广发全球精选股票(QDII)人民币C",
+          "navDate": "2026-12-04",
+          "navPct": -2.84,
+          "note": "没有 15:00 估值，不参与本次决策"
+        }
+      ],
+      "observe": [
+        {
+          "code": "015790",
+          "name": "永赢高端装备智选混合发起C",
+          "action": "cut",
+          "rule": "cut-max-dip",
+          "pct": -4.24,
+          "score": 32,
+          "reason": "技术评分 32（基金 36，市场氛围 -4），综合 41，量化 P涨 56% / P跌 40% 偏弱，但当日已跌 4.24%（≥ 3%），不追跌减仓，等反弹或次日确认"
+        }
+      ],
       "eval": null
     }
   ],
@@ -41945,365 +42261,22 @@
     "minDelta": 0.03,
     "foldRatio": 0.7,
     "maxChanges": 2,
-    "lastTuneDate": "2026-12-04"
+    "lastTuneDate": "2026-12-07"
   },
   "quant": {
-    "enabled": true,
+    "enabled": false,
     "autoTrain": true,
     "days": 120,
     "vetoMode": "soft",
-    "trainedAt": 1796514987811,
-    "usable": true,
+    "trainedAt": 0,
+    "usable": false,
     "reason": "",
-    "sample": {
-      "days": 120,
-      "from": "2026-06-11",
-      "to": "2026-12-03",
-      "rows": 713,
-      "codes": 6,
-      "counts": {
-        "up": 306,
-        "flat": 50,
-        "down": 357
-      },
-      "skipped": 7
-    },
-    "metrics": {
-      "auc": 0.555724,
-      "brier": 0.24298,
-      "ece": 0.051798,
-      "calibration": [
-        {
-          "index": 0,
-          "lo": 0,
-          "hi": 0.2,
-          "n": 0,
-          "avgPred": 0,
-          "actual": 0
-        },
-        {
-          "index": 1,
-          "lo": 0.2,
-          "hi": 0.4,
-          "n": 132,
-          "avgPred": 0.354008,
-          "actual": 0.340909
-        },
-        {
-          "index": 2,
-          "lo": 0.4,
-          "hi": 0.6,
-          "n": 324,
-          "avgPred": 0.486668,
-          "actual": 0.416667
-        },
-        {
-          "index": 3,
-          "lo": 0.6,
-          "hi": 0.8,
-          "n": 23,
-          "avgPred": 0.626164,
-          "actual": 0.608696
-        },
-        {
-          "index": 4,
-          "lo": 0.8,
-          "hi": 1,
-          "n": 0,
-          "avgPred": 0,
-          "actual": 0
-        }
-      ],
-      "directionAccuracy": 0.505219,
-      "predictions": 479,
-      "folds": 2
-    },
-    "factors": [
-      {
-        "key": "ma20Dist",
-        "label": "距 MA20",
-        "group": "trend",
-        "desc": "(收盘/MA20-1)×100，正数=站上中期均线",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "trendAligned",
-        "label": "均线排列",
-        "group": "trend",
-        "desc": "MA5>MA10>MA20 记 +1，反向记 -1，其余 0",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "ma20Slope",
-        "label": "MA20 斜率",
-        "group": "trend",
-        "desc": "MA20 相对 5 个交易日前的变化率（%）",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "rsi14",
-        "label": "RSI14",
-        "group": "momentum",
-        "desc": "14 日相对强弱，50 为多空分界",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "macdHistPct",
-        "label": "MACD 柱",
-        "group": "momentum",
-        "desc": "MACD 柱 / 收盘价 ×100，红柱为正",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "ret1Atr",
-        "label": "当日涨跌(ATR)",
-        "group": "reversion",
-        "desc": "当日涨跌 ÷ ATR%，衡量波动倍数下的超跌/超涨",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "ret5",
-        "label": "5 日动量",
-        "group": "momentum",
-        "desc": "近 5 个交易日累计涨跌（%）",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "ret20",
-        "label": "20 日动量",
-        "group": "momentum",
-        "desc": "近 20 个交易日累计涨跌（%）",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "dd20",
-        "label": "距 20 日高",
-        "group": "reversion",
-        "desc": "(收盘/20 日最高-1)×100，越负越接近回撤",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "consec",
-        "label": "连涨连跌",
-        "group": "reversion",
-        "desc": "连续同向天数，涨为正、跌为负（上限 ±10）",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "volRatio",
-        "label": "量比",
-        "group": "volume",
-        "desc": "当日量 ÷ 前 5 日均量；场外基金无量，返回 null",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "atrPct",
-        "label": "波动率 ATR%",
-        "group": "risk",
-        "desc": "ATR14 / 收盘 ×100，衡量自身波动",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "rel20",
-        "label": "相对大盘 20 日",
-        "group": "cross",
-        "desc": "20 日动量 − 上证 20 日动量（%）",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "mktMa20Dist",
-        "label": "大盘距 MA20",
-        "group": "cross",
-        "desc": "上证收盘距 MA20（%），刻画市场位置",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      },
-      {
-        "key": "mktRet1",
-        "label": "大盘当日",
-        "group": "cross",
-        "desc": "上证当日涨跌（%）",
-        "ic": null,
-        "icir": null,
-        "days": 0,
-        "selected": false
-      }
-    ],
-    "model": {
-      "k": 3,
-      "mean": [
-        -1.480274,
-        -0.192146,
-        -0.850735,
-        45.909401,
-        -0.216233,
-        -0.005569,
-        -0.303243,
-        -2.506541,
-        -10.169329,
-        -0.232819,
-        0,
-        2.530093,
-        -1.671041,
-        0.3699,
-        -1.2372
-      ],
-      "std": [
-        8.244954,
-        0.769572,
-        3.291017,
-        11.906678,
-        2.366113,
-        1.304472,
-        7.995356,
-        14.213357,
-        7.902231,
-        2.495601,
-        0.037477,
-        0.91501,
-        14.213357,
-        0.037477,
-        0.037477
-      ],
-      "W": [
-        [
-          0.170054,
-          0.045921,
-          -0.274474,
-          0.109503,
-          -0.070704,
-          -0.077644,
-          -0.084879,
-          0.102302,
-          -0.142632,
-          -0.073201,
-          0,
-          0.100988,
-          0.102302,
-          0,
-          0
-        ],
-        [
-          0.007129,
-          -0.03446,
-          -0.138592,
-          -0.004097,
-          0.059058,
-          0.032057,
-          0.009576,
-          -0.110475,
-          0.21929,
-          0.025859,
-          0,
-          -0.142778,
-          -0.110475,
-          0,
-          0
-        ],
-        [
-          -0.177184,
-          -0.011461,
-          0.413067,
-          -0.105406,
-          0.011646,
-          0.045587,
-          0.075302,
-          0.008172,
-          -0.076658,
-          0.047343,
-          0,
-          0.04179,
-          0.008172,
-          0,
-          0
-        ]
-      ],
-      "b": [
-        0.579972,
-        -1.315151,
-        0.735179
-      ],
-      "iterations": 400,
-      "trainLoss": 0.868548,
-      "valLoss": 0.899232,
-      "samples": 713,
-      "version": "q1",
-      "classMean": {
-        "up": 2.9228,
-        "flat": 0.0312,
-        "down": -2.6602
-      },
-      "features": [
-        "ma20Dist",
-        "trendAligned",
-        "ma20Slope",
-        "rsi14",
-        "macdHistPct",
-        "ret1Atr",
-        "ret5",
-        "ret20",
-        "dd20",
-        "consec",
-        "volRatio",
-        "atrPct",
-        "rel20",
-        "mktMa20Dist",
-        "mktRet1"
-      ]
-    },
-    "history": [
-      {
-        "at": 1796514987811,
-        "rows": 713,
-        "days": 120,
-        "auc": 0.555724,
-        "brier": 0.24298,
-        "usable": true,
-        "reason": ""
-      }
-    ],
+    "sample": null,
+    "metrics": null,
+    "factors": [],
+    "model": null,
+    "history": [],
     "live": null
   },
-  "updatedAt": 1796515081996
+  "updatedAt": 1796646365252
 }
