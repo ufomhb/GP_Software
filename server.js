@@ -20,6 +20,8 @@ const {
   runProvider: runSourceProvider,
   status: sourceStatus,
   probe: probeSource,
+  recover: recoverSources,
+  isCoolingDown: isSourceCoolingDown,
   getConfig: getSourceConfig,
   saveConfig: saveSourceConfig,
   labelFor: sourceLabel,
@@ -77,7 +79,7 @@ const PORT = Number(
 const HOST =
   (process.argv.find((a) => a.startsWith('--host=')) || '').split('=')[1] || process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '2.31.0';
+const VERSION = '2.31.1';
 
 /* =========================================================
    P0 安全基线的运行配置（纯函数实现已抽到 src/lib/security.js）
@@ -208,6 +210,15 @@ function round(v, digits = 2) {
   return Math.round(v * p) / p;
 }
 
+/**
+ * 上游直接掐断连接（东财风控 / 瞬时限流）的特征错误。
+ * 这类错误重试也没用，反而会继续触发风控，所以只打一次就交给备用源。
+ */
+function isUpstreamReset(err) {
+  const text = `${(err && err.name) || ''} ${(err && err.message) || ''} ${(err && err.cause && err.cause.code) || ''}`;
+  return /UND_ERR_SOCKET|ECONNRESET|EPIPE|socket hang up|closed abruptly|ERR_STREAM_PREMATURE_CLOSE|other side closed/i.test(text);
+}
+
 async function fetchJSON(url, timeout = 12000, attempts = 4) {
   let lastError;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -221,6 +232,8 @@ async function fetchJSON(url, timeout = 12000, attempts = 4) {
       return await res.json();
     } catch (err) {
       lastError = err;
+      // v2.31.1：连接被上游主动重置时不重试（每次轮询 4 连发只会被风控得更狠）
+      if (isUpstreamReset(err)) break;
       if (attempt < attempts - 1) await sleep(300 * (attempt + 1) + Math.floor(Math.random() * 180));
     } finally {
       releaseUpstream();
@@ -295,12 +308,15 @@ async function fetchQuoteList(secids, group) {
   if (!missing.length) return unique.map((id) => applyQuotePriceFallback(merged.get(id))).filter(Boolean);
   // 单一数据源常常只覆盖部分品种（如腾讯只覆盖 6 个全球指数），
   // 这里用其它数据源补齐缺的那些，行情页不至于大面积空白。
+  // v2.31.1：补位是「尽力而为」——冷却中的源直接跳过，失败也不记失败次数，
+  // 避免借补位把已经被风控的源反复重打、把冷却越叠越长。
   for (const provider of ['eastmoney', 'tencent', 'sina']) {
     if (provider === source) continue;
+    if (isSourceCoolingDown('quotes', provider)) continue;
     missing = unique.filter((id) => !merged.has(id));
     if (!missing.length) break;
     try {
-      const extra = await runSourceProvider('quotes', provider, [missing, group]);
+      const extra = await runSourceProvider('quotes', provider, [missing, group], { silent: true });
       for (const q of extra.data) merged.set(q.secid, q);
     } catch { /* 该源不支持这些品种时忽略 */ }
   }
@@ -13495,6 +13511,19 @@ server.listen(PORT, HOST, () => {
     // 模拟盘自动撮合（v2.12.0）：挂单 / 条件单 / 网格 / 定投 / 分红除权
     paperSweepTick().catch(() => {});
   }, 60000);
+  // 数据源自愈（v2.31.1）：降级后每 5 分钟对首选源做一次半开探测，
+  // 不再依赖管理员到后台手动点「探测」；冷却中的源自动跳过，不会越打越紧。
+  const sourceHeal = () => {
+    recoverSources()
+      .then((rows) => {
+        for (const row of rows) {
+          if (row.ok) console.log(`  数据源已恢复: ${row.capability}/${row.provider} (${row.ms}ms)`);
+        }
+      })
+      .catch(() => {});
+  };
+  setTimeout(sourceHeal, 45000);
+  setInterval(sourceHeal, 5 * 60 * 1000);
   const pushCfg = loadPushConfig();
   if (pushCfg.enabled) {
     const slotsText = (pushCfg.slots || [])

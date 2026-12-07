@@ -9797,23 +9797,42 @@ function renderSourceChip() {
   chip.title = parts.join('\n') || '查看数据源状态';
 }
 
+/** 当前真正降级的能力（首选源没排第一）。横幅与「只提醒一次」共用同一套判据。 */
+function degradedSourceCaps() {
+  const st = state.sourceStatus;
+  return ((st && st.capabilities) || []).filter(
+    (c) => !c.builtin && c.active && c.providers[0] && c.active !== c.providers[0].key,
+  );
+}
+
+function sourceBannerSignature(caps) {
+  return caps.map((c) => `${c.key}:${c.active}`).sort().join('|');
+}
+
 function renderSourceBanner() {
   const el = $('#sourceBanner');
   const st = state.sourceStatus;
   if (!el || !st) return;
-  const dismissedAt = Number(sessionStorage.getItem('gp.sourceBannerDismissed') || 0);
-  const fallbackCaps = (st.capabilities || []).filter(
-    (c) => !c.builtin && c.active && c.providers[0] && c.active !== c.providers[0].key,
-  );
-  if (!fallbackCaps.length || Date.now() - dismissedAt < 3600000) {
+  const fallbackCaps = degradedSourceCaps();
+  if (!fallbackCaps.length) {
+    el.hidden = true;
+    sessionStorage.removeItem('gp.sourceBannerDismissedSig');
+    return;
+  }
+  // 同一次降级只提醒一次：关掉后不再每小时重弹，只有降级组合变化才会再出现。
+  const sig = sourceBannerSignature(fallbackCaps);
+  if (sessionStorage.getItem('gp.sourceBannerDismissedSig') === sig) {
     el.hidden = true;
     return;
   }
+  const losses = [...new Set(fallbackCaps.map((c) => c.fallbackLoss).filter(Boolean))];
   el.hidden = false;
   el.innerHTML = `<span class="sb-dot"></span>
     <div class="sb-text">
-      <strong>东方财富接口暂不可用，已自动切换到备用数据源</strong>
-      <span>${fallbackCaps.map((c) => `${esc(c.label)} ：${esc(sourceLabelOf(c.active))}`).join(' · ')}。备用源不提供主力净流入等字段。</span>
+      <strong>首选数据源受限，部分数据已由备用源提供</strong>
+      <span>${fallbackCaps
+        .map((c) => `${esc(c.label)}：${esc(sourceLabelOf(c.providers[0].key))} → ${esc(sourceLabelOf(c.active))}`)
+        .join(' · ')}${losses.length ? `。${esc(losses.join('；'))}` : ''}</span>
     </div>
     <button class="btn small" data-source-open>查看数据源</button>
     <button class="sb-close" data-source-dismiss aria-label="关闭提示">×</button>`;
@@ -11946,7 +11965,9 @@ function bindEvents() {
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-source-open]')) openSourceStatus();
     if (e.target.closest('[data-source-dismiss]')) {
-      sessionStorage.setItem('gp.sourceBannerDismissed', String(Date.now()));
+      const caps = degradedSourceCaps();
+      if (caps.length) sessionStorage.setItem('gp.sourceBannerDismissedSig', sourceBannerSignature(caps));
+      sessionStorage.removeItem('gp.sourceBannerDismissed');
       const el = $('#sourceBanner');
       if (el) el.hidden = true;
     }
