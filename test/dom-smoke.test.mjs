@@ -3124,8 +3124,8 @@ test('DOM：持仓表结构（11 列，第二列是「股数」且有数据）',
 
 test('CSS：v2.31.0 主面板持仓表第 2 列恢复显示，排行榜详情弹窗也保留', () => {
   const css = readFileSync(join(ROOT, 'public', 'css', 'app.css'), 'utf8');
-  // 源码层护栏：主面板不能再有任何隐藏第 2 列（股数）的规则
-  assert.doesNotMatch(css, /#paperPanel\s+\.paper-pos-table\s+(?:th|td):nth-child\(2\)/, '主面板不能隐藏第 2 列（股数）');
+  // 源码层护栏：主面板不能再隐藏第 2 列（股数）；但不禁止「td:nth-child(2) .paper-pos-avail」这种只藏副行的规则
+  assert.doesNotMatch(css, /#paperPanel\s+\.paper-pos-table\s+(?:th|td):nth-child\(2\)(?!\s+\.[\w-]+)[^{]*\{[^}]*display:\s*none/, '主面板不能隐藏第 2 列（股数）');
   assert.doesNotMatch(css, /(?:^|\})\s*\.paper-pos-table\s+th:nth-child\(2\)[^{]*\{[^}]*display:\s*none/m, '不能用全局选择器隐藏第 2 列');
 
   // 行为层：把真 CSS 灌进 jsdom，算两条路径下的实际 display
@@ -3152,6 +3152,9 @@ test('CSS：v2.31.0 主面板持仓表第 2 列恢复显示，排行榜详情弹
   // 结构层：排行榜详情弹窗的表头仍写着股数
   const appSrc = readFileSync(join(ROOT, 'public', 'js', 'app.js'), 'utf8');
   assert.match(appSrc, /<th>标的<\/th><th>股数<\/th>/, '排行榜详情弹窗表头保留股数');
+  // 手机端只藏「可卖 N」副行（否则 nowrap 会把买卖按钮挤出屏幕），不能把整列再藏掉
+  assert.match(css, /#paperPanel \.paper-pos-table td:nth-child\(2\) \.paper-pos-avail\s*\{[^}]*display:\s*none/, '手机端要隐藏股数副行');
+  assert.match(appSrc, /class="t-sub paper-pos-avail"/, '股数副行要带 paper-pos-avail 标记');
 });
 
 /* ---------------- v2.24.0：组合体检 / 策略成绩单 / 预警中心的渲染与转义 ---------------- */
