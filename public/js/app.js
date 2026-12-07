@@ -4448,7 +4448,7 @@ function renderPaper() {
     const weight = weightMap.get(p.secid);
     return `<tr data-paper-secid="${esc(p.secid)}"${zero ? ' class="paper-pos-cleared"' : ''}>
     <td><button class="text-link paper-pos-name" data-paper-open="${esc(p.secid)}" data-paper-code="${esc(p.code || '')}" data-paper-name="${esc(p.name || '')}" title="查看分时 / 五日 / 日K / 月K，并标注历史买卖点">${esc(cleanName(p.name))}</button><span class="t-sub">${esc(p.code)}</span>${p.industry && p.industry !== '未分类' ? `<div class="t-sub">${esc(p.industry)}</div>` : ''}</td>
-    <td>${nf(p.shares, 0)}${zero ? '<div class="t-sub">今日已清仓</div>' : p.locked ? `<div class="t-sub">可卖 ${nf(avail, 0)}（T+1${p.frozenShares ? ` / 委托冻结 ${nf(p.frozenShares, 0)}` : ''}）</div>` : p.frozenShares ? `<div class="t-sub">可卖 ${nf(avail, 0)}（委托冻结 ${nf(p.frozenShares, 0)}）</div>` : ''}</td>
+    <td>${nf(p.shares, 0)}${zero ? '<div class="t-sub">今日已清仓</div>' : p.locked ? `<div class="t-sub paper-pos-avail">可卖 ${nf(avail, 0)}（T+1${p.frozenShares ? ` / 委托冻结 ${nf(p.frozenShares, 0)}` : ''}）</div>` : p.frozenShares ? `<div class="t-sub paper-pos-avail">可卖 ${nf(avail, 0)}（委托冻结 ${nf(p.frozenShares, 0)}）</div>` : ''}</td>
     <td>${zero ? '<span class="muted">--</span>' : nf(p.cost, 3)}</td>
     <td>${nf(p.price, 3)}${p.priceMode === 'prevClose' ? '<div class="t-sub">昨收</div>' : p.priceMode === 'cost' ? '<div class="t-sub">按成本估</div>' : ''}</td>
     <td class="${toneClass(p.pct)}"${p.priceMode === 'prevClose' ? ' title="开盘前没有成交价，按昨收估"' : ''}>${p.pct === null ? '--' : pctFmt(p.pct)}${p.dayPnl === null || p.dayPnl === undefined || zero ? '' : `<div class="t-sub">${signedFmt(p.dayPnl, 0)}</div>`}</td>

@@ -4316,7 +4316,6 @@ html[data-theme="light"] .pm-bar,
 html[data-theme="light"] .paper-weight { background: rgba(15, 23, 42, 0.08); }
 html[data-theme="light"] .pm-name { color: #22304a; }
 html[data-theme="light"] .pm-val { color: #101a2b; }
-html[data-theme="light"] .pb-qty { color: #64748b; }
 html[data-theme="light"] .paper-msg-item.is-unread { background: rgba(14, 131, 196, 0.07); }
 html[data-theme="light"] .pull-refresh { background: rgba(255, 255, 255, 0.96); }
 html[data-theme="light"] .sitefoot { border-top-color: var(--line); }
@@ -4337,6 +4336,10 @@ html[data-theme="light"] .sitefoot { border-top-color: var(--line); }
      排行榜「看持仓」弹窗的表格也保留这一列）。 */
   #paperPanel .paper-pos-table th:nth-child(10),
   #paperPanel .paper-pos-table td:nth-child(10) { display: none; }
+  /* v2.31.0：《股数》列恢复后，手机端只留数字——副行「可卖 N（T+1 / 委托冻结 N）」
+     带 nowrap，会把「买入 / 卖出」按钮挤出屏幕（可卖数量在下单弹窗的报价区仍能看到）。
+     「今日已清仓」这种短标注保留。 */
+  #paperPanel .paper-pos-table td:nth-child(2) .paper-pos-avail { display: none; }
   .mobile-tabs {
     position: fixed;
     right: 0;
