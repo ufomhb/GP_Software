@@ -63,7 +63,7 @@ window.addEventListener('load', () => {
   const ths = [...t.querySelectorAll('thead th')].map((th,i)=>`${i+1}:${th.textContent.trim()||'空'}=${Math.round(th.getBoundingClientRect().width)}`);
   const avail = document.querySelector('.paper-pos-avail');
   const sc = document.querySelector('.table-scroll');
-  const info = {mq: matchMedia('(max-width: 780px)').matches, table: Math.round(t.getBoundingClientRect().width), scrollW: sc.scrollWidth, clientW: sc.clientWidth, availDisp: avail ? getComputedStyle(avail).display : 'none-el', minW: getComputedStyle(t).minWidth, pad: getComputedStyle(t.querySelector('td')).padding};
+  const info = {innerW: innerWidth, docW: document.documentElement.clientWidth, bodyW: document.body.clientWidth, bodyScrollW: document.body.scrollWidth, mainW: Math.round(document.querySelector("main").getBoundingClientRect().width), panelW: Math.round(document.querySelector("#paperPanel").getBoundingClientRect().width), table: Math.round(t.getBoundingClientRect().width), scrollClientW: sc.clientWidth, scrollW: sc.scrollWidth, availDisp: avail ? getComputedStyle(avail).display : "none-el", minW: getComputedStyle(t).minWidth, opsW: Math.round(document.querySelector(".paper-pos-actions").getBoundingClientRect().width)};
   document.getElementById('dbg').textContent = JSON.stringify(info) + '\n' + ths.join('  ');
 });
 </script></body>
