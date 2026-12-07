@@ -3639,3 +3639,64 @@ test('DOM：v2.30.0 整块重绘时页面纵向位置成对开合（嵌套重绘
   app.paperRestoreUi(box, snap2);
   assert.ok(true, 'capture/restore 成对调用不抛错');
 });
+
+/* ---------------------------------------------------------
+   v2.31.1：数据源降级横幅按实际能力生成，同一次降级只提醒一次
+   --------------------------------------------------------- */
+
+test('DOM：v2.31.1 数据源横幅说清「哪个能力、从谁切到谁、缺什么」，且只提醒一次', () => {
+  const el = document.querySelector('#sourceBanner');
+  assert.ok(el, '页面要有 #sourceBanner');
+  const prev = app.state.sourceStatus;
+  const quotes = {
+    key: 'quotes',
+    label: '行情快照',
+    desc: '行情',
+    builtin: false,
+    primary: 'eastmoney',
+    fallbackLoss: '主力净流入、涨跌家数可能缺失',
+    active: 'tencent',
+    providers: [{ key: 'eastmoney' }, { key: 'tencent' }],
+  };
+  try {
+    sessionStorage.removeItem('gp.sourceBannerDismissedSig');
+    app.state.sourceStatus = { capabilities: [quotes], degraded: 1 };
+    app.renderSourceBanner();
+    assert.equal(el.hidden, false, '降级时横幅要出现');
+    assert.match(el.textContent, /首选数据源受限/);
+    assert.match(el.textContent, /行情快照：东方财富 → 腾讯行情/);
+    assert.match(el.textContent, /主力净流入/, '要说清备用源缺了什么字段');
+    assert.doesNotMatch(el.textContent, /东方财富接口暂不可用/, '不再写死「东财不可用」');
+
+    // 关闭后记下这次降级的签名：同一组合不再弹
+    sessionStorage.setItem('gp.sourceBannerDismissedSig', 'quotes:tencent');
+    app.renderSourceBanner();
+    assert.equal(el.hidden, true, '同一次降级关掉后不再重弹');
+
+    // 降级组合变化 → 重新提醒
+    app.state.sourceStatus = {
+      capabilities: [
+        {
+          ...quotes,
+          key: 'sectors',
+          label: '板块行情与资金',
+          active: 'sina',
+          providers: [{ key: 'eastmoney' }, { key: 'sina' }],
+        },
+      ],
+      degraded: 1,
+    };
+    app.renderSourceBanner();
+    assert.equal(el.hidden, false, '降级的能力变了，应该重新提醒');
+    assert.match(el.textContent, /板块行情与资金：东方财富 → 新浪财经/);
+
+    // 恢复后清掉签名，下次再降级还能提醒
+    app.state.sourceStatus = { capabilities: [{ ...quotes, active: 'eastmoney' }], degraded: 0 };
+    app.renderSourceBanner();
+    assert.equal(el.hidden, true);
+    assert.equal(sessionStorage.getItem('gp.sourceBannerDismissedSig'), null);
+  } finally {
+    app.state.sourceStatus = prev;
+    sessionStorage.removeItem('gp.sourceBannerDismissedSig');
+  }
+});

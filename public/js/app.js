@@ -12971,6 +12971,8 @@ export {
   openMobileTabEditor, MOBILE_TAB_DEFAULT, SHELL_TAB_ITEMS,
   // v2.30.0：排行榜排序下拉框 + 重绘时的页面纵向位置复位
   PAPER_RANK_SORTS, paperRankBodyHtml, paperScrollPinBegin, paperScrollPinEnd,
+  // v2.31.1：数据源降级横幅（按实际能力/缺失字段生成，同一次降级只提醒一次）
+  renderSourceBanner, degradedSourceCaps,
   init,
 };
 

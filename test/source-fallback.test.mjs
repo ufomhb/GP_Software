@@ -40,6 +40,7 @@ test('半开重试：首选源冷却到期后会被重新尝试，而不是永�
       throw new Error('UND_ERR_SOCKET');
     },
     tencent: async () => [{ secid: '1.000001' }],
+    sina: async () => [{ secid: '1.000001' }],
   });
 
   const first = await source.run('quotes', [[], 'cn']);
@@ -109,6 +110,16 @@ test('silent 补位失败不记冷却，正常调用失败仍然记', async () =
 
   await assert.rejects(source.runProvider('stockFlow', 'eastmoney', ['1.000001']));
   assert.equal(source.isCoolingDown('stockFlow', 'eastmoney'), true, '正常调用失败仍要记冷却');
+});
+
+test('补齐 / 手动探测成功不会把主源错报成备用源', async () => {
+  // 承接第一个用例：quotes 当前由腾讯服务
+  assert.equal(capStatus('quotes').active, 'tencent');
+  await source.runProvider('quotes', 'sina', [[], 'cn']);
+  assert.equal(capStatus('quotes').active, 'tencent', '补位成功不改变「当前服务的源」');
+
+  await source.probe('quotes');
+  assert.equal(capStatus('quotes').active, 'tencent', '手动探测也不会改写「当前服务的源」');
 });
 
 test('首选源就是新浪的能力（涨跌幅榜）不会因为切到东财就误报「东财不可用」', () => {
