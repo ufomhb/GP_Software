@@ -42454,7 +42454,7 @@
     "minDelta": 0.03,
     "foldRatio": 0.7,
     "maxChanges": 2,
-    "lastTuneDate": "2026-12-08"
+    "lastTuneDate": "2026-12-09"
   },
   "quant": {
     "enabled": false,
@@ -42471,5 +42471,5 @@
     "history": [],
     "live": null
   },
-  "updatedAt": 1796724126082
+  "updatedAt": 1796751820184
 }
