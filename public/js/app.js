@@ -1416,6 +1416,24 @@ function renderUS() {
       .replace(/\s+/g, ' ')
       .trim();
   }
+  // v2.32.0：夜盘快照用分时接口里的夜盘最后一笔（/api/us/minutes），
+  // 这样 /api/us 不必为了 12 只股票再阻塞一次 CNBC。
+  const minuteMap = new Map(((state.usMinutes && state.usMinutes.items) || []).map((x) => [x.symbol, x]));
+  const nightSnapshotOf = (symbol) => {
+    const m = minuteMap.get(symbol);
+    const days = (m && m.days) || [];
+    const d = days[days.length - 1];
+    const arr = (d && d.night) || [];
+    const p = arr[arr.length - 1];
+    if (!Array.isArray(p) || !isNum(p[1])) return null;
+    const price = Number(p[1]);
+    const prevClose = Number(m.prevClose);
+    return {
+      price,
+      pct: prevClose > 0 ? ((price - prevClose) / prevClose) * 100 : null,
+      at: `${d.day}T${p[0]}`,
+    };
+  };
   const sessionCell = (s, label, live) => {
     if (!s || !isNum(s.price)) {
       return `<td class="t-sess${live ? ' is-live' : ''}"><span class="us-sess-none">--</span></td>`;
@@ -1434,7 +1452,7 @@ function renderUS() {
       <td><span class="us-hot-rank">${x.rank}</span></td>
       <td><span class="us-hot-name">${esc(cleanName(x.name))}</span><span class="us-hot-symbol">${esc(x.symbol)} · ${esc(x.market)}</span></td>
       <td class="t-sess-sector"><span class="us-sector-tag" title="${esc(x.industry || '')}">${esc(x.sectorName || '--')}</span></td>
-      ${sessionCell(x.sessions?.night, '夜盘', phase === 'night')}
+      ${sessionCell(x.sessions?.night || nightSnapshotOf(x.symbol), '夜盘', phase === 'night')}
       ${sessionCell(x.sessions?.pre, '盘前', phase === 'pre')}
       ${sessionCell(x.sessions?.regular, '盘中', phase === 'regular')}
       ${sessionCell(x.sessions?.post, '盘后', phase === 'post')}
@@ -1760,6 +1778,8 @@ async function loadUSMinutes(force = false) {
   } finally {
     state.usMinutesLoading = false;
     renderUSMinutes();
+    // v2.32.0：夜盘列的快照来自分钟成交，分时到货后把热度表补一次
+    if (state.view === 'us') renderUS();
   }
 }
 
@@ -12903,7 +12923,10 @@ async function init() {
   // v2.10.0：先把本机缓存的组合坐实（选中组合决定 state.fundHoldings 是哪一份）
   settleActivePortfolio(state.activePortfolioId);
   // v2.10.0：先读「界面管理」配置，再决定基金页哪些子页可见（失败按内置默认）
-  await loadUiConfig();
+  // v2.32.0：界面配置与首屏行情改为并行请求，不再串行等两次网络往返；
+  // 首屏先出行情，持仓与服务端对齐放后台（对齐完成后会自己重绘相关面板）。
+  const uiConfigReady = loadUiConfig();
+  const overviewReady = loadOverview();
   $('#buildVersion') && ($('#buildVersion').textContent = `v${APP_VERSION}`);
   // v2.27.0：外观（主题 / 字号）要在首屏渲染前应用，避免闪一下深色再变浅色
   applyShellPrefs();
@@ -12940,7 +12963,7 @@ async function init() {
   // v2.27.0：首屏是深链（#paper 等）时，底部 Tab 的高亮也要跟着首屏视图走
   syncMobileTabs(initial);
 
-  await loadOverview();
+  await Promise.allSettled([uiConfigReady, overviewReady]);
   loadSectors('industry');
   loadNews();
   loadAdvice();
@@ -12954,8 +12977,13 @@ async function init() {
   }
   // v2.9.2：每次启动都和服务端对齐一次（不再只在「新设备」才拉），
   // 这样在另一台设备/线上改过的持仓会被拉回来，本机未同步的改动也会被推上去。
-  await reconcilePortfolioOnBoot();
-  renderFundSyncState();
+  // v2.32.0：不再阻塞首屏，后台对齐完成后再刷新一次面板。
+  void reconcilePortfolioOnBoot()
+    .then(() => {
+      renderFundSyncState();
+      if (['funds', 'fundwatch', 'paper', 'strategy'].includes(state.view)) loadView(state.view);
+    })
+    .catch(() => {});
   loadView(initial);
 
   if (params.get('stock')) setTimeout(() => openStock(params.get('stock')), 1800);

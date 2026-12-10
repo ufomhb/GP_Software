@@ -3262,7 +3262,7 @@ button[hidden] { display: none !important; }
    v2.11.0：模拟盘盈亏日历 / 个股累计收益 / 排行榜持仓详情
    ========================================================= */
 .paper-pnl-kpis { margin: 10px 0 12px; }
-.paper-pnl-chart { height: 220px; margin-top: 12px; }
+.paper-pnl-chart { width: 100%; min-width: 0; height: 220px; margin-top: 12px; }
 .paper-pnl-chart .empty { padding: 28px 0; text-align: center; }
 .paper-realized-table td, .paper-realized-table th { vertical-align: middle; }
 .paper-realized-table .badge { font-size: 9px; padding: 1px 6px; }

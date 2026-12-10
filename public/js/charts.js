@@ -1439,7 +1439,7 @@ export function intradayChart(el, options = {}) {
       ? [
           { min: yMin, max: yMax, scale: false, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: C.muted, fontSize: 9, showMinLabel: false, formatter: (v) => Number(v).toFixed(2) }, splitLine: { lineStyle: { color: C.split } } },
           { min: yMin, max: yMax, position: 'right', axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: C.muted, fontSize: 8, formatter: pctLabel }, splitLine: { show: false } },
-          { gridIndex: 1, scale: true, splitNumber: 1, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: C.muted, fontSize: 8, formatter: (v) => (v >= 1e4 ? `${(v / 1e4).toFixed(0)}万` : `${Math.round(v)}`) }, splitLine: { show: false } },
+          { gridIndex: 1, scale: true, splitNumber: 1, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { show: false }, splitLine: { show: false } },
         ]
       : [
           { min: yMin, max: yMax, scale: false, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: C.muted, fontSize: 9, showMinLabel: false, formatter: (v) => Number(v).toFixed(2) }, splitLine: { lineStyle: { color: C.split } } },
@@ -1832,7 +1832,8 @@ export function fundPnlAreaChart(el, points, options = {}) {
           ${pnl === null ? '' : `<div style="font-size:10px;color:${pnl >= 0 ? C.up : C.down};margin-top:2px">对成本 ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}</div>`}`;
       },
     },
-    grid: { left: 62, right: 18, top: 14, bottom: 28 },
+    // v2.32.0：右侧留出 30px，最后一个日期刻度不会被容器裁掉（手机端尤其明显）
+    grid: { left: 60, right: 30, top: 14, bottom: 30 },
     xAxis: {
       type: 'category',
       data: dates,

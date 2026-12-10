@@ -1541,30 +1541,8 @@ async function getUSDashboard() {
       item.sectorName = u ? usSectorLabel(u.sector) : '';
       item.industry = u ? u.industry : '';
     }
-    // v2.32.0：夜盘快照用 CNBC 1 分钟成交补（新浪 / CNBC 的 extended 快照只有盘前 / 盘后）。
-    // 与 /api/us/minutes 共用同一份 120 秒缓存，不会重复打上游。
-    try {
-      const mins = await getUsMinutes(hotItems.slice(0, US_TOP_CARDS).map((x) => x.symbol));
-      const bySymbol = new Map((mins.items || []).map((x) => [x.symbol, x]));
-      for (const item of hotItems) {
-        const m = bySymbol.get(item.symbol);
-        const days = (m && m.days) || [];
-        const latest = days[days.length - 1];
-        const night = latest && Array.isArray(latest.night) && latest.night.length
-          ? latest.night[latest.night.length - 1]
-          : null;
-        if (!night || !(Number(night[1]) > 0)) continue;
-        const prevClose = Number(m.prevClose);
-        item.sessions = item.sessions || {};
-        item.sessions.night = {
-          price: round(Number(night[1]), 4),
-          pct: prevClose > 0 ? round(((Number(night[1]) - prevClose) / prevClose) * 100, 2) : null,
-          change: prevClose > 0 ? round(Number(night[1]) - prevClose, 4) : null,
-          at: `${latest.day}T${night[0]}`,
-          source: 'cnbc',
-        };
-      }
-    } catch { /* 夜盘补数失败不影响其它快照 */ }
+    // v2.32.0：夜盘快照由前端的 /api/us/minutes 分钟成交补（见 app.js renderUS），
+    // 这里不重复拉 CNBC，避免 /api/us 被 12 个分时请求拖慢首屏。
     return {
       indices,
       hot: hotItems,
