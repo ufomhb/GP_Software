@@ -1,5 +1,33 @@
 [
   {
+    "version": "2.32.0",
+    "date": "2026-12-10",
+    "title": "12/08 功能优化：美股 23/5（夜盘 + 全日分时）、手机端分时轴 / 盈亏日历、全景增量缩量、首屏提速",
+    "adminOnly": false,
+    "items": [
+      "手机端模拟买入 / 卖出的分时图刻度挤成一团（server 无改，public/js/charts.js）：完整交易时段模式原来用 el.clientWidth || 600 估算宽度，弹窗刚挂载时 clientWidth 为 0，10 个整点刻度被塞进 330px；现在拿不到宽度直接按窄屏处理，并给 category 轴加 hideOverlap，渲染后下一帧再 inst.resize() 一次。",
+      "A 股分时 11:30 与 13:00 两个标签在 241 个分钟标签里相邻、文字重叠：CN_INTRADAY_MARKS 去掉 13:00（只去掉文字，13:00–15:00 的数据照常画）。",
+      "美股 23/5（server.js）：US_EXT_SESSIONS 增加夜盘 night 21:00–04:00，20:00–21:00 为维护休市；交易日分界从 04:00 改到 20:00（20:00 起算下一交易日），usTradingDayNow / usTradingClock / usPhaseLabel / usLatestPostDay 全部按新时钟重写，getSessions().us 单独返回夜盘 / 维护休市状态。",
+      "CNBC 1 分钟数据（server.js fetchCnbcMinuteDays）：按夜盘 / 盘前 / 盘中 / 盘后四段归类（原来 00:00–09:30 与 20:00 之后会被错分到盘前 / 盘后）；21:00 之后的夜盘点归入「下一个交易日」，使一个 23 小时交易日从 21:00 连续画到次日 20:00。",
+      "美股前端（public/js/app.js）：TOP12 卡片增加【夜盘】时段；个股详情分段从 整日/盘前/盘中/盘后 改成 全日/夜盘/盘前/盘中/盘后，夜盘快照用分钟成交最后一笔反推；热度表增加【夜盘】列，并用 /api/us/minutes 的夜盘数据补前 12 只（不阻塞 /api/us）。",
+      "全景上证指数（public/js/app.js）：休市 / 日线走势改用 areaChart(..., { axes: true })，X 轴日期与 Y 轴点位都显示；新增 GET /api/market/turnover（上证 + 深证日 K 成交额，单位万元换算成元），在「主力净流入」下面显示【较上一日增量 / 缩量 ±X 亿（±Y%）】。",
+      "模拟账户盈亏日历曲线（public/js/charts.js / app.css）：fundPnlAreaChart 网格右留白 18→30，最后一个日期刻度不再被裁；.paper-pnl-chart 明确 width:100%/min-width:0，并把 .paper-pnl-chart 纳入 resizeCharts，切页 / 转屏后按容器宽度重排。",
+      "复盘面板（public/js/views/paperauto.js / public/index.html）：底部权益曲线与盈亏日历重复，按用户要求移除 #paperReviewChart 及其渲染，复盘只保留胜率 / 盈亏比 / 回撤 / 大盘评级等表格。",
+      "排行榜「看持仓」（public/js/app.js）：详情弹窗底部不再显示「最近操作 时间」和其他说明文字。",
+      "首次登录提速（server.js / public/js/app.js / public/index.html）：静态文本资源按 Accept-Encoding 输出 brotli / gzip 并在内存缓存（app.js 648KB → br 151KB、echarts 1MB → br 310KB），/js 与 /css 带版本号后改为一年 immutable 缓存并支持 ETag 304；启动后预热 overview / sectors / turnover；init 把 loadUiConfig 与 loadOverview 改为并行，持仓与服务端对齐移到后台，HTML head 增加 modulepreload / preload。",
+      "回归测试：dom-smoke 美股详情断言改为夜盘/盘前/盘中/盘后四段 + 五个分段按钮；复盘面板断言改为 #paperReviewChart 必须不存在。"
+    ],
+    "clientItems": [
+      "手机端模拟买入 / 卖出的分时图刻度不再挤在一起",
+      "美股按 23/5 调整：新增【夜盘】与【全日】分时，热度表增加夜盘快照",
+      "全景上证指数补上 X / Y 轴，主力净流入下面显示较上一日增量或缩量",
+      "模拟账户盈亏日历曲线完整显示，复盘里重复的曲线已去掉",
+      "第一次登录加载更快（脚本压缩 + 版本化缓存 + 并行启动）",
+      "A 股分时不再出现 11:30 / 13:00 两个挤在一起的时间",
+      "排行榜「看持仓」底部不再显示最近操作时间等说明文字"
+    ]
+  },
+  {
     "version": "2.31.1",
     "date": "2026-12-07",
     "title": "数据源降级不再粘死：首选源半开重试 + 定时自愈 + 降级提示按实际能力生成",
