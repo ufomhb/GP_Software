@@ -1,0 +1,334 @@
+{
+  "date": "2026-12-10",
+  "archivedAt": 1796909003693,
+  "source": "gp-terminal",
+  "snapshot": {
+    "version": "2.31.1",
+    "capturedAt": 1796908996867,
+    "battle": {
+      "date": "2026-12-10",
+      "dateKey": "20261210",
+      "indices": [
+        {
+          "code": "000001",
+          "name": "上证",
+          "price": 3652.71,
+          "pct": 0.49,
+          "amountYi": 8037.81
+        },
+        {
+          "code": "399001",
+          "name": "深证成指",
+          "price": 10795.1,
+          "pct": 1.2,
+          "amountYi": 8634.95
+        },
+        {
+          "code": "399006",
+          "name": "创业板指",
+          "price": 2339.31,
+          "pct": 1.52,
+          "amountYi": 4010.21
+        },
+        {
+          "code": "000300",
+          "name": "沪深300",
+          "price": 4016.95,
+          "pct": 0.53,
+          "amountYi": 4357.42
+        }
+      ],
+      "totalAmountYi": 16672.8,
+      "breadth": {
+        "up": 4719,
+        "down": 799,
+        "flat": 139,
+        "total": 5657,
+        "available": true
+      },
+      "temp": {
+        "score": 97,
+        "label": "炽热",
+        "tone": "up"
+      },
+      "tempLabel": "",
+      "kpis": [
+        {
+          "key": "zt",
+          "label": "涨停",
+          "value": 53,
+          "unit": "家",
+          "sub": "封板率 64%"
+        },
+        {
+          "key": "dt",
+          "label": "跌停",
+          "value": 1,
+          "unit": "家",
+          "sub": "炸板 30 家"
+        },
+        {
+          "key": "breakRate",
+          "label": "炸板率",
+          "value": 36.1,
+          "unit": "%",
+          "sub": "炸板 / 触板"
+        },
+        {
+          "key": "maxBoard",
+          "label": "最高板",
+          "value": 5,
+          "unit": "板",
+          "sub": "电科网安"
+        },
+        {
+          "key": "confirmed",
+          "label": "确认板块",
+          "value": 55,
+          "unit": "个",
+          "sub": "强确认 7 个"
+        },
+        {
+          "key": "alerts",
+          "label": "警报",
+          "value": 183,
+          "unit": "条",
+          "sub": "封板 / 炸板 / 脉冲"
+        }
+      ]
+    },
+    "sectors": {
+      "summary": {
+        "total": 200,
+        "industry": 89,
+        "concept": 111,
+        "strong": 7,
+        "confirmed": 55,
+        "watch": 77,
+        "pending": 68
+      },
+      "top": [
+        {
+          "code": "BK0665",
+          "name": "电商概念",
+          "type": "concept",
+          "score": 83,
+          "status": "强确认",
+          "pct": 2.32,
+          "mainYi": 19.88
+        },
+        {
+          "code": "BK1673",
+          "name": "破增发价股",
+          "type": "concept",
+          "score": 82,
+          "status": "强确认",
+          "pct": 1.54,
+          "mainYi": 49.92
+        },
+        {
+          "code": "BK1750",
+          "name": "2026中报扭亏",
+          "type": "concept",
+          "score": 81,
+          "status": "强确认",
+          "pct": 2.13,
+          "mainYi": 26.97
+        },
+        {
+          "code": "BK0917",
+          "name": "半导体概念",
+          "type": "concept",
+          "score": 79,
+          "status": "强确认",
+          "pct": 1.64,
+          "mainYi": 127.94
+        },
+        {
+          "code": "BK1137",
+          "name": "存储芯片",
+          "type": "concept",
+          "score": 79,
+          "status": "强确认",
+          "pct": 2.07,
+          "mainYi": 91.86
+        },
+        {
+          "code": "BK0590",
+          "name": "西部大开发",
+          "type": "concept",
+          "score": 79,
+          "status": "强确认",
+          "pct": 1.6,
+          "mainYi": 46.58
+        },
+        {
+          "code": "BK1061",
+          "name": "数字经济",
+          "type": "concept",
+          "score": 79,
+          "status": "强确认",
+          "pct": 1.93,
+          "mainYi": 40.04
+        },
+        {
+          "code": "BK1005",
+          "name": "专精特新",
+          "type": "concept",
+          "score": 77,
+          "status": "已确认",
+          "pct": 1.48,
+          "mainYi": 65.17
+        },
+        {
+          "code": "BK1719",
+          "name": "连续亏损",
+          "type": "concept",
+          "score": 76,
+          "status": "已确认",
+          "pct": 1.56,
+          "mainYi": 25.5
+        },
+        {
+          "code": "BK0935",
+          "name": "中芯概念",
+          "type": "concept",
+          "score": 75,
+          "status": "已确认",
+          "pct": 1.91,
+          "mainYi": 51.33
+        },
+        {
+          "code": "BK0800",
+          "name": "人工智能",
+          "type": "concept",
+          "score": 75,
+          "status": "已确认",
+          "pct": 1.55,
+          "mainYi": 39.95
+        },
+        {
+          "code": "BK1749",
+          "name": "2026中报预增",
+          "type": "concept",
+          "score": 74,
+          "status": "已确认",
+          "pct": 1.38,
+          "mainYi": 78.49
+        },
+        {
+          "code": "BK0523",
+          "name": "新材料",
+          "type": "concept",
+          "score": 74,
+          "status": "已确认",
+          "pct": 1.42,
+          "mainYi": 23.79
+        },
+        {
+          "code": "BK1152",
+          "name": "高带宽内存",
+          "type": "concept",
+          "score": 73,
+          "status": "已确认",
+          "pct": 2.26,
+          "mainYi": 46.71
+        },
+        {
+          "code": "BK1722",
+          "name": "高市净率",
+          "type": "concept",
+          "score": 72,
+          "status": "已确认",
+          "pct": 1.75,
+          "mainYi": 36.64
+        }
+      ]
+    },
+    "distribution": {
+      "buckets": [
+        {
+          "key": "up10",
+          "label": ">10%",
+          "tone": "up",
+          "count": 58
+        },
+        {
+          "key": "up7_10",
+          "label": "7~10%",
+          "tone": "up",
+          "count": 63
+        },
+        {
+          "key": "up5_7",
+          "label": "5~7%",
+          "tone": "up",
+          "count": 142
+        },
+        {
+          "key": "up3_5",
+          "label": "3~5%",
+          "tone": "up",
+          "count": 556
+        },
+        {
+          "key": "up0_3",
+          "label": "0~3%",
+          "tone": "up",
+          "count": 3851
+        },
+        {
+          "key": "flat",
+          "label": "平盘",
+          "tone": "flat",
+          "count": 125
+        },
+        {
+          "key": "down0_3",
+          "label": "0~-3%",
+          "tone": "down",
+          "count": 726
+        },
+        {
+          "key": "down3_5",
+          "label": "-3~-5%",
+          "tone": "down",
+          "count": 35
+        },
+        {
+          "key": "down5_7",
+          "label": "-5~-7%",
+          "tone": "down",
+          "count": 11
+        },
+        {
+          "key": "down7_10",
+          "label": "-7~-10%",
+          "tone": "down",
+          "count": 9
+        },
+        {
+          "key": "down10",
+          "label": "<-10%",
+          "tone": "down",
+          "count": 5
+        }
+      ],
+      "total": 5581,
+      "up": 4670,
+      "down": 786,
+      "flat": 125,
+      "avgPct": 1.51,
+      "market": "cn",
+      "date": "2026-12-10",
+      "updatedAt": 1796909003693,
+      "source": "sina"
+    },
+    "ladder": {
+      "maxBoards": 5,
+      "zt": null,
+      "dt": null,
+      "zb": null
+    }
+  }
+}
