@@ -191,6 +191,9 @@ const state = {
   // 美股个股详情（v2.4.1）：当前分段与当前打开的标的
   usSeg: 'all',
   usStockModal: null,
+  // v2.32.0：全景「主力净流入」下面那行两市成交额较上一日的变化
+  turnover: null,
+  turnoverAt: 0,
   sectorPeriod: 'today',
   sectorPeriodData: { industry: {}, concept: {} },
   sectorLoadingPeriod: false,

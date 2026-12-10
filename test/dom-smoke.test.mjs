@@ -750,12 +750,13 @@ test('DOM：美股个股详情渲染三段快照、整日分时图与时段切�
   app.state.usData = {
     usBoard: {
       phase: 'regular', local: '10:32', label: '交易中',
-      windows: { pre: '04:00–09:30', regular: '09:30–16:00', post: '16:00–20:00' },
+      windows: { night: '21:00–04:00', pre: '04:00–09:30', regular: '09:30–16:00', post: '16:00–20:00' },
     },
     topHot: [{
       symbol: 'AAPL', name: '苹果', market: 'NASDAQ', sectorName: '科技', industry: '消费电子',
       dollarVolumeYi: 128.5,
       sessions: {
+        night: { price: 178, pct: -0.5 },
         pre: { price: 180, pct: 0.5 }, regular: { price: 182, pct: 1.6 }, post: { price: 183, pct: 1.9 },
       },
     }],
@@ -768,18 +769,26 @@ test('DOM：美股个股详情渲染三段快照、整日分时图与时段切�
 
   app.renderUsStockModal('AAPL', meta, {
     symbol: 'AAPL', prevClose: 179, last: 182, pct: 1.6,
-    days: [{ day: '2026-11-18', pre: [['04:05', 180.1]], regular: [['09:30', 181], ['09:31', 182]], post: [['16:05', 183]] }],
+    days: [{
+      day: '2026-11-18',
+      night: [['21:05', 178.2]],
+      pre: [['04:05', 180.1]],
+      regular: [['09:30', 181], ['09:31', 182]],
+      post: [['16:05', 183]],
+    }],
   }, {});
 
   const modal = document.querySelector('#overlayRoot .modal');
   assert.ok(modal.classList.contains('modal-stock'), '美股详情也用加宽版面');
   assert.ok(modal.querySelector('#usStockChart'), '应有分时图容器');
-  assert.equal(modal.querySelectorAll('.us-sess-row').length, 3, '盘前/盘中/盘后三段都要列出');
+  assert.equal(modal.querySelectorAll('.us-sess-row').length, 4, '夜盘/盘前/盘中/盘后四段都要列出');
   const live = modal.querySelector('.us-sess-row.is-live');
   assert.ok(live && live.textContent.includes('盘中'), '当前时段应高亮「盘中」');
+  assert.match(modal.textContent, /夜盘/, '应列出夜盘时段');
   assert.match(modal.textContent, /苹果/, '应显示股票名');
   assert.match(modal.textContent, /昨收 179\.00/, '应显示昨收基准');
-  assert.equal(modal.querySelectorAll('[data-us-seg]').length, 4, '应有整日/盘前/盘中/盘后四个切换');
+  assert.equal(modal.querySelectorAll('[data-us-seg]').length, 5, '应有全日/夜盘/盘前/盘中/盘后五个切换');
+  assert.ok(modal.querySelector('[data-us-seg="night"]'), '应有夜盘分段按钮');
   assert.ok(modal.querySelector('[data-us-seg="regular"]'), '应有盘中分段按钮');
 
   // 切换分段按钮后应记住选择
@@ -2302,9 +2311,11 @@ test('DOM：v2.11.0 排行榜每行可点开持仓详情，详情含完整持仓
    ========================================================= */
 
 test('DOM：v2.12.0 委托与复盘面板常驻，自动交易改成子窗口（v2.15.3）', () => {
-  for (const id of ['#paperOrderPanel', '#paperOrderBody', '#paperOrderMeta', '#paperReviewPanel', '#paperReviewBody', '#paperReviewChart']) {
+  for (const id of ['#paperOrderPanel', '#paperOrderBody', '#paperOrderMeta', '#paperReviewPanel', '#paperReviewBody']) {
     assert.ok(document.querySelector(id), `缺少 ${id}`);
   }
+  // v2.32.0：复盘面板的权益曲线与盈亏日历重复，已按用户要求移除
+  assert.equal(document.querySelector('#paperReviewChart'), null, '复盘面板不再重复画权益曲线');
   assert.equal(document.querySelector('#paperAutoPanel'), null, '主页面的自动交易面板已移除');
   assert.equal(document.querySelector('#paperAutoBody'), null, '主页面的自动交易内容已移除');
   assert.equal(document.querySelector('#paperAutoSeg'), null, '主页面的自动交易 TAB 已移除');

@@ -856,7 +856,7 @@ function usExtSessionKey(minutes) {
   if (!Number.isFinite(minutes)) return null;
   if (minutes < US_EXT_SESSIONS.pre.start) return 'night';
   if (minutes < US_EXT_SESSIONS.pre.end) return 'pre';
-  if (minutes >= US_MAINTENANCE.start) return 'night';
+  if (minutes >= US_MAINTENANCE.end) return 'night';
   if (minutes >= US_EXT_SESSIONS.post.start) return 'post';
   return null;
 }
