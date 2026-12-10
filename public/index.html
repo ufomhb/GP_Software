@@ -441,7 +441,7 @@
         <div>
           <div class="eyebrow">US EQUITIES / NASDAQ</div>
           <h1>美股专题</h1>
-          <p>聚焦纳斯达克指数，跟踪 24H 最热美股与全美涨跌分布</p>
+          <p>聚焦纳斯达克指数，跟踪 23/5 全天候最热美股与全美涨跌分布</p>
         </div>
         <div class="head-actions">
           <span class="badge" id="usSession">--</span>
@@ -483,10 +483,11 @@
         <div class="panel-head">
           <div>
             <div class="eyebrow">TOP 12 · INTRADAY</div>
-            <h3>24H 热门美股 TOP12 · 实时分时</h3>
+            <h3>23/5 热门美股 TOP12 · 实时分时</h3>
             <span class="muted small" id="usMinutesMeta">按成交额取前 12 · 美东时间</span>
           </div>
           <div class="seg" id="usPhaseSeg">
+            <button data-us-phase="night">夜盘</button>
             <button class="is-active" data-us-phase="pre">盘前</button>
             <button data-us-phase="regular">盘中</button>
             <button data-us-phase="post">盘后</button>
@@ -513,11 +514,11 @@
 
       <article class="panel">
         <div class="panel-head">
-          <div><h3>24H 最热美股</h3><span class="muted small" id="usHotMeta">--</span></div>
+          <div><h3>23/5 最热美股</h3><span class="muted small" id="usHotMeta">--</span></div>
           <span class="badge">按成交额排序</span>
         </div>
         <div id="usHotColumns" class="us-hot-columns"><div class="empty">正在拉取美股热度…</div></div>
-        <p class="muted small mt12" data-hint-note data-hint-label="热度口径">热度按最近交易日成交额排序，成交额越高视为市场关注度越高；盘前 04:00–09:30、盘后 16:00–20:00（美东）展示最近一次延时交易时段的价格与涨跌幅，盘中为最近正式交易日；不含 ETF、ETN 与杠杆产品。</p>
+        <p class="muted small mt12" data-hint-note data-hint-label="热度口径">热度按最近交易日成交额排序，成交额越高视为市场关注度越高；2026-12-06 起美股实行 23/5——夜盘 21:00–04:00、盘前 04:00–09:30、盘中 09:30–16:00、盘后 16:00–20:00（美东），20:00–21:00 维护休市；每一列展示该时段最近一次成交的价格与涨跌幅，不含 ETF、ETN 与杠杆产品。</p>
       </article>
     </section>
 
@@ -1678,7 +1679,6 @@
           </div>
         </div>
         <div id="paperReviewBody"><div class="empty small">加载…</div></div>
-        <div class="paper-pnl-chart" id="paperReviewChart"></div>
         <p class="muted small mt12" id="paperReviewNote">口径：胜率 = 盈利的卖出笔数 / 全部卖出笔数。</p>
       </article>
     </section>

@@ -52,7 +52,7 @@ function setOption(el, option) {
 
 export function resizeCharts() {
   if (!window.echarts) return;
-  document.querySelectorAll('.hero-chart,.main-chart,.tall-chart,.gauge-chart,.flow-chart,.distribution-chart,.fund-sector-chart,.csi300-ratio-chart,.csi300-ratio-line,.index-compare-chart,.index-mini-chart,.pa-pie,.umi-chart,.us-sector-chart,.pnl-chart,.paper-intraday').forEach((el) => {
+  document.querySelectorAll('.hero-chart,.main-chart,.tall-chart,.gauge-chart,.flow-chart,.distribution-chart,.fund-sector-chart,.csi300-ratio-chart,.csi300-ratio-line,.index-compare-chart,.index-mini-chart,.pa-pie,.umi-chart,.us-sector-chart,.pnl-chart,.paper-intraday,.paper-pnl-chart').forEach((el) => {
     const inst = window.echarts.getInstanceByDom(el);
     if (inst) inst.resize();
   });
@@ -1392,8 +1392,11 @@ export function intradayChart(el, options = {}) {
   const pctLabel = (v) => (Number.isFinite(preClose) && preClose ? `${(((v - preClose) / preClose) * 100).toFixed(2)}%` : '');
   // v2.13.1：窄容器（手机分时图只有 340px 左右）里 10 个整点刻度会挤成一团，
   // 按实际宽度降密度；宽屏仍是整点全标。
-  const chartWidth = Number(el.clientWidth) || 600;
-  const markSet = chartWidth < 380
+  // v2.32.0：弹窗刚挂载时 clientWidth 可能还是 0（按 600 估算会把 10 个刻度塞进手机宽度），
+  // 拿不到宽度时直接按「窄屏」处理；再配合 axisLabel.hideOverlap 兜底。
+  // v2.32.0：11:30 与 13:00 在坐标轴上相邻，只保留 11:30，13:00 不写字。
+  const chartWidth = Number(el.clientWidth) || Math.round(el.getBoundingClientRect().width) || 0;
+  const markSet = !chartWidth || chartWidth < 380
     ? new Set(['09:30', '11:00', '13:30', '15:00'])
     : chartWidth < 520
       ? new Set(['09:30', '10:30', '11:30', '13:30', '14:30', '15:00'])
@@ -1428,10 +1431,10 @@ export function intradayChart(el, options = {}) {
       : [{ left: 52, right: 56, top: 12, height: '76%' }],
     xAxis: hasVolume
       ? [
-          { type: 'category', data: axisLabels, boundaryGap: false, axisLine: { lineStyle: { color: C.line } }, axisTick: { show: false }, axisLabel: fullSession ? { color: C.muted, fontSize: 9, interval: 0, formatter: (v) => (markSet.has(v) ? v : '') } : { color: C.muted, fontSize: 9, interval: Math.max(1, Math.floor(times.length / 7)), hideOverlap: true }, splitLine: { show: false } },
+          { type: 'category', data: axisLabels, boundaryGap: false, axisLine: { lineStyle: { color: C.line } }, axisTick: { show: false }, axisLabel: fullSession ? { color: C.muted, fontSize: 9, interval: 0, hideOverlap: true, formatter: (v) => (markSet.has(v) ? v : '') } : { color: C.muted, fontSize: 9, interval: Math.max(1, Math.floor(times.length / 7)), hideOverlap: true }, splitLine: { show: false } },
           { type: 'category', data: axisLabels, gridIndex: 1, boundaryGap: false, axisLine: { lineStyle: { color: C.line } }, axisTick: { show: false }, axisLabel: { show: false }, splitLine: { show: false } },
         ]
-      : [{ type: 'category', data: axisLabels, boundaryGap: false, axisLine: { lineStyle: { color: C.line } }, axisTick: { show: false }, axisLabel: fullSession ? { color: C.muted, fontSize: 9, interval: 0, formatter: (v) => (markSet.has(v) ? v : '') } : { color: C.muted, fontSize: 9, interval: Math.max(1, Math.floor(times.length / 7)), hideOverlap: true }, splitLine: { show: false } }],
+      : [{ type: 'category', data: axisLabels, boundaryGap: false, axisLine: { lineStyle: { color: C.line } }, axisTick: { show: false }, axisLabel: fullSession ? { color: C.muted, fontSize: 9, interval: 0, hideOverlap: true, formatter: (v) => (markSet.has(v) ? v : '') } : { color: C.muted, fontSize: 9, interval: Math.max(1, Math.floor(times.length / 7)), hideOverlap: true }, splitLine: { show: false } }],
     yAxis: hasVolume
       ? [
           { min: yMin, max: yMax, scale: false, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: C.muted, fontSize: 9, showMinLabel: false, formatter: (v) => Number(v).toFixed(2) }, splitLine: { lineStyle: { color: C.split } } },
@@ -1677,9 +1680,9 @@ export function usSectorFlowBar(el, items) {
 }
 
 /* =========================================================
-   美股详情：整幅分时图（04:00–20:00 延时交易全时段）
-   points: [[ 'HH:MM', price ], ...]，来自 /api/us/minutes 的 pre/regular/post 拼接
-   options: { preClose, segments: [{ label, time }] } 用竖线标出 09:30 / 16:00 分界
+   美股详情：整幅分时图（23/5：夜盘 21:00–04:00 + 盘前 / 盘中 / 盘后）
+   points: [[ 'HH:MM', price ], ...]，来自 /api/us/minutes 的 night/pre/regular/post 拼接
+   options: { preClose, segments: [{ label, time }] } 用竖线标出 04:00 / 09:30 / 16:00 / 20:00 / 21:00 分界
    ========================================================= */
 export function usIntradayChart(el, points, options = {}) {
   const list = (Array.isArray(points) ? points : []).filter((p) => Array.isArray(p) && Number.isFinite(Number(p[1])));
@@ -1706,15 +1709,16 @@ export function usIntradayChart(el, points, options = {}) {
   const yMax = Math.max(rawMax, base) + pad;
   const pctOf = (v) => (base ? ((v - base) / base) * 100 : 0);
 
-  // 09:30 / 16:00 两条分界线，标出盘前 | 盘中 | 盘后
-  const segmentLines = (options.segments || [
-    { time: '09:30', label: '开盘' },
-    { time: '16:00', label: '收盘' },
-  ]).filter((s) => times.includes(s.time)).map((s) => ({
+  // 分界线标出夜盘 | 盘前 | 盘中 | 盘后
+  const segmentLines = (options.segments || []).filter((s) => times.includes(s.time)).map((s) => ({
     xAxis: s.time,
     lineStyle: { color: 'rgba(148,163,184,.35)', width: 1, type: 'dashed' },
     label: { formatter: s.label, color: C.muted, fontSize: 8, position: 'start' },
   }));
+  // X 轴只标关键整点，避免 23 小时的一千多个分钟点把刻度挤在一起
+  const keyTimes = new Set(['04:00', '09:30', '11:30', '16:00', '20:00', '21:00', '00:00']);
+  const labelTimes = new Set([times[0], times[times.length - 1]]);
+  for (const t of times) if (keyTimes.has(t)) labelTimes.add(t);
 
   return setOption(el, {
     animation: false,
@@ -1742,7 +1746,7 @@ export function usIntradayChart(el, points, options = {}) {
       boundaryGap: false,
       axisLine: { lineStyle: { color: C.line } },
       axisTick: { show: false },
-      axisLabel: { color: C.muted, fontSize: 9, hideOverlap: true, interval: Math.max(1, Math.floor(times.length / 8)) },
+      axisLabel: { color: C.muted, fontSize: 9, interval: 0, hideOverlap: true, formatter: (v) => (labelTimes.has(v) ? v : '') },
       splitLine: { show: false },
     },
     yAxis: [

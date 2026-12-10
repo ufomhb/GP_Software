@@ -10,7 +10,6 @@ import {
 import { $, $$, toast } from '../dom.js?v=2.31.0';
 import { api, apiPost } from '../api.js?v=2.31.0';
 import { pushOverlay } from '../overlay.js?v=2.31.0';
-import { fundPnlAreaChart } from '../charts.js?v=2.31.0';
 // v2.30.0：重绘前后复位页面纵向位置（自动刷新不再把滚动条往上挪）
 import { beginPageScrollPin, endPageScrollPin } from '../scrollpin.js?v=2.31.0';
 
@@ -782,13 +781,11 @@ function renderPaperReviewInner() {
   const snap = captureAutoUi(box);
   const meta = $('#paperReviewMeta');
   const note = $('#paperReviewNote');
-  const chart = $('#paperReviewChart');
   const data = state.paperReview;
   const paper = state.paper;
   if (!paper) { box.innerHTML = '<div class="empty">加载中…</div>'; return; }
   if (!data) {
     box.innerHTML = '<div class="empty">正在生成复盘报告…</div>';
-    if (chart) chart.innerHTML = '';
     if (meta) meta.textContent = '统计中';
     return;
   }
@@ -799,7 +796,6 @@ function renderPaperReviewInner() {
   }
   if (!data.trades) {
     box.innerHTML = '<div class="empty">还没有成交，无法统计胜率与盈亏比。先做几笔模拟交易再来看。</div>';
-    if (chart) chart.innerHTML = '<div class="empty small">成交后显示权益曲线</div>';
     if (meta) meta.textContent = '没有成交';
     if (note) setNoteTip(note, '胜率 = 盈利的卖出笔数 / 全部卖出笔数；盈亏比 = 平均盈利单 / 平均亏损单（亏损取绝对值）。');
     return;
@@ -860,10 +856,6 @@ function renderPaperReviewInner() {
   $$('[data-paper-export]', box).forEach((btn) => btn.addEventListener('click', () => {
     downloadPaperCsv(btn.dataset.paperExport, '成交');
   }));
-  if (chart) {
-    const points = (data.curve || []).map((p) => ({ d: p.d, v: p.v }));
-    fundPnlAreaChart(chart, points, { label: '总资产', emptyText: '权益快照不足两天，暂时画不出曲线' });
-  }
   if (meta) meta.textContent = `共 ${nf(data.trades, 0)} 笔成交 · 权益快照 ${nf(data.equityDays, 0)} 天`;
   if (note) {
     setNoteTip(note, '胜率 = 盈利的卖出笔数 / 全部卖出笔数；盈亏比 = 平均盈利单 / 平均亏损单（亏损取绝对值）；利润因子 = 总盈利 / 总亏损；最大回撤按「剔除入金后」的日终权益曲线算；集中度 = 单一最大持仓市值 / 总资产。');

@@ -489,6 +489,7 @@ async function loadOverview() {
     renderTicker();
     renderTopSessions();
     renderDashboard();
+    loadMarketTurnover();
     if (state.view === 'china') renderChinaHeader();
     if (state.view === 'global') { renderGlobalTable(); renderFx(); renderGlobalSessions(); renderGlobalTemp(); }
     if (state.view === 'commodities') { renderMetalCards(); renderFuturesTables(); }
@@ -509,6 +510,41 @@ async function loadHeroSeries() {
     const k = await getKlineCached('1.000001', 101, 90);
     state.heroSeries = k.candles;
   } catch { /* 忽略，主图留白 */ }
+}
+
+/* v2.32.0：两市成交额较上一交易日的变化（主力净流入下面一行）
+   差值 = 今日两市总成交额 − 上一交易日两市总成交额。 */
+function turnoverSubHtml() {
+  const t = state.turnover;
+  if (!t || !isNum(t.delta) || !isNum(t.prev)) return '全市场主力';
+  const yi = Math.abs(Number(t.delta)) / 1e8;
+  const pct = isNum(t.deltaPct) ? `（${Number(t.deltaPct) >= 0 ? '+' : ''}${nf(t.deltaPct, 2)}%）` : '';
+  const up = Number(t.delta) >= 0;
+  const label = up ? '较上一日增量' : '较上一日缩量';
+  return `全市场主力 · ${label} <span class="${up ? 'tone-up' : 'tone-down'}">${up ? '+' : '-'}${nf(yi, 0)} 亿</span>${pct}`;
+}
+
+function updateHeroFlowSub() {
+  const el = $('#heroFlowSub');
+  if (el) el.innerHTML = turnoverSubHtml();
+}
+
+async function loadMarketTurnover(force = false) {
+  if (state.loading.has('turnover')) return;
+  if (!force && state.turnover && Date.now() - (state.turnoverAt || 0) < 5 * 60 * 1000) {
+    updateHeroFlowSub();
+    return;
+  }
+  state.loading.add('turnover');
+  try {
+    // 不阻塞首屏：行情先渲染，成交额差值回来后只补那一行小字
+    const data = await api('/api/market/turnover', 20000);
+    state.turnover = data;
+    state.turnoverAt = Date.now();
+    updateHeroFlowSub();
+  } catch { /* 取不到就不显示差值 */ } finally {
+    state.loading.delete('turnover');
+  }
 }
 
 async function loadMiniSeries() {
@@ -581,7 +617,7 @@ function renderHero() {
     stats.innerHTML = `
       <div class="stat"><div class="s-label">两市成交额</div><div class="s-value">${compactAmount(totalAmount)}</div><div class="s-sub">沪市 ${compactAmount(sseQ.amount)} / 深市 ${compactAmount(szseQ.amount)}</div></div>
       <div class="stat"><div class="s-label">涨跌家数</div><div class="s-value"><span class="tone-up">${breadth.up ?? '--'}</span> / <span class="tone-down">${breadth.down ?? '--'}</span></div><div class="s-sub">平盘 ${breadth.flat ?? '--'}</div></div>
-      <div class="stat"><div class="s-label">主力净流入</div><div class="s-value ${toneClass(flow.last)}">${yiFmt(flow.last)}</div><div class="s-sub">全市场主力</div></div>
+      <div class="stat"><div class="s-label">主力净流入</div><div class="s-value ${toneClass(flow.last)}">${yiFmt(flow.last)}</div><div class="s-sub" id="heroFlowSub">${turnoverSubHtml()}</div></div>
       <div class="stat"><div class="s-label">日内振幅</div><div class="s-value">${isNum(amplitude) ? `${nf(amplitude, 2)}%` : '--'}</div><div class="s-sub">最高 ${stockFmt(o.high)} / 最低 ${stockFmt(o.low)}</div></div>`;
   }
   // 交易时段展示当日分时（完整交易时段轴）；休市时展示近 90 日收盘走势。
@@ -592,7 +628,7 @@ async function paintHeroChart(o, cnSess) {
   const isOpen = cnSess && cnSess.state === 'open';
   const paintDaily = () => {
     if (!state.heroSeries) return false;
-    areaChart($('#heroChart'), state.heroSeries, o.pct >= 0 ? COLORS.up : COLORS.down);
+    areaChart($('#heroChart'), state.heroSeries, o.pct >= 0 ? COLORS.up : COLORS.down, { axes: true });
     return true;
   };
   if (isOpen) {
@@ -1393,23 +1429,24 @@ function renderUS() {
   const sessionHead = (key, label, windowText) => `<th class="t-sess${phase === key ? ' is-live' : ''}" title="${label} ${windowText}（美东）">${label}</th>`;
   const mid = Math.ceil(hot.length / 2);
   const renderColumn = (rows) => `<div class="us-hot-column"><div class="table-scroll"><table class="table">
-    <thead><tr><th>#</th><th>股票</th><th>板块</th>${sessionHead('pre', '盘前', board.windows?.pre || '04:00–09:30')}${sessionHead('regular', '盘中', board.windows?.regular || '09:30–16:00')}${sessionHead('post', '盘后', board.windows?.post || '16:00–20:00')}<th>成交额</th></tr></thead>
+    <thead><tr><th>#</th><th>股票</th><th>板块</th>${sessionHead('night', '夜盘', board.windows?.night || US_WINDOW_FALLBACK.night)}${sessionHead('pre', '盘前', board.windows?.pre || US_WINDOW_FALLBACK.pre)}${sessionHead('regular', '盘中', board.windows?.regular || US_WINDOW_FALLBACK.regular)}${sessionHead('post', '盘后', board.windows?.post || US_WINDOW_FALLBACK.post)}<th>成交额</th></tr></thead>
     <tbody>${rows.map((x) => `<tr data-us-stock="${esc(x.symbol)}" title="查看 ${esc(cleanName(x.name))} 实时分时">
       <td><span class="us-hot-rank">${x.rank}</span></td>
       <td><span class="us-hot-name">${esc(cleanName(x.name))}</span><span class="us-hot-symbol">${esc(x.symbol)} · ${esc(x.market)}</span></td>
       <td class="t-sess-sector"><span class="us-sector-tag" title="${esc(x.industry || '')}">${esc(x.sectorName || '--')}</span></td>
+      ${sessionCell(x.sessions?.night, '夜盘', phase === 'night')}
       ${sessionCell(x.sessions?.pre, '盘前', phase === 'pre')}
       ${sessionCell(x.sessions?.regular, '盘中', phase === 'regular')}
       ${sessionCell(x.sessions?.post, '盘后', phase === 'post')}
       <td class="t-price">${nf(x.dollarVolumeYi, 1)} 亿</td>
-    </tr>`).join('') || '<tr><td colspan="7"><div class="empty">暂无热门美股数据</div></td></tr>'}</tbody>
+    </tr>`).join('') || '<tr><td colspan="8"><div class="empty">暂无热门美股数据</div></td></tr>'}</tbody>
   </table></div></div>`;
   hotColumns.innerHTML = hot.length
     ? renderColumn(hot.slice(0, mid)) + renderColumn(hot.slice(mid))
     : '<div class="empty">暂无热门美股数据</div>';
 
   // 默认跟随当前所处时段（盘前/盘中/盘后），用户手动切换后不再自动跳。
-  if (!state.usPhaseTouched && ['pre', 'regular', 'post'].includes(board.phase)) {
+  if (!state.usPhaseTouched && US_PHASE_ORDER.includes(board.phase)) {
     state.usPhase = board.phase;
   }
   $$('#usPhaseSeg button').forEach((b) => b.classList.toggle('is-active', b.dataset.usPhase === state.usPhase));
@@ -1421,7 +1458,10 @@ function usSessionPoints(item, phase) {
   const days = (item && item.days) || [];
   for (let i = days.length - 1; i >= 0; i -= 1) {
     const d = days[i] || {};
-    const arr = phase === 'pre' ? d.pre : phase === 'post' ? d.post : d.regular;
+    const arr = phase === 'night' ? d.night
+      : phase === 'pre' ? d.pre
+        : phase === 'post' ? d.post
+          : d.regular;
     if (Array.isArray(arr) && arr.length) return { day: d.day, points: arr };
   }
   return null;
@@ -1460,9 +1500,9 @@ function renderUSMinutes() {
   const tops = state.usData && Array.isArray(state.usData.topHot) ? state.usData.topHot : [];
   const board = (state.usData && state.usData.usBoard) || {};
   const phase = state.usPhase || 'pre';
-  const phaseLabel = { pre: '盘前', regular: '盘中', post: '盘后' }[phase] || '盘前';
+  const phaseLabel = US_PHASE_LABEL[phase] || '盘前';
   if ($('#usMinutesMeta')) {
-    const window = board.windows ? board.windows[phase] || '' : '';
+    const window = (board.windows && board.windows[phase]) || US_WINDOW_FALLBACK[phase] || '';
     $('#usMinutesMeta').textContent = `${tops.length} 只 · 美东 ${board.local || '--'}（${board.label || '--'}）· ${phaseLabel} ${window}`
       .replace(/\s+/g, ' ')
       .trim();
@@ -1524,8 +1564,16 @@ function renderUSMinutes() {
    覆盖 04:00–20:00 的盘前/盘中/盘后，因此这里用真实分钟成交画整幅分时，
    再配上热度表里的三段快照，做到和 A 股详情同样的「点开就能看图」。
    ========================================================= */
-const US_SEG_LABEL = { all: '整日', pre: '盘前', regular: '盘中', post: '盘后' };
-const US_PHASE_LABEL = { pre: '盘前', regular: '盘中', post: '盘后' };
+const US_SEG_LABEL = { all: '全日', night: '夜盘', pre: '盘前', regular: '盘中', post: '盘后' };
+const US_PHASE_LABEL = { night: '夜盘', pre: '盘前', regular: '盘中', post: '盘后', pause: '维护休市' };
+const US_PHASE_ORDER = ['night', 'pre', 'regular', 'post'];
+const US_WINDOW_FALLBACK = {
+  night: '21:00–04:00',
+  pre: '04:00–09:30',
+  regular: '09:30–16:00',
+  post: '16:00–20:00',
+  all: '21:00–次日20:00',
+};
 
 /** 从美股热度池里找到某只股票的快照（topHot 优先，其次 hot 全量） */
 function usHotItemOf(symbol) {
@@ -1539,15 +1587,16 @@ function usHotItemOf(symbol) {
   return null;
 }
 
-/** 把最近一个交易日的分钟成交按「整日 / 盘前 / 盘中 / 盘后」拼成统一点数序列 */
+/** 把最近一个交易日的分钟成交按「全日 / 夜盘 / 盘前 / 盘中 / 盘后」拼成统一点数序列 */
 function usPointsFor(item, seg = 'all') {
   const days = (item && item.days) || [];
   if (!days.length) return { points: [], day: null };
   const d = days[days.length - 1] || {};
-  const parts = seg === 'pre' ? [d.pre]
-    : seg === 'post' ? [d.post]
-      : seg === 'regular' ? [d.regular]
-        : [d.pre, d.regular, d.post];
+  const parts = seg === 'night' ? [d.night]
+    : seg === 'pre' ? [d.pre]
+      : seg === 'post' ? [d.post]
+        : seg === 'regular' ? [d.regular]
+          : [d.night, d.pre, d.regular, d.post];
   const points = [];
   for (const arr of parts) {
     if (!Array.isArray(arr)) continue;
@@ -1594,12 +1643,28 @@ function renderUsStockModal(symbol, meta, item, data) {
   const seg = state.usSeg || 'all';
   const { points, day } = usPointsFor(item, seg);
   const preClose = Number(item.prevClose);
+  // 夜盘快照：优先用服务端补的 sessions.night，没有时用分钟线里最后一条夜盘成交反推。
+  const nightSnap = (() => {
+    const s = sessions.night;
+    if (s && isNum(s.price)) return s;
+    const days = (item && item.days) || [];
+    const d = days[days.length - 1];
+    const arr = (d && d.night) || [];
+    const p = arr[arr.length - 1];
+    if (!Array.isArray(p) || !isNum(p[1])) return null;
+    const price = Number(p[1]);
+    return {
+      price,
+      pct: isNum(preClose) && preClose > 0 ? ((price - preClose) / preClose) * 100 : null,
+      at: `${d.day}T${p[0]}`,
+    };
+  })();
   const lastPoint = points.length ? points[points.length - 1][1] : null;
   const liveSess = sessions[phaseNow] || sessions.regular || null;
   const price = liveSess && isNum(liveSess.price) ? Number(liveSess.price) : (isNum(item.last) ? Number(item.last) : lastPoint);
   const pct = liveSess && isNum(liveSess.pct) ? Number(liveSess.pct) : (isNum(item.pct) ? Number(item.pct) : null);
-  const sessRow = (key, label, windowText) => {
-    const s = sessions[key];
+  const sessRow = (key, label, windowText, override) => {
+    const s = override || sessions[key];
     const on = phaseNow === key;
     return `<div class="us-sess-row${on ? ' is-live' : ''}">
       <div class="usr-label">${label}<small>${esc(windowText)}</small></div>
@@ -1629,7 +1694,7 @@ function renderUsStockModal(symbol, meta, item, data) {
     </div>
     <div class="modal-kline-tools">
       <div class="seg seg-sm" id="usStockSeg" title="分时段查看">
-        ${['all', 'pre', 'regular', 'post'].map((k) => `<button data-us-seg="${k}" class="${seg === k ? 'is-active' : ''}">${US_SEG_LABEL[k]}</button>`).join('')}
+        ${['all', 'night', 'pre', 'regular', 'post'].map((k) => `<button data-us-seg="${k}" class="${seg === k ? 'is-active' : ''}">${US_SEG_LABEL[k]}</button>`).join('')}
       </div>
       <span class="muted small">${points.length ? `${points.length} 个分钟成交点` : '该时段暂无成交'}</span>
     </div>
@@ -1641,11 +1706,12 @@ function renderUsStockModal(symbol, meta, item, data) {
         <div class="modal-advice">
           <div class="ma-top"><span class="muted small">分时段快照</span><span class="muted small">${esc(board.local || '--')} 美东</span></div>
           <div class="us-sess-table mt8">
-            ${sessRow('pre', '盘前', (board.windows && board.windows.pre) || '04:00–09:30')}
-            ${sessRow('regular', '盘中', (board.windows && board.windows.regular) || '09:30–16:00')}
-            ${sessRow('post', '盘后', (board.windows && board.windows.post) || '16:00–20:00')}
+            ${sessRow('night', '夜盘', (board.windows && board.windows.night) || US_WINDOW_FALLBACK.night, nightSnap)}
+            ${sessRow('pre', '盘前', (board.windows && board.windows.pre) || US_WINDOW_FALLBACK.pre)}
+            ${sessRow('regular', '盘中', (board.windows && board.windows.regular) || US_WINDOW_FALLBACK.regular)}
+            ${sessRow('post', '盘后', (board.windows && board.windows.post) || US_WINDOW_FALLBACK.post)}
           </div>
-          <p class="mt8">分时取自 CNBC 1 分钟成交价，覆盖 04:00–20:00 的全部延时交易时段；没有成交的时段留空，不做插值。</p>
+          <p class="mt8">分时取自 CNBC 1 分钟成交价：夜盘 21:00–04:00、盘前 04:00–09:30、盘中 09:30–16:00、盘后 16:00–20:00（美东）；20:00–21:00 维护休市。没有成交的时段留空，不做插值。</p>
         </div>
         <div class="modal-actions">
           <button class="btn" data-goto="us" data-close>返回美股专题</button>
@@ -1658,7 +1724,13 @@ function renderUsStockModal(symbol, meta, item, data) {
   usIntradayChart($('#usStockChart'), points, {
     preClose,
     segments: seg === 'all'
-      ? [{ time: '09:30', label: '开盘' }, { time: '16:00', label: '收盘' }]
+      ? [
+          { time: '04:00', label: '盘前' },
+          { time: '09:30', label: '开盘' },
+          { time: '16:00', label: '收盘' },
+          { time: '20:00', label: '休市' },
+          { time: '21:00', label: '夜盘' },
+        ]
       : [],
   });
 
@@ -4873,7 +4945,6 @@ function renderPaperDetail(detail) {
         <span class="muted small">跟单会按比例复制对方的新成交（只复制一层）</span>
         <button class="btn small" id="paperDetailFollow">跟单（50%）</button>
       </div>`}
-      <p class="muted small mt12">排行榜对所有登录用户可见；这里只展示模拟持仓与累计收益，不包含成交备注与账号 ID。${d.updatedAt ? `最近操作 ${esc(timeText(d.updatedAt))}。` : '该账户还没有交易。'}</p>
     </div>`);
   const followBtn = $('#paperDetailFollow');
   if (followBtn) followBtn.addEventListener('click', async () => {
@@ -5449,12 +5520,17 @@ function renderPaperTradeChart() {
     }]
     : [];
   chart.classList.remove('is-empty');
-  intradayChart(chart, {
+  const inst = intradayChart(chart, {
     candles,
     preClose: Number(t.intraday.preClose),
     fullSession: true,
     orderLines,
   });
+  // v2.32.0：弹窗刚挂载时容器宽度可能还没算好，下一帧按最终宽度重排一次，
+  // 否则手机端 241 个分钟点会按 600px 的刻度密度铺进 330px 的图里。
+  if (inst && typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => { try { inst.resize(); } catch { /* ignore */ } });
+  }
 }
 /** 80ms 节流（不是防抖）：长按 ↑↓ 连续调价时，虚线要跟着价格走，
  *  防抖会把重绘一直往后推、松手才画一次；节流保证每 80ms 用最新价重画一次。 */
