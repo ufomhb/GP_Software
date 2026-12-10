@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { exec } = require('node:child_process');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 
 const { computeSeries } = require('./lib/indicators');
 // 数据中心取数层（阶段 2）：龙虎榜 / 财经日历 / 可转债 / 全市场选股 / 港股 / F10
@@ -434,11 +435,25 @@ function futuresStatus() {
   return { state: 'open', label: '交易中', local: p.text, timeZone: 'America/New_York' };
 }
 
+// v2.32.0：美股 23/5 后时段不再是「09:30–16:00 一段」，单独返回夜盘 / 维护休市。
+function usSessionInfo() {
+  const clock = usTradingClock();
+  const open = ['night', 'pre', 'regular', 'post'].includes(clock.phase);
+  return {
+    state: open ? 'open' : clock.phase === 'pause' ? 'break' : 'closed',
+    label: usPhaseLabel(clock),
+    local: clock.local,
+    timeZone: 'America/New_York',
+    phase: clock.phase,
+    day: clock.day,
+  };
+}
+
 function getSessions() {
   return {
     cn: sessionStatus('Asia/Shanghai', [[570, 690], [780, 900]]),
     hk: sessionStatus('Asia/Hong_Kong', [[570, 720], [780, 960]]),
-    us: sessionStatus('America/New_York', [[570, 960]]),
+    us: usSessionInfo(),
     eu: sessionStatus('Europe/London', [[480, 990]]),
     futures: futuresStatus(),
   };
@@ -556,6 +571,47 @@ async function getOverview() {
         .filter(Boolean))]
         .map(sourceLabel)
         .join('/') || '东方财富'} · 个股资金流: ${sourceLabel(marketFlow.source || 'eastmoney')}`,
+    };
+  });
+}
+
+/* v2.32.0：两市成交额较上一交易日的变化
+   用于全景「主力净流入」下面的「较上一日缩量 / 增量」。
+   上证 / 深证指数的日 K 金额字段单位是万元，这里统一换成元。 */
+async function getMarketTurnover() {
+  const today = shanghaiToday();
+  return cached(`turnover:${today}`, 300000, async () => {
+    const klines = await Promise.all(
+      ['1.000001', '0.399001'].map((secid) => getKline(secid, 101, 6).catch(() => null)),
+    );
+    const byDate = new Map();
+    for (const k of klines) {
+      for (const c of (k && k.candles) || []) {
+        const d = String(c.d).slice(0, 10);
+        const amount = Number(c.a) * 1e4;
+        if (!d || !Number.isFinite(amount) || amount <= 0) continue;
+        byDate.set(d, (byDate.get(d) || 0) + amount);
+      }
+    }
+    const dates = [...byDate.keys()].sort();
+    if (!dates.length) throw new Error('未获取到指数成交额');
+    const todayKey = dates.includes(today) ? today : dates[dates.length - 1];
+    const todayIdx = dates.indexOf(todayKey);
+    const prevKey = todayIdx > 0 ? dates[todayIdx - 1] : '';
+    const todayAmount = byDate.get(todayKey) || null;
+    const prevAmount = prevKey ? byDate.get(prevKey) || null : null;
+    const delta = todayAmount !== null && prevAmount !== null ? todayAmount - prevAmount : null;
+    return {
+      market: 'cn',
+      date: todayKey,
+      prevDate: prevKey || null,
+      today: todayAmount === null ? null : round(todayAmount, 0),
+      prev: prevAmount === null ? null : round(prevAmount, 0),
+      delta: delta === null ? null : round(delta, 0),
+      deltaPct: delta !== null && prevAmount > 0 ? round((delta / prevAmount) * 100, 2) : null,
+      updatedAt: Date.now(),
+      source: 'index-kline',
+      note: '两市成交额 = 上证指数 + 深证成指的日 K 成交额；差值为今日与上一交易日收盘成交额之差。',
     };
   });
 }
@@ -723,25 +779,34 @@ function shiftUsTradingDay(iso, delta = -1) {
   return day;
 }
 
-// 当前所属的最近美股交易日：04:00 之前仍按上一交易日算。
+// 当前所属的最近美股交易日：20:00 起算下一交易日；周末按最近/下一个交易日折算。
 function usTradingDayNow() {
   const p = zonedParts('America/New_York');
-  if (p.weekday === 0) return shiftUsDay(p.date, -2);
-  if (p.weekday === 6) return shiftUsDay(p.date, -1);
-  if (p.minutes < US_EXT_SESSIONS.pre.start) return shiftUsTradingDay(p.date, -1);
+  if (p.weekday === 6) return shiftUsTradingDay(p.date, -1);
+  if (p.weekday === 0) {
+    return p.minutes >= US_MAINTENANCE.start ? shiftUsDay(p.date, 1) : shiftUsDay(p.date, -2);
+  }
+  if (p.minutes >= US_MAINTENANCE.start) return shiftUsTradingDay(p.date, 1);
   return p.date;
+}
+
+/** 23/5 时段判定；返回 night / pre / regular / post / pause / closed */
+function usPhaseAt(weekday, minutes) {
+  if (weekday === 0) return minutes >= US_EXT_SESSIONS.night.start ? 'night' : 'closed';
+  if (weekday === 6) return 'closed';
+  if (minutes < US_EXT_SESSIONS.pre.start) return 'night';
+  if (minutes < US_EXT_SESSIONS.pre.end) return 'pre';
+  if (minutes < US_EXT_SESSIONS.regular.end) return 'regular';
+  if (minutes < US_EXT_SESSIONS.post.end) return 'post';
+  if (weekday === 5) return 'closed'; // 周五 20:00 之后到周日 21:00 休市
+  if (minutes < US_MAINTENANCE.end) return 'pause';
+  return 'night';
 }
 
 function usTradingClock() {
   const p = zonedParts('America/New_York');
-  let phase = 'closed';
-  if (p.weekday >= 1 && p.weekday <= 5) {
-    if (p.minutes >= US_EXT_SESSIONS.pre.start && p.minutes < US_EXT_SESSIONS.pre.end) phase = 'pre';
-    else if (p.minutes >= US_EXT_SESSIONS.regular.start && p.minutes < US_EXT_SESSIONS.regular.end) phase = 'regular';
-    else if (p.minutes >= US_EXT_SESSIONS.post.start && p.minutes < US_EXT_SESSIONS.post.end) phase = 'post';
-  }
   return {
-    phase,
+    phase: usPhaseAt(p.weekday, p.minutes),
     date: p.date,
     weekday: p.weekday,
     minutes: p.minutes,
@@ -751,18 +816,17 @@ function usTradingClock() {
 }
 
 function usPhaseLabel(clock) {
+  if (clock.phase === 'night') return '夜盘';
   if (clock.phase === 'pre') return '盘前';
   if (clock.phase === 'regular') return '盘中';
   if (clock.phase === 'post') return '盘后';
+  if (clock.phase === 'pause') return '维护休市';
   return clock.weekday === 0 || clock.weekday === 6 ? '周末休市' : '已收盘';
 }
 
-// 最近一次已经结束（或正在进行）的盘后时段所属交易日。
+// 最近一次已经结束的盘后时段所属交易日：永远是「上一个交易日」。
 function usLatestPostDay(clock) {
-  if (clock.date === clock.day && clock.minutes < US_EXT_SESSIONS.post.end) {
-    return shiftUsTradingDay(clock.day, -1);
-  }
-  return clock.day;
+  return shiftUsTradingDay(clock.day, -1);
 }
 
 // 新浪延时行情时间形如 "Nov 02 07:55AM EST"。
@@ -786,10 +850,13 @@ function parseSinaUsExtTime(text) {
   };
 }
 
-// 延时成交分钟数落在哪个时段；09:30–16:00 之间的「延时」值不可用于盘前/盘后。
+// 延时成交分钟数落在哪个时段；09:30–16:00 之间的「延时」值不可用于其它时段。
+// v2.32.0：00:00–04:00 与 21:00 之后都算夜盘（23/5）。
 function usExtSessionKey(minutes) {
   if (!Number.isFinite(minutes)) return null;
+  if (minutes < US_EXT_SESSIONS.pre.start) return 'night';
   if (minutes < US_EXT_SESSIONS.pre.end) return 'pre';
+  if (minutes >= US_MAINTENANCE.start) return 'night';
   if (minutes >= US_EXT_SESSIONS.post.start) return 'post';
   return null;
 }
@@ -938,7 +1005,11 @@ function loadUsSessMemo() {
     const raw = JSON.parse(fs.readFileSync(US_SESSION_FILE, 'utf8'));
     for (const [sym, val] of Object.entries(raw?.rows || {})) {
       if (!val || typeof val !== 'object') continue;
-      usSessMemo.set(String(sym).toUpperCase(), { pre: val.pre || null, post: val.post || null });
+      usSessMemo.set(String(sym).toUpperCase(), {
+        night: val.night || null,
+        pre: val.pre || null,
+        post: val.post || null,
+      });
     }
   } catch { /* 首次运行没有历史快照 */ }
 }
@@ -947,7 +1018,7 @@ function saveUsSessMemo() {
   usSessSaveTimer = null;
   const rows = {};
   for (const [sym, val] of usSessMemo) {
-    if (val && (val.pre || val.post)) rows[sym] = val;
+    if (val && (val.night || val.pre || val.post)) rows[sym] = val;
   }
   try {
     fs.mkdirSync(path.dirname(US_SESSION_FILE), { recursive: true });
@@ -964,7 +1035,7 @@ function scheduleUsSessSave() {
 function putUsSessSnapshot(symbol, session, val) {
   if (!symbol || !session || !val || !(Number(val.price) > 0)) return;
   const key = String(symbol).toUpperCase();
-  const current = usSessMemo.get(key) || { pre: null, post: null };
+  const current = usSessMemo.get(key) || { night: null, pre: null, post: null };
   const old = current[session];
   if (old && old.at && (!val.at || val.at < old.at)) return;
   current[session] = val;
@@ -1033,7 +1104,7 @@ async function enrichUSHotSessions(items) {
   let cnbc = null;
   if (!sina) {
     cnbc = await fetchCnbcUSQuotes(symbols).catch(() => null);
-  } else if (clock.phase === 'pre' || clock.phase === 'post') {
+  } else if (clock.phase === 'pre' || clock.phase === 'post' || clock.phase === 'night') {
     const covered = [...sina.values()].filter((row) => row.ext).length;
     if (covered < symbols.length * 0.5) cnbc = await fetchCnbcUSQuotes(symbols).catch(() => null);
   }
@@ -1062,6 +1133,7 @@ async function enrichUSHotSessions(items) {
       : (Number.isFinite(Number(item.price)) ? { price: item.price, pct: item.pct, change: item.change, at: null } : null);
     const memo = usSessMemo.get(sym) || {};
     item.sessions = {
+      night: compactUsSession(memo.night),
       pre: compactUsSession(memo.pre),
       regular: compactUsSession(reg),
       post: compactUsSession(memo.post),
@@ -1265,15 +1337,19 @@ async function fetchCnbcMinuteDays(symbol) {
     const day = `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}`;
     const hhmm = `${t.slice(8, 10)}:${t.slice(10, 12)}`;
     const minute = Number(t.slice(8, 10)) * 60 + Number(t.slice(10, 12));
-    let d = days.get(day);
+    // 23/5：21:00 之后的夜盘属于「下一个交易日」，00:00–04:00 延续同一个交易日。
+    const tradeDay = minute >= US_MAINTENANCE.end ? shiftUsTradingDay(day, 1) : day;
+    let d = days.get(tradeDay);
     if (!d) {
-      d = { day, pre: [], regular: [], post: [] };
-      days.set(day, d);
+      d = { day: tradeDay, night: [], pre: [], regular: [], post: [] };
+      days.set(tradeDay, d);
     }
     const point = [hhmm, price];
-    if (minute < 570) d.pre.push(point);
-    else if (minute < 960) d.regular.push(point);
-    else d.post.push(point);
+    if (minute >= US_MAINTENANCE.end || minute < US_EXT_SESSIONS.pre.start) d.night.push(point);
+    else if (minute < US_EXT_SESSIONS.pre.end) d.pre.push(point);
+    else if (minute < US_EXT_SESSIONS.regular.end) d.regular.push(point);
+    else if (minute < US_MAINTENANCE.start) d.post.push(point);
+    // 20:00–21:00 是维护休市，不画点
   }
   return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
@@ -1284,7 +1360,10 @@ function usMinuteSummary(symbol, days) {
   const prevClose = prev && prev.regular.length ? prev.regular[prev.regular.length - 1][1] : null;
   const pickLast = (d) => {
     if (!d) return null;
-    const seg = d.post.length ? d.post : d.regular.length ? d.regular : d.pre;
+    const seg = d.post.length ? d.post
+      : d.regular.length ? d.regular
+        : d.pre.length ? d.pre
+          : d.night;
     return seg.length ? seg[seg.length - 1][1] : null;
   };
   const last = pickLast(latest);
@@ -1321,8 +1400,14 @@ async function getUsMinutes(symbols) {
       items,
       updatedAt: Date.now(),
       source: 'cnbc',
-      windows: { pre: '04:00–09:30', regular: '09:30–16:00', post: '16:00–20:00' },
-      note: 'CNBC 1 分钟成交价，包含盘前 04:00 起与盘后至 20:00 的延时交易；单位美元，美东时间。',
+      windows: {
+        night: '21:00–04:00',
+        pre: '04:00–09:30',
+        regular: '09:30–16:00',
+        post: '16:00–20:00',
+        all: '21:00–次日20:00',
+      },
+      note: 'CNBC 1 分钟成交价，覆盖 23/5 的夜盘 21:00–04:00、盘前 04:00–09:30、盘中与盘后，20:00–21:00 维护休市；单位美元，美东时间。',
     };
   });
 }
@@ -1456,6 +1541,30 @@ async function getUSDashboard() {
       item.sectorName = u ? usSectorLabel(u.sector) : '';
       item.industry = u ? u.industry : '';
     }
+    // v2.32.0：夜盘快照用 CNBC 1 分钟成交补（新浪 / CNBC 的 extended 快照只有盘前 / 盘后）。
+    // 与 /api/us/minutes 共用同一份 120 秒缓存，不会重复打上游。
+    try {
+      const mins = await getUsMinutes(hotItems.slice(0, US_TOP_CARDS).map((x) => x.symbol));
+      const bySymbol = new Map((mins.items || []).map((x) => [x.symbol, x]));
+      for (const item of hotItems) {
+        const m = bySymbol.get(item.symbol);
+        const days = (m && m.days) || [];
+        const latest = days[days.length - 1];
+        const night = latest && Array.isArray(latest.night) && latest.night.length
+          ? latest.night[latest.night.length - 1]
+          : null;
+        if (!night || !(Number(night[1]) > 0)) continue;
+        const prevClose = Number(m.prevClose);
+        item.sessions = item.sessions || {};
+        item.sessions.night = {
+          price: round(Number(night[1]), 4),
+          pct: prevClose > 0 ? round(((Number(night[1]) - prevClose) / prevClose) * 100, 2) : null,
+          change: prevClose > 0 ? round(Number(night[1]) - prevClose, 4) : null,
+          at: `${latest.day}T${night[0]}`,
+          source: 'cnbc',
+        };
+      }
+    } catch { /* 夜盘补数失败不影响其它快照 */ }
     return {
       indices,
       hot: hotItems,
@@ -1463,7 +1572,7 @@ async function getUSDashboard() {
       hotNote: hot.note || '',
       distribution,
       sectorFlow,
-      sessions: { ...getSessions().us, state: clock.phase, label: usPhaseLabel(clock), local: clock.local },
+      sessions: getSessions().us,
       usBoard: {
         phase: clock.phase,
         label: usPhaseLabel(clock),
@@ -1471,9 +1580,11 @@ async function getUSDashboard() {
         local: clock.local,
         postDay: usLatestPostDay(clock),
         windows: {
+          night: '21:00–04:00',
           pre: '04:00–09:30',
           regular: '09:30–16:00',
           post: '16:00–20:00',
+          all: '21:00–次日20:00',
         },
       },
       updatedAt: Date.now(),
@@ -12664,6 +12775,7 @@ const httpRoutes = createHttpRoutes({
   getKline,
   getLadder,
   getMetalsIntraday,
+  getMarketTurnover,
   getMoneyMoves,
   getNews,
   getOpenFundFlow,
@@ -13345,6 +13457,44 @@ function sendJSON(req, res, status, data) {
   res.end(body);
 }
 
+const STATIC_COMPRESSED = new Map();
+
+function acceptsEncoding(req, enc) {
+  const header = String(req.headers['accept-encoding'] || '');
+  return header.split(',').some((part) => {
+    const [name, ...params] = part.trim().toLowerCase().split(';');
+    if (name !== enc) return false;
+    const q = params.map((x) => x.trim()).find((x) => x.startsWith('q='));
+    return !q || Number(q.split('=')[1]) > 0;
+  });
+}
+
+function staticEncodingOf(req, ext) {
+  // 文本类资源才值得压缩；图片 / 字体本身已压缩。
+  if (!['.html', '.js', '.mjs', '.css', '.json', '.svg', '.webmanifest', '.txt'].includes(ext)) return null;
+  if (acceptsEncoding(req, 'br')) return 'br';
+  if (acceptsEncoding(req, 'gzip')) return 'gzip';
+  return null;
+}
+
+// 压缩结果按「文件 + mtime + 大小 + 编码」缓存，首次压缩后后续命中内存。
+// v2.32.0：首屏要下载 app.js（约 645KB）与 echarts（约 1MB），压缩后体积约 1/4。
+function compressedStatic(file, encoding) {
+  const stat = fs.statSync(file);
+  const key = `${file}|${stat.mtimeMs}|${stat.size}|${encoding}`;
+  const hit = STATIC_COMPRESSED.get(key);
+  if (hit) return hit;
+  const raw = fs.readFileSync(file);
+  const body = encoding === 'br'
+    ? zlib.brotliCompressSync(raw, {
+      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 },
+    })
+    : zlib.gzipSync(raw, { level: 6 });
+  if (STATIC_COMPRESSED.size > 60) STATIC_COMPRESSED.clear();
+  STATIC_COMPRESSED.set(key, body);
+  return body;
+}
+
 function serveStatic(req, res, pathname) {
   let decoded;
   try {
@@ -13368,11 +13518,39 @@ function serveStatic(req, res, pathname) {
       return res.end('404 Not Found');
     }
     const ext = path.extname(file).toLowerCase();
-    recordTraffic(req, Number(stat.size) || 0, 'static');
+    const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+    // /js 与 /css 的引用都带 ?v=版本号，可以一年强缓存；其它静态资源仍按天缓存。
+    const immutable = /^\/(js|css)\//.test(rel);
     const headers = {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' ? 'no-cache' : ext === '.js' || ext === '.css' ? 'no-cache' : 'public, max-age=86400',
+      'Cache-Control': ext === '.html'
+        ? 'no-cache'
+        : immutable
+          ? 'public, max-age=31536000, immutable'
+          : ext === '.js' || ext === '.css'
+            ? 'no-cache'
+            : 'public, max-age=86400',
+      ETag: etag,
+      'Last-Modified': stat.mtime.toUTCString(),
+      Vary: 'Accept-Encoding',
     };
+    if (String(req.headers['if-none-match'] || '') === etag) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    const encoding = staticEncodingOf(req, ext);
+    if (encoding && stat.size > 1024) {
+      try {
+        const body = compressedStatic(file, encoding);
+        headers['Content-Encoding'] = encoding;
+        headers['Content-Length'] = body.length;
+        recordTraffic(req, body.length, 'static');
+        res.writeHead(200, headers);
+        return res.end(body);
+      } catch { /* 压缩失败时回退到原始文件 */ }
+    }
+    recordTraffic(req, Number(stat.size) || 0, 'static');
+    headers['Content-Length'] = stat.size;
     res.writeHead(200, headers);
     fs.createReadStream(file).pipe(res);
   });
@@ -13542,6 +13720,13 @@ server.listen(PORT, HOST, () => {
   console.log(`  存储:     ${STORE_MODE === 'sqlite' ? 'SQLite（data/gp.sqlite）' : 'JSON 文件（data/*.json）'}`);
   console.log('  按 Ctrl+C 停止服务\n');
   pruneAuctionSnapshots();
+  // v2.32.0：启动后预热首屏最常用的缓存，第一次登录不用等上游行情
+  const warmBoot = () => {
+    getOverview().catch(() => {});
+    getSectors('industry').catch(() => {});
+    getMarketTurnover().catch(() => {});
+  };
+  setTimeout(warmBoot, 500);
   if (process.argv.includes('--open')) {
     setTimeout(() => {
       exec(`start "" "${link}"`, { windowsHide: true }, () => {});

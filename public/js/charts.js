@@ -1299,7 +1299,7 @@ const CN_INTRADAY_LABELS = (() => {
   for (let t = 13 * 60; t <= 15 * 60; t += 1) mins.push(t);
   return mins.map((t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
 })();
-const CN_INTRADAY_MARKS = new Set(['09:30', '10:00', '10:30', '11:00', '11:30', '13:00', '13:30', '14:00', '14:30', '15:00']);
+const CN_INTRADAY_MARKS = new Set(['09:30', '10:00', '10:30', '11:00', '11:30', '13:30', '14:00', '14:30', '15:00']);
 
 export function intradayChart(el, options = {}) {
   const candles = Array.isArray(options.candles) ? options.candles : [];

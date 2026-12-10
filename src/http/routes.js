@@ -153,6 +153,7 @@ function createHttpRoutes(deps) {
     getSystemStatus,
     getTenDay,
     getTimelineData,
+    getMarketTurnover,
     getUSDashboard,
     getUSDistribution,
     getUsMinutes,
@@ -1415,6 +1416,7 @@ async function handleApi(req, res, url) {
   }
   if (p === '/api/source/probe') return probeSource(q.get('cap') || '');
   if (p === '/api/overview') return getOverview();
+  if (p === '/api/market/turnover') return getMarketTurnover();
   if (p === '/api/csi300-ratio') return getCsi300FundRatio(Number(q.get('top') || 10));
   if (p === '/api/us') return getUSDashboard();
   if (p === '/api/us/minutes') {
