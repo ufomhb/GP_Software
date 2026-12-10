@@ -678,11 +678,17 @@ async function getUSHotStocks() {
    CNBC 带当前延时时段快照，Nasdaq 补最近一次完整盘后的收盘值。
    每个交易日的盘前/盘后收盘值写入 data/us-sessions.json，重启后仍可回看。
    ========================================================= */
+/* v2.32.0：美股 23/5（2026-12-06 起生效）
+   一个交易日 = 美东前一日 20:00 → 当日 20:00；其中 20:00–21:00 维护休市。
+   夜盘 21:00–次日 04:00、盘前 04:00–09:30、盘中 09:30–16:00、盘后 16:00–20:00。
+   交易日的分界从 04:00 改到 20:00：20:00 起就算「下一交易日」的夜盘。 */
 const US_EXT_SESSIONS = {
+  night: { label: '夜盘', start: 1260, end: 240 },
   pre: { label: '盘前', start: 240, end: 570 },
   regular: { label: '盘中', start: 570, end: 960 },
   post: { label: '盘后', start: 960, end: 1200 },
 };
+const US_MAINTENANCE = { start: 1200, end: 1260 };
 const US_MONTH_INDEX = {
   Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6,
   Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12,
