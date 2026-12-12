@@ -19,8 +19,12 @@ import { join, resolve, relative } from 'node:path';
 const ROOT = resolve(import.meta.dirname, '..');
 const JS_DIR = join(ROOT, 'public/js');
 
-/** 允许不 import 直接使用的全局符号 */
-const GLOBALS = new Set(['$', '$$', 'state', 'toast', 'window', 'document']);
+/** 允许不 import 直接使用的全局符号
+ *  - $ / $$ / state / toast：刻意共享的 DOM 助手与状态单例
+ *  - url / get / set / has：名字太泛（SVG 的 fill="url(#id)"、Map/Date 风格方法），
+ *    作为跨模块信号没有意义，直接放过
+ */
+const GLOBALS = new Set(['$', '$$', 'state', 'toast', 'window', 'document', 'url', 'get', 'set', 'has']);
 
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {

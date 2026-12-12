@@ -124,6 +124,21 @@ function createStrategyLog(deps) {
     return out;
   }
 
+  /**
+   * 评价窗口右端（v2.33.0）
+   *
+   * 以前用「决策日后 N 个工作日」当窗口：只跳周末、不认节假日。
+   * 国庆/春节前最后一个交易日的决策，窗口内全是休市日 → 永远拿不到「次日净值」→ skipped。
+   * 现在改成「决策日 + EVAL_MAX_WAIT_DAYS 个自然日」，并取窗口内**第一个已公布净值**：
+   * 数据本身自带真实交易日，节假日自然被跳过，不需要维护交易日历。
+   */
+  const EVAL_MAX_WAIT_DAYS = 15;
+  function evalWindowEnd(decisionKey) {
+    const base = new Date(`${String(decisionKey).slice(0, 10)}T12:00:00+08:00`);
+    if (Number.isNaN(base.getTime())) return '';
+    return new Date(base.getTime() + EVAL_MAX_WAIT_DAYS * 86400000).toISOString().slice(0, 10);
+  }
+
   function shanghaiClockMinutes() {
     const parts = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false,
@@ -319,6 +334,10 @@ function createStrategyLog(deps) {
       price: it.price,
       pct: it.pct,
       pctKind: it.pctKind,
+      // v2.33.0：决策时的估值是否已是 15:00 冻结终值（盘中的实时估值 = false）。
+      // 只对「用估值决策」的条目有意义；场外基金缺估值时不写 false 冒充。
+      ...(it.decisionBasis === 'estimate' || it.pctKind === 'holdings' || it.pctKind === 'estimate'
+        ? { estimateFrozen: it.estimateFrozen === true } : {}),
       navPct: it.navPct === undefined ? null : it.navPct,
       decisionBasis: it.decisionBasis || it.pctKind,
       navDate: it.navDate,
@@ -364,6 +383,11 @@ function createStrategyLog(deps) {
     const cls = classifyPortfolio(port, effectiveRules, market);
     const items = [...cls.add, ...cls.cut, ...cls.hold];
     const marketSnapshot = marketSnapshotOf(market);
+    const recordItems = items.map((it) => mapRecordItem(it, effectiveBands));
+    // v2.33.0：这一天的决策是否真的建立在 15:00 冻结估值上（没有估值条目时为 null）。
+    // 14:35 自动记录如果拿到的是盘中实时估值，这里就是 false —— 统计时应单独看。
+    const estimateItems = recordItems.filter((it) => Object.prototype.hasOwnProperty.call(it, 'estimateFrozen'));
+    const decisionFrozen = estimateItems.length ? estimateItems.every((it) => it.estimateFrozen === true) : null;
     return {
       date: date || dateKeyOf(),
       slotTime,
@@ -389,7 +413,9 @@ function createStrategyLog(deps) {
           pending: cls.pending.length, observe: (cls.observe || []).length,
         },
       },
-      items: items.map((it) => mapRecordItem(it, effectiveBands)),
+      items: recordItems,
+      // v2.33.0：true=全部基于 15:00 冻结估值；false=有盘中实时估值参与；null=没有估值类条目
+      decisionFrozen,
       pending: cls.pending.map((r) => ({
         code: r.code, name: r.name, navDate: r.navDate || '', navPct: r.navPct,
         note: r.decisionPct === null ? '没有 15:00 估值，不参与本次决策' : '',
@@ -466,26 +492,44 @@ function createStrategyLog(deps) {
   /**
    * 给未评价的历史记录补评价，返回本次新评价的记录（调用方负责落库）。
    * 只认「已公布净值」；窗口内还没出的留到下次再评，超窗的记 skipped。
+   *
+   * v2.33.0 两处修正：
+   * 1) 窗口按自然日 + 「窗口内第一个已公布净值」判定，节假日不再误判 skipped；
+   * 2) 评价不再只查「当前自选快照」——传进来的 navSeries（每只基金的历史净值涨跌）
+   *    优先于实时行，这样清仓 / 已删自选的标的也能被评价（以前永远 waiting → skipped）。
    */
-  function evaluateRecords(records, port, today = dateKeyOf(), bands = DEFAULT_BANDS) {
+  function evaluateRecords(records, port, today = dateKeyOf(), bands = DEFAULT_BANDS, navSeries = null) {
     const rowsByCode = new Map(((port && port.rows) || []).map((r) => [String(r.code), r]));
     const changed = [];
     for (const record of records) {
       if (record.eval) continue;
       if (String(record.date) >= today) continue; // 当天还没「次日」
-      const allowed = nextWeekdayKeys(record.date, bands.evalWindow);
-      if (!allowed.length) continue;
-      const windowEnd = allowed[allowed.length - 1];
+      const windowEnd = evalWindowEnd(record.date);
+      if (!windowEnd) continue;
       const tooLate = today > windowEnd;
       const items = [];
       let waiting = false;
       for (const item of record.items || []) {
-        const row = rowsByCode.get(String(item.code));
-        const navDate = row ? String(row.navDate || '') : '';
-        const usable = Boolean(row) && row.pctKind === 'nav' && allowed.includes(navDate) && row.pct !== null;
+        const code = String(item.code);
+        let navDate = '';
+        let navPct = null;
+        let usable = false;
+        // 优先用历史净值序列（与当前是否持有无关）
+        const series = navSeries && navSeries.get(code);
+        if (Array.isArray(series) && series.length) {
+          const hit = series.find((p) => p.d > String(record.date) && p.d <= windowEnd && Number.isFinite(p.pct));
+          if (hit) { navDate = hit.d; navPct = hit.pct; usable = true; }
+        }
+        if (!usable) {
+          const row = rowsByCode.get(code);
+          navDate = row ? String(row.navDate || '') : '';
+          usable = Boolean(row) && row.pctKind === 'nav' && navDate > String(record.date)
+            && navDate <= windowEnd && row.pct !== null;
+          navPct = usable ? Number(row.pct) : null;
+        }
         if (usable) {
-          const verdict = judge(item.action, row.pct, bands, item.holdBandUsed);
-          items.push({ ...item, evalPct: Number(row.pct), evalDate: navDate, verdict: verdict.verdict, note: verdict.note });
+          const verdict = judge(item.action, navPct, bands, item.holdBandUsed);
+          items.push({ ...item, evalPct: Number(navPct), evalDate: navDate, verdict: verdict.verdict, note: verdict.note });
         } else if (!tooLate) {
           waiting = true; // 次日净值还没公布，下次再来
         } else {
@@ -494,7 +538,7 @@ function createStrategyLog(deps) {
             evalPct: null,
             evalDate: '',
             verdict: 'skipped',
-            note: `评价窗口（决策日后 ${bands.evalWindow} 个工作日）内没拿到次日净值`,
+            note: `评价窗口（决策日后 ${EVAL_MAX_WAIT_DAYS} 个自然日内）没有已公布净值可评`,
           });
         }
       }
@@ -511,10 +555,53 @@ function createStrategyLog(deps) {
     return changed;
   }
 
+  /* 历史净值序列缓存（10 分钟）：评价已清仓标的不必每分钟打一遍行情接口 */
+  const NAV_SERIES_TTL = 10 * 60 * 1000;
+  let navSeriesCache = { key: '', at: 0, map: null };
+
+  /** 为「待评价记录」涉及的代码拉历史净值涨跌（code → [{d, pct}]） */
+  async function navSeriesForPending(records, today = dateKeyOf()) {
+    if (typeof getFundPnlSeries !== 'function') return null;
+    const codes = new Set();
+    for (const r of records) {
+      if (r.eval) continue;
+      if (String(r.date) >= today) continue;
+      for (const it of r.items || []) if (it && it.code) codes.add(String(it.code));
+    }
+    if (!codes.size) return null;
+    const list = [...codes].slice(0, 40);
+    const key = list.sort().join(',');
+    if (navSeriesCache.key === key && Date.now() - navSeriesCache.at < NAV_SERIES_TTL) return navSeriesCache.map;
+    try {
+      const res = await getFundPnlSeries(list, 60);
+      const map = new Map();
+      for (const it of (res && res.items) || []) {
+        const arr = (it.points || [])
+          .map((p) => ({ d: String(p.d || '').slice(0, 10), c: Number(p.c) }))
+          .filter((p) => /^\d{4}-\d{2}-\d{2}$/.test(p.d) && p.c > 0)
+          .sort((a, b) => a.d.localeCompare(b.d));
+        const withPct = [];
+        for (let i = 1; i < arr.length; i += 1) {
+          const prev = arr[i - 1];
+          const cur = arr[i];
+          if (prev.c > 0) withPct.push({ d: cur.d, pct: round4(((cur.c - prev.c) / prev.c) * 100) });
+        }
+        if (withPct.length) map.set(String(it.code), withPct);
+      }
+      navSeriesCache = { key, at: Date.now(), map: map.size ? map : null };
+      return navSeriesCache.map;
+    } catch {
+      navSeriesCache = { key, at: Date.now(), map: null };
+      return null;
+    }
+  }
+
   async function evaluateNow() {
     const store = readStore();
     const port = await collectPortfolio();
-    const changed = evaluateRecords(store.records, port, dateKeyOf(), store.bands);
+    // v2.33.0：补评价不再依赖「当前还持有什么」——清仓标的用历史净值序列判定
+    const navSeries = await navSeriesForPending(store.records).catch(() => null);
+    const changed = evaluateRecords(store.records, port, dateKeyOf(), store.bands, navSeries);
     for (const record of changed) persistRecord(record);
     let tune = null;
     if (changed.length) {
@@ -1530,6 +1617,17 @@ function createStrategyLog(deps) {
     }
 
     const overall = summarizeEval(items);
+    // v2.33.0：口径可信度——多少天的决策真的基于 15:00 冻结估值。
+    // 14:35 自动记录若拿到盘中实时估值，会落在 unfrozen 里；这两组混在一起算命中率会失真。
+    const frozenRecords = evaluated.filter((r) => r.decisionFrozen === true);
+    const unfrozenRecords = evaluated.filter((r) => r.decisionFrozen === false);
+    const caliber = {
+      frozenDays: frozenRecords.length,
+      unfrozenDays: unfrozenRecords.length,
+      unknownDays: evaluated.length - frozenRecords.length - unfrozenRecords.length,
+      frozenHitRate: summarizeEval(frozenRecords.flatMap((r) => r.eval.items || [])).hitRate,
+      unfrozenHitRate: summarizeEval(unfrozenRecords.flatMap((r) => r.eval.items || [])).hitRate,
+    };
     const recent = evaluated
       .slice(-10)
       .reverse()
@@ -1542,6 +1640,7 @@ function createStrategyLog(deps) {
       byAction,
       byScore,
       byMarket,
+      caliber,
       recent,
       lastEvaluated: evaluated.length ? evaluated[evaluated.length - 1].date : null,
     };
@@ -1762,6 +1861,9 @@ function createStrategyLog(deps) {
         // 全部是估值/穿透估算的（如 11/18 17:04 补记）则应标 15:00 估值，不能冤枉成净值口径。
         decisionBasis: r.decisionBasis || ((r.eval && Array.isArray(r.eval.items) ? r.eval.items : (r.items || []))
           .some((it) => it && String(it.pctKind) === 'nav') ? 'nav' : 'estimate'),
+        // v2.33.0：true=15:00 冻结估值；false=盘中实时估值；null/缺省=旧记录（无法判断）
+        decisionFrozen: r.decisionFrozen === true ? true : (r.decisionFrozen === false ? false : null),
+        revisedFrom: r.revisedFrom || '',
         estimateKinds: r.estimateKinds || null,
         bands: r.bands || null,
         createdAt: r.createdAt,
@@ -1840,7 +1942,10 @@ function createStrategyLog(deps) {
       return { ok: true, skipped: 'portfolio-unavailable' };
     }
 
-    const evaluatedRecords = evaluateRecords(store.records, port, today, store.bands);
+    const evaluatedRecords = evaluateRecords(
+      store.records, port, today, store.bands,
+      await navSeriesForPending(store.records, today).catch(() => null),
+    );
     for (const record of evaluatedRecords) persistRecord(record);
 
     const tune = await runAutoTuneV2({}).catch(() => null);
@@ -1886,6 +1991,27 @@ function createStrategyLog(deps) {
         bands: store.bands,
         market,
       }));
+      recorded = true;
+    } else if (todayRecord
+      && todayRecord.decisionFrozen === false
+      && clock >= 15 * 60 + 5
+      && port.rows.some((r) => r.held && r.estimateFrozen === true && Number.isFinite(Number(r.decisionPct)))) {
+      // v2.33.0：14:35 那次记录用的是盘中实时估值（decisionFrozen=false）。
+      // 收盘后估值已冻结，按 15:00 终值重记一次，保证次日评价的基准是「收盘价的估值」，
+      // 而不是 14:35 那个时点的快照。重记后 decisionFrozen 变 true，下一轮不会再进这个分支。
+      const market = await safeMarketContext();
+      const revised = buildRecord(port, {
+        slotTime: todayRecord.slotTime || '14:30',
+        source: todayRecord.source || 'auto',
+        date: today,
+        late: true,
+        rules: store.rules,
+        bands: store.bands,
+        market,
+      });
+      revised.revisedFrom = 'unfrozen';
+      revised.revisedAt = Date.now();
+      persistRecord(revised);
       recorded = true;
     }
 

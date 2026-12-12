@@ -268,6 +268,10 @@ async function collectPortfolio() {
       decisionKind,
       estimatePct,
       estimateKind,
+      // v2.33.0：这条建议的「估值」到底是 15:00 冻结终值（estimateFrozen=true），
+      // 还是盘中实时值（false）。以前不落这个标记，事后无法判断 14:35 那次记录是否
+      // 真的用了 15:00 口径，命中率也就无从追溯。
+      estimateFrozen: x.estimateFrozen === true,
       pctDate: x.pctDate || x.date || '',
       pctLabel: x.pctLabel || '',
       pctNote: x.pctNote || '',
