@@ -83,7 +83,7 @@ function categoryOf(name = '') {
  * @param {Map} input.seriesByCode Map(code → [{d, c}])
  * @param {number} [input.days] 回看交易日（按共同日期截取）
  */
-function computeHealth({ holdings = [], seriesByCode = new Map(), days = 60 } = {}) {
+function computeHealth({ holdings = [], seriesByCode = new Map(), days = 60, fullWeights = null } = {}) {
   const windowDays = Math.max(20, Math.min(250, Math.trunc(Number(days) || 60)));
   const held = (holdings || [])
     .map((h) => ({
@@ -121,11 +121,20 @@ function computeHealth({ holdings = [], seriesByCode = new Map(), days = 60 } = 
     pctMap.set(h.code, m);
   }
 
-  // 权重归一（只在本体检覆盖的标的内归一，避免"没取到净值的那只"把权重吃空）
+  // 权重（v2.33.0）：
+  // - 展示 / 集中度用「全组合权重」——调用方传 fullWeights（含没有净值序列的标的）；
+  //   以前只在「有净值的前 12 只」里重归一，持仓一多就会把 HHI 与前三占比算小。
+  // - 组合曲线另用 retWeights（在可用子集内归一），两者口径不同，不能混用。
   const coveredMv = usable.reduce((s, h) => s + (h.marketValue || 0), 0);
   const weights = new Map();
   for (const h of usable) {
-    weights.set(h.code, coveredMv > 0 ? ((h.marketValue || 0) / coveredMv) * 100 : 100 / usable.length);
+    const raw = fullWeights && Number.isFinite(Number(fullWeights[h.code])) ? Number(fullWeights[h.code]) : null;
+    weights.set(h.code, raw !== null ? raw : (coveredMv > 0 ? ((h.marketValue || 0) / coveredMv) * 100 : 100 / usable.length));
+  }
+  const weightSum = [...weights.values()].reduce((a, b) => a + b, 0);
+  const retWeights = new Map();
+  for (const h of usable) {
+    retWeights.set(h.code, weightSum > 0 ? (weights.get(h.code) / weightSum) * 100 : 100 / usable.length);
   }
 
   // 组合日收益序列（有共同日期就用共同日期，否则用各自日期并集按当日可用权重重算）
@@ -133,7 +142,7 @@ function computeHealth({ holdings = [], seriesByCode = new Map(), days = 60 } = 
   if (dates) {
     portfolioReturns = dates.map((d) => {
       let r = 0;
-      for (const h of usable) r += (weights.get(h.code) / 100) * (pctMap.get(h.code).get(d) || 0);
+      for (const h of usable) r += (retWeights.get(h.code) / 100) * (pctMap.get(h.code).get(d) || 0);
       return { d, pct: round4(r) };
     });
   } else {
@@ -144,8 +153,8 @@ function computeHealth({ holdings = [], seriesByCode = new Map(), days = 60 } = 
       for (const h of usable) {
         const p = pctMap.get(h.code).get(d);
         if (p === undefined) continue;
-        r += weights.get(h.code) * p;
-        w += weights.get(h.code);
+        r += retWeights.get(h.code) * p;
+        w += retWeights.get(h.code);
       }
       return { d, pct: w > 0 ? round4(r / w) : 0 };
     });
@@ -174,7 +183,7 @@ function computeHealth({ holdings = [], seriesByCode = new Map(), days = 60 } = 
         if (r.d > mddFrom && r.d <= mddTo) {
           const p = pctMap.get(h.code).get(r.d);
           if (p === undefined) continue;
-          contrib += (weights.get(h.code) / 100) * p;
+          contrib += (retWeights.get(h.code) / 100) * p;
         }
       }
     }
@@ -229,7 +238,11 @@ function computeHealth({ holdings = [], seriesByCode = new Map(), days = 60 } = 
     return s === null ? null : round4(s * Math.sqrt(244));
   };
 
-  const wArr = usable.map((h) => weights.get(h.code) / 100);
+  // 集中度（v2.33.0）：有全组合权重就用全组合（含没取到净值的标的），否则退回可用子集。
+  // 以前一律按可用子集算，持仓 20 只只有 12 只有净值时，HHI 会被系统性低估。
+  const wArr = fullWeights
+    ? Object.keys(fullWeights).map((k) => Number(fullWeights[k]) / 100).filter((w) => Number.isFinite(w) && w > 0)
+    : usable.map((h) => weights.get(h.code) / 100);
   const hhi = wArr.reduce((s, w) => s + w * w, 0);
   const sortedW = [...wArr].sort((a, b) => b - a);
   const portfolioStd = std(portfolioReturns.map((r) => r.pct));

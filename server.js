@@ -6393,6 +6393,62 @@ const alertKeys = new Set();
 let alertSeq = 0;
 let alertSeededDate = '';
 
+/* ---- 事件流落盘（v2.33.0）----
+   以前 alertLog 只在内存里，而且只有人打开「作战中心 / 资金异动」才会 seed + 生成：
+   没人开页面就一条事件都没有，重启直接清空，事后没法复盘「那天警报了几次」。
+   现在按交易日落 data/alerts-YYYY-MM-DD.json（只保留当天，240 条上限不变），
+   并由主循环在盘中定时「预热」一次，保证不开页面也在积累。 */
+const ALERT_LOG_MAX = 240;
+let alertLogFile = '';
+let alertSaveTimer = null;
+let alertLogDirty = false;
+
+function alertLogPathOf(dateKey) {
+  return path.join(__dirname, 'data', `alerts-${String(dateKey || '').slice(0, 10)}.json`);
+}
+
+function loadAlertLog(dateKey) {
+  const key = String(dateKey || shanghaiToday()).slice(0, 10);
+  if (alertLogFile === key) return;
+  alertLogFile = key;
+  alertLog.length = 0;
+  alertKeys.clear();
+  alertSeq = 0;
+  try {
+    const raw = JSON.parse(fs.readFileSync(alertLogPathOf(key), 'utf8'));
+    const items = Array.isArray(raw && raw.items) ? raw.items : [];
+    for (const it of items.slice(0, ALERT_LOG_MAX)) {
+      if (!it || !it.id) continue;
+      alertLog.push(it);
+      alertSeq = Math.max(alertSeq, Number(it.id) || 0);
+      if (it.type && it.code) alertKeys.add(`${it.dateKey || ''}:${it.type}:${it.code}:${it.dedupe || it.text}`);
+    }
+  } catch { /* 没有当天文件 / 解析失败：从空事件流开始 */ }
+}
+
+function scheduleAlertLogSave() {
+  alertLogDirty = true;
+  if (alertSaveTimer) return;
+  alertSaveTimer = setTimeout(() => { alertSaveTimer = null; flushAlertLog(); }, 5000);
+  if (typeof alertSaveTimer.unref === 'function') alertSaveTimer.unref();
+}
+
+function flushAlertLog() {
+  if (!alertLogDirty || !alertLogFile) return;
+  alertLogDirty = false;
+  try {
+    const file = alertLogPathOf(alertLogFile);
+    const tmp = `${file}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify({ date: alertLogFile, count: alertLog.length, items: alertLog }, null, 2), 'utf8');
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    console.log(`  [alerts] 事件流落盘失败：${err.message}`);
+  }
+}
+
+// 启动即恢复当天事件流：重启后不再是「今天 0 条」
+loadAlertLog(shanghaiToday());
+
 function alertTimestamp(dateText, timeText) {
   const d = String(dateText || '').slice(0, 10);
   const t = /^\d{2}:\d{2}$/.test(String(timeText || '')) ? timeText : '09:30';
@@ -6403,11 +6459,14 @@ function alertTimestamp(dateText, timeText) {
 function pushAlert(alert) {
   const key = `${alert.dateKey || ''}:${alert.type}:${alert.code}:${alert.dedupe || alert.text}`;
   if (alertKeys.has(key)) return;
+  // v2.33.0：跨交易日先切文件，避免昨天的事件混进今天
+  loadAlertLog(alert.dateKey || shanghaiToday());
   alertKeys.add(key);
   if (alertKeys.size > 800) alertKeys.clear();
   alertSeq += 1;
   alertLog.unshift({ id: alertSeq, ...alert });
-  if (alertLog.length > 240) alertLog.length = 240;
+  if (alertLog.length > ALERT_LOG_MAX) alertLog.length = ALERT_LOG_MAX;
+  scheduleAlertLogSave();
 }
 
 function seedAlerts(pools) {
@@ -6753,6 +6812,24 @@ async function getMoneyMoves() {
 }
 
 /* ---------- 作战总览 ---------- */
+/* v2.33.0：盘中预热「作战中心」
+   警报事件流（alertLog）与 KPI「警报 N 条」都挂在 getBattle 里生成，
+   以前只有用户打开页面才会跑：没人看 = 当天没有任何事件，重启 = 清空。
+   主循环每分钟调一次，内部 30 秒节流 + 只在交易时段跑。 */
+let battleWarmAt = 0;
+async function battleWarmTick() {
+  const minutes = zonedParts('Asia/Shanghai').minutes;
+  if (!(minutes >= 9 * 60 + 15 && minutes <= 15 * 60 + 5)) return { skipped: 'off-hours' };
+  if (Date.now() - battleWarmAt < 30 * 1000) return { skipped: 'throttled' };
+  battleWarmAt = Date.now();
+  try {
+    await getBattle();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
+}
+
 async function getBattle() {
   return cached('battle:overview', 10000, async () => {
     const [overview, pools, sectors, moves] = await Promise.all([
@@ -12675,10 +12752,75 @@ async function getPortfolioHealth(user, { days = 60 } = {}) {
     series = null;
   }
   const seriesByCode = new Map(((series && series.items) || []).map((it) => [String(it.code), it.points || []]));
-  const out = computeHealth({ holdings: top, seriesByCode, days });
+  // v2.33.0：把「全组合权重」一起传进去，集中度不再只在前 12 只里重归一
+  const weightMap = {};
+  for (const r of rows) if (r.weight > 0) weightMap[r.code] = r.weight;
+  const out = computeHealth({ holdings: top, seriesByCode, days, fullWeights: weightMap });
   out.truncated = rows.length > top.length ? rows.length - top.length : 0;
   out.missingSeries = top.filter((r) => !seriesByCode.has(r.code)).map((r) => ({ code: r.code, name: r.name }));
+  // v2.33.0：行业暴露（基金前十大重仓 → 行业，权重按「基金权重 × 个股占净值比」穿透）
+  out.industry = await fundIndustryExposure(rows);
   return out;
+}
+
+/**
+ * 持仓体检的行业暴露（v2.33.0）
+ *
+ * 数据来源全部是已有缓存：基金重仓 profile（6 小时）与 industry 缓存，取不到就返回 null，
+ * 页面显示「暂不可用」，不拿名称关键词冒充行业分类。
+ * 口径：某行业暴露 = Σ(该基金权重% × 该股占净值比%) / 100，未穿透部分单列。
+ */
+async function fundIndustryExposure(rows) {
+  try {
+    const funds = (rows || []).filter((r) => (r.marketValue || 0) > 0).slice(0, 12);
+    if (!funds.length) return null;
+    const totalW = rows.reduce((s, r) => s + (r.marketValue || 0), 0) || 1;
+    const profiles = await mapLimit(funds, 4, async (row) => {
+      try {
+        return { row, profile: await fetchFundHoldingsProfile(row.code) };
+      } catch {
+        return { row, profile: null };
+      }
+    });
+    const lookups = [];
+    for (const { profile } of profiles) {
+      for (const s of (profile && profile.stocks) || []) {
+        const market = String(s.market || '0') === '1' ? '1' : '0';
+        lookups.push({ secid: `${market}.${s.code}`, code: s.code });
+      }
+    }
+    if (!lookups.length) return null;
+    let nameOf = {};
+    try {
+      nameOf = await industryBook.lookup(lookups);
+    } catch { nameOf = {}; }
+    const byIndustry = new Map();
+    let covered = 0;
+    for (const { row, profile } of profiles) {
+      const fundW = ((row.marketValue || 0) / totalW) * 100;
+      for (const s of (profile && profile.stocks) || []) {
+        const market = String(s.market || '0') === '1' ? '1' : '0';
+        const ind = nameOf[`${market}.${s.code}`] || '未分类';
+        const w = (fundW * (Number(s.weight) || 0)) / 100;
+        if (!(w > 0)) continue;
+        byIndustry.set(ind, (byIndustry.get(ind) || 0) + w);
+        covered += w;
+      }
+    }
+    if (!byIndustry.size) return null;
+    const items = [...byIndustry.entries()]
+      .map(([name, weight]) => ({ name, weight: round(weight, 2) }))
+      .sort((a, b) => b.weight - a.weight);
+    return {
+      items: items.slice(0, 12),
+      coveredPct: round(covered, 2),
+      untrackedPct: round(Math.max(0, 100 - covered), 2),
+      funds: profiles.filter((p) => p.profile).length,
+      note: '按各基金最新季报前十大重仓穿透估算，不是完整持仓；未披露或未归类的部分单独计入「未穿透」。',
+    };
+  } catch {
+    return null;
+  }
 }
 
 /* ---------------------------------------------------------
@@ -13873,6 +14015,8 @@ server.listen(PORT, HOST, () => {
     dailyArchive.tick().catch(() => {});
     // 模拟盘自动撮合（v2.12.0）：挂单 / 条件单 / 网格 / 定投 / 分红除权
     paperSweepTick().catch(() => {});
+    // v2.33.0：盘中预热作战中心（30 秒节流），事件流不再依赖「有人开页面」
+    battleWarmTick();
   }, 60000);
   // 数据源自愈（v2.31.1）：降级后每 5 分钟对首选源做一次半开探测，
   // 不再依赖管理员到后台手动点「探测」；冷却中的源自动跳过，不会越打越紧。
@@ -13916,6 +14060,8 @@ server.listen(PORT, HOST, () => {
 process.on('SIGINT', () => {
   console.log('\n服务已停止。');
   flushStats();
+  // v2.33.0：事件流也落一次盘（正常退出不应该丢掉当天最后几条）
+  try { flushAlertLog(); } catch { /* ignore */ }
   dataStore.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 800);
@@ -13957,4 +14103,8 @@ process.on('SIGHUP', () => {
 // 正常退出 / 被强杀前，把内存里的统计落盘。
 process.on('exit', () => {
   try { flushStats(); } catch { /* ignore */ }
+});
+// v2.33.0：事件流（作战中心警报）在进程退出前也落一次盘
+process.on('exit', () => {
+  try { flushAlertLog(); } catch { /* ignore */ }
 });

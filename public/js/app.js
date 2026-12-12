@@ -759,6 +759,22 @@ function withinTtl(key, at) {
   return ts > 0 && Date.now() - ts < ttl;
 }
 
+/**
+ * K 线指纹（v2.33.0）
+ * 自动刷新每 15 秒跑一次，但日线一天只变一次。以前每次都用 notMerge 重绘，
+ * 用户拖好的缩放区间会被打回默认值。用「长度 + 最后一根的日期/收盘」做指纹，
+ * 没变化就跳过重绘。
+ */
+function klineSigOf(k) {
+  const arr = (k && k.candles) || [];
+  const last = arr[arr.length - 1] || {};
+  return `${(k && k.secid) || ''}|${arr.length}|${last.d || ''}|${last.c === undefined ? '' : last.c}`;
+}
+
+function sameKlineSig(k, sig) {
+  return Boolean(sig) && klineSigOf(k) === sig;
+}
+
 async function loadChinaPeriods(force = false) {
   if (!force && state.cnPeriod && withinTtl('cnPeriod', state.cnPeriodAt)) { renderChinaPeriods(); return; }
   try {
@@ -1282,12 +1298,18 @@ async function loadGlobalChart(force = false) {
   };
   try {
     if (!force && state.globalKline && state.globalKline.secid === state.globalIndex) {
-      resetChart();
-      candleChart(chartEl, state.globalKline, { zoomStart: 20, indicator: currentIndicator() });
+      // v2.33.0：日K 数据没变就别重绘。以前每 15 秒 dispose + 重建 + notMerge，
+      // 用户拖好的缩放区间会被直接打回默认值。
+      if (!sameKlineSig(state.globalKline, state.globalKlineSig)) {
+        state.globalKlineSig = klineSigOf(state.globalKline);
+        resetChart();
+        candleChart(chartEl, state.globalKline, { zoomStart: 20, indicator: currentIndicator() });
+      }
       return;
     }
     const k = await getKlineCached(state.globalIndex, 101, 150);
     state.globalKline = k;
+    state.globalKlineSig = klineSigOf(k);
     const q = getBySecid(state.globalIndex) || {};
     if ($('#globalQuote')) $('#globalQuote').innerHTML = `${priceFmt(q.price)} <small class="${toneClass(q.pct)}">${pctFmt(q.pct)}</small>`;
     if ($('#globalChartTitle')) $('#globalChartTitle').textContent = cleanName(k.name) || cleanName(q.name);
@@ -1905,11 +1927,16 @@ async function loadCommodityChart(force = false) {
   try {
     const days = [30, 65, 130, 260].includes(Number(state.comDays)) ? Number(state.comDays) : 260;
     if (!force && state.comKline && state.comKline.secid === state.comSecid && state.comKlineDays === days) {
-      renderCommodityChart();
+      // v2.33.0：数据没变就不重绘（同「全球」页，保住缩放）
+      if (!sameKlineSig(state.comKline, state.comKlineSig)) {
+        state.comKlineSig = klineSigOf(state.comKline);
+        renderCommodityChart();
+      }
       return;
     }
     const k = await getKlineCached(state.comSecid, 101, days);
     state.comKline = k;
+    state.comKlineSig = klineSigOf(k);
     state.comKlineDays = days;
     renderCommodityChart();
   } catch (err) {
