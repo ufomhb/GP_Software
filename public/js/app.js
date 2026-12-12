@@ -1101,7 +1101,7 @@ function renderBreadth() {
   const downW = 100 - upW - flatW;
   const bucket = (key) => (dist?.buckets || []).find((x) => x.key === key)?.count ?? '--';
   el.innerHTML = `
-    <div class="breadth-title">沪深A股涨跌概览<{!dist && b.available === false ? '<span class="muted small" style="font-weight:400;margin-left:8px">备用数据源不提供涨跌家数</span>' : ''}<strong><span class="tone-up">${b.up ?? '--'}</span> <span class="muted">/</span> <span class="tone-down">${b.down ?? '--'}</span></strong></div>
+    <div class="breadth-title">沪深A股涨跌概览${!dist && b.available === false ? '<span class="muted small" style="font-weight:400;margin-left:8px">备用数据源不提供涨跌家数</span>' : ''}<strong><span class="tone-up">${b.up ?? '--'}</span> <span class="muted">/</span> <span class="tone-down">${b.down ?? '--'}</span></strong></div>
     <div>
       <div class="breadth-bar">
         <span class="b-up" style="width:${upW}%"></span>

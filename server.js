@@ -12535,9 +12535,17 @@ async function collectDailySnapshot() {
       })),
       totalAmountYi: b.totalAmountYi === undefined ? null : b.totalAmountYi,
       breadth: b.breadth || null,
+      // v2.33.0：getBattle 返回的是 { temp: { score, label, tone } }，
+      // 以前这里读 b.tempLabel（永远 undefined）导致归档里情绪标签恒为空。
       temp: b.temp === undefined ? null : b.temp,
-      tempLabel: b.tempLabel || '',
+      tempLabel: (b.temp && b.temp.label) || b.tempLabel || '',
+      tempScore: b.temp && Number.isFinite(Number(b.temp.score)) ? Number(b.temp.score) : null,
       kpis: (b.kpis || []).map((k) => ({ key: k.key, label: k.label, value: k.value, unit: k.unit, sub: k.sub })),
+      // 池子的总量直接取 battle 里的汇总（比 ladder 更可靠）
+      pools: b.pools ? {
+        ztTotal: b.pools.ztTotal, zbTotal: b.pools.zbTotal, dtTotal: b.pools.dtTotal,
+        maxBoards: b.pools.maxBoards, breakRate: b.pools.breakRate,
+      } : null,
     };
   });
   await safe('sectors', async () => {
@@ -12556,13 +12564,27 @@ async function collectDailySnapshot() {
   await safe('distribution', () => getChinaDistribution());
   await safe('ladder', async () => {
     const l = await getLadder();
+    const st = l.stats || {};
+    // v2.33.0：getLadder 把总量放在 stats.{zt,zb,dt}，以前读 l.zt.total 永远是 null。
     return {
+      dateKey: l.dateKey || '',
       maxBoards: l.maxBoards === undefined ? null : l.maxBoards,
-      zt: l.zt && l.zt.total !== undefined ? l.zt.total : null,
-      dt: l.dt && l.dt.total !== undefined ? l.dt.total : null,
-      zb: l.zb && l.zb.total !== undefined ? l.zb.total : null,
+      zt: st.zt === undefined ? null : st.zt,
+      dt: st.dt === undefined ? null : st.dt,
+      zb: st.zb === undefined ? null : st.zb,
+      breakRate: st.breakRate === undefined ? null : st.breakRate,
+      // 涨停梯队明细（代码/名称/连板/封单），这才是将来回测要的底料
+      ztTop: (l.levels || []).flatMap((lv) => (lv.items || []).map((x) => ({
+        code: x.code, name: x.name, boards: x.boards,
+        sealFundYi: x.sealFundYi === undefined ? null : x.sealFundYi,
+        firstSeal: x.firstSeal || '',
+      }))).slice(0, 80),
+      zbTop: (l.broken || []).slice(0, 60).map((x) => ({ code: x.code, name: x.name, boards: x.boards, sealFundYi: x.sealFundYi === undefined ? null : x.sealFundYi })),
+      dtTop: (l.limitDown || []).slice(0, 40).map((x) => ({ code: x.code, name: x.name })),
     };
   });
+  // v2.33.0：把交易日键提到顶层，归档器据此归键（周末/节假日不会写出新文件）
+  out.dateKey = (out.battle && out.battle.dateKey) || (out.ladder && out.ladder.dateKey) || '';
   return out;
 }
 
