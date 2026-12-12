@@ -655,7 +655,7 @@ async function paintHeroChart(o, cnSess) {
    全景：板块 & 温度
    ========================================================= */
 async function loadSectors(type = 'industry', force = false) {
-  if (!force && state.sectors[type]) {
+  if (!force && state.sectors[type] && withinTtl('sectors', state.sectorsAt && state.sectorsAt[type])) {
     if (type === state.sectorType) renderSectorPanel();
     if (type === state.sectorPageType && state.view === 'sectors') renderSectorPage();
     return;
@@ -665,6 +665,7 @@ async function loadSectors(type = 'industry', force = false) {
   try {
     const data = await api(`/api/sectors?type=${type}`);
     state.sectors[type] = data;
+    state.sectorsAt = { ...(state.sectorsAt || {}), [type]: Date.now() };
     if (type === state.sectorType) renderSectorPanel();
     if (type === state.sectorPageType && state.view === 'sectors') renderSectorPage();
     loadSourceStatus(true);
@@ -734,11 +735,36 @@ async function loadWatchData(force = false) {
    ========================================================= */
 const PERIOD_COLUMNS = ['w1', 'm1', 'm3', 'm6'];
 
+/* =========================================================
+   各板块数据的 TTL（v2.33.0）
+
+   以前 load* 里普遍写 `if (!force && state.x) return;`：只要加载过一次就永不刷新，
+   只有手动点「刷新」才 force。结果是盘中停在 A 股页一整天，涨跌家数 / 榜单还停在
+   开盘那一刻的数字，而上面的行情是实时的，自相矛盾。
+   这里统一成「TTL 内复用、过期自动重拉」，自动刷新就会顺带更新这些块。
+   ========================================================= */
+const VIEW_TTL_MS = {
+  sectors: 60 * 1000,
+  cnPeriod: 5 * 60 * 1000,
+  indexCompare: 5 * 60 * 1000,
+  csi300: 5 * 60 * 1000,
+  cnDist: 60 * 1000,
+  cnRanks: 30 * 1000,
+  us: 60 * 1000,
+};
+
+function withinTtl(key, at) {
+  const ttl = VIEW_TTL_MS[key] || 60 * 1000;
+  const ts = Number(at) || 0;
+  return ts > 0 && Date.now() - ts < ttl;
+}
+
 async function loadChinaPeriods(force = false) {
-  if (!force && state.cnPeriod) { renderChinaPeriods(); return; }
+  if (!force && state.cnPeriod && withinTtl('cnPeriod', state.cnPeriodAt)) { renderChinaPeriods(); return; }
   try {
     const data = await api('/api/index-periods', 60000);
     state.cnPeriod = data;
+    state.cnPeriodAt = Date.now();
     renderChinaPeriods();
   } catch (err) {
     const el = $('#cnPeriodTable');
@@ -999,12 +1025,13 @@ function renderChinaSnapshot() {
 }
 
 async function loadIndexCompare(force = false) {
-  if (!force && state.cnIndexCompare) { renderIndexCompare(); return; }
+  if (!force && state.cnIndexCompare && withinTtl('indexCompare', state.cnIndexCompareAt)) { renderIndexCompare(); return; }
   if (state.loading.has('indexcompare') && !force) return;
   state.loading.add('indexcompare');
   try {
     const data = await api('/api/index-compare?days=250');
     state.cnIndexCompare = data;
+    state.cnIndexCompareAt = Date.now();
     renderIndexCompare();
   } catch (err) {
     handleLoadError('五大指数对比', err);
@@ -1048,12 +1075,13 @@ function renderIndexCompare() {
 }
 
 async function loadCsi300Ratio(force = false) {
-  if (!force && state.csi300Ratio) { renderCsi300Ratio(); return; }
+  if (!force && state.csi300Ratio && withinTtl('csi300', state.csi300At)) { renderCsi300Ratio(); return; }
   if (state.loading.has('csi300ratio') && !force) return;
   state.loading.add('csi300ratio');
   try {
     const data = await api('/api/csi300-ratio?top=10');
     state.csi300Ratio = data;
+    state.csi300At = Date.now();
     renderCsi300Ratio();
   } catch (err) {
     handleLoadError('沪深300基金占比', err);
@@ -1125,12 +1153,13 @@ function renderBreadth() {
 }
 
 async function loadChinaDistribution(force = false) {
-  if (!force && state.cnDistribution) { renderChinaDistribution(); return; }
+  if (!force && state.cnDistribution && withinTtl('cnDist', state.cnDistAt)) { renderChinaDistribution(); return; }
   if (state.loading.has('cndist') && !force) return;
   state.loading.add('cndist');
   try {
     const data = await api('/api/distribution?market=cn');
     state.cnDistribution = data;
+    state.cnDistAt = Date.now();
     renderChinaDistribution();
   } catch (err) {
     handleLoadError('A股涨跌分布', err);
@@ -1155,7 +1184,7 @@ function renderChinaDistribution() {
 }
 
 async function loadChinaRanks(force = false) {
-  if (!force && state.ranks.gain.length) { renderRanks(); return; }
+  if (!force && state.ranks.gain.length && withinTtl('cnRanks', state.cnRanksAt)) { renderRanks(); return; }
   try {
     const [gain, loss, inflow, outflow] = await Promise.all([
       api('/api/rank?type=gain&limit=8'),
@@ -1169,6 +1198,7 @@ async function loadChinaRanks(force = false) {
       inflow: inflow.items || [],
       outflow: outflow.items || [],
     };
+    state.cnRanksAt = Date.now();
     renderRanks();
   } catch (err) {
     handleLoadError('个股榜单', err);
@@ -1335,12 +1365,13 @@ function renderGlobalTemp() {
 }
 
 async function loadUS(force = false) {
-  if (!force && state.usData) { renderUS(); return; }
+  if (!force && state.usData && withinTtl('us', state.usAt)) { renderUS(); return; }
   if (state.loading.has('us') && !force) return;
   state.loading.add('us');
   try {
     const data = await api('/api/us');
     state.usData = data;
+    state.usAt = Date.now();
     renderUS();
     loadUSMinutes();
   } catch (err) {
@@ -11267,6 +11298,10 @@ async function refreshFast() {
       await loadChinaStock();
       loadChinaDistribution();
       loadIndexCompare();
+      // v2.33.0：榜单 / 多周期 / 沪深300 占比也跟自动刷新走（各自有 TTL，不会打爆上游）
+      loadChinaRanks();
+      loadChinaPeriods();
+      loadCsi300Ratio();
       await loadChinaChart();
     }
     if (state.view === 'global') loadGlobalChart();

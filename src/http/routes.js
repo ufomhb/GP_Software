@@ -376,6 +376,9 @@ async function handleAuth(req, res, url) {
     return { ok: true, username: user.username };
   }
   if (p === '/api/auth/logout') {
+    // v2.33.0：只允许 POST。以前任何方法都放行，跨站顶层导航（<img>/<a> 或表单 GET）
+    // 就能把用户踢下线，属于低成本骚扰。
+    if (req.method !== 'POST') throw Object.assign(new Error('方法不允许'), { status: 405 });
     dropSession(req, res);
     return { ok: true };
   }

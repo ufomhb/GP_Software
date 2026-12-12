@@ -260,8 +260,14 @@
     var target = '/';
     try {
       var back = new URLSearchParams(location.search).get('next');
-      if (back && back.charAt(0) === '/' && back.charAt(1) !== '/') target = back;
-    } catch (e) { /* 忽略 */ }
+      if (back) {
+        // v2.33.0：用 URL 解析后再比 origin。
+        // 以前只挡「//」开头，但浏览器会把 "/\\evil.com" 规范化成 "//evil.com"，
+        // 登录成功后就被重定向到仿冒站（开放重定向）。
+        var u = new URL(back, location.origin);
+        if (u.origin === location.origin) target = u.pathname + u.search + u.hash;
+      }
+    } catch (e) { /* 非法 next 一律回首页 */ }
     location.replace(target);
   }
 

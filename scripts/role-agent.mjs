@@ -1255,6 +1255,14 @@ async function cmdTick() {
     const publicHealth = healthFromProbe(publicRes);
     const localRes = await probeLocalHealth();
     const localHealthy = localRes.ok === true; // 探测过就一定知道真假
+    // v2.33.0：可选地再探一次对端局域网。配了 peerLocalUrl 且对端健康，
+    // 说明「不是对端挂了，是本侧到公网不畅」，此时不接管（否则会用旧快照覆盖线上库）。
+    let peerLocalHealthy = null;
+    const peerUrl = cfg && cfg.failover ? String(cfg.failover.peerLocalUrl || '') : '';
+    if (peerUrl) {
+      const peerRes = await probeUrl(peerUrl, 3000);
+      peerLocalHealthy = peerRes.ok === true;
+    }
     state.failures = publicHealth.ok ? 0 : clampInt(state.failures + 1, 0, 999, 0);
 
     const snapshots = collectSnapshots(now);
@@ -1263,6 +1271,7 @@ async function cmdTick() {
       role,
       publicHealth,
       localHealthy,
+      peerLocalHealthy,
       failures: state.failures,
       config: cfg,
       snapshot: snapshots.best,
@@ -1300,6 +1309,8 @@ async function cmdTick() {
       at: now,
     };
     state.lastLocalHealthy = localHealthy;
+    // v2.33.0：对端局域网健康（null=没配/没探），后台状态页据此解释「为什么不接管」
+    state.peerLocalHealthy = peerLocalHealthy;
     state.snapshot = snapshots.best
       ? { name: snapshots.best.name, kind: snapshots.best.kind, mtime: snapshots.best.mtime, ageSec: snapshots.best.ageSec, size: snapshots.best.size }
       : null;

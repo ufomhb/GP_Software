@@ -226,6 +226,25 @@ test('容错状态机：开关 / 探测窗口 / 冷却 / 数据新鲜度 / 双�
   // 角色未知：永远不自动接管
   assert.equal(dec.decideFailover({ role: { instance: 'nas', role: 'unknown' }, publicHealth: { ok: false }, failures: 3, config: cfg, snapshot: snap }).reason, 'role-unknown');
 
+  // v2.33.0：对端在局域网里还活着 → 是本侧链路问题，不接管（否则旧快照会覆盖线上库）
+  const peerAlive = dec.decideFailover({
+    role: standbyNas, publicHealth: { ok: false }, failures: 5, config: cfg, snapshot: snap, peerLocalHealthy: true,
+  });
+  assert.equal(peerAlive.action, 'alert');
+  assert.equal(peerAlive.reason, 'peer-alive-lan');
+
+  // 对端确实不可达（null / false）时仍按原逻辑接管
+  assert.equal(dec.decideFailover({
+    role: standbyNas, publicHealth: { ok: false }, failures: 3, config: cfg, snapshot: snap, peerLocalHealthy: false,
+  }).action, 'promote');
+  assert.equal(dec.decideFailover({
+    role: standbyNas, publicHealth: { ok: false }, failures: 3, config: cfg, snapshot: snap, peerLocalHealthy: null,
+  }).action, 'promote');
+
+  // v2.33.0：默认「宁可不接管」——不配 requireFreshData 时也要求数据新鲜
+  assert.equal(dec.normalizeConfig({}).failover.requireFreshData, true);
+  assert.equal(dec.normalizeConfig({}).failover.maxDataAgeSec, 1800);
+
   // 公网报的就是自己：修正角色
   assert.equal(dec.decideFailover({ role: standbyNas, publicHealth: { ok: true, instance: 'nas' }, failures: 0, config: cfg, snapshot: snap }).action, 'sync-role');
 
