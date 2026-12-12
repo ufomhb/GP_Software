@@ -1198,15 +1198,25 @@ async function runValuationFollowUp(clock) {
   }
 }
 
+/** v2.33.0：重入锁。上游慢时 60 秒 tick 会重叠，同一档位可能被推两次。 */
+let pushTickInFlight = false;
+
 async function runPushTick() {
-  const cfg = loadPushConfig();
-  const clock = pushClock();
-  const due = dueSlots(cfg, clock);
-  for (const slot of due) {
-    await handleDueSlot(cfg, slot, clock);
-  }
-  if (!due.length) {
-    await runValuationFollowUp(clock);
+  if (pushTickInFlight) return { ok: true, skipped: 'in-flight' };
+  pushTickInFlight = true;
+  try {
+    const cfg = loadPushConfig();
+    const clock = pushClock();
+    const due = dueSlots(cfg, clock);
+    for (const slot of due) {
+      await handleDueSlot(cfg, slot, clock);
+    }
+    if (!due.length) {
+      await runValuationFollowUp(clock);
+    }
+    return { ok: true, due: due.length };
+  } finally {
+    pushTickInFlight = false;
   }
 }
 

@@ -16,12 +16,29 @@ jobs:
           node-version: '24'
       - name: 安装测试依赖（jsdom，仅 devDependency）
         run: npm install --no-audit --no-fund
-      - name: 语法检查
+      # v2.33.0：语法检查从 4 个文件扩到整个代码面。以前 src/lib/*、lib/*、scripts/* 坏掉
+      # 都要等运行到才发现（守卫脚本连语法都没人校验）。
+      - name: 语法检查（CommonJS / 运维脚本）
         run: |
           node --check server.js
-          node --check lib/store.js
-          node --check src/lib/security.js
-          node --check src/lib/net-safety.js
+          for f in lib/*.js lib/quant/*.js src/lib/*.js src/services/*.js src/http/*.js; do
+            node --check "$f"
+          done
+          for f in scripts/*.mjs tools/*.mjs; do
+            [ -e "$f" ] || continue
+            node --check "$f"
+          done
+      - name: 语法检查（Shell 脚本）
+        run: |
+          for f in scripts/*.sh tools/*.sh; do
+            [ -e "$f" ] || continue
+            sh -n "$f"
+          done
+      # v2.33.0：两个前端护栏脚本以前只在本地手跑，CI 不跑等于没有。
+      - name: 前端模块护栏
+        run: |
+          node scripts/check-frontend-modules.mjs
+          node scripts/check-cross-module-calls.mjs
       - name: 单元 + 集成测试
         run: npm test
       - name: 安全基线自测（隔离实例）

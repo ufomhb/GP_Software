@@ -1816,7 +1816,20 @@ function createStrategyLog(deps) {
    * 定时任务（每分钟调一次，内部做时间与幂等判断）：
    * 1) 补评价（昨天的净值出了就评）→ 2) 自动调参（每天最多一次）→ 3) 14:35 后自动记录
    */
+  /** v2.33.0：重入锁——上游慢时每分钟 tick 会重叠，可能重复记录/重复调参 */
+  let tickInFlight = false;
+
   async function tick() {
+    if (tickInFlight) return { ok: true, skipped: 'in-flight' };
+    tickInFlight = true;
+    try {
+      return await runTick();
+    } finally {
+      tickInFlight = false;
+    }
+  }
+
+  async function runTick() {
     const today = dateKeyOf();
     if (!isWeekdayKey(today)) return { ok: true, skipped: 'weekend' };
     const store = readStore();

@@ -25,6 +25,7 @@ import {
   dualSeriesChart,
   intradayCompareChart,
   compareTrendChart,
+  disposeChartsIn,
   COLORS,
 } from './charts.js?v=2.32.0';
 
@@ -1912,6 +1913,9 @@ function renderCommodityChart() {
 async function loadMetalsIntraday(force = false) {
   if (state.metalIntradayLoading) return;
   if (!force && state.metalIntraday && Date.now() - state.metalIntraday.at < 45000) {
+    // v2.33.0：数据没变就不重绘（以前每 15 秒都整块重建一次 DOM）
+    const grid = $('#metalIntradayGrid');
+    if (grid && grid.dataset.renderedAt === String(state.metalIntraday.at)) return;
     renderMetalIntraday();
     return;
   }
@@ -1930,7 +1934,11 @@ async function loadMetalsIntraday(force = false) {
 function renderMetalIntraday() {
   const grid = $('#metalIntradayGrid');
   if (!grid) return;
+  // v2.33.0：整块重写前先销毁旧实例。以前旧 DOM 被丢掉后 ECharts 实例仍被注册表持有，
+  // 每次刷新泄漏 3 个实例（约 720 个/小时）。
+  disposeChartsIn(grid);
   const data = state.metalIntraday;
+  grid.dataset.renderedAt = String((data && data.at) || 0);
   if (!data) {
     grid.innerHTML = '<div class="empty">正在加载金银分钟数据…</div>';
     return;

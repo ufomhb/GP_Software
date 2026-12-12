@@ -243,17 +243,48 @@ async function fetchJSON(url, timeout = 12000, attempts = 4) {
   throw lastError || new Error('上游请求失败');
 }
 
-function cached(key, ttl, fn) {
+/* 行情缓存（v2.33.0 加 LRU 上限）
+ * 以前是裸 Map：只增不删，7×24 常开后内存单调增长；且部分 key 含用户输入
+ * （advice:${risk}、fundwatch:${codes}:${risk}），可被用来灌条目。
+ */
+const CACHE_MAX_ENTRIES = 600;
+const cacheStats = { hits: 0, misses: 0, evicted: 0 };
+
+function cacheTouch(key) {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ttl) return Promise.resolve(hit.val);
+  if (!hit) return null;
+  // Map 保持插入顺序：命中即删后重插 = 移到队尾，实现 LRU
+  cache.delete(key);
+  cache.set(key, hit);
+  return hit;
+}
+
+function cacheTrim() {
+  while (cache.size > CACHE_MAX_ENTRIES) {
+    const oldest = cache.keys().next();
+    if (oldest.done) break;
+    cache.delete(oldest.value);
+    cacheStats.evicted += 1;
+  }
+}
+
+function cached(key, ttl, fn) {
+  const hit = cacheTouch(key);
+  if (hit && Date.now() - hit.at < ttl) { cacheStats.hits += 1; return Promise.resolve(hit.val); }
+  cacheStats.misses += 1;
   if (inflight.has(key)) return inflight.get(key);
   const promise = (async () => {
     try {
       const val = await fn();
       cache.set(key, { at: Date.now(), val });
+      cacheTrim();
       return val;
     } catch (err) {
-      if (hit) return { ...hit.val, stale: true, staleReason: err.message };
+      if (hit) {
+        // 数组不能挂 stale 标记（展开成对象会破坏调用方），原样返回旧值
+        if (Array.isArray(hit.val)) return hit.val;
+        return { ...hit.val, stale: true, staleReason: err.message };
+      }
       throw err;
     } finally {
       inflight.delete(key);
@@ -261,6 +292,13 @@ function cached(key, ttl, fn) {
   })();
   inflight.set(key, promise);
   return promise;
+}
+
+/** 风险偏好白名单：不是三种档位就回落 balanced（避免拿任意字符串当缓存 key） */
+const RISK_LEVELS = ['conservative', 'balanced', 'aggressive'];
+function normalizeRisk(v) {
+  const s = String(v == null ? '' : v).trim().toLowerCase();
+  return RISK_LEVELS.includes(s) ? s : 'balanced';
 }
 
 function normalizeQuote(d, group) {
@@ -3302,7 +3340,8 @@ async function getFundSearch(q) {
 async function getFundWatch(codes, risk = 'balanced') {
   const list = [...new Set(codes.filter(Boolean))].slice(0, 20);
   if (!list.length) return { items: [], updatedAt: Date.now() };
-  return cached(`fundwatch:${list.join(',')}:${risk}`, 30000, async () => {
+  const lvl = normalizeRisk(risk); // v2.33.0：白名单，避免任意字符串当缓存 key
+  return cached(`fundwatch:${list.join(',')}:${lvl}`, 30000, async () => {
     const today = shanghaiToday();
     // 15:00 之后才算「收盘」：此后的当日估值就是估值终值，冻结下来供事后和净值比对。
     const pastClose = zonedParts('Asia/Shanghai').minutes >= CN_CLOSE_MINUTES;
@@ -5487,7 +5526,8 @@ async function getSearch(query) {
 
 async function getStock(secid, risk = 'balanced', fqt = 0) {
   const fq = [0, 1, 2].includes(Number(fqt)) ? Number(fqt) : 0;
-  return cached(`stock:${secid}:${risk}:fq${fq}`, 30000, async () => {
+  const lvl = normalizeRisk(risk);
+  return cached(`stock:${secid}:${lvl}:fq${fq}`, 30000, async () => {
     const [quotes, kline] = await Promise.all([
       fetchQuoteList([secid], 'stock'),
       getKline(secid, 101, 160, fq),
@@ -5509,7 +5549,7 @@ async function getStock(secid, risk = 'balanced', fqt = 0) {
     }
     kline.name = quote.name || kline.name;
     kline.code = quote.code || kline.code;
-    const advice = stockAdvice(quote, kline.candles, { risk });
+    const advice = stockAdvice(quote, kline.candles, { risk: lvl });
     return { quote, kline, advice, updatedAt: Date.now() };
   });
 }
@@ -5518,6 +5558,7 @@ async function getWatchlist(secids, risk = 'balanced') {
   // v2.17.0：以前只取前 12 只，自选一多手机上就只能看到 12 个；现在全部返回（最多 200 只）。
   // 行情一次批量取；技术评分要逐只拉日线，只算前 60 只（K 线有 3 分钟缓存），
   // 第 60 只之后仍显示价格 / 涨跌 / 资金，只是评分列显示「--」，避免把上游打爆。
+  const lvl = normalizeRisk(risk);
   const unique = [...new Set(secids.filter(Boolean))].slice(0, 200);
   if (!unique.length) return { items: [], updatedAt: Date.now() };
   const quotes = await fetchQuoteList(unique, 'stock');
@@ -5526,7 +5567,7 @@ async function getWatchlist(secids, risk = 'balanced') {
     if (!adviceSecids.has(quote.secid)) return { quote, advice: null };
     try {
       const kline = await getKline(quote.secid, 101, 120);
-      return { quote, advice: stockAdvice(quote, kline.candles, { risk }) };
+      return { quote, advice: stockAdvice(quote, kline.candles, { risk: lvl }) };
     } catch {
       return { quote, advice: null };
     }
@@ -5535,7 +5576,8 @@ async function getWatchlist(secids, risk = 'balanced') {
 }
 
 async function getAdvice(risk = 'balanced') {
-  return cached(`advice:${risk}`, 120000, async () => {
+  const lvl = normalizeRisk(risk); // v2.33.0：白名单 + LRU（以前可被任意 risk 字符串灌缓存）
+  return cached(`advice:${lvl}`, 120000, async () => {
     const fallbackSectors = { type: 'industry', total: 0, items: [], inflowCount: 0, outflowCount: 0, netInflow: 0 };
     const fallbackNews = { items: [], sentiment: { score: 0, label: '中性', positive: 0, negative: 0 } };
     const [overview, sse, szse, cyb, hs300, sectors, news] = await Promise.all([
@@ -5548,7 +5590,7 @@ async function getAdvice(risk = 'balanced') {
       getNews(40).catch(() => fallbackNews),
     ]);
     return marketAdvice({
-      overview: { ...overview, risk },
+      overview: { ...overview, risk: lvl },
       klines: { sse, szse, cyb, hs300 },
       sectors,
       news,
@@ -9354,6 +9396,20 @@ function isTrendAlert(kind) {
 }
 
 /** 服务端侧的预警归一化（与 public/js/core.js 的 normalizeAlerts 同口径） */
+/**
+ * 预警文本净化（v2.33.0）
+ * 规则名与代码会出现在推送通道（微信 Markdown / 企业微信 / webhook）里，
+ * 以前不限长也不过滤，任何登录用户都能往管理员通道里塞任意 Markdown（钓鱼/刷屏）。
+ */
+function alertLabelOf(v, max) {
+  return String(v == null ? '' : v)
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/[`*_#\[\]<>|\\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
 function normalizeServerAlerts(list) {
   const out = [];
   const seen = new Set();
@@ -9391,8 +9447,8 @@ function normalizeServerAlerts(list) {
     out.push({
       id,
       secid,
-      code: fundCode || (raw.code ? String(raw.code) : ''),
-      name: raw.name ? String(raw.name) : '',
+      code: alertLabelOf(fundCode || (raw.code ? String(raw.code) : ''), 24),
+      name: alertLabelOf(raw.name, 40),
       kind,
       op,
       value,
@@ -9401,6 +9457,10 @@ function normalizeServerAlerts(list) {
       createdAt: Number(raw.createdAt) || Date.now(),
       triggeredAt: Number(raw.triggeredAt) || null,
       triggerNote: raw.triggerNote ? String(raw.triggerNote).slice(0, 120) : '',
+      // v2.33.0：推送失败重试状态（失败不再直接丢预警）
+      pushTries: Number(raw.pushTries) || 0,
+      pushRetryAt: Number(raw.pushRetryAt) || 0,
+      lastPushError: raw.lastPushError ? String(raw.lastPushError).slice(0, 200) : '',
     });
   });
   return out;
@@ -9674,24 +9734,20 @@ async function evaluateUserAlerts(user, opts = {}) {
       res = evalAlertRule(alert, q, kline);
     }
     if (!res.hit) continue;
-    alert.active = false;
-    alert.triggeredAt = Date.now();
-    alert.triggerNote = res.note || '';
-    triggered += 1;
+    const nowTs = Date.now();
+    // v2.33.0：上一次推送失败时按退避窗口重试，窗口内不重复推（以前失败也照样置已触发 → 预警被吞）
+    if (Number(alert.pushRetryAt) > nowTs) continue;
     const srcBox = alert.scope === 'paper' ? paperBox : (alert.scope === 'fund' ? fundBox : stockBox);
-    if (alert.scope === 'paper') paperDirty = true;
-    else if (alert.scope === 'fund') fundDirty = true;
-    else stockDirty = true;
-
+    const isPaper = alert.scope === 'paper' || PAPER_ALERT_KINDS.includes(alert.kind);
+    const isFund = alert.scope === 'fund' || FUND_ALERT_KINDS.includes(alert.kind);
+    let pushOk = true;
     if (opts.push !== false) {
-      const paper = alert.scope === 'paper' || PAPER_ALERT_KINDS.includes(alert.kind);
-      const fund = alert.scope === 'fund' || FUND_ALERT_KINDS.includes(alert.kind);
       const msg = `${alert.name || alert.code || '模拟账户'} ${alertConditionText(alert)}${res.note ? ` · ${res.note}` : ''}`;
       try {
         await pushService.sendPushMessage({
-          title: `${paper ? '模拟持仓预警' : fund ? '基金预警' : '预警'}触发 · ${alert.name || alert.code || '模拟账户'}`,
+          title: `${isPaper ? '模拟持仓预警' : isFund ? '基金预警' : '预警'}触发 · ${alert.name || alert.code || '模拟账户'}`,
           content: [
-            `### ${paper ? '模拟持仓条件预警触发' : fund ? '基金云端预警触发' : '条件预警触发'}`,
+            `### ${isPaper ? '模拟持仓条件预警触发' : isFund ? '基金云端预警触发' : '条件预警触发'}`,
             `- 标的：${alert.name || ''} ${alert.code || ''}`,
             `- 条件：${alertConditionText(alert)}`,
             `- ${res.note || ''}`,
@@ -9699,11 +9755,39 @@ async function evaluateUserAlerts(user, opts = {}) {
             `- 账号：${user.username || ''}`,
           ].join('\n'),
         });
-        srcBox.lastPush = { at: Date.now(), ok: true, message: msg };
+        srcBox.lastPush = { at: nowTs, ok: true, message: msg };
       } catch (err) {
-        srcBox.lastPush = { at: Date.now(), ok: false, message: `${msg}（推送失败：${err.message}）` };
+        pushOk = false;
+        const tries = (Number(alert.pushTries) || 0) + 1;
+        alert.pushTries = tries;
+        alert.lastPushError = String((err && err.message) || err).slice(0, 200);
+        // 1 分钟 → 5 分钟 → 放弃（三次都没成功就按已触发处理，避免无限重推）
+        const backoff = tries === 1 ? 60 * 1000 : tries === 2 ? 5 * 60 * 1000 : 0;
+        alert.pushRetryAt = backoff ? nowTs + backoff : 0;
+        alert.triggeredAt = nowTs;
+        alert.triggerNote = `${res.note || ''}${res.note ? ' · ' : ''}推送失败（第 ${tries} 次）`.trim();
+        srcBox.lastPush = { at: nowTs, ok: false, message: `${msg}（推送失败：${alert.lastPushError}）` };
+        if (backoff) {
+          triggered += 1;
+          if (alert.scope === 'paper') paperDirty = true;
+          else if (alert.scope === 'fund') fundDirty = true;
+          else stockDirty = true;
+          continue; // 保留 active=true，下一轮再试
+        }
       }
     }
+    if (pushOk) {
+      alert.active = false;
+      alert.triggeredAt = nowTs;
+      alert.triggerNote = res.note || '';
+    }
+    alert.pushTries = 0;
+    alert.pushRetryAt = 0;
+    alert.lastPushError = '';
+    triggered += 1;
+    if (alert.scope === 'paper') paperDirty = true;
+    else if (alert.scope === 'fund') fundDirty = true;
+    else stockDirty = true;
   }
 
   if (stockDirty) {
@@ -13519,8 +13603,9 @@ function serveStatic(req, res, pathname) {
     }
     const ext = path.extname(file).toLowerCase();
     const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
-    // /js 与 /css 的引用都带 ?v=版本号，可以一年强缓存；其它静态资源仍按天缓存。
-    const immutable = /^\/(js|css)\//.test(rel);
+    // /js /css /vendor 的引用都带 ?v=版本号，可以一年强缓存；其它静态资源仍按天缓存。
+    // v2.33.0：vendor（echarts 1MB）也纳入——以前每天都要重新验证一次。
+    const immutable = /^\/(js|css|vendor)\//.test(rel);
     const headers = {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Cache-Control': ext === '.html'

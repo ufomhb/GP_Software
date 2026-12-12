@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="/css/app.css?v=2.32.0">
   <!-- v2.32.0：首屏脚本提前并行下载（modulepreload / preload），不要再等 HTML 解析到 body 末尾 -->
   <link rel="modulepreload" href="/js/app.js?v=2.32.0">
-  <link rel="preload" as="script" href="/vendor/echarts.min.js">
+  <link rel="preload" as="script" href="/vendor/echarts.min.js?v=2.32.0">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon-180.png">
@@ -1732,7 +1732,7 @@
   <div id="overlayRoot"></div>
   <div id="toastRoot" class="toasts" aria-live="polite"></div>
 
-  <script src="/vendor/echarts.min.js"></script>
+  <script src="/vendor/echarts.min.js?v=2.32.0"></script>
   <script type="module" src="/js/app.js?v=2.32.0"></script>
   <script>
     // PWA：注册「网络优先」的 Service Worker（发版后刷新即拿到新版本，离线时回退缓存壳）

@@ -50,6 +50,24 @@ function setOption(el, option) {
   return inst;
 }
 
+/**
+ * 销毁 root 子树里所有 ECharts 实例（v2.33.0）。
+ * 用于「先整块 innerHTML 重写、再重新 init」的渲染函数：
+ * 旧 DOM 节点被丢掉后，ECharts 实例仍被内部注册表持有，会持续泄漏。
+ */
+export function disposeChartsIn(root) {
+  if (!root || !window.echarts) return 0;
+  let n = 0;
+  const nodes = root.querySelectorAll('div,span,canvas');
+  for (const el of nodes) {
+    const inst = window.echarts.getInstanceByDom(el);
+    if (inst) {
+      try { inst.dispose(); n += 1; } catch { /* 单个实例销毁失败不影响其它 */ }
+    }
+  }
+  return n;
+}
+
 export function resizeCharts() {
   if (!window.echarts) return;
   document.querySelectorAll('.hero-chart,.main-chart,.tall-chart,.gauge-chart,.flow-chart,.distribution-chart,.fund-sector-chart,.csi300-ratio-chart,.csi300-ratio-line,.index-compare-chart,.index-mini-chart,.pa-pie,.umi-chart,.us-sector-chart,.pnl-chart,.paper-intraday,.paper-pnl-chart').forEach((el) => {
