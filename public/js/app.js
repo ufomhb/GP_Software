@@ -2210,8 +2210,11 @@ function renderSectorPage() {
   const inflowCount = isNum(stats.inflowCount) ? stats.inflowCount : data.items.filter((x) => x.main > 0).length;
   const outflowCount = isNum(stats.outflowCount) ? stats.outflowCount : data.items.filter((x) => x.main < 0).length;
   if (summary) {
+    // v2.33.0：把「口径 / 样本 / 数据源」直接写在第一张卡片的副标题里。
+    // 站内三套板块资金（今日榜 / 多周期 / 板块确认）排序与样本不同，不标注会被当成数字打架。
+    const caliber = data.caliber && data.caliber.sample ? ` · ${data.caliber.sample}` : '';
     summary.innerHTML = `
-      <div class="summary-card"><div class="sc-label">${esc(label)}主力净流入合计</div><div class="sc-value ${toneClass(netInflow)}">${yiFmt(netInflow)}</div><div class="sc-sub">${data.items.length} 个板块样本 ${data.sampleLimited ? ' · 样本' : ''}</div></div>
+      <div class="summary-card"><div class="sc-label">${esc(label)}主力净流入合计</div><div class="sc-value ${toneClass(netInflow)}">${yiFmt(netInflow)}</div><div class="sc-sub">${data.items.length} 个板块样本${data.sampleLimited ? ' · 样本受限' : ''}${esc(caliber)}</div></div>
       <div class="summary-card"><div class="sc-label">净流入 / 净流出</div><div class="sc-value"><span class="tone-up">${inflowCount}</span> <span class="muted">/</span> <span class="tone-down">${outflowCount}</span></div><div class="sc-sub">板块数量对比</div></div>
       <div class="summary-card"><div class="sc-label">领涨板块 ${esc(label)}</div><div class="sc-value">${esc(top ? top.name : '--')}</div><div class="sc-sub ${toneClass(top && top.pct)}">${top ? pctFmt(top.pct) : '--'}</div></div>
       <div class="summary-card"><div class="sc-label">领跌板块 ${esc(label)}</div><div class="sc-value">${esc(worst ? worst.name : '--')}</div><div class="sc-sub ${toneClass(worst && worst.pct)}">${worst ? pctFmt(worst.pct) : '--'}</div></div>`;

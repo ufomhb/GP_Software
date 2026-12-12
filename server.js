@@ -2707,8 +2707,19 @@ async function fetchBoardQuotes(secids) {
 
 async function getSectors(type = 'industry') {
   return cached(`sectors:${type}`, 45000, async () => {
-    const { data } = await runSource('sectors', [type]);
-    return { ...data, updatedAt: Date.now() };
+    const { data, source } = await runSource('sectors', [type]);
+    // v2.33.0：把口径与数据源显式带出去。站内有三套「板块资金」（今日榜 / 多周期 / 板块确认），
+    // 排序与样本范围不同，不标注的话用户会以为数字对不上是 bug。
+    return {
+      ...data,
+      updatedAt: Date.now(),
+      caliber: {
+        kind: 'today',
+        label: '今日主力净流入排行（按主力净额排序）',
+        sample: '行业 / 概念全量板块',
+        provider: source || '',
+      },
+    };
   });
 }
 
@@ -2995,6 +3006,13 @@ async function getSectorPeriod(type = 'industry', period = 'today') {
       sampleLimited,
       note: fallbackNote,
       source,
+      // v2.33.0：口径显式化（三套板块资金里这一套是「多周期 + 样本受限」口径）
+      caliber: {
+        kind: 'period',
+        label: `${conf.label}主力净额排行`,
+        sample: sampleLimited ? '近 2 周活跃板块（样本外不参与排名）' : '行业 / 概念全量板块',
+        provider: source || '',
+      },
       updatedAt: Date.now(),
     };
   });
@@ -12997,6 +13015,7 @@ const httpRoutes = createHttpRoutes({
   FUND_SORT_MAP,
   HOST,
   LOGIN_FAIL_LIMIT,
+  LOGIN_FAIL_IP_LIMIT,
   LOGIN_FAIL_WINDOW,
   PORT,
   PUSH_FILE,

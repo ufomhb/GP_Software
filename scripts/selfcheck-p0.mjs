@@ -65,7 +65,9 @@ async function waitReady(child) {
 const child = spawn(process.execPath, ['server.js', `--port=${PORT}`, '--host=127.0.0.1'], {
   cwd: work,
   stdio: ['ignore', 'pipe', 'pipe'],
-  env: { ...process.env },
+  // v2.33.0：强制本机日志。开发机上可能配了 NAS / iMac 的 SSH，
+  // 不锁的话 /api/admin/logs 会去远端取日志，自检里的「本地日志」断言必然失败。
+  env: { ...process.env, GP_IMAC_DISABLE: '1', GP_LOGS_LOCAL: '1' },
 });
 
 try {
@@ -198,7 +200,8 @@ try {
   ok('日志内容可读且含此前的请求行', Array.isArray(logAdmin.json?.lines)
     && logAdmin.json.lines.some((l) => l.includes('/api/admin/')), `lines=${logAdmin.json?.lines?.length}`);
   const logEvil = await req('/api/admin/logs?file=../../data/users.json', { headers: { Cookie: adminCookie } });
-  ok('非法 file 参数回落当前日志', logEvil.json?.id === 'server' && !String(logEvil.text || '').includes('"hash"'), String(logEvil.json?.id));
+  // v2.22.0 起日志视图的默认 id 是 'app'（server 只是其中一个可选文件），两者都算回落成功
+  ok('非法 file 参数回落当前日志', ['app', 'server'].includes(String(logEvil.json?.id)) && !String(logEvil.text || '').includes('"hash"'), String(logEvil.json?.id));
 
   console.log(`\n结果：${pass} 通过 / ${fail} 失败（隔离实例 :${PORT}）`);
 } catch (err) {

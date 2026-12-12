@@ -14,6 +14,7 @@ function createHttpRoutes(deps) {
     FUND_SORT_MAP,
     HOST,
     LOGIN_FAIL_LIMIT,
+    LOGIN_FAIL_IP_LIMIT,
     LOGIN_FAIL_WINDOW,
     PORT,
     PUSH_FILE,
@@ -301,20 +302,21 @@ async function handleAuth(req, res, url) {
         : Promise.resolve(verifyPassword(password, user.salt, user.hash)))
       : false;
     if (!user || !passwordOk) {
-      const bump = (key, prev) => {
+      const bump = (key, prev, limit) => {
         const fresh = prev && prev.since > Date.now() - LOGIN_FAIL_WINDOW ? prev : { count: 0, since: Date.now() };
         fresh.count = Number(fresh.count || 0) + 1;
-        fresh.until = fresh.count >= LOGIN_FAIL_LIMIT ? Date.now() + LOGIN_FAIL_WINDOW : 0;
+        fresh.until = fresh.count >= limit ? Date.now() + LOGIN_FAIL_WINDOW : 0;
         loginFails.set(key, fresh);
       };
-      bump(failKey, fail);
-      if (ipFailKey) bump(ipFailKey, ipFail);
+      bump(failKey, fail, LOGIN_FAIL_LIMIT);
+      // IP 维度阈值高得多（防用户名枚举，但不能误伤同一 IP 的其它账号）
+      if (ipFailKey) bump(ipFailKey, ipFail, (typeof LOGIN_FAIL_IP_LIMIT === 'number' ? LOGIN_FAIL_IP_LIMIT : 30));
       if (typeof pruneLoginFails === 'function') pruneLoginFails();
       recordLoginEvent(req, { user: user || null, username, ok: false, action: 'login', reason: '用户名或密码错误' });
       throw Object.assign(new Error('用户名或密码错误'), { status: 401 });
     }
     loginFails.delete(failKey);
-    if (ipFailKey) loginFails.delete(ipFailKey);
+    // IP 聚合记录保留：不然攻击者成功登录一次就能把自己的枚举记录清零
     user.lastLoginAt = new Date().toISOString();
     user.lastLoginIp = ip;
     user.loginCount = (Number(user.loginCount) || 0) + 1;
