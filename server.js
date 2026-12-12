@@ -9410,6 +9410,32 @@ function alertLabelOf(v, max) {
     .slice(0, max);
 }
 
+/* 预警每日推送配额（v2.33.0）
+   目的：① 防止通道被刷屏（一个账号配 100 条规则同时命中）；② 限制「任意登录用户
+   都能往管理员微信通道写内容」的滥用面。超限不丢预警：只记录、不再推送。 */
+const ALERT_PUSH_DAILY_MAX = 20;
+const ALERT_PUSH_STAT_KEY = 'alert_push_stat';
+
+function alertPushStatToday(user) {
+  const raw = dataStore.loadUserExtra(user.id, ALERT_PUSH_STAT_KEY, null);
+  const today = shanghaiToday();
+  if (!raw || String(raw.date) !== today) return { date: today, count: 0 };
+  return { date: today, count: Math.max(0, Number(raw.count) || 0) };
+}
+
+/** inc>0 时消耗配额并落库；返回 { allowed, used, cap } */
+function alertPushQuota(user, inc = 0) {
+  const stat = alertPushStatToday(user);
+  const cap = ALERT_PUSH_DAILY_MAX;
+  if (stat.count >= cap) return { allowed: false, used: stat.count, cap };
+  if (inc > 0) {
+    dataStore.saveUserExtra(user.id, ALERT_PUSH_STAT_KEY, {
+      date: stat.date, count: stat.count + inc, updatedAt: Date.now(),
+    });
+  }
+  return { allowed: true, used: stat.count, cap };
+}
+
 function normalizeServerAlerts(list) {
   const out = [];
   const seen = new Set();
@@ -9741,8 +9767,16 @@ async function evaluateUserAlerts(user, opts = {}) {
     const isPaper = alert.scope === 'paper' || PAPER_ALERT_KINDS.includes(alert.kind);
     const isFund = alert.scope === 'fund' || FUND_ALERT_KINDS.includes(alert.kind);
     let pushOk = true;
+    let quotaBlocked = false;
     if (opts.push !== false) {
       const msg = `${alert.name || alert.code || '模拟账户'} ${alertConditionText(alert)}${res.note ? ` · ${res.note}` : ''}`;
+      // v2.33.0：每日推送配额。超限只记录触发、不再往通道写，避免刷屏与滥用。
+      const quota = alertPushQuota(user, 0);
+      if (!quota.allowed) {
+        quotaBlocked = true;
+        alert.triggerNote = `${res.note || ''}${res.note ? ' · ' : ''}已达每日推送上限（${quota.cap} 条），本条只记录未推送`.trim();
+        srcBox.lastPush = { at: nowTs, ok: false, message: `每日推送上限（${quota.cap} 条）已达，已跳过推送` };
+      } else {
       try {
         await pushService.sendPushMessage({
           title: `${isPaper ? '模拟持仓预警' : isFund ? '基金预警' : '预警'}触发 · ${alert.name || alert.code || '模拟账户'}`,
@@ -9755,6 +9789,7 @@ async function evaluateUserAlerts(user, opts = {}) {
             `- 账号：${user.username || ''}`,
           ].join('\n'),
         });
+        alertPushQuota(user, 1);
         srcBox.lastPush = { at: nowTs, ok: true, message: msg };
       } catch (err) {
         pushOk = false;
@@ -9775,11 +9810,13 @@ async function evaluateUserAlerts(user, opts = {}) {
           continue; // 保留 active=true，下一轮再试
         }
       }
+      }
     }
     if (pushOk) {
+      // 配额已满时 triggerNote 里带着「只记录未推送」的说明，这里不要被覆盖掉
+      if (!(opts.push !== false && !alertPushQuota(user, 0).allowed)) alert.triggerNote = res.note || '';
       alert.active = false;
       alert.triggeredAt = nowTs;
-      alert.triggerNote = res.note || '';
     }
     alert.pushTries = 0;
     alert.pushRetryAt = 0;
@@ -12788,6 +12825,7 @@ const httpRoutes = createHttpRoutes({
   saveFundAlertBox,
   getAlertCenter,
   getArchiveStatus: () => dailyArchive.status(),
+  readArchive: (date) => dailyArchive.read(date),
   getPaper,
   getPaperAdminOverview,
   getPaperPnl,

@@ -47,6 +47,8 @@ function createHttpRoutes(deps) {
     saveFundAlertBox,
     getAlertCenter,
     getArchiveStatus,
+    // v2.33.0：读某一天的市场快照（只读、需登录；文件内容不含账号/持仓）
+    readArchive,
     getPaper,
     getPaperAdminOverview,
     getPaperPnl,
@@ -195,6 +197,25 @@ function createHttpRoutes(deps) {
     userStatsSummary,
     verifyPassword,
   } = deps;
+
+/**
+ * 预警盒写操作的版本校验（v2.33.0）
+ *
+ * 三类云端预警（自选股 / 模拟盘 / 基金）以前都是「整份覆盖」：
+ * 另一个设备拿着旧列表一提交，就把服务端刚触发的 active=false 重置回未触发，
+ * 同一条规则会再推一次。现在客户端带上加载时的 updatedAt 作为 baseRev，
+ * 服务端版本不一致就 409，让前端先同步再改。
+ * 只切换开关（不带 items）时不校验——开关不是整份覆盖。
+ */
+function assertAlertRev(current, body) {
+  const baseRev = Number(body && body.baseRev) || 0;
+  if (!baseRev) return;
+  if (!body || body.items === undefined) return;
+  const cur = Number(current && current.updatedAt) || 0;
+  if (cur && cur !== baseRev) {
+    throw Object.assign(new Error('云端预警已被其他设备更新，请刷新后再改'), { status: 409, updatedAt: cur });
+  }
+}
 
 function handleAuth(req, res, url) {
   const p = url.pathname;
@@ -1620,6 +1641,7 @@ async function handleApi(req, res, url) {
       if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
       const body = req.body || {};
       const current = getAlertBox(user);
+      assertAlertRev(current, body);
       const merged = saveAlertBox(user, {
         enabled: body.enabled === undefined ? current.enabled : body.enabled === true,
         items: body.items === undefined ? current.items : body.items,
@@ -1634,6 +1656,24 @@ async function handleApi(req, res, url) {
     if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
     return getAlertCenter(user);
   }
+  /* 每日市场快照（v2.33.0）：只读回看入口。
+     不带 date 返回已归档清单；带 date 返回当日快照（指数 / 板块 TOP15 / 涨跌分布 / 涨停池）。
+     内容不含任何账号或持仓信息，所以登录用户即可读，不需要管理员。 */
+  if (p === '/api/archive' && req.method === 'GET') {
+    const user = currentUser(req);
+    if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+    if (typeof getArchiveStatus !== 'function' || typeof readArchive !== 'function') {
+      throw Object.assign(new Error('归档服务不可用'), { status: 503 });
+    }
+    const date = String(q.get('date') || '').slice(0, 10);
+    if (!date) return { ok: true, ...getArchiveStatus() };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw Object.assign(new Error('date 格式必须是 YYYY-MM-DD'), { status: 400 });
+    }
+    const day = readArchive(date);
+    if (!day) throw Object.assign(new Error(`没有 ${date} 的市场快照`), { status: 404 });
+    return { ok: true, date, ...day };
+  }
   /* 基金云端预警（v2.24.0）：规则与自选股同一套模型，单独存 fund_alerts */
   if (p === '/api/fund-alerts') {
     const user = currentUser(req);
@@ -1641,6 +1681,7 @@ async function handleApi(req, res, url) {
     if (req.method === 'POST') {
       const body = req.body || {};
       const current = getFundAlertBox(user);
+      assertAlertRev(current, body);
       const merged = saveFundAlertBox(user, {
         enabled: body.enabled === undefined ? current.enabled : body.enabled === true,
         items: body.items === undefined ? current.items : body.items,
@@ -1657,6 +1698,7 @@ async function handleApi(req, res, url) {
     if (req.method === 'POST') {
       const body = req.body || {};
       const current = getPaperAlertBox(user);
+      assertAlertRev(current, body);
       const merged = savePaperAlertBox(user, {
         enabled: body.enabled === undefined ? current.enabled : body.enabled === true,
         items: body.items === undefined ? current.items : body.items,

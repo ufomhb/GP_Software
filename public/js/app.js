@@ -3842,10 +3842,24 @@ async function loadCloudAlerts() {
 async function saveCloudAlerts(enabled, items) {
   const payload = { enabled };
   if (items) payload.items = items;
-  const data = await apiPost('/api/alerts', payload);
-  state.cloudAlerts = { ...(state.cloudAlerts || {}), ...(data || {}) };
-  renderAlerts();
-  return data;
+  // v2.33.0：带上服务端上次返回的 updatedAt 做乐观锁。
+  // 以前是「整份覆盖」，另一个设备的旧列表会把云端已触发状态重置回未触发 → 重复推送。
+  const baseRev = Number((state.cloudAlerts && state.cloudAlerts.updatedAt) || 0);
+  if (baseRev) payload.baseRev = baseRev;
+  try {
+    const data = await apiPost('/api/alerts', payload);
+    state.cloudAlerts = { ...(state.cloudAlerts || {}), ...(data || {}) };
+    renderAlerts();
+    return data;
+  } catch (err) {
+    // 409 = 服务端已更新（别的设备/服务端刚触发过）：拉最新状态重渲染，不覆盖
+    if (err && (err.status === 409 || /已被其他设备更新/.test(String(err.message || '')))) {
+      await loadCloudAlerts();
+      toast('云端预警已更新，正在同步最新状态', 'info', 3000);
+      return null;
+    }
+    throw err;
+  }
 }
 
 /* =========================================================
@@ -6982,6 +6996,10 @@ let alertsChecking = false;
 
 async function checkAlerts() {
   if (!state.alerts.length || alertsChecking) return;
+  // v2.33.0：云端预警开着时，服务端每 60 秒自己评估并按推送通道通知。
+  // 本地再算一遍会出现「同一条规则两次通知」，而且本地把 active 置 false 后
+  // 下一条 tick 的 saveCloudAlerts 会把云端已触发状态又覆盖回未触发（重复推送的根因）。
+  if (state.cloudAlerts && state.cloudAlerts.enabled) return;
   alertsChecking = true;
   let changed = false;
   try {

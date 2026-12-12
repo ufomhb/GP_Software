@@ -130,6 +130,18 @@ function createDailyArchive({
     }
   }
 
+  /** 读某一天的归档（v2.33.0）：没有这份文件返回 null，解析失败也返回 null */
+  function read(dateKey) {
+    const key = String(dateKey || '').slice(0, 10);
+    if (!isDateKey(key)) return null;
+    try {
+      const raw = JSON.parse(fs.readFileSync(fileOf(key), 'utf8'));
+      return raw && typeof raw === 'object' ? raw : null;
+    } catch {
+      return null;
+    }
+  }
+
   function status() {
     const dates = list();
     let latest = null;
@@ -144,7 +156,7 @@ function createDailyArchive({
     return { dir, count: dates.length, keepDays, dates, latest, afterCloseMin };
   }
 
-  return { tick, archiveNow, list, prune, status };
+  return { tick, archiveNow, list, prune, status, read };
 }
 
 module.exports = { createDailyArchive };

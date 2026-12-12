@@ -175,17 +175,60 @@ test('评价：超出窗口才拿不到净值 → 记 skipped', async () => {
   const { log, setToday } = makeHarness({ today: '2026-11-13' });
   await log.recordNow();
 
-  setToday('2026-11-25'); // 远超 3 个工作日窗口
+  // v2.33.0：窗口改成「决策日 + 15 个自然日」（11-13 → 11-28），并取窗口内第一个已公布净值。
+  // 所以「今天」必须超过 11-28 才算超窗。
+  setToday('2026-12-15');
   portState = makePort([
-    row({ code: 'A001', name: '加仓样本', pct: 1.8, pctKind: 'nav', navDate: '2026-11-25' }),
-    row({ code: 'B002', name: '减仓样本', pct: -0.9, pctKind: 'nav', navDate: '2026-11-25' }),
-    row({ code: 'C003', name: '不变样本', pct: 0.2, pctKind: 'nav', navDate: '2026-11-25' }),
+    row({ code: 'A001', name: '加仓样本', pct: 1.8, pctKind: 'nav', navDate: '2026-12-15' }),
+    row({ code: 'B002', name: '减仓样本', pct: -0.9, pctKind: 'nav', navDate: '2026-12-15' }),
+    row({ code: 'C003', name: '不变样本', pct: 0.2, pctKind: 'nav', navDate: '2026-12-15' }),
   ]);
   const res = await log.evaluateNow();
   assert.equal(res.evaluated, 1);
   const rec = log.snapshot().records.find((r) => r.date === '2026-11-13');
   assert.ok(rec.eval.items.every((it) => it.verdict === 'skipped'), '超窗应全部标未评价');
   assert.equal(rec.eval.summary.decided, 0);
+});
+
+test('评价：节假日后的第一个净值日仍能评价（不再按工作日硬算）', async () => {
+  portState = makePort();
+  const { log, setToday } = makeHarness({ today: '2026-09-30' });
+  await log.recordNow();
+
+  // 国庆长假：9-30 决策，下一个公布净值日是 10-08；旧口径（3 个工作日）会永远 skipped
+  setToday('2026-10-09');
+  portState = makePort([
+    row({ code: 'A001', name: '加仓样本', pct: 1.8, pctKind: 'nav', navDate: '2026-10-08' }),
+    row({ code: 'B002', name: '减仓样本', pct: -0.9, pctKind: 'nav', navDate: '2026-10-08' }),
+    row({ code: 'C003', name: '不变样本', pct: 0.2, pctKind: 'nav', navDate: '2026-10-08' }),
+  ]);
+  const res = await log.evaluateNow();
+  assert.equal(res.evaluated, 1, '节后第一个净值日应能完成评价');
+  const rec = log.snapshot().records.find((r) => r.date === '2026-09-30');
+  assert.ok(rec.eval.items.every((it) => it.verdict !== 'skipped'), '不应被标成未评价');
+  assert.ok(rec.eval.summary.decided > 0);
+});
+
+test('评价：已清仓标的用历史净值序列也能评（不再依赖当前自选）', async () => {
+  portState = makePort();
+  // 注入净值序列：11-16 是决策日（11-13）之后第一个净值日
+  const seriesStub = async () => ({
+    items: [
+      { code: 'A001', points: [{ d: '2026-11-13', c: 1.0 }, { d: '2026-11-16', c: 1.015 }] },
+      { code: 'B002', points: [{ d: '2026-11-13', c: 1.0 }, { d: '2026-11-16', c: 0.988 }] },
+      { code: 'C003', points: [{ d: '2026-11-13', c: 1.0 }, { d: '2026-11-16', c: 1.001 }] },
+    ],
+  });
+  const h = makeHarness({ today: '2026-11-13', extraDeps: { getFundPnlSeries: seriesStub } });
+  await h.log.recordNow();
+
+  h.setToday('2026-11-16');
+  // 当前自选里已经没有这三只（清仓 / 删自选）
+  portState = makePort([]);
+  const res = await h.log.evaluateNow();
+  assert.equal(res.evaluated, 1, '清仓后仍应能评价');
+  const rec = h.log.snapshot().records.find((r) => r.date === '2026-11-13');
+  assert.equal(rec.eval.summary.decided, 3);
 });
 
 test('参数：保存后马上生效并被夹到合理区间', () => {
