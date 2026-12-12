@@ -27,7 +27,7 @@ import {
   compareTrendChart,
   disposeChartsIn,
   COLORS,
-} from './charts.js?v=2.32.0';
+} from './charts.js?v=2.33.0';
 
 // 纯格式化/转义工具（见 util.js）
 import {
@@ -47,15 +47,15 @@ import {
   timeText,
   hintIcon,
   setNoteTip,
-} from './util.js?v=2.32.0';
+} from './util.js?v=2.33.0';
 
 // DOM 小工具与 HTTP 封装（见 dom.js / api.js）
-import { $, $$, toast, debounce } from './dom.js?v=2.32.0';
-import { redirectToLogin, api, apiPost } from './api.js?v=2.32.0';
+import { $, $$, toast, debounce } from './dom.js?v=2.33.0';
+import { redirectToLogin, api, apiPost } from './api.js?v=2.33.0';
 // 弹层挂载（见 overlay.js）：v2.29.0 起与视图模块共用，视图里也能开弹窗
-import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.32.0';
+import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.33.0';
 // v2.30.0：重绘时的页面纵向位置复位（自动刷新不再把滚动条往上挪）
-import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.32.0';
+import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.33.0';
 
 // 版本号、存储键、本地存储与全局状态（见 core.js）
 import {
@@ -68,7 +68,7 @@ import {
   scopedKey, applyAccountScope, migrateLegacyStore, loadJSON, saveJSON,
   state, loadScopedState,
   ALERT_KINDS, ALERT_KIND_LABEL, ALERT_OP_LABEL, normalizeAlerts, isTrendAlert,
-} from './core.js?v=2.32.0';
+} from './core.js?v=2.33.0';
 
 // 基金页渲染（见 views/funds.js）
 import {
@@ -85,7 +85,7 @@ import {
   renderFundWatchTable,
   renderFundHoldSummary,
   renderFundHoldTable,
-} from './views/funds.js?v=2.32.0';
+} from './views/funds.js?v=2.33.0';
 
 // 基金页新增子页渲染（v2.10.0：涨跌分布 / 板块总览 / 场外基金四榜，见 views/fundpanes.js）
 import {
@@ -95,7 +95,7 @@ import {
   renderFundBoard,
   renderFundBoardCompareBar,
   sortFundThemes,
-} from './views/fundpanes.js?v=2.32.0';
+} from './views/fundpanes.js?v=2.33.0';
 
 // 自选基金：多组合 / 今日 TOP5 / 盈亏日历 / 组合 vs 上证（v2.10.0）
 import {
@@ -107,7 +107,7 @@ import {
   renderStrategyPerformance,
   activePortfolio,
   activeHoldings,
-} from './views/fundwatch.js?v=2.32.0';
+} from './views/fundwatch.js?v=2.33.0';
 import {
   computeFundPnl,
   computeFundDailyPnl,
@@ -119,7 +119,7 @@ import {
   portfolioVsIndex,
   intradayVsIndex,
   fundTopMovers,
-} from './views/fundpnl.js?v=2.32.0';
+} from './views/fundpnl.js?v=2.33.0';
 
 // 模拟盘盈亏日历 / 资产曲线 / 个股累计收益（v2.11.0，见 views/paperpnl.js）
 import {
@@ -129,7 +129,7 @@ import {
   paperCalendarBuckets,
   paperPnlSummary,
   paperMonthlyBars,
-} from './views/paperpnl.js?v=2.32.0';
+} from './views/paperpnl.js?v=2.33.0';
 
 // 模拟盘自动化：委托 / 条件单 / 网格定投 / 跟单 / 持仓预警 / 复盘（v2.12.0，见 views/paperauto.js）
 import {
@@ -139,7 +139,7 @@ import {
   paperOrderStatusLabel,
   conditionText,
   openPaperReplaceOrder,
-} from './views/paperauto.js?v=2.32.0';
+} from './views/paperauto.js?v=2.33.0';
 
 // 全景页行情渲染（v2.4.0 从 app.js 拆出，见 views/market.js）
 import {
@@ -149,7 +149,7 @@ import {
   renderIndexGrid, renderAssetRibbon,
   renderSectorPanel, renderPulse,
   renderNewsList, renderDashWatch, renderSessions, renderGlobalMini,
-} from './views/market.js?v=2.32.0';
+} from './views/market.js?v=2.33.0';
 
 
 /* =========================================================
@@ -10812,7 +10812,12 @@ function renderScreener() {
     </tr>`).join('')}</tbody>`;
 }
 
-/* v2.24.0：条件选股补算技术评分（一次最多 20 只，服务端 60 秒缓存） */
+/* v2.24.0：条件选股补算技术评分（服务端一次最多 20 只，60 秒缓存）
+   v2.33.0：改成**分批补齐**。以前只给前 20 只打分，80 行结果里有 60 行永远显示「--」，
+   而且「按评分排序」会把没分的当成最低分排到底，看起来像全是垃圾股。
+   现在按 20 只一批串行发送，边算边刷新表格，用户能立刻看到进度。 */
+const SCREENER_SCORE_BATCH = 20;
+
 async function scoreScreener() {
   const btn = $('#scrScore');
   const d = state.screener;
@@ -10820,25 +10825,32 @@ async function scoreScreener() {
     toast('先点「开始筛选」出结果，再补算评分', 'warn');
     return;
   }
-  const secids = d.items.slice(0, 20).map((x) => x.secid);
-  if (btn) { btn.disabled = true; btn.textContent = '评分中…'; }
+  // 已经有分的跳过，只补没分的
+  const todo = d.items.filter((x) => x.score === null || x.score === undefined).map((x) => x.secid);
+  const targets = todo.length ? todo : d.items.map((x) => x.secid);
+  const batches = [];
+  for (let i = 0; i < targets.length; i += SCREENER_SCORE_BATCH) batches.push(targets.slice(i, i + SCREENER_SCORE_BATCH));
+  if (btn) { btn.disabled = true; }
+  let scored = 0;
   try {
-    const res = await apiPost('/api/screener/score', { secids }, 90000);
-    const map = new Map(((res && res.items) || []).map((x) => [x.secid, x]));
-    let scored = 0;
-    for (const it of d.items) {
-      const s = map.get(it.secid);
-      if (!s) continue;
-      it.score = s.score === null || s.score === undefined ? null : s.score;
-      it.rating = s.rating || '';
-      it.trend = s.trend || '';
-      if (it.score !== null) scored += 1;
+    for (let b = 0; b < batches.length; b += 1) {
+      if (btn) btn.textContent = `评分中… ${b + 1}/${batches.length}`;
+      const res = await apiPost('/api/screener/score', { secids: batches[b] }, 90000);
+      const map = new Map(((res && res.items) || []).map((x) => [x.secid, x]));
+      for (const it of d.items) {
+        const s = map.get(it.secid);
+        if (!s) continue;
+        it.score = s.score === null || s.score === undefined ? null : s.score;
+        it.rating = s.rating || '';
+        it.trend = s.trend || '';
+        if (it.score !== null) scored += 1;
+      }
+      state.screenerScored = true;
+      renderScreener();
     }
-    state.screenerScored = true;
-    renderScreener();
-    toast(scored ? `已补算 ${scored} 只技术评分（一次最多 20 只）` : '评分暂时取不到，稍后再试', scored ? 'ok' : 'warn');
+    toast(scored ? `已补算 ${scored} 只技术评分` : '评分暂时取不到，稍后再试', scored ? 'ok' : 'warn');
   } catch (err) {
-    toast(`补评分失败：${err.message}`, 'err');
+    toast(`补评分失败：${err.message}（已完成的 ${scored} 只仍然保留）`, 'err');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = '计算技术评分'; }
   }

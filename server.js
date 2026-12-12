@@ -80,7 +80,7 @@ const PORT = Number(
 const HOST =
   (process.argv.find((a) => a.startsWith('--host=')) || '').split('=')[1] || process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '2.32.0';
+const VERSION = '2.33.0';
 
 /* =========================================================
    P0 安全基线的运行配置（纯函数实现已抽到 src/lib/security.js）
@@ -9120,10 +9120,20 @@ function loginKey(req, username) {
   return `${clientIp(req)}|${String(username || '').trim().toLowerCase().slice(0, 64)}`;
 }
 
-/** IP 维度的聚合键（v2.33.0）：攻击者轮换用户名时，只按 ip|username 记失败永远拦不住 */
+/**
+ * IP 维度的聚合键（v2.33.0）
+ *
+ * 目的：攻击者用一批随机用户名打登录接口时，只按 (ip, username) 记失败永远拦不住。
+ * 但阈值必须比单账号高得多——同一个家庭/办公室 NAT 后面可能有多个人，
+ * 本地自检脚本也会在同一 IP 上反复登录。所以：
+ * - 单账号窗口内 5 次 → 锁 10 分钟（原有行为，保持不变）；
+ * - 同一 IP 窗口内 30 次 → 才整体限流（防枚举，不影响正常多账号）。
+ */
 function loginKeyIp(req) {
   return `${clientIp(req)}|*`;
 }
+
+const LOGIN_FAIL_IP_LIMIT = 30;
 
 const LOGIN_FAILS_MAX = 5000;
 /**

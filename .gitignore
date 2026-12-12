@@ -12,6 +12,11 @@ tools/
 gp-terminal.tar.gz
 cleanup-*.sh
 recover-index-*.html
+# v2.33.0：根目录的一次性排查脚本（DNS/UDP/隧道取证用过就删，不进仓库）
+tmp-*.py
+tmp-*.sh
+tmp-*.mjs
+tmp-*.js
 # 一次性迁移/验证脚本（跑完即删，不要进仓库历史）
 scripts/_tmp-*
 
@@ -25,6 +30,20 @@ data/auction-*.json
 data/us-sessions.json
 # v2.30.0：持仓行业查询缓存（按机器与时点变化，不入库）
 data/industry-cache.json
+
+# ===== v2.33.0：运行时状态 / 含持仓的数据，一律不进仓库 =====
+# 持仓策略账本（含基金代码、名称、份额）、15:00 估值冻结、每日市场快照、
+# 部署状态、模拟盘与数据源配置：都是「每台机器一份、随运行变化」的东西，
+# 入库既会把持仓写进 git 历史，也会让两端互相覆盖。
+data/strategy-log.json
+data/fund-estimate-freeze.json
+data/daily-archive/
+data/deploy-state.json
+data/deploy-imac-state.json
+data/paper-config.json
+data/source-config.json
+data/alerts-*.json
+data/backfill-*.json
 
 # ===== 持仓审计与快照（v2.9.2，运行时数据，含账号与仓位）=====
 data/portfolio-writes.jsonl
