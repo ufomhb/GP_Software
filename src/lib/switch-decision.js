@@ -43,9 +43,14 @@ const DEFAULT_CONFIG = {
     failureThreshold: 3,
     cooldownSec: 900,
     preempt: false, // 原活跃侧恢复后不自动抢回
-    requireFreshData: false, // false=允许旧数据接管（界面标注滞后），true=宁可不接管
+    // v2.33.0：默认改为「宁可不接管」。以前允许用 2 小时前的旧快照接管，
+    // 备机自身断网时会把线上库覆盖成旧数据，窗口期的写入直接丢。
+    requireFreshData: true,
     publicUrl: 'https://gp.ufomhb.xyz/api/health',
-    maxDataAgeSec: 7200,
+    maxDataAgeSec: 1800,
+    // v2.33.0：对端的局域网健康地址（如 http://192.168.31.175:8090/api/health）。
+    // 配了它，接管前会先确认「对端真的挂了」，而不是「本侧连不上公网」。
+    peerLocalUrl: '',
     verifyTimeoutSec: 90,
   },
   sync: { snapshotEverySec: 600, keep: 24 },
@@ -171,6 +176,8 @@ function normalizeConfig(raw) {
       preempt: toBool(f.preempt, DEFAULT_CONFIG.failover.preempt),
       requireFreshData: toBool(f.requireFreshData, DEFAULT_CONFIG.failover.requireFreshData),
       publicUrl: normalizePublicUrl(f.publicUrl),
+      // v2.33.0：对端局域网健康地址（空 = 不探测，行为与旧版一致）
+      peerLocalUrl: String(f.peerLocalUrl == null ? '' : f.peerLocalUrl).trim().slice(0, 200),
       maxDataAgeSec: clampInt(f.maxDataAgeSec, 300, 604800, DEFAULT_CONFIG.failover.maxDataAgeSec),
       verifyTimeoutSec: clampInt(f.verifyTimeoutSec, 30, 600, DEFAULT_CONFIG.failover.verifyTimeoutSec),
     },
@@ -372,6 +379,15 @@ function decideFailover(input = {}) {
     }
     if (!localReady) {
       return { action: 'alert', reason: 'local-not-ready', detail: '本侧环境不满足拉起条件（node / docker）' };
+    }
+    // v2.33.0：对端在局域网里还活着 → 这不是「对端挂了」，多半是本侧到公网/隧道的链路问题。
+    // 这时接管等于用本机旧快照覆盖线上库（丢掉窗口期写入），只告警不动手。
+    if (input.peerLocalHealthy === true) {
+      return {
+        action: 'alert',
+        reason: 'peer-alive-lan',
+        detail: '公网不可达但对端局域网 /api/health 正常：判定为本侧网络/隧道异常，不自动接管',
+      };
     }
     if (!snapshot || !snapshot.name) {
       return { action: 'alert', reason: 'no-snapshot', detail: '本侧没有可用数据库快照，无法接管' };

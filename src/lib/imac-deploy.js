@@ -696,7 +696,21 @@ function createDeployToImac(options = {}) {
       const swap = await runContainer(imageRef);
       if (!/RUN_OK/.test(swap.output || '')) {
         pushLog('warn', `容器启动失败：${tailLines(swap.output, 3).join(' / ')}`);
-        throw new Error('容器启动失败，站点当前不可用：请立即点「推送到 iMac」重试，或按日志手工 docker run');
+        // v2.33.0：以前这里直接抛错就走人。可容器已经在 runContainer 里 docker rm -f 删掉了，
+        // 结果是「旧容器没了 + 新容器起不来 = 站点直接不可用」，明明 oldImageRef 早就备好了。
+        if (oldImageRef) {
+          pushLog('warn', `立即回滚到切换前的镜像 ${oldImageRef}…`);
+          const back = await runContainer(oldImageRef);
+          if (/RUN_OK/.test(back.output || '')) {
+            const backReady = await waitReady(150000);
+            const recovered = /READY=/.test(backReady.output || '');
+            pushLog(recovered ? 'info' : 'error',
+              recovered ? `已回滚到 ${oldImageRef}，站点恢复（旧版本）` : '回滚后仍未就绪，需人工介入');
+          } else {
+            pushLog('error', `回滚失败：${tailLines(back.output, 3).join(' / ')}`);
+          }
+        }
+        throw new Error(`容器启动失败${oldImageRef ? '，已自动回滚到切换前的镜像' : ''}（数据库快照：${dbSnapName}）`);
       }
       const ready = await waitReady(150000);
       if (!/READY=/.test(ready.output || '')) {

@@ -7632,6 +7632,34 @@ function verifyPassword(password, salt, hash) {
   return crypto.timingSafeEqual(got, want);
 }
 
+/**
+ * 异步版口令校验（v2.33.0）
+ *
+ * scrypt 默认参数在弱机上要几十毫秒。登录接口以前用同步版，
+ * 命中真实账号时会把整个事件循环卡住（同时段所有行情请求一起延迟）。
+ * 这里走 crypto.scrypt 的回调（线程池），登录链路改成 await 它。
+ * 注册 / 改密的加密仍用同步版——那是低频操作，且只在自己提交时发生。
+ */
+function verifyPasswordAsync(password, salt, hash) {
+  return new Promise((resolve) => {
+    let want;
+    try {
+      want = Buffer.from(String(hash || ''), 'hex');
+    } catch {
+      return resolve(false);
+    }
+    if (!want.length) return resolve(false);
+    crypto.scrypt(String(password), String(salt), 64, (err, got) => {
+      if (err || !got || got.length !== want.length) return resolve(false);
+      try {
+        resolve(crypto.timingSafeEqual(got, want));
+      } catch {
+        resolve(false);
+      }
+    });
+  });
+}
+
 
 function loadSessions() {
   return dataStore.loadSessions();
@@ -9015,6 +9043,31 @@ function loginKey(req, username) {
   return `${clientIp(req)}|${String(username || '').trim().toLowerCase().slice(0, 64)}`;
 }
 
+/** IP 维度的聚合键（v2.33.0）：攻击者轮换用户名时，只按 ip|username 记失败永远拦不住 */
+function loginKeyIp(req) {
+  return `${clientIp(req)}|*`;
+}
+
+const LOGIN_FAILS_MAX = 5000;
+/**
+ * 登录限流表上限（v2.33.0）
+ * 以前这个 Map 只增不删：公网匿名请求用随机用户名狂打 /api/auth/login，
+ * 每个用户名都会留一条记录，内存只涨不掉。这里做两件事：
+ * 1) 优先清掉已经过了封锁期的条目；
+ * 2) 仍然超上限就按插入顺序删最老的（Map 保序）。
+ */
+function pruneLoginFails(now = Date.now()) {
+  if (loginFails.size <= LOGIN_FAILS_MAX) return;
+  for (const [k, v] of loginFails) {
+    if (!v || !(Number(v.until) > now)) loginFails.delete(k);
+  }
+  while (loginFails.size > LOGIN_FAILS_MAX) {
+    const first = loginFails.keys().next();
+    if (first.done) break;
+    loginFails.delete(first.value);
+  }
+}
+
 
 // 注册限流：同一 IP 一小时最多 5 次尝试（与登录限流分开统计）。
 function registerAllowed(req) {
@@ -9813,8 +9866,8 @@ async function evaluateUserAlerts(user, opts = {}) {
       }
     }
     if (pushOk) {
-      // 配额已满时 triggerNote 里带着「只记录未推送」的说明，这里不要被覆盖掉
-      if (!(opts.push !== false && !alertPushQuota(user, 0).allowed)) alert.triggerNote = res.note || '';
+      // 配额已满时 triggerNote 里带着「只记录未推送」的说明，不要被覆盖掉
+      if (!quotaBlocked) alert.triggerNote = res.note || '';
       alert.active = false;
       alert.triggeredAt = nowTs;
     }
@@ -12947,6 +13000,8 @@ const httpRoutes = createHttpRoutes({
   loadUsers,
   loginFails,
   loginKey,
+  loginKeyIp,
+  pruneLoginFails,
   logsStore,
   restorePortfolioSnapshot,
   num,
@@ -12976,6 +13031,7 @@ const httpRoutes = createHttpRoutes({
   userDataFile,
   userStatsSummary,
   verifyPassword,
+  verifyPasswordAsync,
 });
 const { handleAuth, handleAdmin, handleApi } = httpRoutes;
 

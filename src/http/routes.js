@@ -171,6 +171,10 @@ function createHttpRoutes(deps) {
     loadUsers,
     loginFails,
     loginKey,
+    // v2.33.0：IP 维度限流 + 限流表上限 + 异步口令校验（登录链路不再阻塞事件循环）
+    loginKeyIp,
+    pruneLoginFails,
+    verifyPasswordAsync,
     logsStore,
     num,
     probeSource,
@@ -217,7 +221,7 @@ function assertAlertRev(current, body) {
   }
 }
 
-function handleAuth(req, res, url) {
+async function handleAuth(req, res, url) {
   const p = url.pathname;
   if (p === '/api/auth/me') {
     const user = currentUser(req);
@@ -279,22 +283,38 @@ function handleAuth(req, res, url) {
     const password = String(body.password || '');
     const ip = clientIp(req);
     const failKey = loginKey(req, username);
+    const ipFailKey = typeof loginKeyIp === 'function' ? loginKeyIp(req) : '';
     const fail = loginFails.get(failKey);
-    if (fail && Number(fail.until) > Date.now()) {
-      const mins = Math.ceil((fail.until - Date.now()) / 60000);
+    const ipFail = ipFailKey ? loginFails.get(ipFailKey) : null;
+    const blocked = (rec) => rec && Number(rec.until) > Date.now();
+    if (blocked(fail) || blocked(ipFail)) {
+      const until = Math.max(Number(fail && fail.until) || 0, Number(ipFail && ipFail.until) || 0);
+      const mins = Math.max(1, Math.ceil((until - Date.now()) / 60000));
       throw Object.assign(new Error(`尝试次数过多，请 ${mins} 分钟后再试`), { status: 429 });
     }
     const store = loadUsers();
     const user = store.users.find((u) => String(u.username).toLowerCase() === username.toLowerCase());
-    if (!user || !verifyPassword(password, user.salt, user.hash)) {
-      const fresh = fail && fail.since > Date.now() - LOGIN_FAIL_WINDOW ? fail : { count: 0, since: Date.now() };
-      fresh.count = Number(fresh.count || 0) + 1;
-      fresh.until = fresh.count >= LOGIN_FAIL_LIMIT ? Date.now() + LOGIN_FAIL_WINDOW : 0;
-      loginFails.set(failKey, fresh);
+    // v2.33.0：异步 scrypt，命中真实账号时不再阻塞事件循环（行情请求不跟着卡）
+    const passwordOk = user
+      ? await (typeof verifyPasswordAsync === 'function'
+        ? verifyPasswordAsync(password, user.salt, user.hash)
+        : Promise.resolve(verifyPassword(password, user.salt, user.hash)))
+      : false;
+    if (!user || !passwordOk) {
+      const bump = (key, prev) => {
+        const fresh = prev && prev.since > Date.now() - LOGIN_FAIL_WINDOW ? prev : { count: 0, since: Date.now() };
+        fresh.count = Number(fresh.count || 0) + 1;
+        fresh.until = fresh.count >= LOGIN_FAIL_LIMIT ? Date.now() + LOGIN_FAIL_WINDOW : 0;
+        loginFails.set(key, fresh);
+      };
+      bump(failKey, fail);
+      if (ipFailKey) bump(ipFailKey, ipFail);
+      if (typeof pruneLoginFails === 'function') pruneLoginFails();
       recordLoginEvent(req, { user: user || null, username, ok: false, action: 'login', reason: '用户名或密码错误' });
       throw Object.assign(new Error('用户名或密码错误'), { status: 401 });
     }
     loginFails.delete(failKey);
+    if (ipFailKey) loginFails.delete(ipFailKey);
     user.lastLoginAt = new Date().toISOString();
     user.lastLoginIp = ip;
     user.loginCount = (Number(user.loginCount) || 0) + 1;
@@ -326,15 +346,23 @@ function handleAuth(req, res, url) {
     }
     const store = loadUsers();
     const user = store.users.find((u) => String(u.username).toLowerCase() === username.toLowerCase());
-    if (!user || !verifyPassword(oldPassword, user.salt, user.hash)) {
+    const oldOk = user
+      ? await (typeof verifyPasswordAsync === 'function'
+        ? verifyPasswordAsync(oldPassword, user.salt, user.hash)
+        : Promise.resolve(verifyPassword(oldPassword, user.salt, user.hash)))
+      : false;
+    if (!user || !oldOk) {
       const fresh = fail && fail.since > Date.now() - LOGIN_FAIL_WINDOW ? fail : { count: 0, since: Date.now() };
       fresh.count = Number(fresh.count || 0) + 1;
       fresh.until = fresh.count >= LOGIN_FAIL_LIMIT ? Date.now() + LOGIN_FAIL_WINDOW : 0;
       loginFails.set(failKey, fresh);
+      if (typeof pruneLoginFails === 'function') pruneLoginFails();
       recordLoginEvent(req, { user: user || null, username, ok: false, action: 'password', reason: '原密码不正确' });
       throw Object.assign(new Error('用户名或原密码不正确'), { status: 400 });
     }
-    if (verifyPassword(newPassword, user.salt, user.hash)) {
+    if (await (typeof verifyPasswordAsync === 'function'
+      ? verifyPasswordAsync(newPassword, user.salt, user.hash)
+      : Promise.resolve(verifyPassword(newPassword, user.salt, user.hash)))) {
       throw Object.assign(new Error('新密码不能与原密码相同'), { status: 400 });
     }
     const salt = crypto.randomBytes(16).toString('hex');
@@ -956,6 +984,10 @@ async function handleAdmin(req, res, url) {
     // 显式确认位：防止误点、脚本误触发（路由回归测试也会打到这个端点）。
     const body = req.body || {};
     if (body.confirm !== true) throw Object.assign(new Error('缺少确认参数 confirm=true'), { status: 400 });
+    // v2.33.0：互斥补上「反向」——切换/收敛进行中不允许再发部署，否则两侧会交错停应用、换库
+    if (switchover && typeof switchover.busy === 'function' && switchover.busy().running) {
+      throw Object.assign(new Error('有切换任务正在进行，请等它结束再部署'), { status: 409 });
+    }
     const started = deployToNas.start();
     recordLoginEvent(req, { user: actor, ok: true, action: 'deploy', reason: `推送到 NAS（任务 ${started.id}）` });
     return { ok: true, jobId: started.id };
@@ -976,6 +1008,10 @@ async function handleAdmin(req, res, url) {
     requireSuper(req);
     const body = req.body || {};
     if (body.confirm !== true) throw Object.assign(new Error('缺少确认参数 confirm=true'), { status: 400 });
+    // v2.33.0：同上，切换进行中不适合再往 iMac 推镜像（会重建容器）
+    if (switchover && typeof switchover.busy === 'function' && switchover.busy().running) {
+      throw Object.assign(new Error('有切换任务正在进行，请等它结束再部署'), { status: 409 });
+    }
     const started = deployToImac.start();
     recordLoginEvent(req, { user: actor, ok: true, action: 'deploy', reason: `推送到 iMac（任务 ${started.id}）` });
     return { ok: true, jobId: started.id };
@@ -1266,7 +1302,8 @@ async function handleAdmin(req, res, url) {
 async function handleApi(req, res, url) {
   const p = url.pathname;
   const q = url.searchParams;
-  if (p.startsWith('/api/auth/')) return handleAuth(req, res, url);
+  // v2.33.0：handleAuth 改成 async（异步 scrypt），这里要 await 才拿得到结果
+  if (p.startsWith('/api/auth/')) return await handleAuth(req, res, url);
   if (p.startsWith('/api/admin/')) return handleAdmin(req, res, url);
   if (p === '/api/changelog') return getChangelog();
   // v2.10.0：界面模块显隐（公开只读，前端启动时据此隐藏基金页子页）

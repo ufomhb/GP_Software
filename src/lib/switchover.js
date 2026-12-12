@@ -1704,6 +1704,8 @@ function createSwitchover(options = {}) {
   async function repair({ action, target = '', operator = '' } = {}) {
     if (!supported) throw httpError('本机才有源文件，线上不能自行操作', 400);
     if (String(env.GP_SWITCH_DISABLE || '') === '1') throw httpError('切换引擎已禁用（GP_SWITCH_DISABLE=1）', 503);
+    // v2.33.0：repair 以前不查自己有没有在跑，连点两次会并发停应用/改角色
+    assertIdle('有任务正在进行，请等它结束再操作');
     const act = String(action || '');
     if (act === 'nas-backup') {
       const res = await ssh('nas', 'systemctl enable gp-data-backup.timer >/dev/null 2>&1; systemctl start gp-data-backup.timer >/dev/null 2>&1; sleep 1; systemctl is-active gp-data-backup.timer; systemctl is-enabled gp-data-backup.timer', { timeoutMs: 90000 });
@@ -1902,6 +1904,29 @@ function createSwitchover(options = {}) {
     };
   }
 
+  /**
+   * 有没有正在跑的切换/安装任务（v2.33.0）
+   *
+   * 互斥以前是单向的：切换开始前会查 deployRunning()，但部署开始前不查切换，
+   * 「收敛」「安装守卫」也都不查自己的 job。结果可以在切换中途发起部署，
+   * 两侧停应用/换库/重启容器交错，最容易把线上搞成半死。
+   * 对外暴露这个便宜的同步查询，让部署引擎与 repair/install 也能反过来挡一下。
+   */
+  function busy() {
+    const running = job && job.status === 'running';
+    return {
+      running: Boolean(running),
+      kind: running ? job.kind : '',
+      target: running ? job.target : '',
+      id: running ? job.id : '',
+    };
+  }
+
+  function assertIdle(message = '有切换任务正在进行，请等它结束再操作') {
+    const b = busy();
+    if (b.running) throw httpError(message, 409);
+  }
+
   return {
     start,
     install,
@@ -1913,6 +1938,8 @@ function createSwitchover(options = {}) {
     status,
     supported,
     loadConfig,
+    busy,
+    assertIdle,
     sides: { nas: { host: sides.nas.host, dir: sides.nas.gpDir }, imac: { host: sides.imac.host, dir: sides.imac.gpDir } },
     path: { configFile, stateFile, rootDir },
     _internals: { probeSide, probePublic, verifyLocalDb, takeSnapshot, validate: () => true },
