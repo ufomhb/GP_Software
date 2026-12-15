@@ -35,11 +35,13 @@ test('v2.27.0 流水：买入流出含费用、卖出流入扣费用，余额末
     cash: 100000 - 5005 + 6070,
     trades: [
       { ts: T1, secid: '1.600519', code: '600519', name: '贵州茅台', side: 'buy', price: 10, shares: 500, amount: 5000, fee: 5, commission: 5, tax: 0 },
-      { ts: T2, secid: '1.600519', code: '600519', name: '贵州茅台', side: 'sell', price: 12.2, shares: 500, amount: 6100, fee: 30, commission: 5, tax: 25 },
+      { ts: T2, secid: '1.600519', code: '600519', name: '贵州茅台', side: 'sell', source: 'batch', price: 12.2, shares: 500, amount: 6100, fee: 30, commission: 5, tax: 25 },
     ],
   });
   const res = F.cashFlowRows(account);
   assert.equal(res.rows.length, 2);
+  assert.equal(res.rows[0].sourceLabel, '来源未记录');
+  assert.equal(res.rows[1].sourceLabel, '批量操作');
   assert.equal(res.rows[0].cash, -5005, '买入：-(5000 + 5)');
   assert.equal(res.rows[0].balance, 94995);
   assert.equal(res.rows[1].cash, 6070, '卖出：6100 − 30');

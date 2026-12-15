@@ -10853,7 +10853,7 @@ async function paperTrade(user, payload = {}) {
       });
     if (res.error) throw bad(res.error.message);
     const nextAccount = res.account;
-    const order = paperAuto.orderFromTrade(res.trade, { type: 'market', note: payload.note, source: 'manual' });
+    const order = paperAuto.orderFromTrade(res.trade, { type: 'market', note: payload.note, source: res.trade.source });
     nextAccount.orders = paperAuto.pushOrder(nextAccount.orders, order);
     savePaperAccount(user, nextAccount);
     mirrorPaperFills(user, nextAccount, res.trade);

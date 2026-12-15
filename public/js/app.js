@@ -4949,7 +4949,11 @@ function openPaperAutoModal() {
    服务端只透出用户名 + 模拟盘数据；前端这里只负责排序与渲染。
    ========================================================= */
 async function loadPaperRanking(force = false) {
-  if (!paperVisible('rank') || state.loading.has('paperrank')) return;
+  if (!paperVisible('rank')) {
+    if (force) state.paperRank = null;
+    return;
+  }
+  if (state.loading.has('paperrank')) return;
   if (!force && state.paperRank && Date.now() - (state.paperRank.at || 0) < 30000) {
     renderPaperRanking();
     return;

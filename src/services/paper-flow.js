@@ -22,6 +22,7 @@ const { round2, round3, num } = L;
 
 const SOURCE_LABEL = {
   manual: '手动',
+  batch: '批量操作',
   condition: '条件单',
   grid: '网格',
   dca: '定投',
@@ -94,8 +95,8 @@ function cashFlowRows(account, { from = '', to = '', limit = 0 } = {}) {
       transferFee: round2(num(t.transferFee)),
       cash,
       note: String(t.note || ''),
-      source: String(t.source || 'manual'),
-      sourceLabel: SOURCE_LABEL[String(t.source || 'manual')] || '手动',
+      source: String(t.source || 'unknown'),
+      sourceLabel: Object.hasOwn(SOURCE_LABEL, t.source) ? SOURCE_LABEL[t.source] : '来源未记录',
       ref: String(t.orderId || ''),
     });
   }

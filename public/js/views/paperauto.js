@@ -15,6 +15,10 @@ import { beginPageScrollPin, endPageScrollPin } from '../scrollpin.js?v=2.34.0';
 
 /** v2.29.0：委托列表默认只显示前 6 条（面板标题右侧「展开全部 / 收起」） */
 const PAPER_ORDERS_PREVIEW = 6;
+const sourceNames = { manual: '手动', condition: '条件单', dca: '定投', grid: '网格', follow: '跟单', batch: '批量操作', repair: '补记' };
+function paperSourceName(source) {
+  return Object.hasOwn(sourceNames, source) ? sourceNames[source] : '来源未记录';
+}
 let paperOrdersToggleBound = false;
 
 /** v2.27.0：自动交易 5 个表单的提交防重复（以前连点两次会建两条一样的规则） */
@@ -148,7 +152,7 @@ function renderPaperOrdersInner() {
       <td class="t-dim">${o.createdAt ? esc(timeText(o.createdAt)) : '--'}<div class="t-sub">${esc((o.expiresDate || '') ? `${o.expiresDate} 15:00 前` : '')}</div><div class="t-sub only-mobile"><span class="badge ${isActive ? '' : 'muted'}">${esc(status)}</span></div></td>
       <td><span class="t-name">${esc(cleanName(o.name) || o.code || '')}</span><span class="t-sub">${esc(o.code || '')}</span></td>
       <td>${sideTag(o.side)}</td>
-      <td>${o.type === 'limit' ? `限价 ${nf(o.limitPrice, 3)}` : '市价'}<div class="t-sub"><span class="only-mobile">${o.side === 'buy' ? '买入' : '卖出'} · </span>${esc(o.source === 'condition' ? '条件单' : o.source === 'grid' ? '网格' : o.source === 'dca' ? '定投' : o.source === 'follow' ? '跟单' : '手动')}</div></td>
+      <td>${o.type === 'limit' ? `限价 ${nf(o.limitPrice, 3)}` : '市价'}<div class="t-sub"><span class="only-mobile">${o.side === 'buy' ? '买入' : '卖出'} · </span>${esc(paperSourceName(o.source))}</div></td>
       <td data-label="已成交 / 委托">${nf(filled, 0)} / ${nf(shares, 0)}<div class="t-sub">${progress}%</div>${fillText ? `<div class="t-sub">${fillText}</div>` : ''}</td>
       <td data-label="成交均价">${o.avgPrice === null || o.avgPrice === undefined ? '--' : nf(o.avgPrice, 3)}</td>
       <td><span class="badge ${isActive ? '' : 'muted'}">${esc(status)}</span>${o.lastCheck && o.lastCheck.reason && isActive ? `<div class="t-sub">${esc(o.lastCheck.reason)}</div>` : ''}${o.rejectReason ? `<div class="t-sub">${esc(o.rejectReason)}</div>` : ''}${o.cancelReason ? `<div class="t-sub">${esc(o.cancelReason)}</div>` : ''}</td>
@@ -844,13 +848,12 @@ export function renderPaperReview() {
 function renderAttribution(data, mode) {
   const panel = $('#paperAttribution');
   if (!panel || !data) return;
-  const names = { manual: '手动', condition: '条件单', dca: '定投', grid: '网格', follow: '跟单', batch: '批量操作' };
   const rows = mode === 'bySymbol' ? data.bySymbol : data.bySource;
   panel.dataset.mode = mode;
   $$('[data-attribute]', panel).forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.attribute === mode)));
   const max = Math.max(1, ...rows.map((r) => Math.abs(r.net)));
   $('.paper-attribution-list', panel).innerHTML = rows.map((r) => {
-    const label = mode === 'bySymbol' ? cleanName(r.name) || r.secid : Object.hasOwn(names, r.source) ? names[r.source] : '来源未记录';
+    const label = mode === 'bySymbol' ? cleanName(r.name) || r.secid : paperSourceName(r.source);
     const rate = r.sells ? '胜率 ' + nf(r.winRate, 1) + '%' : '暂无已结算卖出';
     return `<div class="paper-contribution">
       <div><b>${esc(label)}</b><b class="${toneClass(r.net)}">${r.sells ? signedFmt(r.net, 2) : '--'}</b></div>
@@ -872,7 +875,7 @@ function attributionHtml(b) {
     <p class="muted small">按卖出成交归因，盈亏已扣费。费用含买卖两侧，仅列有记录的金额。${b.unknown ? ` ${b.unknown} 笔卖出缺结算金额，未计入胜率。` : ''}${b.unknownFees ? ` ${b.unknownFees} 笔费用缺失。` : ''}</p>
     <h3>操作质量</h3>
     <div class="paper-quality">
-      <span>每笔卖出净盈亏<b class="${toneClass(b.meanNet)}">${signedFmt(b.meanNet, 2)}</b></span>
+      <span>卖出平均净盈亏<b class="${toneClass(b.meanNet)}">${signedFmt(b.meanNet, 2)}</b></span>
       <span>最长连续亏损<b>${b.maxLossStreak} 笔</b></span>
       <span>每万元成交费用<b>${nf(b.feePer10k, 2)}</b></span>
     </div>
