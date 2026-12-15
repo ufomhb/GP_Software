@@ -4601,6 +4601,52 @@ function openPaperToolsSheet() {
   $$('[data-paper-export]', ov).forEach((btn) => btn.addEventListener('click', () => exportPaperCsvByType(btn.dataset.paperExport)));
 }
 
+const paperPages = [
+  ['positions', '持仓'], ['orders', '委托'], ['trades', '成交'],
+  ['pnl', '盈亏'], ['review', '复盘'], ['rank', '排行'],
+];
+
+function paperMobileHeader(d, sessionBadge, priceUpdated, ruleText) {
+  const today = d.periods?.todayPct;
+  const expanded = $('#view-paper').classList.contains('paper-expanded');
+  return `<div class="paper-mobile-summary">
+    <div class="paper-mobile-title"><strong>模拟交易</strong>${sessionBadge}${hintIcon(ruleText, '模拟交易规则')}
+      <button class="text-link" id="paperSummaryToggle" aria-expanded="${expanded}">${expanded ? '收起' : '明细'}<span aria-hidden="true">⌄</span></button>
+    </div>
+    <div class="paper-balance">
+      <div>总资产（元）<b>${nf(d.total, 2)}</b></div>
+      <div>累计盈亏 · ${pctFmt(d.profitPct)}<b class="${toneClass(d.profit)}">${signedFmt(d.profit, 2)}</b></div>
+    </div>
+    <div class="paper-balance paper-funds">
+      <div>可用资金<b>${nf(paperAvailableCash(d), 2)}</b></div>
+      <div>持仓市值<b>${nf(d.marketValue, 2)}</b></div>
+      <div>今日收益<b class="${toneClass(today)}">${isNum(today) ? pctFmt(today) : '--'}</b></div>
+    </div>
+    <div class="paper-stamp">仅模拟盘 · ${esc(priceUpdated)} 更新${d.anyPrevClose ? ` · ${d.prevCloseCount} 只按昨收估` : ''}${d.frozenCash ? ` · 冻结 ${nf(d.frozenCash, 2)}` : ''}</div>
+  </div>`;
+}
+
+function bindPaperPages(el) {
+  const view = $('#view-paper');
+  const toggle = $('#paperSummaryToggle', el);
+  toggle.addEventListener('click', () => {
+    const expanded = view.classList.toggle('paper-expanded');
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.firstChild.textContent = expanded ? '收起' : '明细';
+  });
+  const buttons = $$('[data-paper-page]', el);
+  const select = (key) => {
+    view.dataset.paperSection = key;
+    buttons.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.paperPage === key)));
+  };
+  select(view.dataset.paperSection || 'positions');
+  buttons.forEach((btn) => btn.addEventListener('click', () => {
+    select(btn.dataset.paperPage);
+    if (['pnl', 'review'].includes(btn.dataset.paperPage)) resizeCharts();
+    if (btn.getBoundingClientRect().top < 0) btn.scrollIntoView({ block: 'nearest' });
+  }));
+}
+
 function renderPaper() {
   const el = $('#paperPanel');
   if (!el) return;
@@ -4623,16 +4669,16 @@ function renderPaper() {
     const weight = weightMap.get(p.secid);
     return `<tr data-paper-secid="${esc(p.secid)}"${zero ? ' class="paper-pos-cleared"' : ''}>
     <td><button class="text-link paper-pos-name" data-paper-open="${esc(p.secid)}" data-paper-code="${esc(p.code || '')}" data-paper-name="${esc(p.name || '')}" title="查看分时 / 五日 / 日K / 月K，并标注历史买卖点">${esc(cleanName(p.name))}</button><span class="t-sub">${esc(p.code)}</span>${p.industry && p.industry !== '未分类' ? `<div class="t-sub">${esc(p.industry)}</div>` : ''}</td>
-    <td>${nf(p.shares, 0)}${zero ? '<div class="t-sub">今日已清仓</div>' : p.locked ? `<div class="t-sub paper-pos-avail">可卖 ${nf(avail, 0)}（T+1${p.frozenShares ? ` / 委托冻结 ${nf(p.frozenShares, 0)}` : ''}）</div>` : p.frozenShares ? `<div class="t-sub paper-pos-avail">可卖 ${nf(avail, 0)}（委托冻结 ${nf(p.frozenShares, 0)}）</div>` : ''}</td>
+    <td data-label="持仓 / 可卖">${nf(p.shares, 0)}${zero ? '<div class="t-sub">今日已清仓</div>' : p.locked ? `<div class="t-sub paper-pos-avail">可卖 ${nf(avail, 0)}（T+1${p.frozenShares ? ` / 委托冻结 ${nf(p.frozenShares, 0)}` : ''}）</div>` : p.frozenShares ? `<div class="t-sub paper-pos-avail">可卖 ${nf(avail, 0)}（委托冻结 ${nf(p.frozenShares, 0)}）</div>` : ''}${zero ? '' : `<span class="paper-mobile-sub">${nf(avail, 0)}${p.locked ? ' · T+1' : ''}${p.frozenShares ? ' · 冻结' : ''}</span>`}</td>
     <td>${zero ? '<span class="muted">--</span>' : nf(p.cost, 3)}</td>
-    <td>${nf(p.price, 3)}${p.priceMode === 'prevClose' ? '<div class="t-sub">昨收</div>' : p.priceMode === 'cost' ? '<div class="t-sub">按成本估</div>' : ''}</td>
-    <td class="${toneClass(p.pct)}"${p.priceMode === 'prevClose' ? ' title="开盘前没有成交价，按昨收估"' : ''}>${p.pct === null ? '--' : pctFmt(p.pct)}${p.dayPnl === null || p.dayPnl === undefined || zero ? '' : `<div class="t-sub">${signedFmt(p.dayPnl, 0)}</div>`}</td>
+    <td data-label="现价 / 成本">${nf(p.price, 3)}${p.priceMode === 'prevClose' ? '<div class="t-sub">昨收</div>' : p.priceMode === 'cost' ? '<div class="t-sub">按成本估</div>' : ''}<span class="paper-mobile-sub">${zero ? '--' : nf(p.cost, 3)}</span></td>
+    <td data-label="今日涨跌" class="${toneClass(p.pct)}"${p.priceMode === 'prevClose' ? ' title="开盘前没有成交价，按昨收估"' : ''}>${p.pct === null ? '--' : pctFmt(p.pct)}${p.dayPnl === null || p.dayPnl === undefined || zero ? '' : `<div class="t-sub">${signedFmt(p.dayPnl, 0)}</div>`}</td>
     <td>${nf(p.marketValue, 0)}</td>
     <td>${weight === undefined || zero ? '<span class="muted">--</span>' : `<span class="paper-weight"><i style="width:${Math.min(100, weight)}%"></i></span>${nf(weight, 1)}%`}</td>
-    <td class="${toneClass(p.profit)}">${nf(p.profit, 0)}<div class="t-sub only-mobile">${p.profitPct === null ? '--' : `${nf(p.profitPct, 2)}%`}</div></td>
+    <td data-label="浮盈 / 收益率" class="${toneClass(p.profit)}">${nf(p.profit, 0)}<div class="t-sub only-mobile">${p.profitPct === null ? '--' : `${nf(p.profitPct, 2)}%`}</div></td>
     <td class="${toneClass(p.profitPct)}">${p.profitPct === null ? '--' : `${nf(p.profitPct, 2)}%`}</td>
     <td class="${toneClass(p.realizedAmount)}">${p.realizedAmount === null || p.realizedAmount === undefined ? '--' : `${signedFmt(p.realizedAmount, 2)}${p.realizedPct === null || p.realizedPct === undefined ? '' : `<div class="t-sub">${nf(p.realizedPct, 2)}%</div>`}`}</td>
-    <td><div class="paper-pos-actions"><button class="text-link" data-paper-buy="${esc(p.secid)}" data-paper-code="${esc(p.code || '')}" data-paper-name="${esc(p.name || '')}" title="${zero ? '重新买入这只股票' : '继续买入这只股票'}">买入</button>${zero ? '' : `<button class="text-link" data-paper-sell="${esc(p.secid)}" data-paper-name="${esc(p.name)}" data-paper-shares="${avail}">卖出</button>`}</div></td>
+    <td><div class="paper-pos-actions"><button class="text-link" data-paper-buy="${esc(p.secid)}" data-paper-code="${esc(p.code || '')}" data-paper-name="${esc(p.name || '')}" title="${zero ? '重新买入这只股票' : '继续买入这只股票'}">买入</button>${zero ? '' : `<button class="text-link" data-paper-sell="${esc(p.secid)}" data-paper-name="${esc(p.name)}" data-paper-code="${esc(p.code || '')}" data-paper-shares="${avail}" ${Number(avail) <= 0 ? 'disabled title="暂无可卖股数"' : ''}>卖出</button>`}</div></td>
   </tr>`;
   }).join('') || '<tr><td colspan="11"><div class="empty">还没有模拟持仓。点「模拟买入」按最新价建仓。</div></td></tr>';
 
@@ -4641,14 +4687,14 @@ function renderPaper() {
   const showAllTrades = !!state.paperTradesOpen;
   const visibleTrades = showAllTrades ? trades.slice(0, 200) : trades.slice(0, tradeLimit);
   const tradeRows = visibleTrades.map((t) => `<tr>
-    <td>${esc(timeText(t.ts))}</td>
+    <td><span class="paper-mobile-sub">${t.ts ? esc(shanghaiTodayKey(t.ts)) : ''}</span>${esc(timeText(t.ts))}</td>
     <td><span class="tag ${t.side === 'buy' ? 'in' : 'out'}">${t.side === 'buy' ? '买' : '卖'}</span></td>
     <td><span class="t-name">${esc(cleanName(t.name))}</span><span class="t-sub">${esc(t.code)}</span>${t.note ? `<div class="t-sub">${esc(t.note)}</div>` : ''}</td>
-    <td>${nf(t.price, 3)}</td>
-    <td>${nf(t.shares, 0)}</td>
-    <td>${nf(t.amount, 0)}</td>
+    <td data-label="成交价">${nf(t.price, 3)}</td>
+    <td data-label="成交股数">${nf(t.shares, 0)}</td>
+    <td data-label="成交金额">${nf(t.amount, 0)}</td>
     <td>${nf(t.fee, 2)}${(Number(t.commission) > 0 || Number(t.tax) > 0 || Number(t.transferFee) > 0) ? `<div class="t-sub">佣 ${nf(t.commission, 2)}${Number(t.tax) > 0 ? ` · 税 ${nf(t.tax, 2)}` : ''}${Number(t.transferFee) > 0 ? ` · 过户 ${nf(t.transferFee, 2)}` : ''}</div>` : ''}</td>
-    <td class="${toneClass(t.realized)}">${t.side === 'sell' && t.realized !== null && t.realized !== undefined ? `${signedFmt(t.realized, 2)}${t.realizedPct === null || t.realizedPct === undefined ? '' : `<div class="t-sub">${nf(t.realizedPct, 2)}%</div>`}` : '--'}</td>
+    <td data-label="已实现" class="${toneClass(t.realized)}">${t.side === 'sell' && t.realized !== null && t.realized !== undefined ? `${signedFmt(t.realized, 2)}${t.realizedPct === null || t.realizedPct === undefined ? '' : `<div class="t-sub">${nf(t.realizedPct, 2)}%</div>`}` : '--'}</td>
     <td class="t-sub">${t.signal && t.signal.score !== undefined ? `评分 ${t.signal.score}${t.signal.rating ? ` · ${esc(t.signal.rating)}` : ''}` : '--'}</td>
     <td>${t.secid ? `<button class="text-link" data-paper-buy-trade="${esc(t.secid)}" data-paper-code="${esc(t.code || '')}" data-paper-name="${esc(t.name || '')}" title="按最新价再次买入 ${esc(cleanName(t.name) || t.code || '')}">买入</button>` : '<span class="muted">--</span>'}</td>
   </tr>`).join('') || '<tr><td colspan="10"><div class="empty">还没有成交记录</div></td></tr>';
@@ -4661,7 +4707,7 @@ function renderPaper() {
   const ruleText = `佣金 ${nf(Number(fees.rate) * 10000, 2)} 万（最低 ${nf(fees.min, 0)} 元）、卖出印花税 ${nf(Number(fees.taxRate) * 10000, 2)} 万${Number(fees.slippageBps) > 0 ? `、滑点 ${nf(fees.slippageBps, 0)} bp` : ''}`
     + `；${trading.t1 ? 'T+1' : 'T+0'}${trading.limitCheck ? ' · 涨跌停校验' : ''}${trading.suspend ? ' · 停牌不成交' : ''}${trading.hoursCheck === false ? '' : ' · 非交易时段只能挂限价单'}（后台可调）`;
   // v2.31.0：交易中用绿色、休市用红色（和涨跌红绿口径相反，只表达「能不能马上成交」）
-  const sessionBadge = `<span class="badge ${closed ? 'tone-up' : 'tone-down'}" title="${esc(session.note || '')}">${closed ? '休市' : '交易中'} ${esc(session.sessions || '')}</span>`;
+  const sessionBadge = `<span class="badge ${closed ? 'tone-up' : 'tone-down'}" title="${esc(session.note || '')}">${closed ? '休市' : '交易中'} <span>${esc(session.sessions || '')}</span></span>`;
   // v2.27.0：周期收益（接口早就算好了，以前只在排行榜「看持仓」里用）
   const periods = d.periods || {};
   const pctOrDash = (v) => (isNum(v) ? `${v > 0 ? '+' : ''}${nf(v, 2)}%` : '--');
@@ -4670,7 +4716,9 @@ function renderPaper() {
   const periodCards = `<div class="summary-card"><div class="sc-label">今日 / 本周收益</div><div class="sc-value ${pctTone(periods.todayPct)}">${pctOrDash(periods.todayPct)}</div><div class="sc-sub">本周 ${pctOrDash(periods.weekPct)}${periods.equityDays ? ` · 快照 ${nf(periods.equityDays, 0)} 天` : ''}</div></div>
       <div class="summary-card"><div class="sc-label">本月 / 今年收益</div><div class="sc-value ${pctTone(periods.monthPct)}">${pctOrDash(periods.monthPct)}</div><div class="sc-sub">今年 ${pctOrDash(periods.yearPct)} · ${esc(mddText)}</div></div>`;
 
+  const pending = (d.orders || []).filter((o) => ['pending', 'partial'].includes(o.status)).length;
   el.innerHTML = `
+    ${paperMobileHeader(d, sessionBadge, priceUpdated, ruleText)}
     <div class="panel-head">
       <div>
         <div class="eyebrow">PAPER TRADING</div>
@@ -4695,13 +4743,15 @@ function renderPaper() {
       <div class="summary-card"><div class="sc-label">累计盈亏</div><div class="sc-value ${tone}">${nf(d.profit, 0)}</div><div class="sc-sub">${nf(d.profitPct, 2)}%${d.positionProfit === undefined ? '' : ` · 持仓浮盈 ${signedFmt(d.positionProfit, 0)}`}${d.realizedProfit === undefined ? '' : ` · 已实现 ${signedFmt(d.realizedProfit, 0)}`}</div></div>
       ${periodCards}
     </div>
+    <nav class="paper-pages" aria-label="模拟交易栏目">${paperPages.map(([key, label]) =>
+      `<button data-paper-page="${key}">${label}${key === 'orders' && pending ? `<sup>${pending}</sup>` : ''}</button>`).join('')}</nav>
     <div class="table-scroll mt12" data-scroll-key="paper-pos"><table class="table paper-pos-table">
       <thead><tr><th>持仓</th><th>股数</th><th>成本</th><th>现价</th><th>当日涨跌 / 盈亏</th><th>市值</th><th>仓位</th><th>浮盈</th><th>收益率</th><th>已实现</th><th></th></tr></thead>
       <tbody>${posRows}</tbody>
     </table></div>
     ${paperMixHtml(industries, concentration)}
     <div class="modal-section-title paper-trade-head">
-      <span>最近成交 <span class="muted small">${trades.length ? `最新 ${Math.min(visibleTrades.length, tradeLimit)} 条 / 共 ${trades.length} 条` : ''}</span></span>
+      <span>最近成交 <span class="muted small">${trades.length ? `最新 ${visibleTrades.length} 条 / 共 ${trades.length} 条` : ''}</span></span>
       <span class="paper-trade-head-tools">${hintIcon('成交列表含成交时的大盘评分与卖出已实现收益。默认只显示最新 5 条，点右侧按钮展开全部。', '成交列表说明')}${trades.length > tradeLimit ? `<button class="btn small" id="paperTradesToggle" aria-expanded="${showAllTrades ? 'true' : 'false'}">${showAllTrades ? '收起' : `展开全部 ${trades.length} 条`}</button>` : ''}</span>
     </div>
     <div class="table-scroll tall-table" data-scroll-key="paper-trades"><table class="table paper-trade-table">
@@ -4715,6 +4765,7 @@ function renderPaper() {
     </div>
     <div id="paperRankBody" ${state.paperRankOpen ? '' : 'hidden'}>${state.paperRankOpen && state.paperRank ? paperRankBodyHtml() : '<div class="empty small">展开后加载排行榜…</div>'}</div>`;
 
+  bindPaperPages(el);
   const buyBtn = $('#paperBuyBtn');
   if (buyBtn) buyBtn.addEventListener('click', () => openPaperTrade('buy'));
   const autoBtn = $('#paperAutoBtn');
@@ -4734,7 +4785,7 @@ function renderPaper() {
     });
   }
   $$('[data-paper-sell]', el).forEach((b) => b.addEventListener('click', () => {
-    openPaperTrade('sell', { secid: b.dataset.paperSell, name: b.dataset.paperName, shares: Number(b.dataset.paperShares) });
+    openPaperTrade('sell', { secid: b.dataset.paperSell, code: b.dataset.paperCode, name: b.dataset.paperName, shares: Number(b.dataset.paperShares) });
   }));
   $$('[data-paper-buy]', el).forEach((b) => b.addEventListener('click', () => {
     openPaperTrade('buy', { secid: b.dataset.paperBuy, code: b.dataset.paperCode, name: b.dataset.paperName });
@@ -5075,10 +5126,10 @@ const PAPER_FEE_MIN = 5;
 const PAPER_TAX_RATE = 0.0005;
 const PAPER_TRANSFER_RATE = 0;
 
-function shanghaiTodayKey() {
+function shanghaiTodayKey(ts = Date.now()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(new Date());
+  }).formatToParts(new Date(ts));
   const get = (k) => (parts.find((p) => p.type === k) || {}).value;
   return `${get('year')}-${get('month')}-${get('day')}`;
 }

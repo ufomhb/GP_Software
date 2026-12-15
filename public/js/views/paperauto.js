@@ -149,8 +149,8 @@ function renderPaperOrdersInner() {
       <td><span class="t-name">${esc(cleanName(o.name) || o.code || '')}</span><span class="t-sub">${esc(o.code || '')}</span></td>
       <td>${sideTag(o.side)}</td>
       <td>${o.type === 'limit' ? `限价 ${nf(o.limitPrice, 3)}` : '市价'}<div class="t-sub"><span class="only-mobile">${o.side === 'buy' ? '买入' : '卖出'} · </span>${esc(o.source === 'condition' ? '条件单' : o.source === 'grid' ? '网格' : o.source === 'dca' ? '定投' : o.source === 'follow' ? '跟单' : '手动')}</div></td>
-      <td>${nf(filled, 0)} / ${nf(shares, 0)}<div class="t-sub">${progress}%</div>${fillText ? `<div class="t-sub">${fillText}</div>` : ''}</td>
-      <td>${o.avgPrice === null || o.avgPrice === undefined ? '--' : nf(o.avgPrice, 3)}</td>
+      <td data-label="已成交 / 委托">${nf(filled, 0)} / ${nf(shares, 0)}<div class="t-sub">${progress}%</div>${fillText ? `<div class="t-sub">${fillText}</div>` : ''}</td>
+      <td data-label="成交均价">${o.avgPrice === null || o.avgPrice === undefined ? '--' : nf(o.avgPrice, 3)}</td>
       <td><span class="badge ${isActive ? '' : 'muted'}">${esc(status)}</span>${o.lastCheck && o.lastCheck.reason && isActive ? `<div class="t-sub">${esc(o.lastCheck.reason)}</div>` : ''}${o.rejectReason ? `<div class="t-sub">${esc(o.rejectReason)}</div>` : ''}${o.cancelReason ? `<div class="t-sub">${esc(o.cancelReason)}</div>` : ''}</td>
       <td>${isActive ? `<div class="paper-order-actions">${o.type === 'limit' ? `<button class="text-link" data-paper-replace-order="${esc(o.id)}">改单</button>` : ''}<button class="text-link" data-paper-cancel-order="${esc(o.id)}">撤单</button></div>` : '<span class="muted">--</span>'}</td>
     </tr>`;
