@@ -4086,7 +4086,7 @@ async function onAcSubmit(ev) {
    模拟交易（阶段 3.3）
    ========================================================= */
 
-const paperPhone = window.matchMedia?.('(max-width: 780px), ((orientation: landscape) and (max-height: 520px) and (max-width: 1000px))');
+const paperPhone = globalThis.window?.matchMedia?.('(max-width: 780px), ((orientation: landscape) and (max-height: 520px) and (max-width: 1000px))');
 
 function paperVisible(section) {
   return !paperPhone?.matches || ($('#view-paper')?.dataset.paperSection || 'positions') === section;
@@ -5048,7 +5048,7 @@ function paperRankBodyHtml() {
       </label>
       <span class="muted small">按${esc(sortLabel)}排序 · ${items.length} 个账号${d.estimated ? ' · 部分持仓按成本价估算' : ''}${d.truncated ? ' · 仅显示前 200 个账号' : ''}${d.updatedAt ? ` · 截至 ${esc(timeText(d.updatedAt))}` : ''}${items.some((x) => [x.todayPct, x.weekPct, x.monthPct, x.yearPct].some((v) => !isNum(v))) ? ' · 周期收益按日终快照累积，快照不足两天的账户显示 --；从未成交的现金账户按 0.00%' : ''}</span>
     </div>
-    <div class="paper-rank-scroll-hint only-mobile muted small">表格可左右滑动查看全部列；「排名 / 用户 / 总资产」不再固定，滑动时整表一起移动。</div>
+    <div class="paper-rank-scroll-hint only-mobile muted small">切换排序可查看对应指标，点「看持仓」查看账户详情。</div>
     <div class="table-scroll tall-table paper-rank-scroll mt8"><table class="table paper-rank-table">
       <thead><tr><th>排名</th><th>用户</th><th>总资产</th><th>累计盈亏</th><th>累计收益率</th><th>今日</th><th>本周</th><th>本月</th><th>今年</th><th>回撤</th><th>持仓（前 3）</th><th>详情</th></tr></thead>
       <tbody>${rankRows || '<tr><td colspan="12"><div class="empty">还没有账号</div></td></tr>'}</tbody>
@@ -5061,6 +5061,8 @@ function renderPaperRanking() {
   // v2.27.0：排行榜每 15 秒重绘一次，横向滚动位置要保住（以前会被拉回最左）
   const uiSnap = paperCaptureUi(el);
   el.innerHTML = paperRankBodyHtml();
+  const column = { total: 3, profit: 5, today: 6, week: 7, month: 8, year: 9, mdd: 10 }[state.paperRankSort] || 7;
+  $$(`.paper-rank-table tr > :nth-child(${column})`, el).forEach((cell) => cell.classList.add('rank-focus'));
   // v2.30.0：排序方式改成下拉框，选中即按该口径重排（默认本周）
   const select = $('#paperRankSortSelect');
   if (select) {
@@ -5797,6 +5799,9 @@ async function loadPaperIntraday(t) {
   const target = t.target;
   const chart = $('#paperIntraday');
   if (!target || !chart) return;
+  t.chartTarget = target;
+  chart.classList.add('is-empty');
+  chart.innerHTML = '<div class="empty small">分时加载中…</div>';
   const date = shanghaiTodayKey();
   const data = await api(`/api/intraday?secid=${encodeURIComponent(target.secid)}&date=${date}`, 20000).catch(() => null);
   if (state.paperTrade !== t || t.target !== target) return;
@@ -5871,7 +5876,7 @@ function pickPaperSymbol(item, { presetShares = 0 } = {}) {
   chips.forEach((c) => c.classList.toggle('is-active', c.dataset.paperPick === t.target.secid));
   renderPaperQuote();
   refreshPaperQuote(t);
-  loadPaperIntraday(t);
+  if (!paperPhone?.matches || $('.paper-chart-toggle')?.getAttribute('aria-expanded') === 'true') loadPaperIntraday(t);
 }
 
 /** 限价对应的涨跌幅（相对昨收）：v2.17.0 放在限价输入框右侧 */
@@ -6092,7 +6097,11 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
     const open = chartBtn.getAttribute('aria-expanded') !== 'true';
     chartBtn.setAttribute('aria-expanded', String(open));
     chartBtn.textContent = open ? '收起分时' : '查看分时';
-    if (open) renderPaperTradeChart();
+    if (open && state.paperTrade?.target) {
+      const t = state.paperTrade;
+      if (!t.intraday && t.chartTarget !== t.target) loadPaperIntraday(t);
+      else renderPaperTradeChart();
+    }
   });
   const touch = window.matchMedia?.('(pointer: coarse)')?.matches;
   // v2.27.0：手机上聚焦输入框时把它滚到可视区中间，键盘弹起后「确认买入」不会被挡住
@@ -6459,7 +6468,7 @@ function openPaperBatchModal() {
   if (!state.paper) { toast('模拟账户还没加载好', 'warn'); return; }
   const positions = (state.paper.positions || []);
   if (!positions.length) { toast('还没有模拟持仓，先买一只再批量操作', 'warn'); return; }
-  if ($('#paperBatchBody')) return;
+  if ($('#paperBatchBody') || paperBatchState?.running) return;
   const batchRules = (state.paper && state.paper.rules) || {};
   const batchTrading = batchRules.trading || {};
   const batchSession = paperTradingSession();
@@ -6467,7 +6476,7 @@ function openPaperBatchModal() {
   paperBatchState = {
     side: 'sell',
     ratio: 0.25,
-    selected: new Set(positions.filter((p) => Number(p.shares) > 0).map((p) => p.secid)),
+    selected: new Set(positions.filter((p) => Number(p.available ?? p.shares) > 0).map((p) => p.secid)),
     running: false,
   };
   const html = `<div class="modal modal-md paper-batch-modal">
@@ -6557,7 +6566,12 @@ function renderPaperBatch() {
   if (!box || !paperBatchState) return;
   const s = paperBatchState;
   const positions = (state.paper && state.paper.positions) || [];
+  const prevScroll = $('.table-scroll', box)?.scrollTop || 0;
   const plan = paperBatchRows();
+  if (s.side === 'sell') {
+    const sellable = new Set(positions.filter((p) => Number(p.available ?? p.shares) > 0).map((p) => p.secid));
+    for (const id of s.selected) if (!sellable.has(id)) s.selected.delete(id);
+  }
   const planBy = new Map(plan.map((r) => [r.secid, r]));
   if ($('#paperBatchRatioLabel')) {
     $('#paperBatchRatioLabel').textContent = s.side === 'sell' ? '卖出持仓的' : '使用剩余资金的';
@@ -6566,7 +6580,7 @@ function renderPaperBatch() {
   const rows = positions.map((p) => {
     const checked = s.selected.has(p.secid);
     const zero = Number(p.shares) <= 0;
-    const sellDisabled = s.side === 'sell' && (!(Number(p.shares) > 0) || !(Number(p.available) > 0));
+    const sellDisabled = s.side === 'sell' && !(Number(p.available ?? p.shares) > 0);
     const planned = planBy.get(p.secid);
     return `<tr class="${checked ? 'is-picked' : ''}${sellDisabled ? ' is-dim' : ''}">
       <td><input type="checkbox" data-paper-batch-pick="${esc(p.secid)}" ${checked ? 'checked' : ''} ${sellDisabled ? 'disabled' : ''} aria-label="选择 ${esc(cleanName(p.name) || p.code || p.secid)}"></td>
@@ -6581,6 +6595,10 @@ function renderPaperBatch() {
     <thead><tr><th></th><th>持仓</th><th>持仓 / 可卖</th><th>现价</th><th>计划股数</th><th>预计金额</th></tr></thead>
     <tbody>${rows}</tbody>
   </table></div>`;
+  $('.table-scroll', box).scrollTop = prevScroll;
+  $$('tr', box).forEach((row) => row.addEventListener('click', (e) => {
+    if (e.target.tagName !== 'INPUT') row.querySelector('input:enabled')?.click();
+  }));
   box.querySelectorAll('[data-paper-batch-pick]').forEach((el) => el.addEventListener('change', () => {
     if (!paperBatchState) return;
     if (el.checked) paperBatchState.selected.add(el.dataset.paperBatchPick);
@@ -6617,10 +6635,13 @@ async function runPaperBatch() {
     if (total > paperAvailableCash(state.paper) + 0.005) { toast('预计占用超过可用资金，请降低比例', 'warn'); return; }
   }
   // v2.27.0：批量执行前二次确认（逐笔真实落账，不能一点就全跑）
-  const batchSum = plan.reduce((s, r) => s + r.amount + r.fee, 0);
+  const side = paperBatchState.side;
+  const batchSum = plan.reduce((sum, r) => sum + r.amount + (side === 'buy' ? r.fee : -r.fee), 0);
   const batchTip = `将${paperBatchState.side === 'buy' ? '买入' : '卖出'} ${plan.length} 只，预计${paperBatchState.side === 'buy' ? '占用' : '回笼'} ${nf(batchSum, 2)} 元，确认执行？`;
   if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(batchTip)) return;
   paperBatchState.running = true;
+  const modal = $('.paper-batch-modal');
+  $$('input, button:not([data-close])', modal).forEach((el) => { el.disabled = true; });
   const btn = $('#paperBatchSubmit');
   if (btn) { btn.disabled = true; btn.textContent = '执行中…'; }
   const results = [];
@@ -6628,7 +6649,8 @@ async function runPaperBatch() {
     try {
       const res = await apiPost('/api/paper/trade', {
         secid: item.secid,
-        side: paperBatchState.side,
+        side,
+        source: 'batch',
         shares: item.shares,
         note: '批量操作',
         clientOrderId: paperNewClientOrderId(),
@@ -6648,16 +6670,16 @@ async function runPaperBatch() {
   const failList = results.filter((r) => !r.ok);
   renderPaper();
   renderPaperAuto({ reload: () => loadPaper(true) });
-  const box = $('#paperBatchBody');
+  const box = $('#paperBatchBody', modal);
   if (box) {
     box.innerHTML = `<div class="paper-batch-result">
       <p><b>执行完成：成功 ${okCount} 笔 / 失败 ${failList.length} 笔</b></p>
       ${results.map((r) => `<div class="paper-follow-row"><span>${r.ok ? '✓' : '✕'} ${esc(cleanName(r.name) || r.code || r.secid)} · ${r.ok ? `${nf(r.shares, 0)} 股 / ${nf(r.amount, 0)} 元` : esc(r.message || '失败')}</span></div>`).join('')}
     </div>`;
   }
-  const summary = $('#paperBatchSummary');
-  if (summary) summary.innerHTML = '<span class="muted small">可以关掉窗口，或继续勾选再执行一次。</span>';
-  if (btn) { btn.disabled = false; btn.textContent = '确认执行'; }
+  const summary = $('#paperBatchSummary', modal);
+  if (summary) summary.textContent = '已完成本次批量操作';
+  if (btn) { btn.disabled = false; btn.textContent = '完成'; btn.removeEventListener('click', runPaperBatch); btn.addEventListener('click', closeOverlay); }
   toast(`批量${paperBatchState.side === 'sell' ? '卖出' : '买入'}完成：成功 ${okCount} 笔${failList.length ? `，失败 ${failList.length} 笔` : ''}`, failList.length ? 'warn' : 'ok', 5000);
   if (state.paperRankOpen) loadPaperRanking(true);
 }
@@ -11364,8 +11386,14 @@ async function openDetailRoute(detail) {
   }
 }
 
+let deferredDashboard = false;
 function loadView(view) {
   if (view === 'dashboard') {
+    if (deferredDashboard) {
+      deferredDashboard = false;
+      loadHeroSeries().then(() => renderHero());
+      loadMiniSeries();
+    }
     if (!state.overview) loadOverview();
     if (!state.sectors[state.sectorType]) loadSectors(state.sectorType);
     if (!state.news) loadNews();
@@ -11510,6 +11538,7 @@ async function refreshFast() {
   state.refreshing = true;
   try {
     if (state.view === 'paper' && paperPhone?.matches) {
+      if (!state.cloudAlerts?.enabled && state.alerts.some((a) => a.active)) loadWatchData();
       if (!paperRequest && Date.now() - (state.paperAt || 0) > 10000) await loadPaper(true);
       return;
     }
@@ -12461,6 +12490,11 @@ function bindEvents() {
   window.addEventListener('resize', debounce(resizeCharts, 180));
   paperPhone?.addEventListener?.('change', () => {
     if (state.view === 'paper' && state.paper) renderPaper();
+    const t = state.paperTrade;
+    if (t?.target && !paperPhone.matches && $('#paperIntraday')) {
+      if (t.chartTarget !== t.target) loadPaperIntraday(t);
+      else renderPaperTradeChart();
+    }
   });
   window.visualViewport?.addEventListener('resize', syncPaperViewport);
   window.visualViewport?.addEventListener('scroll', syncPaperViewport);
@@ -13264,6 +13298,7 @@ async function init() {
   syncMobileTabs(initial);
 
   const paperFirst = initial === 'paper' && paperPhone?.matches;
+  deferredDashboard = paperFirst;
   if (paperFirst) loadPaper();
   await Promise.allSettled([uiConfigReady, overviewReady]);
   if (!paperFirst) {

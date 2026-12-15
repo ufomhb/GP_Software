@@ -2640,8 +2640,8 @@ test('DOM：手机排行榜保留周期列，整表横向滑动、不再固定�
   assert.match(cells[5].textContent, /1\.20%/);
   assert.match(cells[8].textContent, /4\.50%/);
   const hint = document.querySelector('#paperRankBody .paper-rank-scroll-hint');
-  assert.ok(hint, '手机上要有「左右滑动」提示');
-  assert.match(hint.textContent, /不再固定/, '提示要说明前三列不再固定');
+  assert.match(hint.textContent, /切换排序/);
+  assert.equal(wrap.querySelectorAll('thead .rank-focus').length, 1, '手机只展示当前排序列');
   app.state.paperRank = prevRank;
   app.state.paperRankOpen = prevOpen;
   app.state.paperRankSort = prevSort;

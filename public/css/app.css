@@ -4801,3 +4801,108 @@ html[data-theme="light"] .paper-rank-sort-field::after { border-top-color: #6474
   #paperForm .paper-limit-label { font-size: 0; }
   #paperForm .paper-limit-label::after { content: '限价'; font-size: 11px; }
 }
+
+/* 模拟账户核对与成交归因 */
+.paper-insights {
+  margin: 12px 0; padding: 12px; border: 1px solid var(--line-strong);
+  border-radius: 12px; background: var(--panel); line-height: 1.6;
+  font-size: 13px; overflow-wrap: anywhere;
+}
+.paper-insights h3 { font-size: 15px; margin: 4px 0 8px; }
+.paper-insights p { margin: 8px 0; }
+.paper-insights summary { color: var(--accent); cursor: pointer; font-weight: 600; padding: 10px 0; }
+#paperAudit { padding-block: 2px; }
+#paperAudit ul { list-style: none; margin: 4px 0 12px; padding: 0; }
+#paperAudit li { padding: 7px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.paper-plan-choice { display: flex; gap: 6px; background: var(--bg); border-radius: 10px; padding: 4px; }
+.paper-plan-choice button {
+  flex: 1; min-height: 42px; background: transparent; border: none; border-radius: 8px;
+  color: var(--muted); font: inherit; cursor: pointer;
+}
+.paper-plan-choice [aria-pressed=true] { color: var(--accent); font-weight: 600; background: color-mix(in srgb, currentColor 12%, transparent); }
+.paper-attribution-list { max-height: 380px; overflow: auto; }
+.paper-contribution { margin: 14px 0; }
+.paper-contribution > div { display: flex; justify-content: space-between; gap: 6px; }
+.paper-net-bar { background: var(--line); margin: 5px 0; height: 5px; border-radius: 3px; }
+.paper-net-bar i { background: currentColor; border-radius: 3px; }
+.paper-quality { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; color: var(--muted); font-size: 12px; }
+.paper-quality b { display: block; font: 600 16px/1.6 var(--num); color: var(--text); }
+.paper-auto-preview { flex: 1 0 100%; color: var(--accent); line-height: 1.6; font-size: 13px; }
+#paperAutoBody .paper-plan-choice, #paperAutoBody [hidden] { display: none; }
+@media (max-width: 780px), ((orientation: landscape) and (max-height: 520px) and (max-width: 1000px)) {
+  #paperRankBody .paper-rank-scroll { max-height: none; }
+  #paperRankBody .paper-rank-table { min-width: 0; width: 100%; table-layout: fixed; }
+  #paperRankBody .paper-rank-table tr > :is(td,th) { display: none; }
+  #paperRankBody .paper-rank-table tr > :is(:first-child, :nth-child(2), .rank-focus, :last-child) {
+    display: table-cell; white-space: normal; padding: 6px 3px; overflow-wrap: anywhere; font-size: 12px;
+  }
+  #paperRankBody .paper-rank-table tr > :first-child { width: 36px; }
+  #paperRankBody .paper-rank-table tr > :nth-child(2) { text-align: left; }
+  #paperRankBody .paper-rank-table tr > :last-child { width: 55px; }
+  #paperRankBody .paper-rank-table .t-name { white-space: normal; }
+  #paperRankBody .paper-detail-btn { min-height: 44px; width: 100%; padding: 0; font-size: 13px; }
+  #paperRankSortSelect { height: 44px; font-size: 16px; }
+  #paperReviewBody .paper-review-table { min-width: 0; width: 100%; }
+  #paperReviewBody .paper-review-table :is(td,th) { font-size: 12px; padding-inline: 4px; white-space: normal; overflow-wrap: anywhere; }
+  #paperReviewBody .paper-review-table th:nth-child(3),
+  #paperReviewBody .paper-review-table td:nth-child(3) { display: table-cell; }
+  #paperReviewBody .paper-review-table tr:has(> :nth-child(5)) > :nth-child(3) { display: none; }
+  .paper-insights .small { font-size: 12px; }
+  .paper-insights .paper-quality { font-size: clamp(10px, 3vw, 12px); }
+  .paper-insights .paper-quality b { font-size: 15px; }
+  .overlay:has(> :is(.paper-auto-modal,.paper-batch-modal)) { align-items: end; padding: 0; }
+  .modal:is(.paper-auto-modal,.paper-batch-modal) {
+    width: 100%; max-height: 96vh; max-height: 96dvh; padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+    border-radius: 18px 18px 0 0; overscroll-behavior: contain;
+  }
+  :is(.paper-auto-modal,.paper-batch-modal) .modal-head { margin-bottom: 6px; }
+  :is(.paper-auto-modal,.paper-batch-modal) .modal-close { min-width: 44px; height: 44px; }
+  :is(.paper-auto-modal,.paper-batch-modal) .modal-head .code { display: none; }
+  :is(.paper-auto-modal,.paper-batch-modal) :is(.seg button,.text-link,.btn,.paper-ratio-seg button) { min-height: 44px; min-width: 44px; }
+  #paperAutoSeg { display: grid; grid-template-columns: 1fr 1.5fr .8fr 1.25fr; position: sticky; top: -12px; z-index: 5; background: var(--panel); }
+  #paperAutoSeg button { min-width: 0; font-size: 12px; padding: 0 2px; }
+  #paperAutoBody .paper-plan-choice { display: flex; margin-top: 10px; }
+  #paperAutoBody[data-create-plan="grid"] #paperDcaForm,
+  #paperAutoBody[data-create-plan="dca"] #paperGridForm,
+  #paperAutoBody :is(#paperDcaForm,#paperGridForm) .modal-section-title { display: none; }
+  #paperAutoBody .paper-auto-grid { grid-template-columns: minmax(0, 1fr); }
+  #paperAutoBody .paper-auto-form { padding: 10px; gap: 8px; min-width: 0; background: var(--panel); }
+  #paperAutoBody .paper-auto-form .input-wrap { width: 100%; min-width: 0; height: 46px; flex-basis: 100%; }
+  #paperAutoBody .paper-auto-form .input-wrap span { font-size: 12px; letter-spacing: 0; }
+  #paperAutoBody .paper-auto-form .input-wrap.is-disabled { opacity: .75; }
+  #paperAutoBody .paper-auto-form :is(input,select):not([type=checkbox]) { width: 100%; min-width: 0; font-size: 16px; text-align: right; }
+  #paperAutoBody .paper-auto-form select { background: var(--panel); color: var(--text); border: none; }
+  #paperAutoBody .paper-auto-form .btn { flex: 1 0 100%; font-size: 14px; }
+  #paperAutoBody :is(.paper-follow-row, .paper-toggle) { min-height: 44px; color: var(--text); }
+  #paperAutoBody .paper-follow-row .text-link { flex-shrink: 0; }
+  #paperAutoBody .paper-follow-row > span { min-width: 0; overflow-wrap: anywhere; }
+  #paperAutoBody .table-scroll { max-height: 36dvh; overflow-y: auto; }
+  :is(#paperAutoBody,#paperBatchBody) :is(table,tbody) { display: block; min-width: 0; width: 100%; }
+  :is(#paperAutoBody,#paperBatchBody) thead { display: none; }
+  :is(#paperAutoBody,#paperBatchBody) tr { display: grid; padding: 10px 4px; gap: 6px; align-items: center; border-bottom: 1px solid var(--line-strong); }
+  :is(#paperAutoBody,#paperBatchBody) tr td { display: block; border: none; white-space: normal; font-size: 13px; padding: 0; text-align: left; overflow-wrap: anywhere; }
+  :is(#paperAutoBody,#paperBatchBody) tr td[colspan] { grid-column: 1 / -1; }
+  :is(#paperAutoBody,#paperBatchBody) .t-name { font-size: 14px; white-space: normal; }
+  :is(#paperAutoBody,#paperBatchBody) :is(.t-sub,.badge) { font-size: 11px; white-space: normal; }
+  #paperAutoBody .paper-cond-table tr { grid-template-columns: 1fr 1fr 48px; }
+  #paperAutoBody .paper-cond-table td:nth-child(5) { grid-area: 1 / 3 / 3 / 4; text-align: right; }
+  #paperAutoBody .paper-plan-table tr { grid-template-columns: auto 1fr auto; }
+  #paperAutoBody .paper-plan-table td:nth-child(5) { grid-area: 1 / 3; }
+  #paperAutoBody .paper-plan-table td:nth-child(3) { grid-column: 1 / -1; }
+  #paperAutoBody .paper-plan-table td:nth-child(4) { grid-column: 1 / 3; }
+  #paperAutoBody [data-paper-plan-del] { color: var(--up); margin-left: 8px; }
+  #paperBatchBody tr { grid-template-columns: 32px 1fr 1fr; cursor: pointer; }
+  #paperBatchBody td:first-child:not([colspan]) { grid-row: 1 / 3; }
+  #paperBatchBody td:nth-child(4) { display: none; }
+  #paperBatchBody td:nth-child(5)::before { content: '计划 '; color: var(--muted); }
+  #paperBatchBody td:nth-child(6)::before { content: '金额 '; color: var(--muted); }
+  #paperBatchBody input { width: 22px; height: 22px; accent-color: var(--accent); }
+  #paperBatchBody .is-picked { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+  .paper-batch-modal .paper-batch-tools { justify-content: space-between; }
+  .paper-batch-modal .paper-batch-summary { flex-wrap: wrap; color: var(--text); }
+  .paper-batch-modal .modal-actions { display: grid; grid-template-columns: 1fr 2fr; position: sticky; bottom: 0; background: var(--panel); padding: 8px 0; }
+  .paper-batch-modal .modal-actions button { padding-inline: 4px; white-space: normal; }
+  .paper-batch-modal .paper-session-note { color: var(--gold); }
+  html[data-theme=light] :is(.paper-auto-modal,.paper-batch-modal) :is(.input-wrap,.seg,.paper-batch-summary,.paper-ratio-seg) { background-color: var(--bg); color: var(--text); }
+  html[data-theme=light] .paper-batch-modal .paper-ratio-seg button { color: var(--text); }
+}

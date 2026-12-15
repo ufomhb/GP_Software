@@ -10843,11 +10843,11 @@ async function paperTrade(user, payload = {}) {
     const fillQuote = { ...quote, secid, price: paperLedger.round3(tradePrice) };
     const res = side === 'buy'
       ? paperLedger.applyBuy(account, {
-        quote: fillQuote, shares, note: payload.note, signal, fees: cfg.fees, source: 'manual',
+        quote: fillQuote, shares, note: payload.note, signal, fees: cfg.fees, source: payload.source === 'batch' ? 'batch' : 'manual',
         ratio: useRatio ? ratioRaw : undefined, clientOrderId, at: ctx.now, today,
       })
       : paperLedger.applySell(account, {
-        quote: fillQuote, shares, note: payload.note, signal, fees: cfg.fees, source: 'manual',
+        quote: fillQuote, shares, note: payload.note, signal, fees: cfg.fees, source: payload.source === 'batch' ? 'batch' : 'manual',
         ratio: useRatio ? ratioRaw : undefined, clientOrderId, at: ctx.now, today,
         t1: cfg.trading.t1 !== false,
       });
