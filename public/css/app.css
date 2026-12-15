@@ -3721,6 +3721,7 @@ tr.is-dim td { opacity: .62; }
 .paper-batch-ratios { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .paper-batch-tools { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
 .paper-batch-body .table-scroll { max-height: 46vh; overflow-y: auto; }
+.batch-mobile-price { display: none; }
 .paper-batch-table { min-width: 560px; }
 .paper-batch-table th, .paper-batch-table td { padding: 7px 8px; font-size: 12px; }
 .paper-batch-table tr.is-picked { background: rgba(56, 189, 248, .06); }
@@ -4894,6 +4895,7 @@ html[data-theme="light"] .paper-rank-sort-field::after { border-top-color: #6474
   #paperBatchBody tr { grid-template-columns: 32px 1fr 1fr; cursor: pointer; }
   #paperBatchBody td:first-child:not([colspan]) { grid-row: 1 / 3; }
   #paperBatchBody td:nth-child(4) { display: none; }
+  #paperBatchBody .batch-mobile-price { display: inline; }
   #paperBatchBody td:nth-child(5)::before { content: '计划 '; color: var(--muted); }
   #paperBatchBody td:nth-child(6)::before { content: '金额 '; color: var(--muted); }
   #paperBatchBody input { width: 22px; height: 22px; accent-color: var(--accent); }
