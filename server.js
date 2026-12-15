@@ -46,6 +46,7 @@ const {
 const dataStore = require('./lib/store');
 // 模拟交易账本（v2.11.0）：费用/整手/已实现累计/增量资金/逐日盈亏的纯逻辑
 const paperLedger = require('./src/services/paper-ledger');
+const { auditEquity } = require('./src/services/paper-insights');
 // 模拟盘自动化（v2.12.0）：委托/条件单/网格/定投/分红除权/周期收益/复盘
 const paperAuto = require('./src/services/paper-automation');
 // v2.27.0：资金流水 / 交割单 / 持仓分析（纯逻辑）
@@ -343,7 +344,7 @@ async function fetchQuoteList(secids, group) {
   if (!unique.length) return [];
   const { data, source } = await runSource('quotes', [unique, group]);
   QUOTE_SOURCE.set(group, source);
-  const merged = new Map(data.map((q) => [q.secid, q]));
+  const merged = new Map(data.map((q) => [q.secid, { ...q, quoteSource: source }]));
   let missing = unique.filter((id) => !merged.has(id));
   if (!missing.length) return unique.map((id) => applyQuotePriceFallback(merged.get(id))).filter(Boolean);
   // 单一数据源常常只覆盖部分品种（如腾讯只覆盖 6 个全球指数），
@@ -357,7 +358,7 @@ async function fetchQuoteList(secids, group) {
     if (!missing.length) break;
     try {
       const extra = await runSourceProvider('quotes', provider, [missing, group], { silent: true });
-      for (const q of extra.data) merged.set(q.secid, q);
+      for (const q of extra.data) merged.set(q.secid, { ...q, quoteSource: provider });
     } catch { /* 该源不支持这些品种时忽略 */ }
   }
   // v2.9.2：开盘前 / 停牌时上游可能给 price=0，这里统一归一成「昨收」，
@@ -1809,13 +1810,15 @@ async function fetchTencentAshareLong(symbol, limit = 2600) {
   return buildCandles(rows, { d: 0, o: 1, c: 2, h: 3, l: 4, v: 5 });
 }
 
-async function fetchAshareSina(secid, klt, limit, allowAdjusted = true) {
+async function fetchAshareSina(secid, klt, limit, allowAdjusted = true, meta = {}) {
+  meta.source = 'sina';
   const symbol = sinaAshareSymbol(secid);
   if (!symbol) throw new Error('不支持的 A 股代码');
   if ([101, 102, 103].includes(klt)) {
     try {
       const daily = await fetchSohuAshare(secid, Math.max(2600, limit), 'd');
       if (daily.length >= 500) {
+        meta.source = 'sohu';
         if (klt === 101) return daily.slice(-limit);
         return aggregateCandles(daily, klt === 102 ? 'week' : 'month').slice(-limit);
       }
@@ -1827,6 +1830,7 @@ async function fetchAshareSina(secid, klt, limit, allowAdjusted = true) {
       try {
         const daily = await fetchTencentAshareLong(symbol, Math.max(2600, limit));
         if (daily.length >= 200) {
+          meta.source = 'tencent';
           if (klt === 101) return daily.slice(-limit);
           const aggregated = aggregateCandles(daily, klt === 102 ? 'week' : 'month');
           return aggregated.slice(-limit);
@@ -2497,15 +2501,16 @@ async function fetchAshareTencentAdjusted(secid, klt, limit, fqt) {
  *   分钟级 K 线没有复权概念，直接走原链路。
  */
 async function fetchAshareKline(secid, klt, limit, fqt) {
+  const meta = {};
   const minute = [1, 5, 15, 30, 60].includes(klt);
   if (minute) {
-    const candles = await fetchAshareSina(secid, klt, limit, false);
-    return { candles, source: 'sina', fqtApplied: true };
+    const candles = await fetchAshareSina(secid, klt, limit, false, meta);
+    return { candles, source: meta.source, fqtApplied: true };
   }
   if (fqt === 0) {
     try {
-      const candles = await fetchAshareSina(secid, klt, limit, false);
-      if (candles && candles.length >= Math.min(limit, 30)) return { candles, source: 'sina', fqtApplied: true };
+      const candles = await fetchAshareSina(secid, klt, limit, false, meta);
+      if (candles && candles.length >= Math.min(limit, 30)) return { candles, source: meta.source, fqtApplied: true };
     } catch {
       // 未复权链路失败时回退东财 fqt=0
     }
@@ -2524,8 +2529,8 @@ async function fetchAshareKline(secid, klt, limit, fqt) {
   } catch {
     // 腾讯复权也失败时回退未复权，由 fqtApplied=false 提示口径降级
   }
-  const candles = await fetchAshareSina(secid, klt, limit, false);
-  return { candles, source: 'sina', fqtApplied: false };
+  const candles = await fetchAshareSina(secid, klt, limit, false, meta);
+  return { candles, source: meta.source, fqtApplied: false };
 }
 
 /**
@@ -10510,6 +10515,7 @@ async function getPaper(user) {
       limitDown: lim.limitDown,
       // v2.27.0：持仓分析要按行业分组（v2.30.0 起行业来自 resolvePaperIndustries，不再只看行情源）
       industry: industryOf.get(p.secid) || '未分类',
+      quoteSource: qmap.get(p.secid)?.quoteSource || null,
     };
   });
   // v2.27.0：持仓分析（仓位占比 / 行业分布 / 集中度）
@@ -10837,11 +10843,11 @@ async function paperTrade(user, payload = {}) {
     const fillQuote = { ...quote, secid, price: paperLedger.round3(tradePrice) };
     const res = side === 'buy'
       ? paperLedger.applyBuy(account, {
-        quote: fillQuote, shares, note: payload.note, signal, fees: cfg.fees,
+        quote: fillQuote, shares, note: payload.note, signal, fees: cfg.fees, source: 'manual',
         ratio: useRatio ? ratioRaw : undefined, clientOrderId, at: ctx.now, today,
       })
       : paperLedger.applySell(account, {
-        quote: fillQuote, shares, note: payload.note, signal, fees: cfg.fees,
+        quote: fillQuote, shares, note: payload.note, signal, fees: cfg.fees, source: 'manual',
         ratio: useRatio ? ratioRaw : undefined, clientOrderId, at: ctx.now, today,
         t1: cfg.trading.t1 !== false,
       });
@@ -12153,7 +12159,7 @@ async function getPaperReview(user) {
   });
   let curve = paperAuto.equitySeries(account).slice(-800);
   // v2.16.0：旧逻辑成交 / 入金会把权益快照清空成一天，复盘曲线就只剩一个点。
-  // 这里在快照不足两天时用「逐日盈亏重建」当场补出曲线（并异步写回快照，下次直接命中）；
+  // 快照不足时临时计算展示用曲线，复盘 GET 不改写账户。
   // 这样即使清理还没跑完，用户也能立刻看到曲线与周期收益。
   if (curve.length < 2 && (account.trades || []).length) {
     try {
@@ -12170,8 +12176,7 @@ async function getPaperReview(user) {
           positions: totals.positions,
           todayKey: today,
         });
-        // 写回是锦上添花：失败 / 并发下单都不影响本次响应，后台 tick 与补齐任务还会再修一次。
-        rebuildPaperEquity(user).catch(() => {});
+
       }
     } catch { /* 重建失败时仍然返回原快照，页面会提示快照不足 */ }
   }
@@ -12449,12 +12454,14 @@ async function getPaperPnl(user, days = 800) {
     };
   }
   const key = `paperpnl:${user.id}:${shanghaiToday()}:${account.updatedAt || 0}:${account.trades.length}:${(account.capital.events || []).length}:${loadCorporateEvents().length}:${limit}`;
-  return cached(key, 60000, async () => {
+  const pnl = await cached(key, 60000, async () => {
     const barsBySecid = {};
+    const sources = {};
     await mapLimit(secids, 3, async (secid) => {
       try {
         const k = await getKline(secid, 101, limit, 0);
         barsBySecid[secid] = (k && k.candles) || [];
+        sources[secid] = k?.source || null;
       } catch {
         barsBySecid[secid] = [];
       }
@@ -12465,8 +12472,10 @@ async function getPaperPnl(user, days = 800) {
       dividends: loadCorporateEvents(),
       fees: loadPaperConfig().fees,
     });
-    return { ok: true, ...base, ...calc };
+    return { ok: true, ...base, ...calc, sources };
   });
+  // 快照可独立补齐，比较结果不随日线缓存。
+  return { ...pnl, audit: auditEquity(account, pnl, shanghaiToday()) };
 }
 
 /* ---------------------------------------------------------

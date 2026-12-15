@@ -326,7 +326,7 @@ function sanitizeTrades(raw) {
       price: num(t.price),
       shares: Math.floor(num(t.shares)),
       amount: round2(t.amount),
-      fee: round2(t.fee),
+      fee: t.fee == null || t.fee === '' || !Number.isFinite(Number(t.fee)) ? null : round2(t.fee),
     }));
 }
 
@@ -956,9 +956,9 @@ function reconstructDailyPnl({ account, barsBySecid, days = 800, today, dividend
   for (const d of divByDate.keys()) {
     if (d >= firstDate && d <= todayKey) dateSet.add(d);
   }
-  let grid = [...dateSet].filter((d) => d >= firstDate && d <= todayKey).sort();
+  const grid = [...dateSet].filter((d) => d >= firstDate && d <= todayKey).sort();
   const truncated = grid.length > limit;
-  if (truncated) grid = grid.slice(-limit);
+  // 截断只影响输出，较早的入金和除权仍需按发生顺序入账。
   // 首个交易日之前的入金只抬基准、不算当日盈亏（日历从首笔成交开始）
   let baseline = num(acc.initial);
   for (const e of injections) {
@@ -979,6 +979,7 @@ function reconstructDailyPnl({ account, barsBySecid, days = 800, today, dividend
   let prevEquity = baseline;
   let lastCostBasis = 0;
   const rows = [];
+  let inferredFees = 0;
   for (const d of grid) {
     let flow = 0;
     while (tradeIdx < trades.length && shanghaiDateKey(trades[tradeIdx].ts) <= d) {
@@ -986,17 +987,20 @@ function reconstructDailyPnl({ account, barsBySecid, days = 800, today, dividend
       const secid = String(t.secid);
       const price = num(t.price);
       const qty = Math.floor(num(t.shares));
-      const amount = price * qty;
+      const amount = num(t.amount) > 0 ? num(t.amount) : price * qty;
+      const recorded = recordedTradeFee(t);
+      if (recorded === null) inferredFees++;
+      const fee = recorded ?? (feeOf(amount, f) + transferOf(amount, f, secid)
+        + (t.side === 'sell' ? taxOf(amount, f, secid) : 0));
       if (t.side === 'buy') {
-        const fee = Math.max(f.min, amount * f.rate) + transferOf(amount, f, secid);
-        cash -= amount + fee;
+        cash = round2(cash - amount - fee);
         const oldQty = shares[secid] || 0;
         const newQty = oldQty + qty;
         avgCost[secid] = (num(avgCost[secid]) * oldQty + amount + fee) / newQty;
         shares[secid] = newQty;
       } else {
         // v2.26.0：回放同样按品种免印花税、并计入过户费
-        cash += amount - Math.max(f.min, amount * f.rate) - taxOf(amount, f, secid) - transferOf(amount, f, secid);
+        cash = round2(cash + amount - fee);
         shares[secid] = (shares[secid] || 0) - qty;
         if (shares[secid] <= 0) { shares[secid] = 0; delete avgCost[secid]; }
       }
@@ -1024,11 +1028,13 @@ function reconstructDailyPnl({ account, barsBySecid, days = 800, today, dividend
       }
     }
     let mv = 0;
+    const fallback = [];
     let costBasis = 0;
     for (const [secid, qty] of Object.entries(shares)) {
       if (!(qty > 0)) continue;
       const barMap = barMaps[secid];
       let price = barMap ? barMap.get(d) : null;
+      if (!(price > 0)) fallback.push(secid);
       if (Number.isFinite(price) && price > 0) lastClose[secid] = price;
       else if (Number.isFinite(lastClose[secid])) price = lastClose[secid];
       else if (Number.isFinite(avgCost[secid]) && avgCost[secid] > 0) { price = avgCost[secid]; estimated = true; }
@@ -1051,14 +1057,16 @@ function reconstructDailyPnl({ account, barsBySecid, days = 800, today, dividend
       mv: round2(equity),
       base: round2(base),
       flow: round2(flow),
+      ...(fallback.length ? { fallback } : {}),
     });
     prevEquity = equity;
   }
   const last = rows[rows.length - 1] || null;
   return {
-    rows,
+    rows: rows.slice(-limit),
+    inferredFees,
     empty: false,
-    startDate: rows.length ? rows[0].d : firstDate,
+    startDate: rows.length ? rows[Math.max(0, rows.length - limit)].d : firstDate,
     endDate: last ? last.d : todayKey,
     todayFlow,
     missing,
@@ -1072,7 +1080,14 @@ function reconstructDailyPnl({ account, barsBySecid, days = 800, today, dividend
   };
 }
 
+// 现行流水的 fee 已含税费，旧格式只有佣金 fee 和单列的 tax。
+function recordedTradeFee(t) {
+  if (t.fee == null || t.fee === '' || !Number.isFinite(Number(t.fee)) || Number(t.fee) < 0) return null;
+  return Number(t.fee) + (t.commission == null ? num(t.tax) + num(t.transferFee) : 0);
+}
+
 module.exports = {
+  recordedTradeFee,
   FEES,
   PAPER_TRADES_KEEP,
   PAPER_PNL_MAX_SECIDS,

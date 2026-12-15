@@ -18,6 +18,7 @@
  */
 
 const L = require('./paper-ledger');
+const { hasResult, reviewBreakdown } = require('./paper-insights');
 
 const {
   round2, round3, round4, roundPct, num, feeOf, taxOf, maxBuyShares, lotOf, lotRuleOf,
@@ -1610,7 +1611,7 @@ function reviewMetrics({ account, totalNow, positions, todayKey } = {}) {
   const acc = account || {};
   const trades = (Array.isArray(acc.trades) ? acc.trades : [])
     .filter((t) => t && t.ts > 0 && (t.side === 'buy' || t.side === 'sell'));
-  const sells = trades.filter((t) => t.side === 'sell' && Number.isFinite(Number(t.realized)));
+  const sells = trades.filter(hasResult);
   const wins = sells.filter((t) => Number(t.realized) > 0);
   const losses = sells.filter((t) => Number(t.realized) < 0);
   const winSum = round2(wins.reduce((s, t) => s + Number(t.realized), 0));
@@ -1670,16 +1671,14 @@ function reviewMetrics({ account, totalNow, positions, todayKey } = {}) {
     const cur = signalMap.get(key) || { rating: key, trades: 0, buys: 0, sells: 0, realized: 0, wins: 0, losses: 0, scoreSum: 0, scoreCount: 0 };
     cur.trades += 1;
     if (t.side === 'buy') cur.buys += 1;
-    else {
+    else if (hasResult(t)) {
       cur.sells += 1;
-      if (Number.isFinite(Number(t.realized))) {
-        cur.realized = round2(cur.realized + Number(t.realized));
-        if (Number(t.realized) > 0) cur.wins += 1;
-        else if (Number(t.realized) < 0) cur.losses += 1;
-      }
+      cur.realized = round2(cur.realized + Number(t.realized));
+      if (Number(t.realized) > 0) cur.wins += 1;
+      else if (Number(t.realized) < 0) cur.losses += 1;
     }
     const sc = Number(sig && sig.score);
-    if (Number.isFinite(sc)) { cur.scoreSum += sc; cur.scoreCount += 1; }
+    if (sig?.score != null && Number.isFinite(sc)) { cur.scoreSum += sc; cur.scoreCount += 1; }
     signalMap.set(key, cur);
   }
   const signalStats = [...signalMap.values()]
@@ -1698,6 +1697,7 @@ function reviewMetrics({ account, totalNow, positions, todayKey } = {}) {
     buys: trades.filter((t) => t.side === 'buy').length,
     sells: sells.length,
     closedSells: sells.length,
+    breakdown: reviewBreakdown(trades),
     winCount: wins.length,
     lossCount: losses.length,
     winRate: sells.length ? roundPct((wins.length / sells.length) * 100) : null,
