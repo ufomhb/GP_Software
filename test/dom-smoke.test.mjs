@@ -3801,3 +3801,48 @@ test('模拟下单换股后忽略迟到报价，分时未返回时即可按限�
     globalThis.fetch = prev.fetch;
   }
 });
+
+test('自动交易表单校验失败可重试，刷新后保留价格方向和周期', async () => {
+  const prev = { paper: app.state.paper, tab: app.state.paperAutoTab, fetch: globalThis.fetch };
+  const submitted = [];
+  const change = (id, value) => {
+    const el = document.getElementById(id);
+    el.value = value;
+    el.dispatchEvent(new window.Event('change', { bubbles: true }));
+  };
+  const submit = (id) => document.getElementById(id).dispatchEvent(new window.Event('submit', { cancelable: true }));
+  try {
+    app.state.paper = paperFixture(0);
+    app.state.paperAutoTab = 'condition';
+    globalThis.fetch = async (url, opts) => {
+      if (url.startsWith('/api/paper/condition')) submitted.push(JSON.parse(opts.body));
+      return Response.json({ error: '模拟响应' }, { status: 400 });
+    };
+    app.openPaperAutoModal();
+    change('paperCondKind', 'priceBelow');
+    change('paperCondShares', '100');
+    submit('paperCondForm');
+    assert.equal(submitted.length, 0);
+    change('paperCondValue', '10.15');
+    app.renderPaperAuto();
+    assert.equal(document.querySelector('#paperCondSide').disabled, false);
+    assert.equal(document.querySelector('#paperCondSide').value, 'buy');
+    assert.match(document.querySelector('.paper-auto-preview').textContent, /买入/);
+    submit('paperCondForm');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(submitted.length, 1);
+    document.querySelector('[data-paper-auto-tab="plan"]').click();
+    document.querySelector('[data-create="dca"]').click();
+    change('paperDcaFreq', 'daily');
+    app.renderPaperAuto();
+    assert.equal(document.querySelector('#paperAutoBody').dataset.createPlan, 'dca');
+    assert.ok(document.querySelector('#paperDcaDay').disabled);
+    change('paperDcaFreq', 'weekly');
+    assert.equal(document.querySelector('#paperDcaDay').max, '5');
+  } finally {
+    app.closeOverlay();
+    globalThis.fetch = prev.fetch;
+    app.state.paper = prev.paper;
+    app.state.paperAutoTab = prev.tab;
+  }
+});

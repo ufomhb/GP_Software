@@ -4168,7 +4168,7 @@ async function refreshPaperAccount() {
 async function loadPaperReview(force = false) {
   const paper = state.paper;
   if (!paper) return;
-  const key = `${paper.trades ? paper.trades.length : 0}:${paper.updatedAt || 0}`;
+  const key = `${shanghaiTodayKey()}:${paper.trades ? paper.trades.length : 0}:${paper.updatedAt || 0}`;
   if (!force && state.paperReview && state.paperReviewKey === key && Date.now() - (state.paperReviewAt || 0) < 5 * 60 * 1000) {
     renderPaperReview();
     return;
@@ -4202,7 +4202,7 @@ async function loadPaperPnl(force = false) {
     renderPaperPnlCalendar();
     return;
     }
-  const key = `${paper.trades.length}:${(paper.capital && paper.capital.events ? paper.capital.events.length : 0)}:${paper.updatedAt || 0}`;
+  const key = `${shanghaiTodayKey()}:${paper.trades.length}:${(paper.capital && paper.capital.events ? paper.capital.events.length : 0)}:${paper.updatedAt || 0}`;
   if (!force && state.paperPnl && state.paperPnlKey === key && Date.now() - (state.paperPnlAt || 0) < 10 * 60 * 1000) {
     renderPaperPnlCalendar();
     return;
@@ -6600,11 +6600,13 @@ function renderPaperBatch() {
     if (e.target.tagName !== 'INPUT') row.querySelector('input:enabled')?.click();
   }));
   box.querySelectorAll('[data-paper-batch-pick]').forEach((el) => el.addEventListener('change', () => {
-    if (!paperBatchState) return;
+    if (!paperBatchState || paperBatchState.running) return;
     if (el.checked) paperBatchState.selected.add(el.dataset.paperBatchPick);
     else paperBatchState.selected.delete(el.dataset.paperBatchPick);
     renderPaperBatch();
   }));
+  const submit = $('#paperBatchSubmit');
+  if (submit && !submit.title) submit.disabled = !plan.length;
   const total = plan.reduce((sum, r) => sum + r.amount + r.fee, 0);
   const cash = paperAvailableCash(state.paper);
   const summary = $('#paperBatchSummary');
@@ -11388,6 +11390,7 @@ async function openDetailRoute(detail) {
 
 let deferredDashboard = false;
 function loadView(view) {
+  if (view === 'commodities' && deferredDashboard) loadMiniSeries();
   if (view === 'dashboard') {
     if (deferredDashboard) {
       deferredDashboard = false;
@@ -11524,7 +11527,10 @@ function startTimers() {
   }, Math.max(5, Number(state.settings.interval) || 15) * 1000);
   slowTimer = setInterval(() => {
     if (document.hidden) return;
-    if (state.view === 'paper' && paperPhone?.matches) return;
+    if (state.view === 'paper' && paperPhone?.matches) {
+      loadOverview(); // 底部切页和预警仍需最新的全局状态
+      return;
+    }
     slowTick += 1;
     loadNews();
     loadSectors(state.view === 'sectors' ? state.sectorPageType : state.sectorType);
@@ -13308,6 +13314,8 @@ async function init() {
     loadWatchData();
     loadHeroSeries().then(() => renderHero());
     setTimeout(loadMiniSeries, 1600);
+  } else if (!state.cloudAlerts?.enabled && state.alerts.some((a) => a.active)) {
+    loadWatchData();
   }
   // v2.8.0：?fundview=watch 已迁移成「自选基金」板块，其余 fundview 取值仍留在基金页
   if (['flow', 'stock', 'sector', 'bond', 'openflow', 'proxy', 'theme', 'dist', 'openfund'].includes(params.get('fundview'))

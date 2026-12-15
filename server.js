@@ -12176,7 +12176,6 @@ async function getPaperReview(user) {
           positions: totals.positions,
           todayKey: today,
         });
-
       }
     } catch { /* 重建失败时仍然返回原快照，页面会提示快照不足 */ }
   }

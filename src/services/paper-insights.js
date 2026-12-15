@@ -86,4 +86,3 @@ function reviewBreakdown(trades) {
 }
 
 module.exports = { auditEquity, hasResult, reviewBreakdown };
-

@@ -407,6 +407,7 @@ function restoreAutoUi(box, snap) {
     if (!el || !box.contains(el)) return;
     if (el.tagName === 'SELECT') {
       if ([...el.options].some((o) => o.value === f.value)) el.value = f.value;
+      else if (f.value && el.id.endsWith('Symbol')) el.selectedIndex = -1;
     } else {
       // v2.27.0：空值也还原，避免用户清空输入框后被默认值顶回去
       el.value = f.value;
@@ -598,8 +599,8 @@ function renderPaperAutoInner(opts = {}) {
         <form class="paper-auto-form" id="paperGridForm" autocomplete="off">
           <div class="modal-section-title">新建网格</div>
           <label class="input-wrap"><span>标的</span><select id="paperGridSymbol">${holdingOptions() || '<option value="">先买入一只股票</option>'}</select></label>
-          <label class="input-wrap"><span>下界</span><input id="paperGridLower" type="number" min="0" step="0.01" inputmode="decimal" placeholder="如 10"></label>
-          <label class="input-wrap"><span>上界</span><input id="paperGridUpper" type="number" min="0" step="0.01" inputmode="decimal" placeholder="如 20"></label>
+          <label class="input-wrap"><span>下界</span><input id="paperGridLower" type="number" min="0" step="0.001" inputmode="decimal" placeholder="如 10"></label>
+          <label class="input-wrap"><span>上界</span><input id="paperGridUpper" type="number" min="0" step="0.001" inputmode="decimal" placeholder="如 20"></label>
           <label class="input-wrap"><span>格数</span><input id="paperGridGrids" type="number" min="2" max="30" step="1" inputmode="numeric" value="6"></label>
           <label class="input-wrap"><span>每格股数</span><input id="paperGridShares" type="number" min="100" step="100" inputmode="numeric" value="100"></label>
           <label class="input-wrap"><span>建底仓份数（0=只记位置）</span><input id="paperGridBase" type="number" min="0" max="30" step="1" inputmode="numeric" value="0"></label>
@@ -663,6 +664,7 @@ function renderPaperAutoInner(opts = {}) {
           : `现价 ${nf(cur, 3)} 高于上界 ${nf(body.upper, 3)}：网格会先记位置，回到区间内才按格买卖`;
         toast(tip, 'warn', 6500);
       }
+      if (body.baseLots > 0 && !window.confirm('首次执行计划买入 ' + body.name + ' ' + nf(body.baseLots * body.sharesPerGrid, 0) + ' 股，确认创建网格？')) return;
       if (!guardSubmit('grid')) return;
       try {
         await apiPost('/api/paper/plan', body);
