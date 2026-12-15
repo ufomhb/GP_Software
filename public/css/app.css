@@ -4637,6 +4637,8 @@ html[data-theme="light"] .paper-rank-sort-field::after { border-top-color: #6474
   #view-paper:not([data-paper-section="review"]) #paperReviewPanel { display: none; }
 
   #paperPanel { padding-top: 2px; }
+  #paperPanel .paper-bell-dot { right: 0; }
+  html[data-theme="light"] :is(#view-paper, .paper-trade-modal) { --text-2: #475569; --muted: #53647b; }
   .paper-mobile-summary { display: block; font-size: 12px; color: var(--text-2); }
   .paper-mobile-title { display: flex; align-items: center; gap: 6px; }
   .paper-mobile-title strong { font-size: 17px; color: var(--text); }
@@ -4651,11 +4653,11 @@ html[data-theme="light"] .paper-rank-sort-field::after { border-top-color: #6474
   .paper-funds b { font-size: clamp(13px, 3.9vw, 17px); }
   .paper-stamp { font-size: 11px; color: var(--muted); }
   #paperPanel > .panel-head { margin: 10px 0 4px; }
-  #paperPanel .head-actions { display: grid; width: 100%; grid-template-columns: 1.16fr repeat(3, 1fr) 44px; gap: 5px; }
+  #paperPanel .head-actions { display: grid; width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)) 44px; gap: 5px; }
   #paperPanel .head-actions > button { width: 100%; min-width: 0; height: 44px; padding: 0; font-size: 13px; }
   #paperPanel #paperBuyBtn { background: var(--accent); color: var(--bg); font-weight: 700; }
   .paper-pages { display: grid; grid-template-columns: repeat(6, 1fr); border-bottom: 1px solid var(--line-strong); }
-  .paper-pages button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 3px 0 0; color: var(--text-2); font: 14px inherit; font-family: inherit; font-size: 14px; min-height: 46px; }
+  .paper-pages button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 3px 0 0; color: var(--text-2); font-family: inherit; font-size: 14px; min-height: 46px; }
   .paper-pages button[aria-pressed=true] { color: var(--accent); font-weight: 700; border-color: currentColor; }
   .paper-pages sup { font-size: 10px; color: var(--gold); margin-left: 2px; }
   .paper-mobile-sub { display: block; color: var(--text-2); margin-top: 3px; font-size: 12px; }
@@ -4688,7 +4690,7 @@ html[data-theme="light"] .paper-rank-sort-field::after { border-top-color: #6474
   #view-paper .paper-pos-table td:nth-child(8) .only-mobile { display: block; color: inherit; }
   #view-paper :is(.paper-pos-actions, .paper-order-actions) { display: flex; gap: 8px; justify-content: end; }
   #view-paper :is(.paper-pos-actions, .paper-order-actions) button, #view-paper [data-paper-buy-trade] {
-    min-height: 44px; width: min(46%, 86px); border-radius: 9px; font-size: 14px; font-weight: 600;
+    display: inline-flex; justify-content: center; align-items: center; min-height: 44px; width: min(46%, 86px); border-radius: 9px; font-size: 14px; font-weight: 600;
     background: color-mix(in srgb, currentColor 10%, transparent);
   }
   #view-paper [data-paper-buy], #view-paper [data-paper-buy-trade] { color: var(--up); }
@@ -4702,6 +4704,9 @@ html[data-theme="light"] .paper-rank-sort-field::after { border-top-color: #6474
   #view-paper .paper-trade-table td:nth-child(7)::before { content: '费用 '; }
   #view-paper .paper-trade-table td:nth-child(9) { display: none; }
   #view-paper [data-paper-buy-trade] { width: 100%; }
+  #paperOrderPanel .panel-head { flex-wrap: nowrap; align-items: center; }
+  #paperOrderPanel .panel-head .eyebrow { display: none; }
+  #paperOrderPanel .paper-order-head-tools { flex-shrink: 0; }
   #view-paper .paper-order-filter { display: flex; width: 100%; }
   #view-paper .paper-order-filter button { flex: 1; padding: 0; font-size: 12px; min-height: 40px; }
   #paperOrderBody .paper-export-row { gap: 4px 18px; }
@@ -4722,3 +4727,76 @@ html[data-theme="light"] .paper-rank-sort-field::after { border-top-color: #6474
   #view-paper :is(.paper-trade-head, .paper-rank-head, .paper-order-head-tools) button { min-height: 42px; }
 }
 
+@media (max-width: 365px) {
+  #paperPanel .head-actions > button { font-size: 11px; }
+  #view-paper td[data-label]::before { font-size: 10px; }
+  #view-paper .paper-pos-table td, #view-paper .paper-trade-table td { font-size: 12px; }
+  #view-paper .paper-pos-table td:first-child .t-sub:last-child:not(:nth-child(2)) { display: none; }
+  .paper-funds { font-size: 11px; }
+}
+
+/* 下单时保留标的、金额与确认操作，按需展开分时。 */
+@media (max-width: 780px), ((orientation: landscape) and (max-height: 520px) and (max-width: 1000px)) {
+  .overlay:has(> .paper-trade-modal) { padding: 0; align-items: flex-end; }
+  .modal.paper-trade-modal {
+    width: 100%; max-height: 96vh; max-height: 96dvh; padding: 10px 12px 0;
+    border-radius: 18px 18px 0 0; overscroll-behavior: contain;
+    scroll-padding-bottom: calc(104px + env(safe-area-inset-bottom));
+  }
+  .paper-trade-modal .modal-head { margin-bottom: 6px; }
+  .paper-trade-modal .modal-close { width: 44px; height: 44px; }
+  #paperForm { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+  #paperForm > * { min-width: 0; margin: 0; }
+  #paperForm :is(input, select) { font-size: 16px; }
+  #paperForm .input-wrap, #paperForm .paper-limit-field { height: 44px; }
+  #paperForm .paper-picks-title { display: none; }
+  #paperForm .paper-picks { padding: 0; flex-wrap: nowrap; overflow-x: auto; }
+  #paperForm .paper-pick { color: var(--text); min-height: 42px; flex-shrink: 0; }
+  #paperForm .paper-quote { padding: 8px 10px; }
+  #paperForm .paper-quote-main { gap: 4px; }
+  #paperForm .paper-quote-price { font-size: 20px; }
+  #paperForm .paper-quote-meta { color: var(--text-2); }
+  #paperForm .paper-quote .empty { padding: 8px 0; }
+  #paperForm .paper-chart-toggle { display: block; justify-self: center; min-height: 40px; padding: 0 30px; }
+  #paperForm .paper-chart-toggle[aria-expanded=false] + .paper-intraday,
+  #paperForm .paper-chart-toggle:has(+ [hidden]), #paperForm .paper-intraday[hidden] { display: none; }
+  #paperForm .paper-intraday .empty { padding: 8px; }
+  #paperForm .paper-qty { display: grid; grid-template-columns: minmax(0, 1fr) 57%; gap: 6px; }
+  #paperForm .paper-qty .input-wrap { min-width: 0; padding: 0 8px; gap: 4px; }
+  #paperForm .paper-qty input { min-width: 0; width: 100%; }
+  #paperForm .paper-ratio-seg { width: 100%; }
+  #paperForm .paper-ratio-seg button { flex: 1; padding: 0; height: 42px; color: var(--text); }
+  #paperForm .paper-ratio-seg button.is-active { color: var(--accent); }
+  #paperForm .paper-session-note { color: var(--gold); padding: 5px 8px; }
+  #paperOrderTypeSeg { display: flex; width: 100%; }
+  #paperOrderTypeSeg button { flex: 1; min-height: 42px; padding: 0; font-size: 13px; }
+  #paperForm #paperLimitWrap { width: 100%; flex-wrap: nowrap; gap: 4px; }
+  #paperForm .paper-limit-field { flex: 1; max-width: none; min-width: 0; padding: 0 3px; }
+  #paperForm .paper-limit-stepper { flex-direction: row-reverse; }
+  #paperForm .paper-limit-step { height: 44px; width: 44px; color: var(--accent); }
+  #paperForm .paper-limit-pct { min-width: 48px; font-size: 12px; white-space: normal; overflow-wrap: anywhere; max-width: 78px; }
+  #paperForm #paperValidWrap { flex-basis: 100%; }
+  #paperForm #paperValidDays { background: var(--panel); color: var(--text); border: 0; }
+  #paperForm .paper-quote .t-sub { color: var(--muted); }
+  #paperForm .paper-preview { color: var(--text-2); }
+  #paperForm .paper-qty-hint { color: var(--muted); }
+  #paperForm .paper-preview-row b { color: var(--text); white-space: nowrap; }
+  #paperForm .modal-actions {
+    display: grid; grid-template-columns: 1fr 2fr; gap: 6px 10px;
+    position: sticky; bottom: 0; z-index: 3; background: var(--panel);
+    padding: 8px 0 calc(10px + env(safe-area-inset-bottom));
+    box-shadow: 12px 0 var(--panel), -12px 0 var(--panel);
+  }
+  .paper-ticket { display: block; grid-row: 1; grid-column: 1 / -1; font-size: 13px; color: var(--text); text-align: center; }
+  #paperForm #paperSubmit { color: var(--up); background: color-mix(in srgb, currentColor 12%, transparent); border-color: currentColor; }
+  [data-side=sell] #paperForm #paperSubmit { color: var(--down); }
+  #paperForm #paperSubmit:disabled { opacity: .5; }
+  html[data-theme=light] #paperForm :is(.paper-preview, .paper-pick, .paper-quote, .paper-limit-field, .input-wrap, .paper-ratio-seg, .seg) { background: #f4f7fb; color: var(--text); }
+  html[data-theme=light] #paperForm .paper-pick.is-active { border-color: var(--accent); }
+}
+@media (max-width: 365px) {
+  #paperForm .paper-qty { grid-template-columns: minmax(0, 1fr); }
+  #paperForm .paper-limit-pct { max-width: 54px; }
+  #paperForm .paper-limit-label { font-size: 0; }
+  #paperForm .paper-limit-label::after { content: '限价'; font-size: 11px; }
+}

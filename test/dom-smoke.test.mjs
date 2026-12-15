@@ -3711,3 +3711,93 @@ test('DOM：v2.31.1 数据源横幅说清「哪个能力、从谁切到谁、缺
     sessionStorage.removeItem('gp.sourceBannerDismissedSig');
   }
 });
+
+test('模拟盘手机栏目与明细在账户刷新后保留，锁定持仓不能直接卖出', () => {
+  const prev = app.state.paper;
+  const view = document.querySelector('#view-paper');
+  const fx = paperFixture(0);
+  fx.positions[0].available = 0;
+  fx.positions[0].locked = 100;
+  fx.orders = [{ id: 'a', status: 'pending' }, { id: 'b', status: 'partial' }, { id: 'c', status: 'filled' }];
+  try {
+    app.state.paper = fx;
+    app.renderPaper();
+    const orders = () => view.querySelector('[data-paper-page="orders"]');
+    assert.equal(orders().querySelector('sup').textContent, '2');
+    assert.equal(view.querySelector('[data-paper-sell]').disabled, true);
+    view.querySelector('#paperSummaryToggle').click();
+    orders().click();
+    app.renderPaper();
+    assert.equal(view.dataset.paperSection, 'orders');
+    assert.equal(orders().getAttribute('aria-pressed'), 'true');
+    assert.equal(view.querySelector('#paperSummaryToggle').getAttribute('aria-expanded'), 'true');
+  } finally {
+    view.dataset.paperSection = 'positions';
+    view.classList.remove('paper-expanded');
+    app.state.paper = prev;
+  }
+});
+
+test('模拟下单换股后忽略迟到报价，分时未返回时即可按限价估算，提交使用显示的股数', async () => {
+  const prev = { paper: app.state.paper, watchlist: app.state.watchlist, fetch: globalThis.fetch };
+  const a = { secid: '1.600519', code: '600519', name: '贵州茅台' };
+  const b = { secid: '0.000001', code: '000001', name: '平安银行' };
+  const fx = { ...paperFixture(0), cash: 100000, tradingSession: { open: false } };
+  const first = Promise.withResolvers();
+  const chart = Promise.withResolvers();
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  let payload;
+  globalThis.fetch = async (path, opts) => {
+    if (path.startsWith('/api/intraday')) return chart.promise;
+    if (path.startsWith('/api/quotes')) return path.includes(a.secid)
+      ? first.promise : Response.json({ items: [{ ...b, price: 10 }] });
+    if (path === '/api/paper/trade') {
+      payload = JSON.parse(opts.body);
+      return Response.json({ error: '测试拦截' }, { status: 400 });
+    }
+    return Response.json({});
+  };
+  try {
+    app.state.paper = fx;
+    app.state.watchlist = [a, b];
+    app.openPaperTrade('buy', a);
+    const input = document.querySelector('#paperLimitPrice');
+    const shares = document.querySelector('#paperShares');
+    const change = (el, value) => {
+      el.value = value;
+      el.dispatchEvent(new window.Event('input'));
+    };
+    change(input, '1500');
+    document.querySelector('[data-paper-pick="0.000001"]').click();
+    assert.equal(input.value, '');
+    assert.equal(document.querySelector('#paperSubmit').disabled, true);
+    await flush();
+    assert.equal(input.value, '10.00');
+    first.resolve(Response.json({ items: [{ ...a, price: 1501 }] }));
+    await flush();
+    assert.equal(app.state.paperTrade.quote.secid, b.secid);
+    document.querySelector('[data-paper-ratio="0.25"]').click();
+    assert.equal(shares.value, '2400');
+    change(input, '10.50');
+    assert.equal(shares.value, '2300');
+    assert.match(document.querySelector('#paperTicket').textContent, /24,150.00/);
+    document.querySelector('#paperSubmit').click();
+    await flush();
+    assert.equal(payload.shares, 2300);
+    assert.equal(payload.limitPrice, 10.5);
+    assert.equal(payload.ratio, undefined);
+    change(shares, '100.5');
+    assert.equal(document.querySelector('#paperSubmit').disabled, true);
+    change(document.querySelector('#paperSymbol'), '600');
+    assert.equal(app.state.paperTrade.target, null);
+    assert.equal(input.value, '');
+    assert.equal(document.querySelector('#paperSubmit').disabled, true);
+  } finally {
+    app.closeOverlay();
+    first.resolve(Response.json({}));
+    chart.resolve(Response.json({}));
+    app.state.paper = prev.paper;
+    app.state.watchlist = prev.watchlist;
+    globalThis.fetch = prev.fetch;
+  }
+});

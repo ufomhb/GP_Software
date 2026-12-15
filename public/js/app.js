@@ -27,7 +27,7 @@ import {
   compareTrendChart,
   disposeChartsIn,
   COLORS,
-} from './charts.js?v=2.33.0';
+} from './charts.js?v=2.33.1';
 
 // 纯格式化/转义工具（见 util.js）
 import {
@@ -47,15 +47,15 @@ import {
   timeText,
   hintIcon,
   setNoteTip,
-} from './util.js?v=2.33.0';
+} from './util.js?v=2.33.1';
 
 // DOM 小工具与 HTTP 封装（见 dom.js / api.js）
-import { $, $$, toast, debounce } from './dom.js?v=2.33.0';
-import { redirectToLogin, api, apiPost } from './api.js?v=2.33.0';
+import { $, $$, toast, debounce } from './dom.js?v=2.33.1';
+import { redirectToLogin, api, apiPost } from './api.js?v=2.33.1';
 // 弹层挂载（见 overlay.js）：v2.29.0 起与视图模块共用，视图里也能开弹窗
-import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.33.0';
+import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.33.1';
 // v2.30.0：重绘时的页面纵向位置复位（自动刷新不再把滚动条往上挪）
-import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.33.0';
+import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.33.1';
 
 // 版本号、存储键、本地存储与全局状态（见 core.js）
 import {
@@ -68,7 +68,7 @@ import {
   scopedKey, applyAccountScope, migrateLegacyStore, loadJSON, saveJSON,
   state, loadScopedState,
   ALERT_KINDS, ALERT_KIND_LABEL, ALERT_OP_LABEL, normalizeAlerts, isTrendAlert,
-} from './core.js?v=2.33.0';
+} from './core.js?v=2.33.1';
 
 // 基金页渲染（见 views/funds.js）
 import {
@@ -85,7 +85,7 @@ import {
   renderFundWatchTable,
   renderFundHoldSummary,
   renderFundHoldTable,
-} from './views/funds.js?v=2.33.0';
+} from './views/funds.js?v=2.33.1';
 
 // 基金页新增子页渲染（v2.10.0：涨跌分布 / 板块总览 / 场外基金四榜，见 views/fundpanes.js）
 import {
@@ -95,7 +95,7 @@ import {
   renderFundBoard,
   renderFundBoardCompareBar,
   sortFundThemes,
-} from './views/fundpanes.js?v=2.33.0';
+} from './views/fundpanes.js?v=2.33.1';
 
 // 自选基金：多组合 / 今日 TOP5 / 盈亏日历 / 组合 vs 上证（v2.10.0）
 import {
@@ -107,7 +107,7 @@ import {
   renderStrategyPerformance,
   activePortfolio,
   activeHoldings,
-} from './views/fundwatch.js?v=2.33.0';
+} from './views/fundwatch.js?v=2.33.1';
 import {
   computeFundPnl,
   computeFundDailyPnl,
@@ -119,7 +119,7 @@ import {
   portfolioVsIndex,
   intradayVsIndex,
   fundTopMovers,
-} from './views/fundpnl.js?v=2.33.0';
+} from './views/fundpnl.js?v=2.33.1';
 
 // 模拟盘盈亏日历 / 资产曲线 / 个股累计收益（v2.11.0，见 views/paperpnl.js）
 import {
@@ -129,7 +129,7 @@ import {
   paperCalendarBuckets,
   paperPnlSummary,
   paperMonthlyBars,
-} from './views/paperpnl.js?v=2.33.0';
+} from './views/paperpnl.js?v=2.33.1';
 
 // 模拟盘自动化：委托 / 条件单 / 网格定投 / 跟单 / 持仓预警 / 复盘（v2.12.0，见 views/paperauto.js）
 import {
@@ -139,7 +139,7 @@ import {
   paperOrderStatusLabel,
   conditionText,
   openPaperReplaceOrder,
-} from './views/paperauto.js?v=2.33.0';
+} from './views/paperauto.js?v=2.33.1';
 
 // 全景页行情渲染（v2.4.0 从 app.js 拆出，见 views/market.js）
 import {
@@ -149,7 +149,7 @@ import {
   renderIndexGrid, renderAssetRibbon,
   renderSectorPanel, renderPulse,
   renderNewsList, renderDashWatch, renderSessions, renderGlobalMini,
-} from './views/market.js?v=2.33.0';
+} from './views/market.js?v=2.33.1';
 
 
 /* =========================================================
@@ -4617,6 +4617,7 @@ function paperMobileHeader(d, sessionBadge, priceUpdated, ruleText) {
   const expanded = $('#view-paper').classList.contains('paper-expanded');
   return `<div class="paper-mobile-summary">
     <div class="paper-mobile-title"><strong>模拟交易</strong>${sessionBadge}${hintIcon(ruleText, '模拟交易规则')}
+      <button class="text-link" data-goto="stockwatch" style="margin-left:auto;min-height:44px">自选股</button>
       <button class="text-link" id="paperSummaryToggle" aria-expanded="${expanded}">${expanded ? '收起' : '明细'}<span aria-hidden="true">⌄</span></button>
     </div>
     <div class="paper-balance">
@@ -5562,7 +5563,6 @@ function renderPaperQuote() {
     return;
   }
   const q = t.quote;
-  const held = paperHeldShares(target.secid);
   if (!q) {
     box.innerHTML = `<div class="paper-quote-main"><div><b>${esc(cleanName(target.name) || target.code || '')}</b> <span class="t-code">${esc(target.code || '')}</span></div><div class="muted small">${t.quoteFailed ? '报价暂不可用，正在重试…' : '报价加载中…'}</div></div>`;
     const chart = $('#paperIntraday');
@@ -5686,6 +5686,7 @@ function renderPaperTradeChart() {
   const t = state.paperTrade;
   const chart = $('#paperIntraday');
   if (!t || !chart || !t.intraday) return;
+  if (window.getComputedStyle(chart).display === 'none') return;
   const candles = t.intraday.candles || [];
   if (candles.length < 2) return;
   const tick = paperTickOf(t.target && t.target.secid);
@@ -5741,7 +5742,7 @@ async function refreshPaperQuote(t) {
   }
   renderPaperQuote();
   renderPaperLimitPct();
-  if (t.intraday) renderPaperTradeChart();
+  if (t.intraday && !window.echarts?.getInstanceByDom($('#paperIntraday'))) renderPaperTradeChart();
 }
 
 async function loadPaperIntraday(t) {
@@ -5878,6 +5879,7 @@ function stepPaperLimit(dir) {
   const input = $('#paperLimitPrice');
   if (!t || !input || !t.target) return;
   const tick = paperTickOf(t.target.secid);
+  if (!(Number(input.value) > 0 || Number(t.quote?.price) > 0)) return;
   const cur = Number(input.value) || Number(t.quote && t.quote.price) || 0;
   const next = Math.max(tick, Math.round((cur + dir * tick) * 1000) / 1000);
   input.value = tick === 0.001 ? next.toFixed(3) : next.toFixed(2);
@@ -6025,6 +6027,7 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
   if (!form) return;
   // v2.27.0：弹窗开着的时候每 5 秒刷新一次报价（以前只在选标的时取一次，长开弹窗价格是旧的）
   startPaperQuotePoll();
+  renderPaperQuote();
   const chartBtn = $('.paper-chart-toggle', form);
   chartBtn.addEventListener('click', () => {
     const open = chartBtn.getAttribute('aria-expanded') !== 'true';
@@ -6233,11 +6236,16 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
     }
     if (isLimit) {
       const lp = Number(t.limitPrice);
+      const tickSize = paperTickOf(t.target.secid);
+      if (Math.abs(lp / tickSize - Math.round(lp / tickSize)) > 1e-7) {
+        toast(`限价请按 ${tickSize} 元一档输入`, 'warn');
+        return;
+      }
       if (!(lp > 0)) { toast('限价必须大于 0', 'warn'); return; }
       // v2.27.0：限价越界在前端就拦（服务端还会再校验一次）
       const prev = paperPrevCloseOf(t.quote);
       const ratio = paperLimitRatioOf(t.quote);
-      if (prev > 0 && ratio > 0) {
+      if (trading.limitCheck !== false && prev > 0 && ratio > 0) {
         const tick = paperTickOf(t.target.secid);
         const roundTick = (v) => (tick === 0.001 ? Math.round(v * 1000) / 1000 : Math.round(v * 100) / 100);
         const up = roundTick(prev * (1 + ratio));
@@ -6294,7 +6302,7 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
     if (bigBuy || fullSell) {
       const tip = side === 'buy'
         ? `将买入 ${nf(finalShares, 0)} 股，预计 ${nf(estAmount, 2)} 元（占可用资金 ${nf(availCash > 0 ? (estAmount / availCash) * 100 : 0, 1)}%），确认提交？`
-        : `将卖出 ${nf(finalShares, 0)} 股（${heldNow > 0 && finalShares >= heldNow ? '清仓' : '部分'}），预计 ${nf(estAmount, 2)} 元，确认提交？`;
+        : `将卖出 ${nf(finalShares, 0)} 股（${finalShares >= paperTotalShares(t.target.secid) ? '清仓' : '全部可卖份额'}），预计 ${nf(estAmount, 2)} 元，确认提交？`;
       if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(tip)) return;
     }
     const btn = $('#paperSubmit');
