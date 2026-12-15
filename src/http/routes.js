@@ -1887,6 +1887,8 @@ async function handleApi(req, res, url) {
     const user = currentUser(req);
     if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
     const res = await paperSweepAccount(user, { force: true });
+    // 交互刷新不等待历史日线，缺失快照仍由后台定时任务补齐。
+    if (q.get('account') === '1') return { ok: true, ...res, account: await getPaper(user) };
     // 顺便把这个账户的日终权益快照补齐（排行榜的周期收益 / 回撤要用），一天最多一次
     const seeded = await paperSeedEquityFor(user).catch(() => 0);
     return { ok: true, ...res, seeded };

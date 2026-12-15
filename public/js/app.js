@@ -4086,37 +4086,82 @@ async function onAcSubmit(ev) {
    模拟交易（阶段 3.3）
    ========================================================= */
 
-async function loadPaper(force = false) {
-  if (!force && state.paper) { renderPaper(); return; }
-  // v2.12.0：打开页面先让服务端撮合一次挂单 / 条件单 / 网格 / 定投（同一账户 15 秒最多一次，
-  // 失败不影响后面的账户读取）
+const paperPhone = window.matchMedia?.('(max-width: 780px), ((orientation: landscape) and (max-height: 520px) and (max-width: 1000px))');
+
+function paperVisible(section) {
+  return !paperPhone?.matches || ($('#view-paper')?.dataset.paperSection || 'positions') === section;
+}
+
+function renderPaperSections() {
+  if (!state.paper) return;
+  if (paperVisible('orders')) renderPaperOrders();
+  if (paperVisible('pnl')) {
+    renderPaperRealized();
+    loadPaperPnl();
+  }
+  if (paperVisible('review')) {
+    if (state.paper.trades?.length) {
+      if (!state.paperReview) renderPaperReview();
+      loadPaperReview();
+    } else {
+      state.paperReview = { trades: 0 };
+      renderPaperReview();
+    }
+  }
+  if (paperVisible('rank') && state.paperRankOpen) loadPaperRanking();
+}
+
+let paperRequest;
+let reloadAfterRequest = false;
+function loadPaper(force = false) {
+  if (paperRequest) {
+    // 撤单、改计划等操作发生在加载中时，合并为一次追加刷新。
+    if (force) reloadAfterRequest = true;
+    return paperRequest;
+  }
+  if (!force && state.paper && Date.now() - state.paperAt < 10000) {
+    renderPaper();
+    return;
+  }
+  paperRequest = refreshPaperAccount().finally(() => {
+    paperRequest = null;
+    if (reloadAfterRequest) {
+      reloadAfterRequest = false;
+      return loadPaper(true);
+    }
+  });
+  return paperRequest;
+}
+
+async function refreshPaperAccount() {
+  const previous = state.paper;
   try {
-    await apiPost('/api/paper/sweep', {}, 20000);
-  } catch { /* 撮合失败就用当前快照展示 */ }
-  try {
-    const prevInjected = Number((((state.paper || {}).capital) || {}).injected) || 0;
-    const nextPaper = await api('/api/paper', 20000);
-    state.paper = nextPaper;
-    state.paperAt = Date.now();
-    // v2.16.0：后台又加了增量资金时，盈亏日历的逐日行 / 收益率必须重新拉（行里带当日入金），
-    // 否则本周 / 本月 / 今年仍按旧本金算。账户未变时继续用缓存，避免每 10 秒重复请求日线。
-    const nextInjected = Number((((nextPaper || {}).capital) || {}).injected) || 0;
-    if (nextInjected !== prevInjected) {
+    // 合并撮合与快照请求，网络失败时只读重试，不重复提交撮合。
+    const res = await apiPost('/api/paper/sweep?account=1', {}, 20000).catch(() => null);
+    const next = res?.account || await api('/api/paper', 20000);
+    if (state.paper !== previous) return;
+    if (next.updatedAt !== previous?.updatedAt || next.injected !== previous?.injected
+      || next.trades?.[0]?.id !== previous?.trades?.[0]?.id) {
       state.paperPnl = null;
       state.paperPnlAt = 0;
       state.paperReview = null;
       state.paperReviewAt = 0;
     }
-    // 视图模块里的撤单等小操作要能把账户刷新回来
+    state.paper = next;
+    state.paperAt = Date.now();
     state.paperReload = () => loadPaper(true);
   } catch (err) {
-    if ($('#paperPanel')) {
-      $('#paperPanel').innerHTML = `<div class="panel-head"><h3>模拟交易</h3></div><div class="empty">加载失败：${esc(err.message)}</div>`;
+    if (state.paper) {
+      toast('账户刷新失败，当前为上次快照', 'warn');
+    } else if ($('#paperPanel')) {
+      $('#paperPanel').innerHTML = `<div class="empty">账户加载失败 · ${esc(err.message)} <button class="btn" id="paperRetry">重试</button></div>`;
+      $('#paperRetry').onclick = () => loadPaper();
     }
     return;
   }
   renderPaper();
 }
+
 
 /** 交易复盘（v2.12.0）：胜率 / 盈亏比 / 最大回撤 / 集中度 + 权益曲线。
  *  按「账户更新时间 + 成交笔数」缓存 5 分钟，交易后立刻失效。 */
@@ -4128,10 +4173,11 @@ async function loadPaperReview(force = false) {
     renderPaperReview();
     return;
   }
-  if (state.loading.has('paperreview') && !force) return;
+  if (state.loading.has('paperreview')) return;
   state.loading.add('paperreview');
   try {
     const data = await api('/api/paper/review', 30000);
+    if (state.paper?.updatedAt !== paper.updatedAt) return;
     state.paperReview = data;
     state.paperReviewKey = key;
     state.paperReviewAt = Date.now();
@@ -4139,7 +4185,10 @@ async function loadPaperReview(force = false) {
     state.paperReview = { error: err.message, trades: 0 };
   } finally {
     state.loading.delete('paperreview');
-    renderPaperReview();
+    if (paperVisible('review')) {
+      if (state.paper?.updatedAt !== paper.updatedAt) loadPaperReview();
+      else renderPaperReview();
+    }
   }
 }
 
@@ -4158,11 +4207,12 @@ async function loadPaperPnl(force = false) {
     renderPaperPnlCalendar();
     return;
   }
-  if (state.loading.has('paperpnl') && !force) return;
+  if (state.loading.has('paperpnl')) return;
   state.loading.add('paperpnl');
   renderPaperPnlCalendar();
   try {
     const data = await api(`/api/paper/pnl?days=${Number(PAPER_PNL_DEFAULT_DAYS) || 800}`, 120000);
+    if (state.paper?.updatedAt !== paper.updatedAt) return;
     state.paperPnl = data;
     state.paperPnlKey = key;
     state.paperPnlAt = Date.now();
@@ -4171,7 +4221,10 @@ async function loadPaperPnl(force = false) {
     state.paperPnlKey = '';
   } finally {
     state.loading.delete('paperpnl');
-    renderPaperPnlCalendar();
+    if (paperVisible('pnl')) {
+      if (state.paper?.updatedAt !== paper.updatedAt) loadPaperPnl();
+      else renderPaperPnlCalendar();
+    }
   }
 }
 
@@ -4649,6 +4702,7 @@ function bindPaperPages(el) {
   select(view.dataset.paperSection || 'positions');
   buttons.forEach((btn) => btn.addEventListener('click', () => {
     select(btn.dataset.paperPage);
+    renderPaperSections();
     if (['pnl', 'review'].includes(btn.dataset.paperPage)) resizeCharts();
     if (btn.getBoundingClientRect().top < 0) btn.scrollIntoView({ block: 'nearest' });
   }));
@@ -4770,7 +4824,7 @@ function renderPaper() {
       <span>模拟账户排行榜 · 全体用户</span>
       <span class="paper-rank-head-tools">${hintIcon('所有登录用户都能看到彼此的模拟持仓、总资产与今日 / 本周 / 本月 / 今年收益；仅模拟盘，不含真实资金。默认展开并按本周收益排序，表格上方的下拉框可切换排序口径，点右侧按钮可收起。', '排行榜说明')}<button class="btn small" id="paperRankToggle" aria-expanded="${state.paperRankOpen ? 'true' : 'false'}">${state.paperRankOpen ? '收起排行榜' : '展开排行榜'}</button></span>
     </div>
-    <div id="paperRankBody" ${state.paperRankOpen ? '' : 'hidden'}>${state.paperRankOpen && state.paperRank ? paperRankBodyHtml() : '<div class="empty small">展开后加载排行榜…</div>'}</div>`;
+    <div id="paperRankBody" ${state.paperRankOpen ? '' : 'hidden'}><div class="empty small">加载排行榜…</div></div>`;
 
   bindPaperPages(el);
   const buyBtn = $('#paperBuyBtn');
@@ -4813,15 +4867,8 @@ function renderPaper() {
       if (open) openPaperHolding(open.dataset.paperOpen, open.dataset.paperName, open.dataset.paperCode);
     });
   });
-  // v2.11.0：盈亏日历 / 个股累计收益随账户面板一起重绘（日历首次按需拉一次日线历史）
-  renderPaperPnlCalendar();
-  renderPaperRealized();
-  // v2.12.0：委托 / 自动交易 / 复盘
-  renderPaperOrders();
+  renderPaperSections();
   renderPaperAuto({ reload: () => loadPaper(true) });
-  renderPaperReview();
-  if (d.trades && d.trades.length && !state.loading.has('paperpnl')) loadPaperPnl();
-  if (d.trades && d.trades.length && !state.paperReview && !state.loading.has('paperreview')) loadPaperReview();
   // v2.15.5：自动交易面板只存在于「自动交易」子窗口里，主界面不再常驻；
   // 子窗口里的 tab 切换监听由 openPaperAutoModal 里的 bindPaperAutoSeg() 负责。
   // v2.16.0：排行榜默认展开（默认按本周收益排序），收起后点按钮再展开
@@ -4838,11 +4885,6 @@ function renderPaper() {
         else loadPaperRanking();
       }
     });
-  }
-  // 展开状态下随账户面板一起重绘（收起时完全不请求排行榜接口）
-  if (state.paperRankOpen) {
-    if (state.paperRank) renderPaperRanking();
-    else loadPaperRanking();
   }
   paperRestoreUi(el, uiSnap);
   // v2.27.0：账户重绘时顺便检查有没有新的成交 / 委托 / 分红，需要就弹桌面通知
@@ -4904,15 +4946,19 @@ function openPaperAutoModal() {
    服务端只透出用户名 + 模拟盘数据；前端这里只负责排序与渲染。
    ========================================================= */
 async function loadPaperRanking(force = false) {
+  if (!paperVisible('rank') || state.loading.has('paperrank')) return;
   if (!force && state.paperRank && Date.now() - (state.paperRank.at || 0) < 30000) {
     renderPaperRanking();
     return;
   }
+  state.loading.add('paperrank');
   try {
     const data = await api('/api/paper/ranking', 30000);
     state.paperRank = { ...(data || {}), at: Date.now() };
   } catch (err) {
     state.paperRank = { items: [], error: err.message, at: Date.now() };
+  } finally {
+    state.loading.delete('paperrank');
   }
   renderPaperRanking();
 }
@@ -11417,11 +11463,7 @@ function loadView(view) {
     loadCloudAlerts();
   }
   if (view === 'paper') {
-    // v2.13.0：模拟交易从「自选股票」独立成板块，只有进这个板块才拉账户与排行榜
-    renderPaper();
     loadPaper();
-    // v2.16.0：排行榜默认展开（未手动收起时进入模拟盘就请求）
-    if (state.paperRankOpen) loadPaperRanking();
   }
 }
 
@@ -11454,6 +11496,7 @@ function startTimers() {
   }, Math.max(5, Number(state.settings.interval) || 15) * 1000);
   slowTimer = setInterval(() => {
     if (document.hidden) return;
+    if (state.view === 'paper' && paperPhone?.matches) return;
     slowTick += 1;
     loadNews();
     loadSectors(state.view === 'sectors' ? state.sectorPageType : state.sectorType);
@@ -11466,6 +11509,10 @@ async function refreshFast() {
   if (state.refreshing) return;
   state.refreshing = true;
   try {
+    if (state.view === 'paper' && paperPhone?.matches) {
+      if (!paperRequest && Date.now() - (state.paperAt || 0) > 10000) await loadPaper(true);
+      return;
+    }
     await loadOverview();
     await loadWatchData(true);
     if (state.view === 'fundwatch') loadFundWatch();
@@ -11512,6 +11559,13 @@ async function refreshFast() {
 }
 
 async function refreshAll(manual = false) {
+  if (state.view === 'paper' && paperPhone?.matches) {
+    if (manual) toast('正在刷新模拟账户…', 'info', 1600);
+    if (paperVisible('rank')) state.paperRank = null;
+    if (paperVisible('pnl')) state.paperPnlAt = 0;
+    if (paperVisible('review')) state.paperReviewAt = 0;
+    return loadPaper(true);
+  }
   if (manual) toast('正在刷新全部数据…', 'info', 1600);
   await Promise.allSettled([
     loadOverview(),
@@ -12405,6 +12459,9 @@ function bindEvents() {
   }));
 
   window.addEventListener('resize', debounce(resizeCharts, 180));
+  paperPhone?.addEventListener?.('change', () => {
+    if (state.view === 'paper' && state.paper) renderPaper();
+  });
   window.visualViewport?.addEventListener('resize', syncPaperViewport);
   window.visualViewport?.addEventListener('scroll', syncPaperViewport);
   window.addEventListener('popstate', () => {
@@ -13206,13 +13263,17 @@ async function init() {
   // v2.27.0：首屏是深链（#paper 等）时，底部 Tab 的高亮也要跟着首屏视图走
   syncMobileTabs(initial);
 
+  const paperFirst = initial === 'paper' && paperPhone?.matches;
+  if (paperFirst) loadPaper();
   await Promise.allSettled([uiConfigReady, overviewReady]);
-  loadSectors('industry');
-  loadNews();
-  loadAdvice();
-  loadWatchData();
-  loadHeroSeries().then(() => renderHero());
-  setTimeout(loadMiniSeries, 1600);
+  if (!paperFirst) {
+    loadSectors('industry');
+    loadNews();
+    loadAdvice();
+    loadWatchData();
+    loadHeroSeries().then(() => renderHero());
+    setTimeout(loadMiniSeries, 1600);
+  }
   // v2.8.0：?fundview=watch 已迁移成「自选基金」板块，其余 fundview 取值仍留在基金页
   if (['flow', 'stock', 'sector', 'bond', 'openflow', 'proxy', 'theme', 'dist', 'openfund'].includes(params.get('fundview'))
     && fundModuleVisible(params.get('fundview'))) {
@@ -13224,10 +13285,10 @@ async function init() {
   void reconcilePortfolioOnBoot()
     .then(() => {
       renderFundSyncState();
-      if (['funds', 'fundwatch', 'paper', 'strategy'].includes(state.view)) loadView(state.view);
+      if (['funds', 'fundwatch', 'strategy'].includes(state.view)) loadView(state.view);
     })
     .catch(() => {});
-  loadView(initial);
+  if (!paperFirst && state.view === initial) loadView(initial);
 
   if (params.get('stock')) setTimeout(() => openStock(params.get('stock')), 1800);
   if (params.get('sector')) setTimeout(() => openSector(params.get('sector')), 1800);
@@ -13271,7 +13332,7 @@ export {
   paperValidateShares, paperLotOf, paperMaxBuyShares, paperNewClientOrderId,
   // v2.11.0：模拟盘盈亏日历 / 个股累计收益 / 排行榜持仓详情 / 成交导出
   renderPaperPnlCalendar, renderPaperRealized, renderPaperDetail, loadPaperDetail,
-  loadPaperPnl, paperDailyRows, paperCalendarBuckets, paperPnlSummary, paperMonthlyBars,
+  loadPaper, loadPaperPnl, paperDailyRows, paperCalendarBuckets, paperPnlSummary, paperMonthlyBars,
   exportPaperTradesCsv,
   // v2.12.0：委托 / 自动交易 / 复盘 / 持仓预警
   renderPaperOrders, renderPaperAuto, renderPaperReview, loadPaperReview,

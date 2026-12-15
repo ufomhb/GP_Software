@@ -147,11 +147,42 @@ export function paperMonthlyBars(rows) {
     .slice(-12);
 }
 
+function renderEquityAudit() {
+  const panel = $('#paperAudit');
+  if (!panel) return;
+  const pnl = state.paperPnl;
+  const a = pnl?.audit;
+  panel.hidden = !a || !state.paper?.trades?.length;
+  if (panel.hidden) return;
+  const providers = { eastmoney: '东方财富', sohu: '搜狐', tencent: '腾讯', sina: '新浪', ths: '同花顺' };
+  const source = (key) => Object.hasOwn(providers, key) ? providers[key] : '未取得';
+  const positions = new Map((state.paper.positions || []).map((p) => [p.secid, p]));
+  const ids = new Set([...(pnl.secids || []), ...(pnl.missing || []), ...positions.keys()]);
+  const lines = [...ids].map((id) => {
+    const pos = positions.get(id);
+    const live = !pos ? '' : pos.priceMode === 'cost' ? ' · 按成本估值' : ' · 报价 ' + source(pos.quoteSource) + (pos.priceMode === 'prevClose' ? '（昨收）' : '');
+    return `<li>${esc(pos?.name || id)} · 日线 ${source(pnl.sources?.[id])}${live}</li>`;
+  }).join('');
+  const rows = a.details.map((r) => `<li><b>${esc(r.date)} · ${r.saved === null ? '缺快照' : '差额 ' + signedFmt(r.delta, 2)}</b>
+    <div>快照 ${nf(r.saved, 2)} · 回放 ${nf(r.replay, 2)}</div>
+    ${r.fallback.length ? '缺当日收盘价，沿用前收或成本估算 · ' + esc(r.fallback.join('、')) : ''}</li>`).join('');
+  panel.innerHTML = `<summary>日终权益核对 · ${a.compared} 天可比 · ${a.different} 天有差额</summary>
+    <p>${a.first ? esc(a.first) + ' 至 ' + esc(a.last) : '暂无可核对的历史日期'} · 不含今日。差额为回放减快照，单位为元。</p>
+    <p>缺快照 ${a.missing} 天 · 估算 ${a.estimated} 天 · 回放未覆盖 ${a.uncovered.length} 天</p>
+    ${a.inferredFees ? `<p>${a.inferredFees} 笔缺费用，按当前费率估算。</p>` : ''}
+    ${a.limited ? '<p>历史范围受限，结果仅供核对。</p>' : ''}
+    ${rows ? `<ul>${rows}</ul>` : ''}
+    ${a.uncovered.length ? `<p>未覆盖快照日期 · ${esc(a.uncovered.join('、'))}</p>` : ''}
+    <strong>行情来源</strong><ul>${lines}</ul>
+    <p>只读对照。缺收盘价的日期不计入可比天数，差额也可能来自费用取整或历史数据修订。</p>`;
+}
+
 export function renderPaperPnlCalendar() {
   // v2.30.0：整块重绘期间页面会短暂变矮（图表 / 表格先清空再填），前后要复位滚动位置
   beginPageScrollPin();
   try {
     renderPaperPnlCalendarInner();
+    renderEquityAudit();
   } finally {
     endPageScrollPin();
   }

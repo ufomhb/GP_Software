@@ -422,6 +422,73 @@ function restoreAutoUi(box, snap) {
   }
 }
 
+// 先恢复输入，再同步依赖其他字段的控件与预览，避免刷新后把买单显示为卖单。
+function bindAutoPreview(box) {
+  const form = $('#paperCondForm', box);
+  if (form) {
+    const kind = $('#paperCondKind', form);
+    const side = $('#paperCondSide', form);
+    const threshold = $('#paperCondValue', form);
+    const sync = () => {
+      const price = ['priceBelow', 'priceAbove'].includes(kind.value);
+      side.disabled = !price;
+      if (!price) side.value = 'sell';
+      side.parentElement.classList.toggle('is-disabled', !price);
+      threshold.previousElementSibling.textContent = price ? '触发价（元）' : '触发值（%）';
+      threshold.step = price ? '0.001' : '0.01';
+      threshold.placeholder = price ? '输入价格' : '例如 8 表示 8%';
+      const shares = $('#paperCondShares', form).value;
+      const unit = Number(shares) ? nf(shares, 0) + ' 股' : side.value === 'sell' ? '全部可卖股数' : '全部可用资金';
+      const name = $('#paperCondSymbol', form).selectedOptions[0]?.dataset.name || '';
+      $('.paper-auto-preview', form).textContent = threshold.value && name && shares !== ''
+        ? name + ' · ' + conditionText({ kind: kind.value, value: threshold.value }) + ' 时' + (side.value === 'sell' ? '卖出' : '买入') + ' · ' + unit
+        : '选择触发条件并填写数值，股数填 0 表示全部';
+    };
+    kind.addEventListener('change', () => {
+      side.value = kind.value === 'priceBelow' ? 'buy' : 'sell';
+      threshold.value = '';
+      sync();
+    });
+    form.addEventListener('input', sync);
+    form.addEventListener('change', sync);
+    sync();
+  }
+  const grid = $('#paperGridForm', box);
+  if (!grid) return;
+  const choose = (key) => {
+    box.dataset.createPlan = key;
+    $$('[data-create]', box).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.create === key)));
+  };
+  choose(box.dataset.createPlan || 'grid');
+  $$('[data-create]', box).forEach((b) => b.addEventListener('click', () => choose(b.dataset.create)));
+  const syncGrid = () => {
+    const lo = Number($('#paperGridLower').value);
+    const hi = Number($('#paperGridUpper').value);
+    const n = Number($('#paperGridGrids').value);
+    const initial = Number($('#paperGridBase').value) * Number($('#paperGridShares').value);
+    $('.paper-auto-preview', grid).textContent = lo > 0 && hi > lo && n >= 2
+      ? '每格价差约 ' + nf((hi - lo) / n, 3) + ' 元 · ' + (initial > 0 ? '计划建仓 ' + nf(initial, 0) + ' 股' : '仅记录初始位置')
+      : '输入价格上下界，查看网格间距';
+  };
+  grid.addEventListener('input', syncGrid);
+  syncGrid();
+  const freq = $('#paperDcaFreq');
+  const day = $('#paperDcaDay');
+  const syncSchedule = () => {
+    const weekly = freq.value === 'weekly';
+    day.parentElement.hidden = day.disabled = freq.value === 'daily';
+    day.max = weekly ? '5' : '28';
+    day.required = !day.disabled;
+    day.previousElementSibling.textContent = weekly ? '星期（1 至 5）' : '每月几号（1 至 28）';
+    const schedule = weekly ? WEEKDAY_LABEL[Number(day.value)] : '每月 ' + day.value + ' 日';
+    $('.paper-auto-preview', $('#paperDcaForm')).textContent = day.disabled ? '每个交易日执行' :
+      day.validity.valid && schedule ? schedule + '执行，休市顺延' : '请检查执行日期';
+  };
+  freq.addEventListener('change', syncSchedule);
+  day.addEventListener('input', syncSchedule);
+  syncSchedule();
+}
+
 export function renderPaperAuto(opts = {}) {
   const box = $('#paperAutoBody');
   if (!box) return;
@@ -430,7 +497,10 @@ export function renderPaperAuto(opts = {}) {
     renderPaperAutoInner(opts);
   } finally {
     const next = $('#paperAutoBody');
-    if (next) restoreAutoUi(next, snap);
+    if (next) {
+      restoreAutoUi(next, snap);
+      bindAutoPreview(next);
+    }
   }
 }
 
@@ -439,7 +509,10 @@ function renderPaperAutoInner(opts = {}) {
   if (!box) return;
   const tab = ['condition', 'plan', 'follow', 'alert'].includes(state.paperAutoTab) ? state.paperAutoTab : 'condition';
   const seg = $('#paperAutoSeg');
-  if (seg) [...seg.querySelectorAll('[data-paper-auto-tab]')].forEach((b) => b.classList.toggle('is-active', b.dataset.paperAutoTab === tab));
+  if (seg) [...seg.querySelectorAll('[data-paper-auto-tab]')].forEach((b) => {
+    b.classList.toggle('is-active', b.dataset.paperAutoTab === tab);
+    b.setAttribute('aria-selected', String(b.dataset.paperAutoTab === tab));
+  });
   const conditions = (state.paper && state.paper.conditions) || [];
   const positions = (state.paper && state.paper.positions) || [];
   if (!state.paper) { box.innerHTML = '<div class="empty">加载中…</div>'; return; }
@@ -466,10 +539,11 @@ function renderPaperAutoInner(opts = {}) {
           <option value="buy">买入</option>
         </select></label>
         <label class="input-wrap"><span>触发值</span><input id="paperCondValue" type="number" min="0" step="0.01" inputmode="decimal" placeholder="如 8（% ）或 1500（元）"></label>
-        <label class="input-wrap"><span>股数（0=全部）</span><input id="paperCondShares" type="number" min="0" step="100" inputmode="numeric" value="0"></label>
-        <button class="btn small primary" type="submit">新增条件单</button>
+        <label class="input-wrap"><span>股数（0=全部）</span><input id="paperCondShares" required type="number" min="0" step="1" inputmode="numeric" value="0"></label>
+        <output class="paper-auto-preview"></output><button class="btn small primary" type="submit">新增条件单</button>
       </form>`;
     $$('[data-paper-cancel-cond]', box).forEach((btn) => btn.addEventListener('click', async () => {
+      if (!window.confirm('确认取消这条条件单？')) return;
       btn.disabled = true;
       try {
         await apiPost('/api/paper/condition/cancel', { id: btn.dataset.paperCancelCond });
@@ -481,22 +555,8 @@ function renderPaperAutoInner(opts = {}) {
       downloadPaperCsv(btn.dataset.paperExport, btn.dataset.paperExport === 'conditions' ? '条件单' : '成交');
     }));
     const form = $('#paperCondForm');
-    // v2.24.0：选「百分比类条件」时自动锁成卖出（它们本质是止损止盈）；
-    // 价格条件可以自己选买入（跌到某价买入）还是卖出（涨到某价减仓）。
-    const kindSel = $('#paperCondKind');
-    const sideSel = $('#paperCondSide');
-    const syncSideByKind = () => {
-      if (!kindSel || !sideSel) return;
-      const pctKind = ['takeProfit', 'stopLoss', 'trailingStop'].includes(kindSel.value);
-      sideSel.value = pctKind ? 'sell' : (kindSel.value === 'priceBelow' ? 'buy' : 'sell');
-      sideSel.disabled = pctKind;
-      sideSel.parentElement.classList.toggle('is-disabled', pctKind);
-    };
-    if (kindSel) kindSel.addEventListener('change', syncSideByKind);
-    syncSideByKind();
     if (form) form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      if (!guardSubmit('condition')) return;
       const symbol = $('#paperCondSymbol');
       const opt = symbol && symbol.selectedOptions ? symbol.selectedOptions[0] : null;
       const secid = symbol ? symbol.value : '';
@@ -514,6 +574,9 @@ function renderPaperAutoInner(opts = {}) {
           : ($('#paperCondSide') && $('#paperCondSide').value === 'buy' ? 'buy' : 'sell'),
       };
       if (!(body.value > 0)) { toast('触发值必须大于 0（止盈 / 止损填百分数，如 8 表示 8%）', 'warn'); return; }
+      if ($('#paperCondShares').value === '') { toast('请填写股数', 'warn'); return; }
+      if (!body.shares && !window.confirm('将使用' + (body.side === 'buy' ? '全部可用资金买入' : '全部可卖股数卖出') + body.name + '，确认创建条件单？')) return;
+      if (!guardSubmit('condition')) return;
       try {
         await apiPost('/api/paper/condition', body);
         toast('条件单已保存', 'ok');
@@ -530,6 +593,7 @@ function renderPaperAutoInner(opts = {}) {
         <thead><tr><th>类型</th><th>标的</th><th>规则</th><th>已执行</th><th>状态</th><th>操作</th></tr></thead>
         <tbody>${planRowsHtml()}</tbody>
       </table></div>
+      <div class="paper-plan-choice" role="group" aria-label="新建计划"><button type="button" data-create="grid">新建网格</button><button type="button" data-create="dca">新建定投</button></div>
       <div class="paper-auto-grid mt12">
         <form class="paper-auto-form" id="paperGridForm" autocomplete="off">
           <div class="modal-section-title">新建网格</div>
@@ -539,7 +603,7 @@ function renderPaperAutoInner(opts = {}) {
           <label class="input-wrap"><span>格数</span><input id="paperGridGrids" type="number" min="2" max="30" step="1" inputmode="numeric" value="6"></label>
           <label class="input-wrap"><span>每格股数</span><input id="paperGridShares" type="number" min="100" step="100" inputmode="numeric" value="100"></label>
           <label class="input-wrap"><span>建底仓份数（0=只记位置）</span><input id="paperGridBase" type="number" min="0" max="30" step="1" inputmode="numeric" value="0"></label>
-          <button class="btn small primary" type="submit">创建网格</button>
+          <output class="paper-auto-preview"></output><button class="btn small primary" type="submit">创建网格</button>
         </form>
         <form class="paper-auto-form" id="paperDcaForm" autocomplete="off">
           <div class="modal-section-title">新建定投</div>
@@ -551,7 +615,7 @@ function renderPaperAutoInner(opts = {}) {
             <option value="daily">每个交易日</option>
           </select></label>
           <label class="input-wrap"><span>周几 / 每月几号</span><input id="paperDcaDay" type="number" min="1" max="28" step="1" inputmode="numeric" value="1"></label>
-          <button class="btn small primary" type="submit">创建定投</button>
+          <output class="paper-auto-preview"></output><button class="btn small primary" type="submit">创建定投</button>
         </form>
       </div>`;
     $$('[data-paper-plan-status]', box).forEach((btn) => btn.addEventListener('click', async () => {
@@ -574,7 +638,6 @@ function renderPaperAutoInner(opts = {}) {
     const gridForm = $('#paperGridForm');
     if (gridForm) gridForm.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      if (!guardSubmit('grid')) return;
       const sel = $('#paperGridSymbol');
       const opt = sel && sel.selectedOptions ? sel.selectedOptions[0] : null;
       const body = {
@@ -600,6 +663,7 @@ function renderPaperAutoInner(opts = {}) {
           : `现价 ${nf(cur, 3)} 高于上界 ${nf(body.upper, 3)}：网格会先记位置，回到区间内才按格买卖`;
         toast(tip, 'warn', 6500);
       }
+      if (!guardSubmit('grid')) return;
       try {
         await apiPost('/api/paper/plan', body);
         toast('网格已创建', 'ok');
@@ -609,7 +673,6 @@ function renderPaperAutoInner(opts = {}) {
     const dcaForm = $('#paperDcaForm');
     if (dcaForm) dcaForm.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      if (!guardSubmit('dca')) return;
       const sel = $('#paperDcaSymbol');
       const opt = sel && sel.selectedOptions ? sel.selectedOptions[0] : null;
       const freq = $('#paperDcaFreq').value;
@@ -626,6 +689,8 @@ function renderPaperAutoInner(opts = {}) {
       };
       if (!body.secid) { toast('先选一个持仓标的', 'warn'); return; }
       if (!(body.amount >= 1000)) { toast('每期金额至少 1000 元', 'warn'); return; }
+      if (freq !== 'daily' && (!Number.isInteger(day) || day < 1 || day > (freq === 'weekly' ? 5 : 28))) { toast('请检查执行日期', 'warn'); return; }
+      if (!guardSubmit('dca')) return;
       try {
         await apiPost('/api/paper/plan', body);
         toast('定投已创建', 'ok');
@@ -734,7 +799,6 @@ function renderPaperAutoInner(opts = {}) {
   const alertForm = $('#paperAlertForm');
   if (alertForm) alertForm.addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    if (!guardSubmit('alert')) return;
     const sel = $('#paperAlertSymbol');
     const opt = sel && sel.selectedOptions ? sel.selectedOptions[0] : null;
     const kind = $('#paperAlertKind').value;
@@ -750,6 +814,7 @@ function renderPaperAutoInner(opts = {}) {
       op: $('#paperAlertOp').value,
       value,
     }]);
+    if (!guardSubmit('alert')) return;
     try {
       await apiPost('/api/paper/alerts', { enabled: true, items });
       toast('预警已保存', 'ok');
@@ -774,6 +839,45 @@ export function renderPaperReview() {
   }
 }
 
+function renderAttribution(data, mode) {
+  const panel = $('#paperAttribution');
+  if (!panel || !data) return;
+  const names = { manual: '手动', condition: '条件单', dca: '定投', grid: '网格', follow: '跟单', batch: '批量操作' };
+  const rows = mode === 'bySymbol' ? data.bySymbol : data.bySource;
+  panel.dataset.mode = mode;
+  $$('[data-attribute]', panel).forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.attribute === mode)));
+  const max = Math.max(1, ...rows.map((r) => Math.abs(r.net)));
+  $('.paper-attribution-list', panel).innerHTML = rows.map((r) => {
+    const label = mode === 'bySymbol' ? cleanName(r.name) || r.secid : Object.hasOwn(names, r.source) ? names[r.source] : '来源未记录';
+    const rate = r.sells ? '胜率 ' + nf(r.winRate, 1) + '%' : '暂无已结算卖出';
+    return `<div class="paper-contribution">
+      <div><b>${esc(label)}</b><b class="${toneClass(r.net)}">${r.sells ? signedFmt(r.net, 2) : '--'}</b></div>
+      <div class="paper-net-bar"><i class="${toneClass(r.net)}" style="width:${Math.abs(r.net) * 100 / max}%"></i></div>
+      <div class="muted small"><span>${r.sells} 笔结算 · ${rate}</span><span>费用 ${nf(r.fees, 2)}</span></div>
+    </div>`;
+  }).join('');
+}
+
+function attributionHtml(b) {
+  if (!b) return '';
+  return `<section class="paper-insights" id="paperAttribution">
+    <h3>已实现盈亏归因 <small>元</small></h3>
+    <div class="paper-plan-choice" role="group" aria-label="分析维度">
+      <button type="button" data-attribute="bySource">按成交来源</button>
+      <button type="button" data-attribute="bySymbol">按股票</button>
+    </div>
+    <div class="paper-attribution-list"></div>
+    <p class="muted small">按卖出成交归因，盈亏已扣费。费用含买卖两侧，仅列有记录的金额。${b.unknown ? ` ${b.unknown} 笔卖出缺结算金额，未计入胜率。` : ''}${b.unknownFees ? ` ${b.unknownFees} 笔费用缺失。` : ''}</p>
+    <h3>操作质量</h3>
+    <div class="paper-quality">
+      <span>每笔卖出净盈亏<b class="${toneClass(b.meanNet)}">${signedFmt(b.meanNet, 2)}</b></span>
+      <span>最长连续亏损<b>${b.maxLossStreak} 笔</b></span>
+      <span>每万元成交费用<b>${nf(b.feePer10k, 2)}</b></span>
+    </div>
+    <p class="muted small">${esc(b.first)} 至 ${esc(b.last)} · 按已结算卖出顺序统计连亏，买入不打断。${b.limited ? '仅分析最近保留的成交。' : ''}</p>
+  </section>`;
+}
+
 function renderPaperReviewInner() {
   const box = $('#paperReviewBody');
   if (!box) return;
@@ -781,6 +885,7 @@ function renderPaperReviewInner() {
   const snap = captureAutoUi(box);
   const meta = $('#paperReviewMeta');
   const note = $('#paperReviewNote');
+  const mode = $('#paperAttribution')?.dataset.mode || 'bySource';
   const data = state.paperReview;
   const paper = state.paper;
   if (!paper) { box.innerHTML = '<div class="empty">加载中…</div>'; return; }
@@ -797,7 +902,7 @@ function renderPaperReviewInner() {
   if (!data.trades) {
     box.innerHTML = '<div class="empty">还没有成交，无法统计胜率与盈亏比。先做几笔模拟交易再来看。</div>';
     if (meta) meta.textContent = '没有成交';
-    if (note) setNoteTip(note, '胜率 = 盈利的卖出笔数 / 全部卖出笔数；盈亏比 = 平均盈利单 / 平均亏损单（亏损取绝对值）。');
+    if (note) setNoteTip(note, '胜率 = 盈利的卖出笔数 / 有结算金额的卖出笔数；盈亏比 = 平均盈利单 / 平均亏损单（亏损取绝对值）。');
     return;
   }
   const winRate = isNum(data.winRate) ? `${nf(data.winRate, 1)}%` : '--';
@@ -805,7 +910,7 @@ function renderPaperReviewInner() {
   const payoff = isNum(data.payoffRatio) ? nf(data.payoffRatio, 2) : '--';
   const mdd = isNum(data.mdd) ? `-${nf(data.mdd, 2)}%` : '--';
   const topW = isNum(data.topWeight) ? `${nf(data.topWeight, 1)}%` : '--';
-  const toneWin = Number(data.winRate) >= 50 ? 'tone-up' : Number(data.winRate) > 0 ? 'tone-down' : 'muted';
+  const toneWin = !isNum(data.winRate) ? 'muted' : Number(data.winRate) >= 50 ? 'tone-up' : 'tone-down';
   const tonePf = Number(data.profitFactor) >= 1 ? 'tone-up' : Number(data.profitFactor) > 0 ? 'tone-down' : 'muted';
   // v2.24.0：跑赢大盘了吗（指数区间涨跌 + 超额收益）
   const basis = data.basis && Array.isArray(data.basis.items) ? data.basis : null;
@@ -832,6 +937,7 @@ function renderPaperReviewInner() {
       ${reviewCard('集中度', topW, data.topName ? `最大持仓：${esc(cleanName(data.topName))}` : '空仓 / 全现金')}
       ${reviewCard('交易笔数', `${nf(data.trades, 0)}`, `买 ${nf(data.buys, 0)} / 卖 ${nf(data.sells, 0)}${isNum(data.avgHoldDays) ? ` · 平均持有 ${nf(data.avgHoldDays, 1)} 天` : ''}`)}
     </div>
+    ${attributionHtml(data.breakdown)}
     <div class="table-scroll mt12"><table class="table paper-review-table">
       <thead><tr><th>指标</th><th>数值</th><th>说明</th></tr></thead>
       <tbody>
@@ -856,9 +962,13 @@ function renderPaperReviewInner() {
   $$('[data-paper-export]', box).forEach((btn) => btn.addEventListener('click', () => {
     downloadPaperCsv(btn.dataset.paperExport, '成交');
   }));
+  if (data.breakdown) {
+    renderAttribution(data.breakdown, mode);
+    $$('[data-attribute]', box).forEach((b) => b.addEventListener('click', () => renderAttribution(data.breakdown, b.dataset.attribute)));
+  }
   if (meta) meta.textContent = `共 ${nf(data.trades, 0)} 笔成交 · 权益快照 ${nf(data.equityDays, 0)} 天`;
   if (note) {
-    setNoteTip(note, '胜率 = 盈利的卖出笔数 / 全部卖出笔数；盈亏比 = 平均盈利单 / 平均亏损单（亏损取绝对值）；利润因子 = 总盈利 / 总亏损；最大回撤按「剔除入金后」的日终权益曲线算；集中度 = 单一最大持仓市值 / 总资产。');
+    setNoteTip(note, '胜率 = 盈利的卖出笔数 / 有结算金额的卖出笔数；盈亏比 = 平均盈利单 / 平均亏损单（亏损取绝对值）；利润因子 = 总盈利 / 总亏损；最大回撤按「剔除入金后」的日终权益曲线算；集中度 = 单一最大持仓市值 / 总资产。');
   }
   restoreAutoUi(box, snap);
 }
