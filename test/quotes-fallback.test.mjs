@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { applyQuotePriceFallback } = require('../lib/marketdata.js');
+const { applyQuotePriceFallback, sohuAshareCode } = require('../lib/marketdata.js');
 const { buildPortfolioDoc, validatePortfolioDoc, applyPortfolioImport } = require('../src/lib/portfolio-transfer.js');
 
 test('价格归一：有真实成交价时原样保留并标 live', () => {
@@ -85,4 +85,15 @@ test('持仓互通：导出只带还在持有的条目，导入按模式合并',
 test('持仓互通：格式版本 / 账号缺失要报错', () => {
   assert.throws(() => validatePortfolioDoc({ docVersion: 1, user: { id: 'u1' } }), /不支持的持仓文件格式/);
   assert.throws(() => validatePortfolioDoc({ docVersion: 2 }), /缺少账号 ID/);
+});
+
+test('搜狐历史行情按完整市场代码区分同号个股和指数，分时昨收与盈亏回放不串用', () => {
+  for (const code of ['000001', '000300', '000688', '000016', '000905', '000852']) {
+    assert.equal(sohuAshareCode('0.' + code), 'cn_' + code);
+    assert.equal(sohuAshareCode('1.' + code), 'zs_' + code);
+  }
+  assert.equal(sohuAshareCode('0.399001'), 'zs_399001');
+  assert.equal(sohuAshareCode('0.899050'), 'zs_899050');
+  assert.equal(sohuAshareCode('1.600000'), 'cn_600000');
+  assert.equal(sohuAshareCode('100.000001'), null);
 });

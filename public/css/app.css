@@ -4643,7 +4643,8 @@ html[data-theme="light"] .paper-rank-sort-field::after { border-top-color: #6474
   .paper-mobile-title { display: flex; align-items: center; gap: 6px; }
   .paper-mobile-title strong { font-size: 17px; color: var(--text); }
   .paper-mobile-title .badge span { display: none; }
-  #paperSummaryToggle { margin-left: auto; min-height: 44px; min-width: 50px; font-size: 13px; }
+  .paper-mobile-title [data-goto] { margin-left: auto; min-height: 44px; min-width: 50px; font-size: 13px; }
+  #paperSummaryToggle { min-height: 44px; min-width: 50px; font-size: 13px; }
   #paperSummaryToggle span { margin-left: 5px; display: inline-block; }
   #paperSummaryToggle[aria-expanded="true"] span { transform: rotate(180deg); }
   .paper-balance { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; overflow-wrap: anywhere; }
@@ -4737,9 +4738,9 @@ html[data-theme="light"] .paper-rank-sort-field::after { border-top-color: #6474
 
 /* 下单时保留标的、金额与确认操作，按需展开分时。 */
 @media (max-width: 780px), ((orientation: landscape) and (max-height: 520px) and (max-width: 1000px)) {
-  .overlay:has(> .paper-trade-modal) { padding: 0; align-items: flex-end; }
+  .overlay.paper-trade-overlay { top: var(--paper-top, 0); bottom: auto; height: var(--paper-height, 100vh); padding: 0; align-items: flex-end; }
   .modal.paper-trade-modal {
-    width: 100%; max-height: 96vh; max-height: 96dvh; padding: 10px 12px 0;
+    width: 100%; max-height: 96%; padding: 10px 12px 0;
     border-radius: 18px 18px 0 0; overscroll-behavior: contain;
     scroll-padding-bottom: calc(104px + env(safe-area-inset-bottom));
   }

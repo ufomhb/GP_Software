@@ -4617,7 +4617,7 @@ function paperMobileHeader(d, sessionBadge, priceUpdated, ruleText) {
   const expanded = $('#view-paper').classList.contains('paper-expanded');
   return `<div class="paper-mobile-summary">
     <div class="paper-mobile-title"><strong>模拟交易</strong>${sessionBadge}${hintIcon(ruleText, '模拟交易规则')}
-      <button class="text-link" data-goto="stockwatch" style="margin-left:auto;min-height:44px">自选股</button>
+      <button class="text-link" data-goto="stockwatch">自选股</button>
       <button class="text-link" id="paperSummaryToggle" aria-expanded="${expanded}">${expanded ? '收起' : '明细'}<span aria-hidden="true">⌄</span></button>
     </div>
     <div class="paper-balance">
@@ -5686,6 +5686,7 @@ function renderPaperTradeChart() {
   const t = state.paperTrade;
   const chart = $('#paperIntraday');
   if (!t || !chart || !t.intraday) return;
+  chart.hidden = false;
   if (window.getComputedStyle(chart).display === 'none') return;
   const candles = t.intraday.candles || [];
   if (candles.length < 2) return;
@@ -5705,6 +5706,7 @@ function renderPaperTradeChart() {
     fullSession: true,
     orderLines,
   });
+  t.chartReady = Boolean(inst);
   // v2.32.0：弹窗刚挂载时容器宽度可能还没算好，下一帧按最终宽度重排一次，
   // 否则手机端 241 个分钟点会按 600px 的刻度密度铺进 330px 的图里。
   if (inst && typeof requestAnimationFrame === 'function') {
@@ -5742,7 +5744,7 @@ async function refreshPaperQuote(t) {
   }
   renderPaperQuote();
   renderPaperLimitPct();
-  if (t.intraday && !window.echarts?.getInstanceByDom($('#paperIntraday'))) renderPaperTradeChart();
+  if (t.intraday && !t.chartReady) renderPaperTradeChart();
 }
 
 async function loadPaperIntraday(t) {
@@ -5764,7 +5766,7 @@ async function loadPaperIntraday(t) {
 function resetPaperSymbol(t) {
   stopPaperLimitHold();
   Object.assign(t, { target: null, quote: null, quoteAt: null, quoteFailed: false,
-    intraday: null, ratio: null, limitPrice: null, limitEdited: false });
+    intraday: null, chartReady: false, ratio: null, limitPrice: null, limitEdited: false });
   $('#paperLimitPrice').value = '';
   $('#paperLimitPct').textContent = '--';
   $('#paperSymbolPop').hidden = true;
@@ -5911,6 +5913,15 @@ function startPaperLimitHold(btn, dir, pointerId) {
 /** 打开买入/卖出弹窗
  *  opts.stack=true 时叠在当前弹窗之上（持仓详情里直接买/卖，不销毁详情）
  *  opts.onDone 在成交成功、账户刷新后调用（持仓详情用来刷新成本和买卖点） */
+// 手机软键盘通常只缩小 visualViewport，固定在布局视口底部的按钮会被盖住。
+function syncPaperViewport() {
+  const viewport = window.visualViewport;
+  const overlay = $('.paper-trade-overlay');
+  if (!viewport || !overlay) return;
+  overlay.style.setProperty('--paper-top', viewport.offsetTop + 'px');
+  overlay.style.setProperty('--paper-height', viewport.height + 'px');
+}
+
 function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
   const isSell = side === 'sell';
   const d = state.paper || {};
@@ -6029,6 +6040,8 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
   startPaperQuotePoll();
   renderPaperQuote();
   const chartBtn = $('.paper-chart-toggle', form);
+  ov.classList.add('paper-trade-overlay');
+  syncPaperViewport();
   chartBtn.addEventListener('click', () => {
     const open = chartBtn.getAttribute('aria-expanded') !== 'true';
     chartBtn.setAttribute('aria-expanded', String(open));
@@ -6279,6 +6292,11 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
         return;
       }
       // 限价按用户看到的股数提交，避免服务器按市价重新折算。
+      if (Number(sharesInput.value) !== finalShares) {
+        renderPaperPreview();
+        toast('可用资金或可卖股数已变化，请核对更新后的股数', 'warn');
+        return;
+      }
       if (isLimit) payload.shares = finalShares;
       else payload.ratio = t.ratio;
     } else {
@@ -12387,6 +12405,8 @@ function bindEvents() {
   }));
 
   window.addEventListener('resize', debounce(resizeCharts, 180));
+  window.visualViewport?.addEventListener('resize', syncPaperViewport);
+  window.visualViewport?.addEventListener('scroll', syncPaperViewport);
   window.addEventListener('popstate', () => {
     const route = parseHashRoute();
     if (route.detail) {

@@ -41,6 +41,7 @@ const {
   emNews,
   sinaNews,
   applyQuotePriceFallback,
+  sohuAshareCode,
 } = require('./lib/marketdata');
 const dataStore = require('./lib/store');
 // 模拟交易账本（v2.11.0）：费用/整手/已实现累计/增量资金/逐日盈亏的纯逻辑
@@ -1740,25 +1741,6 @@ function aggregateCandles(candles, period) {
     }
   }
   return finishCandles([...groups.values()]);
-}
-
-function sohuAshareCode(secid) {
-  const [market, code] = String(secid).split('.');
-  const indexCodes = {
-    '000001': 'zs_000001',
-    '399001': 'zs_399001',
-    '399006': 'zs_399006',
-    '000300': 'zs_000300',
-    '000688': 'zs_000688',
-    '000016': 'zs_000016',
-    '000905': 'zs_000905',
-    '000852': 'zs_000852',
-    '899050': 'zs_899050',
-  };
-  if (indexCodes[code]) return indexCodes[code];
-  if (market === '1') return `cn_${code}`;
-  if (market === '0') return `cn_${code}`;
-  return null;
 }
 
 async function fetchSohuAshare(secid, limit = 2600, period = 'd') {
