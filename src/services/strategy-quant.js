@@ -34,6 +34,7 @@ const QUANT_GATES = {
   minPerClass: 10,    // 每一类至少几条
   minAuc: 0.55,       // 样本外 ROC AUC
   maxEce: 0.12,       // 校准误差
+  minDays: 15,       // 防止同一天内多只高度相关的标的撑大样本量
   minPredictions: 30, // 样本外预测条数
 };
 
@@ -46,6 +47,7 @@ const round4 = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 10000
 
 function clampQuantConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
+  const incompatible = src.model && src.model.version !== QUANT_MODEL_VERSION;
   const veto = String(src.vetoMode || 'soft').toLowerCase();
   const auto = src.autoTrain === undefined
     ? DEFAULT_QUANT.autoTrain
@@ -56,12 +58,13 @@ function clampQuantConfig(raw) {
     days: Math.round(clamp(Number(src.days) || DEFAULT_QUANT.days, 60, 180)),
     vetoMode: ['off', 'soft', 'hard'].includes(veto) ? veto : 'soft',
     trainedAt: Number(src.trainedAt) || 0,
-    usable: src.usable === true,
-    reason: String(src.reason || ''),
+    usable: src.usable === true && !incompatible,
+    reason: incompatible ? '旧模型未按新口径验证，请重新训练' : String(src.reason || ''),
+    compare: src.compare && src.compare.method === 'walk-forward' ? src.compare : null,
     sample: src.sample && typeof src.sample === 'object' ? src.sample : null,
     metrics: src.metrics && typeof src.metrics === 'object' ? src.metrics : null,
     factors: Array.isArray(src.factors) ? src.factors : [],
-    model: src.model && typeof src.model === 'object' ? src.model : null,
+    model: !incompatible && src.model && typeof src.model === 'object' ? src.model : null,
     history: Array.isArray(src.history) ? src.history.slice(-MAX_HISTORY) : [],
     live: src.live && typeof src.live === 'object' ? src.live : null,
   };
@@ -69,6 +72,7 @@ function clampQuantConfig(raw) {
 
 /** 把次日涨跌按现有 bands 分成三类（与 judge() 同口径） */
 function classOfPct(pct, bands = {}) {
+  if (pct == null || pct === '') return null;
   const p = Number(pct);
   if (!Number.isFinite(p)) return null;
   const addBand = Number.isFinite(Number(bands.addBand)) ? Number(bands.addBand) : 0.3;
@@ -76,6 +80,24 @@ function classOfPct(pct, bands = {}) {
   if (p >= addBand) return 'up';
   if (p <= -cutBand) return 'down';
   return 'flat';
+}
+
+// 实盘、历史评价和模型标签统一取窗口内第一个已公布日涨幅，跨节假日也一致。
+const EVAL_MAX_WAIT_DAYS = 15;
+function evalWindowEnd(date) {
+  const start = Date.parse(String(date).slice(0, 10) + 'T00:00:00Z');
+  return Number.isFinite(start) ? new Date(start + EVAL_MAX_WAIT_DAYS * 86400000).toISOString().slice(0, 10) : '';
+}
+
+function firstReturn(series, date, dates = [...(series?.keys() || [])].sort()) {
+  const end = evalWindowEnd(date);
+  for (const d of dates) {
+    if (d <= date) continue;
+    if (d > end) break;
+    const pct = series.get(d)?.pct;
+    if (pct != null && pct !== '' && Number.isFinite(Number(pct))) return { date: d, pct: Number(pct) };
+  }
+  return null;
 }
 
 /**
@@ -92,18 +114,9 @@ function buildDataset(history, { bands = {} } = {}) {
   for (const [code, m] of history.navByCode) {
     if (m && typeof m.keys === 'function') seriesDates.set(String(code), [...m.keys()].sort());
   }
-  const nextPctOf = (code, date) => {
-    const ds = seriesDates.get(String(code)) || [];
-    const m = history.navByCode.get(String(code));
-    for (const d of ds) {
-      if (d <= date) continue;
-      const row = m.get(d);
-      if (row && row.pct !== null && row.pct !== undefined && Number.isFinite(Number(row.pct))) {
-        return { date: d, pct: Number(row.pct) };
-      }
-    }
-    return null;
-  };
+  const nextPctOf = (code, date) => firstReturn(
+    history.navByCode.get(String(code)), date, seriesDates.get(String(code)) || [],
+  );
 
   for (const date of history.dates) {
     const map = history.factorsByDate.get(date);
@@ -188,7 +201,7 @@ function trainQuant({ history, bands = {}, config = {} } = {}) {
     return { ...base, reason: `「${thin.map((c) => CLASS_LABEL[c]).join('、')}」样本太少（每类至少 ${QUANT_GATES.minPerClass} 条），模型会偏向多数类` };
   }
 
-  const wf = walkForward(ds.samples, { k: 3, folds: Math.min(6, Math.max(3, Math.floor(ds.dates.length / 40))) });
+  const wf = validateHistory(ds);
   const predictions = wf.predictions || [];
   if (predictions.length < QUANT_GATES.minPredictions) {
     return { ...base, reason: `样本外预测只有 ${predictions.length} 条（至少需要 ${QUANT_GATES.minPredictions} 条），历史还不够切分训练/验证` };
@@ -198,7 +211,13 @@ function trainQuant({ history, bands = {}, config = {} } = {}) {
   const upLabel = predictions.map((p) => (p.y === 0 ? 1 : 0));
   const accVal = accuracy(predictions.map((p) => p.p), predictions.map((p) => p.y));
   const cal = ece(pUpList, upLabel, 5);
+  const downScores = predictions.map((p) => p.p[2]);
+  const downLabels = predictions.map((p) => Number(p.y === 2));
   const metrics = {
+    downAuc: auc(downScores, downLabels),
+    downEce: ece(downScores, downLabels, 5).ece,
+    days: new Set(predictions.map((p) => p.date)).size,
+    purged: wf.purged || 0,
     auc: auc(pUpList, upLabel),
     brier: brier(pUpList, upLabel),
     ece: cal.ece,
@@ -240,6 +259,9 @@ function trainQuant({ history, bands = {}, config = {} } = {}) {
   if (Number.isFinite(Number(metrics.ece)) && Number(metrics.ece) > QUANT_GATES.maxEce) {
     gateFail.push(`校准误差 ${(Number(metrics.ece) * 100).toFixed(1)}% > ${(QUANT_GATES.maxEce * 100).toFixed(0)}%`);
   }
+  if (metrics.days < QUANT_GATES.minDays) gateFail.push('样本外验证日期不足 ' + QUANT_GATES.minDays + ' 天');
+  if (metrics.downAuc == null || metrics.downAuc < QUANT_GATES.minAuc) gateFail.push('下跌 AUC 不足或缺少下跌样本');
+  if (metrics.downEce == null || metrics.downEce > QUANT_GATES.maxEce) gateFail.push('下跌概率校准未通过');
   const usable = gateFail.length === 0;
   return {
     ...base,
@@ -248,19 +270,25 @@ function trainQuant({ history, bands = {}, config = {} } = {}) {
     metrics,
     factors,
     model: enriched,
+    validation: predictions,
     trainedAt: Date.now(),
     days: cfg.days,
   };
 }
 
-/** 全样本模型对历史逐日预测（回测对比用）：Map(date → Map(code → prediction)) */
-function predictForHistory({ history, model, bands = {} } = {}) {
+function validateHistory(ds) {
+  return walkForward(ds.samples, {
+    k: 3, folds: Math.min(6, Math.max(3, Math.floor(ds.dates.length / 40))),
+    foldContext: classMeans,
+  });
+}
+
+/** 只使用当折训练段的权重和分类平均收益。绝不拿全样本模型重放历史。 */
+function predictForHistory({ history, validation, bands = {} } = {}) {
   const out = new Map();
-  if (!history || !history.factorsByDate || !model) return out;
-  const ds = buildDataset(history, { bands });
-  const opt = { classMean: model.classMean || { up: 0, flat: 0, down: 0 }, version: model.version || QUANT_MODEL_VERSION };
-  for (const s of ds.samples) {
-    const pred = predictionOf(predictOne(model, s.x), opt);
+  const predictions = validation || validateHistory(buildDataset(history, { bands })).predictions;
+  for (const s of predictions) {
+    const pred = predictionOf(s.p, { classMean: s.context });
     if (!pred) continue;
     if (!out.has(s.date)) out.set(s.date, new Map());
     out.get(s.date).set(s.code, pred);
@@ -306,12 +334,14 @@ function liveCalibration(records, { bands = {} } = {}) {
   const probs = [];
   const labels = [];
   for (const rec of records || []) {
+    if (!rec || rec.backfill || rec.source === 'backfill') continue;
     const items = (rec && rec.eval && Array.isArray(rec.eval.items)) ? rec.eval.items : [];
     for (const it of items) {
-      if (!it || !it.quant || !Number.isFinite(Number(it.quant.pUp))) continue;
+      if (!it || !it.quant || it.quant.pUp == null || it.quant.pUp === ''
+        || !Number.isFinite(Number(it.quant.pUp)) || it.quant.pUp < 0 || it.quant.pUp > 1) continue;
       if (it.evalPct === null || it.evalPct === undefined || !Number.isFinite(Number(it.evalPct))) continue;
       probs.push(Number(it.quant.pUp));
-      labels.push(Number(it.evalPct) >= Number(bands.addBand || 0.3) ? 1 : 0);
+      labels.push(classOfPct(it.evalPct, rec.bands || bands) === 'up' ? 1 : 0);
     }
   }
   if (!probs.length) return null;
@@ -363,6 +393,7 @@ function snapshotOf(raw) {
 }
 
 module.exports = {
+  EVAL_MAX_WAIT_DAYS, evalWindowEnd, firstReturn,
   DEFAULT_QUANT,
   QUANT_GATES,
   CLASS_ORDER,

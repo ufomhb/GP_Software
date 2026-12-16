@@ -92,6 +92,7 @@ function createPushService(deps) {
     sanitizePortfolio,
     market, // { getFundWatch, shanghaiToday }
     getStrategyRules, // 可选：() => 策略规则参数（由后台页面调的参数持久化而来）
+    preparePushRecord, // 在报告生成时固定数据与参数，发送成功后才写入
     enrichRows, // 可选：v2.23.0 量化预测（给持仓行挂 quant），失败即忽略
   } = deps;
   const { getFundWatch, shanghaiToday, getOverview, getKline } = market || {};
@@ -213,12 +214,20 @@ async function collectPortfolio() {
   // sqlite 模式下来自 portfolio_* 表，两条路径对推送是同一份数据。
   const primaryUser = loadUsers().users.find((u) => u.primary) || null;
   const portfolio = primaryUser ? loadPortfolio(primaryUser) : { funds: [], holdings: {} };
-  const codes = (portfolio.funds || []).map((f) => f && f.code).filter(Boolean);
-  if (!codes.length) throw new Error('还没有同步自选基金，请先在基金页添加自选后再试');
-  const watch = await getFundWatch(codes, 'balanced');
-  const today = shanghaiToday();
-  const items = (watch.items || []).filter((x) => x && x.code);
   const holdings = portfolio.holdings || {};
+  const codes = [...new Set([...(portfolio.funds || []).map((f) => f?.code),
+    ...Object.keys(holdings).filter((c) => Number(holdings[c]?.shares) > 0)].filter(Boolean))];
+  if (!codes.length) throw new Error('还没有同步自选基金，请先在基金页添加自选后再试');
+  const today = shanghaiToday();
+  const byCode = new Map();
+  for (let i = 0; i < codes.length; i += 20) {
+    const watch = await getFundWatch(codes.slice(i, i + 20), 'balanced');
+    for (const item of watch.items || []) if (item?.code) byCode.set(String(item.code), item);
+  }
+  // 漏报的持仓仍进入「未更新」。不能将它从分母删除，再对剩下的基金做集中度减仓。
+  const items = codes.map((code) => byCode.get(String(code)) || {
+    code, name: portfolio.funds?.find((f) => f.code === code)?.name, pctKind: 'stale',
+  });
   const rows = [];
   let marketValue = 0;
   let costValue = 0;
@@ -228,12 +237,14 @@ async function collectPortfolio() {
     const h = holdings[x.code];
     const shares = h ? Number(h.shares) : 0;
     const cost = h ? Number(h.cost) : 0;
-    const price = Number(x.price);
+    const price = Number(x.price) > 0 ? Number(x.price) : NaN;
     // 只有「今天」的涨跌才参与当日盈亏；昨天净值只留着展示，不能当成今天的。
-    const fresh = Boolean(x.pctKind) && x.pctKind !== 'stale' && x.pct !== null && Number.isFinite(Number(x.pct));
+    const fresh = Boolean(x.pctKind) && x.pctKind !== 'stale' && !x.pctStale
+      && (!x.pctDate || x.pctDate === today) && x.pct != null && x.pct !== ''
+      && Number.isFinite(Number(x.pct)) && Number(x.pct) > -100;
     const pct = fresh ? Number(x.pct) : null;
-    const held = shares > 0 && Number.isFinite(price);
-    const mv = held ? price * shares : null;
+    const held = shares > 0;
+    const mv = held && Number.isFinite(price) ? price * shares : null;
     // 决策口径（2026-11-18 用户要求）：持仓策略的「加/减/不变」只认 15:00 当日估值，
     // 绝不使用收盘后公布的真实净值。estimatePct 是 server.js 在 15:00 冻结的估值终值；
     // 场内 ETF 没有独立估值，收盘价本身就是它的当日涨跌，仍按当日口径使用。
@@ -249,7 +260,7 @@ async function collectPortfolio() {
     const decisionKind = estimatePct !== null
       ? (estimateKind || 'estimate')
       : (isMarketKind ? 'market' : 'stale');
-    if (held) {
+    if (mv !== null) {
       marketValue += mv;
       if (cost > 0) costValue += cost * shares;
       if (pct !== null) {
@@ -276,23 +287,24 @@ async function collectPortfolio() {
       pctLabel: x.pctLabel || '',
       pctNote: x.pctNote || '',
       navDate: x.navDate || x.date || '',
-      navPct: Number.isFinite(Number(x.navPct)) ? Number(x.navPct) : null,
+      navPct: x.navPct != null && x.navPct !== '' && Number.isFinite(Number(x.navPct)) ? Number(x.navPct) : null,
       pctStale: Boolean(x.pctStale) || !fresh,
       held,
       shares: held ? shares : 0,
       cost: cost > 0 ? cost : null,
       marketValue: mv,
-      profit: held && cost > 0 ? mv - cost * shares : null,
+      profit: mv !== null && cost > 0 ? mv - cost * shares : null,
       weight: null,
-      dayProfit: held && pct !== null ? (mv * pct) / (100 + pct) : null,
+      dayProfit: mv !== null && pct !== null ? (mv * pct) / (100 + pct) : null,
       advice: x.advice || null,
       date: x.date || '',
       estimateTime: x.estimateTime || '',
       today,
     });
   }
+  const incomplete = rows.some((r) => r.held && r.marketValue === null);
   for (const r of rows) {
-    r.weight = marketValue > 0 && r.marketValue ? (r.marketValue / marketValue) * 100 : null;
+    r.weight = !incomplete && marketValue > 0 && r.marketValue ? (r.marketValue / marketValue) * 100 : null;
   }
   // v2.23.0：量化预测挂到持仓行（可选；没有模型/训练未达标/开关关闭时什么也不做，
   // 失败一律静默降级成「没有量化」，绝不影响推送与记录）
@@ -306,9 +318,9 @@ async function collectPortfolio() {
       }
     } catch { /* 量化不可用 → 与未启用等价 */ }
   }
-  const profit = costValue > 0 ? marketValue - costValue : null;
+  const profit = !incomplete && costValue > 0 && !rows.some((r) => r.held && !r.cost) ? marketValue - costValue : null;
   const profitPct = costValue > 0 ? (profit / costValue) * 100 : null;
-  const portfolioPct = dayValue > 0 ? (dayProfit / dayValue) * 100 : null;
+  const portfolioPct = dayValue > dayProfit ? (dayProfit / (dayValue - dayProfit)) * 100 : null;
   const pendingRows = rows.filter((r) => r.pctStale);
   const heldRows = rows.filter((r) => r.held);
   return {
@@ -326,6 +338,7 @@ async function collectPortfolio() {
       profit,
       profitPct,
       portfolioPct,
+      incomplete,
       held: heldRows.length,
       covered: rows.filter((r) => !r.pctStale).length,
     },
@@ -358,7 +371,8 @@ async function collectMarketPulse() {
     const hs300 = find(cn, '000300');
     const b = ov.breadth || {};
     const amountYi = (Number(sh && sh.amountYi) || 0) + (Number(sz && sz.amountYi) || 0);
-    const mainYi = cn.reduce((acc, q) => acc + (Number(q && q.mainYi) || 0), 0);
+    // 只合计沪深两市，不把沪深300、创业板等重叠指数重复计算。
+    const mainYi = [sh, sz].every((q) => Number.isFinite(q?.mainYi)) ? sh.mainYi + sz.mainYi : null;
     let ma = null;
     try {
       const k = await getKline('1.000001', 101, 30);
@@ -543,7 +557,7 @@ function buildMarketContext(pulse) {
     cyb !== null ? `创业板 ${fmt(cyb)}` : '',
     adv && dec ? `涨跌 ${adv}:${dec}` : '',
     Number.isFinite(Number(pulse.amountYi)) && Number(pulse.amountYi) > 0 ? `两市成交 ${pushNum(pulse.amountYi, 0)} 亿` : '',
-    Number.isFinite(Number(pulse.mainYi)) ? `主力 ${pushSigned(pulse.mainYi, 0)} 亿` : '',
+    Number.isFinite(pulse.mainYi) ? `主力 ${pushSigned(pulse.mainYi, 0)} 亿` : '',
   ].filter(Boolean);
   const extText = [
     ndx !== null ? `纳指 ${fmt(ndx)}` : '',
@@ -642,7 +656,7 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
       continue;
     }
     const av = r.advice;
-    const fundScore = av && Number.isFinite(Number(av.score)) ? Number(av.score) : null;
+    const fundScore = av && av.score != null && av.score !== '' && Number.isFinite(Number(av.score)) ? Number(av.score) : null;
     const score = withMarket(fundScore);
     // v2.23.0 量化增强：只有「已训练 + 样本外达标 + 用户打开开关」的行才有 r.quant。
     // 没有 r.quant 时以下所有逻辑与 v2.22.0 完全一致（回归测试锁死）。
@@ -673,6 +687,7 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
       shares: r.shares, price: r.price, pct, pctKind: dk, navPct,
       navDate: r.navDate || '', weight: r.weight,
       score, fundScore, marketAdj, decisionBasis: dk, atrPct,
+      ...(dk !== 'market' ? { estimateFrozen: r.estimateFrozen === true } : {}),
     };
     // 量化字段只在真的有预测时才挂：关闭量化时建议对象与 v2.22.0 完全一致（字段也不多）
     if (q) {
@@ -687,12 +702,12 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
     if (r.weight !== null && r.weight > R.concentrationPct && totals.marketValue > 0) {
       const targetMv = totals.marketValue * (R.concentrationTargetPct / 100);
       const targetShares = Math.floor(targetMv / r.price);
-      const delta = Math.min(-10, targetShares - r.shares);
-      if (delta < 0) {
+      const delta = Math.min(r.shares, Math.max(0, r.shares - targetShares));
+      if (delta > 0) {
         cut.push({
           ...itemBase,
           code: r.code, name: r.name, action: 'cut', rule: 'concentration',
-          targetShares: r.shares + delta, delta,
+          targetShares: r.shares - delta, delta,
           ratioPct: r.weight - R.concentrationTargetPct,
           reason: `单只占比 ${r.weight.toFixed(1)}%，超过 ${R.concentrationPct}% 上限，建议降到 ${R.concentrationTargetPct}% 左右（${pushNum(targetMv, 0)} 元）`,
         });
@@ -770,7 +785,7 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
         if (itemBase.quant) itemBase.quant.vetoed = true;
       }
       const ratio = gateScore < R.weakScore ? strongRatio : baseRatio;
-      const delta = roundShares(r.shares, r.marketValue * ratio / r.price, ratio);
+      const delta = Math.min(r.shares, roundShares(r.shares, r.marketValue * ratio / r.price, ratio));
       cut.push({
         ...itemBase,
         code: r.code, name: r.name, action: 'cut', rule: gateScore < R.weakScore ? 'score-weak-drop' : 'score-weak',
@@ -824,11 +839,14 @@ function buildStrategyReport(port, pulse, opts = {}) {
   const slotTime = opts.slotTime || '14:30';
   const outlook = buildOutlook(pulse);
   const market = buildMarketContext(pulse);
-  const { add, cut, hold, pending: pendingList } = classifyPortfolio(port, currentStrategyRules(), market);
+  const rules = currentStrategyRules();
+  const classified = classifyPortfolio(port, rules, market);
+  const { add, cut, hold, observe, pending: pendingList } = classified;
+  opts.capture?.(port, { slotTime, market, rules, classified });
 
-  const line = (r, sign) => {
-    const delta = sign === 0 ? 0 : sign * r.delta;
-    const target = r.shares + delta;
+  const line = (r) => {
+    const target = r.targetShares;
+    const delta = target - r.shares;
     const amount = Math.abs(delta) * r.price;
     const dir = delta > 0 ? '+' : delta < 0 ? '−' : '';
     return [
@@ -838,39 +856,43 @@ function buildStrategyReport(port, pulse, opts = {}) {
     ].join('\n');
   };
 
-  const covered = rows.filter((r) => {
-    const dk = r.decisionKind === undefined ? r.pctKind : r.decisionKind;
-    return dk !== 'stale' && Number.isFinite(Number(r.decisionPct === undefined ? r.pct : r.decisionPct));
-  }).length;
-  const kindCount = (k) => rows.filter((r) => (r.decisionKind === undefined ? r.pctKind : r.decisionKind) === k).length;
+  const held = rows.filter((r) => r.held);
+  const covered = held.length - pendingList.length;
+  const kindCount = (k) => held.filter((r) => (r.decisionKind ?? r.pctKind) === k).length;
+  const frozen = held.filter((r) => r.estimateFrozen && r.decisionPct != null).length;
+  const estimated = held.filter((r) => r.decisionKind !== 'market' && r.decisionPct != null).length;
   const summary = `市值 ${pushNum(totals.marketValue, 0)} 元 ｜ 今日 ${pushSigned(totals.portfolioPct, 2)}%（${pushSigned(totals.dayProfit, 0)} 元）${totals.profit === null ? '' : ` ｜ 累计 ${pushSigned(totals.profit, 0)} 元（${pushSigned(totals.profitPct, 2)}%）`}`;
   const caliber = [
     kindCount('official') ? `官方估值 ${kindCount('official')} 只` : '',
     kindCount('estimate') ? `盘中估值 ${kindCount('estimate')} 只` : '',
     kindCount('etf') || kindCount('holdings') ? `穿透估值 ${kindCount('etf') + kindCount('holdings')} 只` : '',
-    kindCount('market') ? `场内收盘 ${kindCount('market')} 只` : '',
-    pendingList.length ? `无 15:00 估值 ${pendingList.length} 只` : '',
+    kindCount('market') ? `场内行情 ${kindCount('market')} 只` : '',
+    pendingList.length ? `未更新 ${pendingList.length} 只` : '',
   ].filter(Boolean).join(' ｜ ');
   const lines = [
     `## 寰球智投 · 持仓策略（${today} ${slotTime}）`,
     '',
     summary,
-    `决策口径：${caliber || '--'}（只用 15:00 当日估值，不用收盘后公布的真实净值）${covered < rows.length ? '；没有估值的标的不参与加减仓判断' : ''}`,
+    `决策覆盖 ${covered}/${held.length} 只持仓 ｜ ${caliber || '暂无有效报价'}`,
+    ...(estimated ? [`盘中估值 ${estimated - frozen} 只，收盘冻结 ${frozen} 只。公布净值仅展示，不作加减仓信号。`] : []),
+    ...(totals.incomplete ? ['部分持仓缺价，金额仅统计有报价部分，暂停集中度判断。'] : []),
     `分组：🔴 加仓 ${add.length} 只 ｜ 🟢 减仓 ${cut.length} 只 ｜ ⚪ 不变 ${hold.length} 只`,
     market.available
       ? `市场氛围：${market.verdict}（${market.score > 0 ? '+' : ''}${market.score}）｜ ${market.summary}${market.ext ? ` ｜ 外围 ${market.ext}` : ''}`
       : '市场氛围：数据暂不可用，本次只按基金评级 + 当日估值判断',
     '',
     `### 🔴 加仓（${add.length}）`,
-    ...(add.length ? add.map((r) => line(r, 1)) : ['- 今天没有触发加仓条件的基金']),
+    ...(add.length ? add.map(line) : ['- 今天没有触发加仓条件的基金']),
     '',
     `### 🟢 减仓（${cut.length}）`,
-    ...(cut.length ? cut.map((r) => line(r, -1)) : ['- 今天没有触发减仓条件的基金']),
+    ...(cut.length ? cut.map(line) : ['- 今天没有触发减仓条件的基金']),
     '',
     `### ⚪ 不变（${hold.length}）`,
     ...(hold.length
       ? hold.map((r) => `- ${r.name}（${r.code}）${pushPct(r.pct)} ｜ ${pushNum(r.shares, 0)} 份 ｜ ${r.reason} ｜ ${pctKindLabel(r.pctKind)}`)
       : ['- 无']),
+    ...(observe.length ? ['', `### 观察（${observe.length}）`,
+      ...observe.map((r) => `- ${r.name}（${r.code}）${r.reason}`)] : []),
     ...(pendingList.length
       ? [
         '',
@@ -1108,7 +1130,11 @@ async function handleDueSlot(cfg, slot, clock) {
     return;
   }
   try {
-    const report = await buildReportForSlot(slot.key);
+    let commitRecord;
+    const report = await buildReportForSlot(slot.key, {
+      slotTime: slot.time,
+      capture: (port, options) => { commitRecord = preparePushRecord?.(port, options); },
+    });
     if (late > 3) {
       report.title = `${report.title}（补发）`;
       report.content = `> 电脑睡眠或关机错过了计划时间，本消息为当天补发。\n\n${report.content}`;
@@ -1138,6 +1164,8 @@ async function handleDueSlot(cfg, slot, clock) {
       };
     }
     savePushConfig(patch);
+    // 出站成功已记账，归档异常只记录日志，不能把同一消息再次发送。
+    try { commitRecord?.(); } catch (err) { console.error('[push] 策略快照保存失败', err.message); }
     console.log(`[push] ${slot.key} sent for ${clock.day}${late > 3 ? ` (catch-up, late ${late}min)` : ''}${sent && sent.pushid ? ` pushid=${sent.pushid}` : ''}${slot.key === 'valuation' ? ` pending=${Number(report.pending) || 0}` : ''}`);
   } catch (err) {
     savePushConfig({

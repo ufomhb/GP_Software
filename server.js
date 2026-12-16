@@ -7501,6 +7501,7 @@ const pushService = createPushService({
   getStrategyRules: () => (strategyLogRef ? strategyLogRef.getRules() : null),
   // v2.24.0：量化实时预测（给持仓行挂 quant）。函数声明会被提升，这里先引用，运行时才调用。
   enrichRows: quantEnrichRows,
+  preparePushRecord: (port, options) => strategyLogRef.preparePushRecord(port, options),
 });
 const { loadPushConfig, pushChannelLabel, runPushTick, handlePushApi } = pushService;
 
@@ -7558,8 +7559,9 @@ async function quantBarsOf(code, decisionPct) {
   const key = String(code || '');
   if (!key) return [];
   const now = Date.now();
+  const today = shanghaiToday();
   const hit = quantBarsCache.get(key);
-  if (hit && now - hit.at < QUANT_BARS_TTL) return hit.bars;
+  if (hit && hit.today === today && hit.pct === decisionPct && now - hit.at < QUANT_BARS_TTL) return hit.bars;
   let bars = [];
   try {
     if (isEtfLike(key, '')) {
@@ -7574,14 +7576,14 @@ async function quantBarsOf(code, decisionPct) {
           .filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.d) && c.c > 0);
       }
     } else {
-      const series = await getFundPnlSeries([key], 160, { index: false });
+      const series = await getFundPnlSeries([key], 160, { index: false, strategy: true });
       const points = (series && series.items && series.items[0] && series.items[0].points) || [];
       bars = points
         .map((p) => ({ d: String(p.d || '').slice(0, 10), c: num(p.c), v: 0 }))
-        .filter((b) => /^\d{4}-\d{2}-\d{2}$/.test(b.d) && b.c > 0)
+        .filter((b) => /^\d{4}-\d{2}-\d{2}$/.test(b.d) && b.c > 0 && b.d < today)
+        .slice(-80)
         .map((b) => ({ ...b, o: b.c, h: b.c, l: b.c }));
       const last = bars[bars.length - 1];
-      const today = shanghaiToday();
       const dp = decisionPct === null || decisionPct === undefined || decisionPct === ''
         ? null
         : (Number.isFinite(Number(decisionPct)) ? Number(decisionPct) : null);
@@ -7601,7 +7603,8 @@ async function quantBarsOf(code, decisionPct) {
   } catch {
     bars = [];
   }
-  quantBarsCache.set(key, { at: now, bars });
+  if (bars.at(-1)?.d !== today) return [];
+  quantBarsCache.set(key, { at: now, bars, today, pct: decisionPct });
   return bars;
 }
 
@@ -12671,7 +12674,8 @@ async function getFundPnlSeries(codes, days = 400, options = {}) {
   const results = await mapLimit(list, 2, async (code) => {
     try {
       const type = isEtfLike(code, '') ? 'etf' : 'open';
-      const row = await cached(`fundpnl:${type}:${code}:${span}`, 6 * 3600 * 1000, async () => {
+      const ttl = options.strategy ? 10 * 60 * 1000 : 6 * 3600 * 1000;
+      const row = await cached(`fundpnl:${type}:${code}:${span}:${ttl}`, ttl, async () => {
         if (type === 'etf') {
           const secid = fundSecid(code);
           if (!secid) return null;
@@ -12687,7 +12691,7 @@ async function getFundPnlSeries(codes, days = 400, options = {}) {
         const points = navRows
           .slice()
           .reverse()
-          .map((r) => ({ d: String(r.FSRQ || ''), c: num(r.DWJZ) }))
+          .map((r) => ({ d: String(r.FSRQ || ''), c: num(r.DWJZ), pct: num(r.JZZZL) }))
           .filter((x) => Number.isFinite(x.c) && x.c > 0);
         return points.length ? { code, type, name: '', points } : null;
       });

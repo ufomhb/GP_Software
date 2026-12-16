@@ -132,12 +132,7 @@ function createStrategyLog(deps) {
    * 现在改成「决策日 + EVAL_MAX_WAIT_DAYS 个自然日」，并取窗口内**第一个已公布净值**：
    * 数据本身自带真实交易日，节假日自然被跳过，不需要维护交易日历。
    */
-  const EVAL_MAX_WAIT_DAYS = 15;
-  function evalWindowEnd(decisionKey) {
-    const base = new Date(`${String(decisionKey).slice(0, 10)}T12:00:00+08:00`);
-    if (Number.isNaN(base.getTime())) return '';
-    return new Date(base.getTime() + EVAL_MAX_WAIT_DAYS * 86400000).toISOString().slice(0, 10);
-  }
+  const { EVAL_MAX_WAIT_DAYS, evalWindowEnd, firstReturn } = quantService;
 
   function shanghaiClockMinutes() {
     const parts = new Intl.DateTimeFormat('en-GB', {
@@ -336,7 +331,7 @@ function createStrategyLog(deps) {
       pctKind: it.pctKind,
       // v2.33.0：决策时的估值是否已是 15:00 冻结终值（盘中的实时估值 = false）。
       // 只对「用估值决策」的条目有意义；场外基金缺估值时不写 false 冒充。
-      ...(it.decisionBasis === 'estimate' || it.pctKind === 'holdings' || it.pctKind === 'estimate'
+      ...(['estimate', 'holdings', 'etf', 'official'].includes(it.pctKind)
         ? { estimateFrozen: it.estimateFrozen === true } : {}),
       navPct: it.navPct === undefined ? null : it.navPct,
       decisionBasis: it.decisionBasis || it.pctKind,
@@ -376,11 +371,11 @@ function createStrategyLog(deps) {
   }
 
   function buildRecord(port, {
-    slotTime = '14:30', source = 'manual', date, late = false, rules = defaultRules, bands = DEFAULT_BANDS, market = null,
+    slotTime = '14:30', source = 'manual', date, late = false, rules = defaultRules, bands = DEFAULT_BANDS, market = null, classified = null,
   } = {}) {
     const effectiveRules = normalizeStrategyRules(rules);
     const effectiveBands = { ...DEFAULT_BANDS, ...(bands || {}) };
-    const cls = classifyPortfolio(port, effectiveRules, market);
+    const cls = classified || classifyPortfolio(port, effectiveRules, market);
     const items = [...cls.add, ...cls.cut, ...cls.hold];
     const marketSnapshot = marketSnapshotOf(market);
     const recordItems = items.map((it) => mapRecordItem(it, effectiveBands));
@@ -433,7 +428,7 @@ function createStrategyLog(deps) {
     const today = dateKeyOf();
     const store = readStore();
     const existing = store.records.find((r) => r.date === today);
-    if (existing && !force) {
+    if (existing && (!force || existing.source === 'push')) {
       return { ok: true, recorded: false, reason: 'already-recorded', date: today };
     }
     // 覆盖重记的关键：无论几点、无论真实净值是否已公布，都重新取各持仓基金的
@@ -450,7 +445,7 @@ function createStrategyLog(deps) {
       bands: store.bands,
       market,
     });
-    persistRecord(record);
+    if (!saveUnlessPushed(record)) return { ok: true, recorded: false, reason: 'already-recorded', date: today };
     return {
       ok: true,
       recorded: true,
@@ -461,6 +456,21 @@ function createStrategyLog(deps) {
       late: record.late,
       market: record.market,
     };
+  }
+
+  // 网络请求期间可能有定时推送成功。写入前重读，避免补记/重记覆盖实际发送的快照。
+  function saveUnlessPushed(record) {
+    if (readStore().records.some((r) => r.date === record.date && r.source === 'push')) return false;
+    persistRecord(record);
+    return true;
+  }
+
+  function preparePushRecord(port, { slotTime, market, rules, classified }) {
+    const record = buildRecord(port, {
+      date: port.today, slotTime, source: 'push', market, rules, classified,
+      bands: readStore().bands, late: shanghaiClockMinutes() > 15 * 60,
+    });
+    return () => persistRecord({ ...record, sentAt: Date.now() });
   }
 
   /* ---------------- 次日评价 ---------------- */
@@ -517,18 +527,18 @@ function createStrategyLog(deps) {
         // 优先用历史净值序列（与当前是否持有无关）
         const series = navSeries && navSeries.get(code);
         if (Array.isArray(series) && series.length) {
-          const hit = series.find((p) => p.d > String(record.date) && p.d <= windowEnd && Number.isFinite(p.pct));
+          const hit = series.find((p) => p.d > String(record.date) && p.d <= windowEnd && p.d <= today && Number.isFinite(p.pct));
           if (hit) { navDate = hit.d; navPct = hit.pct; usable = true; }
         }
         if (!usable) {
           const row = rowsByCode.get(code);
           navDate = row ? String(row.navDate || '') : '';
           usable = Boolean(row) && row.pctKind === 'nav' && navDate > String(record.date)
-            && navDate <= windowEnd && row.pct !== null;
+            && navDate <= windowEnd && navDate <= today && row.pct != null && row.pct !== '' && Number.isFinite(Number(row.pct));
           navPct = usable ? Number(row.pct) : null;
         }
         if (usable) {
-          const verdict = judge(item.action, navPct, bands, item.holdBandUsed);
+          const verdict = judge(item.action, navPct, record.bands || bands, item.holdBandUsed);
           items.push({ ...item, evalPct: Number(navPct), evalDate: navDate, verdict: verdict.verdict, note: verdict.note });
         } else if (!tooLate) {
           waiting = true; // 次日净值还没公布，下次再来
@@ -559,6 +569,24 @@ function createStrategyLog(deps) {
   const NAV_SERIES_TTL = 10 * 60 * 1000;
   let navSeriesCache = { key: '', at: 0, map: null };
 
+  // 沿用公开接口的每批 12 只上限。内部策略分批读取，避免组合较大时整次回测失败。
+  async function strategySeries(codes, days) {
+    const items = [];
+    const missing = [];
+    for (let i = 0; i < codes.length; i += 12) {
+      const batch = codes.slice(i, i + 12);
+      const res = await getFundPnlSeries(batch, days, { index: false, strategy: true });
+      items.push(...(res?.items || []));
+      missing.push(...(res?.missing || []));
+    }
+    return { items, missing };
+  }
+
+  function reportedReturn(point) {
+    const v = point.pct;
+    return v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+  }
+
   /** 为「待评价记录」涉及的代码拉历史净值涨跌（code → [{d, pct}]） */
   async function navSeriesForPending(records, today = dateKeyOf()) {
     if (typeof getFundPnlSeries !== 'function') return null;
@@ -569,22 +597,22 @@ function createStrategyLog(deps) {
       for (const it of r.items || []) if (it && it.code) codes.add(String(it.code));
     }
     if (!codes.size) return null;
-    const list = [...codes].slice(0, 40);
+    const list = [...codes];
     const key = list.sort().join(',');
     if (navSeriesCache.key === key && Date.now() - navSeriesCache.at < NAV_SERIES_TTL) return navSeriesCache.map;
     try {
-      const res = await getFundPnlSeries(list, 60);
+      const res = await strategySeries(list, 60);
       const map = new Map();
       for (const it of (res && res.items) || []) {
         const arr = (it.points || [])
-          .map((p) => ({ d: String(p.d || '').slice(0, 10), c: Number(p.c) }))
+          .map((p) => ({ d: String(p.d || '').slice(0, 10), c: Number(p.c), pct: reportedReturn(p) }))
           .filter((p) => /^\d{4}-\d{2}-\d{2}$/.test(p.d) && p.c > 0)
           .sort((a, b) => a.d.localeCompare(b.d));
         const withPct = [];
         for (let i = 1; i < arr.length; i += 1) {
           const prev = arr[i - 1];
           const cur = arr[i];
-          if (prev.c > 0) withPct.push({ d: cur.d, pct: round4(((cur.c - prev.c) / prev.c) * 100) });
+          if (prev.c > 0) withPct.push({ d: cur.d, pct: cur.pct ?? round4(((cur.c - prev.c) / prev.c) * 100) });
         }
         if (withPct.length) map.set(String(it.code), withPct);
       }
@@ -605,7 +633,7 @@ function createStrategyLog(deps) {
     for (const record of changed) persistRecord(record);
     let tune = null;
     if (changed.length) {
-      // v2.9.1：改为「历史回放 + 前后验证」的调参；历史取不到时内部自动退回记录口径
+      // 只允许通过历史回放前后验证的参数生效。
       tune = await runAutoTuneV2({}).catch(() => null);
       // v2.23.0：量化概率的实盘校准（预测 60% 真的准 60% 吗）
       refreshQuantLive();
@@ -704,32 +732,20 @@ function createStrategyLog(deps) {
 
   /** 回测记录的次日判定：窗口内第一个已公布净值日，与实盘同一个 judge */
   function evaluateBackfillRecord(record, { navByCode, bands = DEFAULT_BANDS } = {}) {
-    const allowed = nextWeekdayKeys(record.date, bands.evalWindow);
-    const windowEnd = allowed.length ? allowed[allowed.length - 1] : '';
+    const windowEnd = evalWindowEnd(record.date);
     const items = (record.items || []).map((it) => {
-      const series = navByCode && typeof navByCode.get === 'function' ? navByCode.get(String(it.code)) : null;
-      let hit = null;
-      if (series) {
-        for (const d of allowed) {
-          const row = series.get(d);
-          // Number(null) === 0：序列首日没有前一交易日，pct 是 null，不能算成 0%
-          if (row && row.pct !== null && row.pct !== undefined && Number.isFinite(Number(row.pct))) {
-            hit = { d, pct: Number(row.pct) };
-            break;
-          }
-        }
-      }
+      const hit = firstReturn(navByCode?.get(String(it.code)), record.date);
       if (!hit) {
         return {
           ...it,
           evalPct: null,
           evalDate: '',
           verdict: 'skipped',
-          note: `评价窗口（决策日后 ${bands.evalWindow} 个工作日）内没拿到次日净值`,
+          note: `评价窗口（决策日后 ${EVAL_MAX_WAIT_DAYS} 个自然日）内没拿到次日净值`,
         };
       }
       const verdict = judge(it.action, hit.pct, bands, it.holdBandUsed);
-      return { ...it, evalPct: hit.pct, evalDate: hit.d, verdict: verdict.verdict, note: verdict.note };
+      return { ...it, evalPct: hit.pct, evalDate: hit.date, verdict: verdict.verdict, note: verdict.note };
     });
     return {
       ...record,
@@ -768,19 +784,20 @@ function createStrategyLog(deps) {
     if (!held.length) throw bad('还没有录入持仓：先在「自选基金」表格点「仓」填份额，再回测');
 
     const codes = held.map((r) => String(r.code)).filter(Boolean);
-    const cacheKey = `${windowDays}|${codes.join(',')}|${dateKeyOf()}`;
+    const cacheKey = JSON.stringify([windowDays, dateKeyOf(), held.map((r) => [r.code, r.shares, r.cost, r.type])]);
     if (!refresh && historyCache && historyCache.key === cacheKey && Date.now() - historyCache.at < 10 * 60 * 1000) {
       return historyCache.history;
     }
 
     const rawDays = windowDays + 80;
-    const seriesRes = await getFundPnlSeries(codes, Math.min(500, rawDays));
+    const seriesRes = await strategySeries(codes, Math.min(500, rawDays));
     const items = (seriesRes && seriesRes.items) || [];
     if (!items.length) throw bad('净值历史取不到，稍后再试');
 
     // 每只基金：日期 → { nav, pct }（pct 相对前一交易日）
     const navByCode = new Map();
     const datesByCode = new Map();
+    const today = dateKeyOf();
     const calendarSet = new Set();
     for (const it of items) {
       const code = String(it.code);
@@ -789,14 +806,15 @@ function createStrategyLog(deps) {
         const d = String(p.d || '').slice(0, 10);
         const c = Number(p.c);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !(c > 0)) continue;
-        m.set(d, { nav: c, pct: null });
+        if (d > today) continue;
+        m.set(d, { nav: c, pct: reportedReturn(p) });
         calendarSet.add(d);
       }
       const ds = [...m.keys()].sort();
       for (let i = 1; i < ds.length; i += 1) {
         const cur = m.get(ds[i]);
         const prev = m.get(ds[i - 1]);
-        if (prev.nav > 0) cur.pct = round4(((cur.nav - prev.nav) / prev.nav) * 100);
+        if (cur.pct === null && prev.nav > 0) cur.pct = round4(((cur.nav - prev.nav) / prev.nav) * 100);
       }
       navByCode.set(code, m);
       datesByCode.set(code, ds);
@@ -804,7 +822,6 @@ function createStrategyLog(deps) {
     const calendar = [...calendarSet].sort();
     if (!calendar.length) throw bad('没有可用的净值日期');
 
-    const today = dateKeyOf();
     // 只回测「今天之前」的交易日：今天的建议由 14:35 实盘记录负责
     const until = calendar.filter((d) => d < today).slice(-1)[0] || '';
     if (!until) throw bad('净值历史还不足一个交易日');
@@ -975,7 +992,7 @@ function createStrategyLog(deps) {
         if (etfSet.has(code)) {
           const candles = etfHistoryOf(code, date);
           const lastBar = candles[candles.length - 1];
-          if (!lastBar) { skipped += 1; continue; }
+          if (!lastBar || lastBar.d !== date) { skipped += 1; continue; }
           price = lastBar.c;
           pct = lastBar.pct === undefined ? null : lastBar.pct;
           pctKind = pct === null ? 'stale' : 'market';
@@ -1021,7 +1038,7 @@ function createStrategyLog(deps) {
         if (!(price > 0)) { skipped += 1; continue; }
         // v2.23.0：量化因子（只用决策日及之前的数据）
         try {
-          factorMap.set(code, buildFactors({ bars: barsForFactors || [], marketBars: shBars }));
+          if (pct !== null) factorMap.set(code, buildFactors({ bars: barsForFactors || [], marketBars: shBars }));
         } catch {
           factorMap.set(code, { ready: false, values: {}, bars: 0 });
         }
@@ -1069,7 +1086,7 @@ function createStrategyLog(deps) {
         dayValue,
         profit,
         profitPct: costValue > 0 && profit !== null ? (profit / costValue) * 100 : null,
-        portfolioPct: dayValue > 0 ? (dayProfit / dayValue) * 100 : null,
+        portfolioPct: dayValue > dayProfit ? (dayProfit / (dayValue - dayProfit)) * 100 : null,
         held: rows.length,
         covered: rows.filter((x) => x.pct !== null).length,
       };
@@ -1140,22 +1157,6 @@ function createStrategyLog(deps) {
 
   /* ---------------- 量化增强（v2.23.0） ---------------- */
 
-  /** 量化预测缓存：按 history 实例缓存，避免回测/体检/对比重复跑 walk-forward */
-  let quantPredCache = new WeakMap();
-
-  /** 用训练好的模型给历史逐日打分（回测对比用） */
-  function quantPredictions(history, bands = DEFAULT_BANDS, model = null) {
-    const store = readStore();
-    const m = model || (store.quant && store.quant.model) || null;
-    if (!history || !m) return null;
-    const cacheKey = m.version || 'q1';
-    const hit = quantPredCache.get(history);
-    if (hit && hit.key === cacheKey) return hit.preds;
-    const preds = quantService.predictForHistory({ history, model: m, bands });
-    quantPredCache.set(history, { key: cacheKey, preds });
-    return preds;
-  }
-
   /** 同一时间只允许一个训练任务（回测/体检也可能触发），第二个请求直接返回「正在训练」 */
   let quantTrainState = { inFlight: false, startedAt: 0 };
 
@@ -1175,7 +1176,7 @@ function createStrategyLog(deps) {
 
   /**
    * 训练量化模型：历史重放 → walk-forward 样本外评估 → 全样本重训 → 与规则基线对比 → 落库。
-   * 失败不覆盖已有可用模型（保留旧模型，只更新失败原因）。
+   * 取数异常保留旧模型。完成验证但未达标时停用量化，避免沿用已失效的信号。
    */
   async function trainQuantNow({ days = null, refresh = true } = {}) {
     if (quantTrainState.inFlight) {
@@ -1190,33 +1191,35 @@ function createStrategyLog(deps) {
 
       // 与「纯规则」同区间对比：命中率 / 覆盖率 / 目标函数（方向性命中率 × √覆盖率）
       let compare = null;
-      let model = result.model;
-      if (model && result.usable) {
-        try {
-          const preds = quantService.predictForHistory({ history, model, bands: store.bands });
-          const baseline = replay(history, store.rules, store.bands);
-          const withQuant = replay(history, store.rules, store.bands, { quantPreds: preds });
-          quantPredCache.set(history, { key: model.version || 'q1', preds });
-          compare = { ...quantCompareOf(withQuant.records, baseline.records), from: history.from, to: history.to };
-        } catch {
-          compare = null;
-        }
+      const model = result.model;
+      if (model && result.validation?.length) {
+        const preds = quantService.predictForHistory({ validation: result.validation });
+        const dates = history.dates.filter((d) => preds.has(d));
+        // 两侧保留完全相同的组合和日期，缺预测的标的按规则处理，保持权重与每日上限一致。
+        const sample = { ...history, dates };
+        const baseline = replay(sample, store.rules, store.bands);
+        const withQuant = replay(sample, store.rules, store.bands, { quantPreds: preds });
+        compare = { ...quantCompareOf(withQuant.records, baseline.records),
+          method: 'walk-forward', from: dates[0], to: dates.at(-1), days: dates.length };
       }
 
       const latest = readStore();
       const prev = latest.quant;
+      if (JSON.stringify(latest.bands) !== JSON.stringify(store.bands)) {
+        return { ok: false, reason: '训练期间判定阈值发生变化，请重新训练' };
+      }
       const ok = result.usable && Boolean(model);
       latest.quant = quantService.clampQuantConfig({
         ...prev,
         days: windowDays,
         trainedAt: result.trainedAt,
-        usable: ok ? true : (prev.usable && prev.model ? prev.usable : false),
+        usable: ok,
         reason: result.reason || '',
         sample: result.sample,
-        metrics: result.metrics || prev.metrics,
-        factors: result.factors && result.factors.length ? result.factors : prev.factors,
-        model: ok ? model : prev.model,
-        compare: compare || prev.compare || null,
+        metrics: result.metrics,
+        factors: result.factors,
+        model: ok ? model : null,
+        compare,
         history: [
           ...(prev.history || []),
           {
@@ -1325,7 +1328,7 @@ function createStrategyLog(deps) {
     };
     saveMeta(after);
     // 回测样本立刻参与自动调参（用户要求），结果与调参历史都可回滚
-    const tune = await runAutoTuneV2({ force: true, history }).catch(() => null);
+    const tune = after.autoTune.enabled ? await runAutoTuneV2({ force: true, history }).catch(() => null) : null;
     return {
       ok: true,
       records: made,
@@ -1349,7 +1352,11 @@ function createStrategyLog(deps) {
   function statsOfRecords(records) {
     const items = [];
     for (const r of records || []) for (const it of (r && r.eval && r.eval.items) || []) items.push(it);
-    return summarizeEval(items);
+    // 「不变」只有对或中性，不是方向预测。把它当作命中会鼓励模型永远不调仓。
+    const actions = items.filter((it) => it.action === 'add' || it.action === 'cut');
+    const stats = summarizeEval(actions);
+    const eligible = (records || []).reduce((sum, r) => sum + (r.items?.length || 0) + (r.observe?.length || 0), 0);
+    return { ...stats, total: eligible, coverageRate: eligible ? stats.decided / eligible : null };
   }
 
   function objectiveOf(stats, minSamples = 20) {
@@ -1363,7 +1370,10 @@ function createStrategyLog(deps) {
     const rows = [...(records || [])].sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const ratio = Math.min(0.9, Math.max(0.5, Number(foldRatio) || 0.7));
     const cut = Math.max(1, Math.floor(rows.length * ratio));
-    return { train: rows.slice(0, cut), validate: rows.slice(cut) };
+    const validate = rows.slice(cut);
+    const train = rows.slice(0, cut).filter((r) => !validate.length ||
+      (r.eval?.items || []).every((it) => !it.evalDate || it.evalDate < validate[0].date));
+    return { train, validate };
   }
 
   /** 候选参数：每次只动一个字段，幅度有上限（避免一步跳太远） */
@@ -1400,8 +1410,8 @@ function createStrategyLog(deps) {
    * 参数体检：不改参数，只返回「当前参数 vs 建议参数」以及训练 / 验证两段指标。
    * 数据来自 buildHistory + replay（与回测同一份历史，不重复抓行情）。
    */
-  async function tuneSearch({ days = 130, refresh = false } = {}) {
-    const history = await buildHistory({ days, refresh });
+  async function tuneSearch({ days = 130, refresh = false, history: supplied = null } = {}) {
+    const history = supplied || await buildHistory({ days, refresh });
     const store = readStore();
     const cfg = store.autoTune;
     const bands = store.bands;
@@ -1433,11 +1443,13 @@ function createStrategyLog(deps) {
     }
     const rank = (c) => (Number.isFinite(c.train.objective) ? c.train.objective : -1);
     candidates.sort((a, b) => rank(b) - rank(a));
-    const best = candidates.find((c) => Number.isFinite(c.train.objective)
-      && Number.isFinite(c.validate.objective)
+    // 先在训练段唯一选定候选，再验证一次，不能用验证集遍历选参。
+    const candidate = candidates[0];
+    const best = candidate && Number.isFinite(candidate.train.objective)
+      && Number.isFinite(candidate.validate.objective)
       && baseTrainObj !== null && baseValidObj !== null
-      && c.train.objective > baseTrainObj + 1e-9
-      && c.validate.objective >= baseValidObj + minDelta) || null;
+      && candidate.train.objective > baseTrainObj + 1e-9
+      && candidate.validate.objective >= baseValidObj + minDelta ? candidate : null;
     const brief = (c) => ({
       objective: c.objective,
       hitRate: c.hitRate,
@@ -1525,16 +1537,16 @@ function createStrategyLog(deps) {
     if (!force && cfg.lastTuneDate === today) return { tuned: false, reason: 'already-tuned-today' };
     let search = null;
     try {
-      if (history) {
-        historyCache = { at: Date.now(), key: `${history.days}|${(history.codes || []).join(',')}|${today}`, history };
-        search = await tuneSearch({ days: history.days });
-      } else {
-        search = await tuneSearch({ days: 130 });
-      }
+      search = await tuneSearch({ days: history?.days || 130, history });
     } catch {
-      const fallback = runAutoTune(store, buildStats(store, { source: 'all' }), { manual: true, force });
-      return { ...fallback, mode: 'records' };
+      // 没有样本外验证结果时，禁止回退到仅凭历史命中率自动改参。
+      return { tuned: false, reason: 'history-unavailable' };
     }
+    const latest = readStore();
+    if (JSON.stringify([latest.rules, latest.bands, latest.autoTune]) !== JSON.stringify([store.rules, store.bands, cfg])) {
+      return { tuned: false, reason: 'settings-changed' };
+    }
+    Object.assign(store, latest, { autoTune: cfg });
     if (!search || !search.best) {
       store.autoTune.lastTuneDate = today;
       saveMeta(store);
@@ -1617,6 +1629,7 @@ function createStrategyLog(deps) {
     }
 
     const overall = summarizeEval(items);
+    const directional = statsOfRecords(evaluated);
     // v2.33.0：口径可信度——多少天的决策真的基于 15:00 冻结估值。
     // 14:35 自动记录若拿到盘中实时估值，会落在 unfrozen 里；这两组混在一起算命中率会失真。
     const frozenRecords = evaluated.filter((r) => r.decisionFrozen === true);
@@ -1637,6 +1650,7 @@ function createStrategyLog(deps) {
       days: evaluated.length,
       items: items.length,
       overall,
+      directional,
       byAction,
       byScore,
       byMarket,
@@ -1854,6 +1868,7 @@ function createStrategyLog(deps) {
       .map((r) => ({
         date: r.date,
         slotTime: r.slotTime,
+        sentAt: r.sentAt || null,
         source: r.source,
         backfill: Boolean(r.backfill),
         late: Boolean(r.late),
@@ -1904,11 +1919,20 @@ function createStrategyLog(deps) {
 
   function saveConfig({ rules, bands } = {}) {
     const store = readStore();
+    const priorBands = store.bands;
+    const priorRules = store.rules;
     // 与现有值合并：前端只提交弹窗里的字段，不能把没提交的（趋势确认 / 每日上限 /
     // 量化权重等）悄悄重置成默认值 —— 这是 v2.22.0 之前的一个隐性 bug。
     if (rules && typeof rules === 'object') store.rules = normalizeStrategyRules({ ...store.rules, ...rules });
     if (bands && typeof bands === 'object') {
       store.bands = clampBands({ ...store.bands, ...bands });
+    }
+    if (priorBands.addBand !== store.bands.addBand || priorBands.cutBand !== store.bands.cutBand) {
+      store.quant = { ...store.quant, usable: false, model: null, trainedAt: 0, metrics: null, factors: [],
+        sample: null, compare: null, reason: '涨跌判定阈值已改变，请重新训练' };
+    }
+    if (JSON.stringify(priorRules) !== JSON.stringify(store.rules) || JSON.stringify(priorBands) !== JSON.stringify(store.bands)) {
+      store.quant.compare = null;
     }
     saveMeta(store);
     return { ok: true, rules: store.rules, bands: store.bands, quant: quantState(store) };
@@ -1948,7 +1972,7 @@ function createStrategyLog(deps) {
     );
     for (const record of evaluatedRecords) persistRecord(record);
 
-    const tune = await runAutoTuneV2({}).catch(() => null);
+    const tune = evaluatedRecords.length ? await runAutoTuneV2({}).catch(() => null) : null;
 
     // v2.23.0：量化自动重训 —— 只在收盘后（15:30~16:30）跑，避开 14:30 推送与 14:35 记录；
     // 7 天内训练过就跳过；失败静默保留旧模型。必须用户显式打开量化开关才会执行。
@@ -1957,32 +1981,32 @@ function createStrategyLog(deps) {
     if (store.quant && store.quant.enabled && store.quant.autoTrain
       && qClock >= 15 * 60 + 30 && qClock <= 16 * 60 + 30) {
       const lastAt = Number(store.quant.trainedAt) || 0;
-      if (!store.quant.model || Date.now() - lastAt > 7 * 24 * 3600 * 1000) {
+      if (!lastAt || Date.now() - lastAt > 7 * 24 * 3600 * 1000) {
         quantTrain = await trainQuantNow({ refresh: true }).catch(() => null);
       }
     }
     if (evaluatedRecords.length) refreshQuantLive();
 
     let recorded = false;
-    const todayRecord = store.records.find((r) => r.date === today);
+    const todayRecord = readStore().records.find((r) => r.date === today);
+    if (todayRecord?.source === 'push') return { ok: true, date: today, evaluated: evaluatedRecords.length, recorded, autoTune: tune, quantTrain };
     const clock = shanghaiClockMinutes();
     if (!todayRecord && clock >= AUTO_RECORD_AFTER) {
       // 自动记录同样只用 15:00 估值；若 14:35 时估值还没填上，稍后的 tick 会再试一次。
       const market = await safeMarketContext();
       const late = clock > 15 * 60 + 5;
-      persistRecord(buildRecord(port, {
+      recorded = saveUnlessPushed(buildRecord(port, {
         slotTime: '14:30', source: 'auto', date: today, late, rules: store.rules, bands: store.bands, market,
       }));
-      recorded = true;
     } else if (todayRecord
       && (todayRecord.items || []).length === 0
-      && port.rows.some((r) => r.held && Number.isFinite(Number(r.decisionPct)))) {
+      && port.rows.some((r) => r.held && r.decisionPct != null && Number.isFinite(Number(r.decisionPct)))) {
       // 当天记录是空的（多半是 14:35 那一刻行情/估值暂时不可用），但现在已经有估值了：
       // 用 15:00 估值补记一次，避免页面一直显示「今天已记录但 0 条建议」。
       // 保留原记录的 source/slotTime，不篡改是自动还是手动。
       const market = await safeMarketContext();
       const late = clock > 15 * 60 + 5;
-      persistRecord(buildRecord(port, {
+      recorded = saveUnlessPushed(buildRecord(port, {
         slotTime: todayRecord.slotTime || '14:30',
         source: todayRecord.source || 'auto',
         date: today,
@@ -1991,7 +2015,6 @@ function createStrategyLog(deps) {
         bands: store.bands,
         market,
       }));
-      recorded = true;
     } else if (todayRecord
       && todayRecord.decisionFrozen === false
       && clock >= 15 * 60 + 5
@@ -2011,8 +2034,7 @@ function createStrategyLog(deps) {
       });
       revised.revisedFrom = 'unfrozen';
       revised.revisedAt = Date.now();
-      persistRecord(revised);
-      recorded = true;
+      recorded = saveUnlessPushed(revised);
     }
 
     return { ok: true, date: today, evaluated: evaluatedRecords.length, recorded, autoTune: tune, quantTrain };
@@ -2020,6 +2042,7 @@ function createStrategyLog(deps) {
 
   return {
     getRules,
+    preparePushRecord,
     snapshot,
     performance,
     marketContext: () => safeMarketContext(),
@@ -2056,7 +2079,7 @@ function createStrategyLog(deps) {
     saveQuantConfig,
     quantState,
     getQuantModel,
-    quantPredictions,
+    quantPredictions: (history, bands) => quantService.predictForHistory({ history, bands }),
     refreshQuantLive,
   };
 }
