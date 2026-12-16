@@ -82,7 +82,7 @@ const PORT = Number(
 const HOST =
   (process.argv.find((a) => a.startsWith('--host=')) || '').split('=')[1] || process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '2.34.0';
+const VERSION = '2.35.0';
 
 /* =========================================================
    P0 安全基线的运行配置（纯函数实现已抽到 src/lib/security.js）
@@ -4984,13 +4984,7 @@ async function getFundSectorFlow() {
         map.set(sector, {
           sector,
           etfCount: 0,
-          etfNet: 0,
-          etfPctSum: 0,
-          etfAmount: 0,
           stockCount: 0,
-          stockDaySum: 0,
-          stockMonthSum: 0,
-          stockYearSum: 0,
           etfs: [],
           stocks: [],
         });
@@ -5002,34 +4996,34 @@ async function getFundSectorFlow() {
       if (etf.category === 'money' || etf.category === 'bond') continue;
       const item = ensure(classifyFundSector(etf.name));
       item.etfCount += 1;
-      item.etfNet += Number(etf.mainYi) || 0;
-      item.etfPctSum += Number(etf.pct) || 0;
-      item.etfAmount += Number(etf.amountYi) || 0;
       item.etfs.push(etf);
     }
     for (const fund of equityData.items || []) {
       const item = ensure(classifyFundSector(fund.name));
       item.stockCount += 1;
-      item.stockDaySum += Number(fund.day) || 0;
-      item.stockMonthSum += Number(fund.month) || 0;
-      item.stockYearSum += Number(fund.year) || 0;
       item.stocks.push(fund);
     }
 
+    // 涨跌幅缺报和净流入为零含义不同，每项只统计实际返回的数值。
+    function aggregate(rows, key, mean = false) {
+      const values = rows.map((x) => x[key]).filter((v) => v != null && v !== '' && Number.isFinite(Number(v)));
+      if (!values.length) return null;
+      return round(values.reduce((total, v) => total + Number(v), 0) / (mean ? values.length : 1), mean ? 2 : 1);
+    }
     const sectors = [...map.values()].map((s) => {
-      const etfs = [...s.etfs].sort((a, b) => b.mainYi - a.mainYi);
-      const stocks = [...s.stocks].sort((a, b) => (Number(b.month) || 0) - (Number(a.month) || 0));
+      const etfs = [...s.etfs].sort((a, b) => (b.mainYi ?? -Infinity) - (a.mainYi ?? -Infinity));
+      const stocks = [...s.stocks].sort((a, b) => (b.month ?? -Infinity) - (a.month ?? -Infinity));
       return {
         sector: s.sector,
         etfCount: s.etfCount,
         stockCount: s.stockCount,
         fundCount: s.etfCount + s.stockCount,
-        etfNet: s.etfCount ? round(s.etfNet, 1) : null,
-        etfAvgPct: s.etfCount ? round(s.etfPctSum / s.etfCount, 2) : null,
-        etfAmount: s.etfCount ? round(s.etfAmount, 1) : null,
-        stockAvgDay: s.stockCount ? round(s.stockDaySum / s.stockCount, 2) : null,
-        stockAvgMonth: s.stockCount ? round(s.stockMonthSum / s.stockCount, 2) : null,
-        stockAvgYear: s.stockCount ? round(s.stockYearSum / s.stockCount, 2) : null,
+        etfNet: aggregate(etfs, 'mainYi'),
+        etfAvgPct: aggregate(etfs, 'pct', true),
+        etfAmount: aggregate(etfs, 'amountYi'),
+        stockAvgDay: aggregate(stocks, 'day', true),
+        stockAvgMonth: aggregate(stocks, 'month', true),
+        stockAvgYear: aggregate(stocks, 'year', true),
         leaderEtf: etfs[0] ? {
           code: etfs[0].code, name: etfs[0].name, pct: etfs[0].pct, mainYi: etfs[0].mainYi,
         } : null,
@@ -5045,9 +5039,11 @@ async function getFundSectorFlow() {
       };
     }).sort((a, b) => b.etfNet - a.etfNet);
 
+    const netInflow = aggregate(sectors, 'etfNet');
     return {
       sectors,
-      netInflow: round(sectors.reduce((sum, s) => sum + (Number(s.etfNet) || 0), 0), 1),
+      unavailable: Boolean(etfFlow.unavailable) || netInflow == null,
+      netInflow,
       inflowCount: sectors.filter((s) => s.etfNet > 0).length,
       outflowCount: sectors.filter((s) => s.etfNet < 0).length,
       etfCount: etfFlow.items.filter((x) => x.category !== 'money' && x.category !== 'bond').length,
@@ -12709,6 +12705,7 @@ async function getFundPnlSeries(codes, days = 400, options = {}) {
           .filter((x) => Number.isFinite(x.c) && x.c > 0);
         return points.length ? { code, type, name: '', points } : null;
       });
+      if (options.strategy && row?.stale) return null;
       return row && Array.isArray(row.points) && row.points.length ? row : null;
     } catch {
       return null;

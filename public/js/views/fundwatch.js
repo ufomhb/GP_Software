@@ -2,11 +2,11 @@
    ---------------------------------------------------------------
    只负责 DOM：多份持仓 TAB、今日盈亏 TOP5、盈亏日历、组合 vs 上证。
    取数仍在 app.js；纯计算在 views/fundpnl.js。 */
-import { state, LEGACY_ADDED_DATE } from '../core.js?v=2.34.0';
-import { isNum, nf, pctFmt, signedFmt, toneClass, cleanName, esc, setNoteTip } from '../util.js?v=2.34.0';
-import { $, $$ } from '../dom.js?v=2.34.0';
-import { dualSeriesChart, intradayCompareChart } from '../charts.js?v=2.34.0';
-import { fundDayBasis } from './funds.js?v=2.34.0';
+import { state, LEGACY_ADDED_DATE } from '../core.js?v=2.35.0';
+import { isNum, nf, pctFmt, signedFmt, toneClass, cleanName, esc, setNoteTip } from '../util.js?v=2.35.0';
+import { $, $$ } from '../dom.js?v=2.35.0';
+import { dualSeriesChart, intradayCompareChart } from '../charts.js?v=2.35.0';
+import { fundDayBasis } from './funds.js?v=2.35.0';
 import {
   computeFundDailyPnl,
   fundCalendarBuckets,
@@ -14,8 +14,8 @@ import {
   rangeVsIndexWithIntraday,
   intradayVsIndex,
   fundTopMovers,
-} from './fundpnl.js?v=2.34.0';
-import { calendarGridHtml } from './pnlcalendar.js?v=2.34.0';
+} from './fundpnl.js?v=2.35.0';
+import { calendarGridHtml } from './pnlcalendar.js?v=2.35.0';
 
 export function activePortfolio() {
   const list = state.portfolios || [];
@@ -357,6 +357,7 @@ export function renderStrategyPerformance(data) {
     return;
   }
   const a = data.all || {};
+  const dir = a.directional || a;
   const live = data.live || {};
   const bf = data.backfill || {};
   const rate = (v) => (isNum(v) ? `${nf(v * 100, 1)}%` : '--');
@@ -375,12 +376,12 @@ export function renderStrategyPerformance(data) {
   const actionRows = ['add', 'cut', 'hold'].map((k) => {
     const x = (data.byAction || {})[k] || {};
     const label = { add: '加仓', cut: '减仓', hold: '不变' }[k];
-    return `<tr><td>${label}</td><td>${x.n || 0}</td><td class="ok">${x.right || 0}</td><td class="bad">${x.wrong || 0}</td><td>${rate(x.hitRate)}</td></tr>`;
+    return `<tr><td>${label}</td><td>${x.n || 0}</td><td class="ok">${x.right || 0}</td><td class="bad">${x.wrong || 0}</td><td>${k === 'hold' ? '--' : rate(x.hitRate)}</td></tr>`;
   }).join('');
   box.innerHTML = `
     <div class="health-kpis">
-      ${kpi('方向性命中率', rate(a.hitRate), `对 ${a.right || 0} / 错 ${a.wrong || 0}`)}
-      ${kpi('覆盖率', rate(a.coverageRate), `可判定 ${a.decided || 0} / 共 ${a.total || 0}`)}
+      ${kpi('方向性命中率', rate(dir.hitRate), `对 ${dir.right || 0} / 错 ${dir.wrong || 0}`)}
+      ${kpi('覆盖率', rate(dir.coverageRate), `可判定 ${dir.decided || 0} / 共 ${dir.total || 0}`)}
       ${kpi('实盘 / 回测', `${live.days || 0} / ${bf.days || 0} 天`, '实盘记录与历史回放分开统计')}
       ${kpi('量化模型', q.usable ? '可用' : q.enabled ? '未达标' : '未启用', q.usable && isNum(q.auc) ? `样本外 AUC ${nf(q.auc, 3)}` : '后台可训练')}
     </div>
@@ -393,7 +394,7 @@ export function renderStrategyPerformance(data) {
         </table>
       </div>
       <div>
-        <div class="health-col-title">量化 vs 规则（同区间）</div>
+        <div class="health-col-title">量化与规则（样本外同区间）</div>
         <ul class="health-list">${cmp && cmp.baseline && cmp.quant
           ? `<li>规则：命中 ${rate(cmp.baseline.hitRate)} · 覆盖 ${rate(cmp.baseline.coverageRate)}</li>
              <li>量化：命中 ${rate(cmp.quant.hitRate)} · 覆盖 ${rate(cmp.quant.coverageRate)}</li>

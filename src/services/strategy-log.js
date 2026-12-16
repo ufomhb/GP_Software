@@ -1355,7 +1355,7 @@ function createStrategyLog(deps) {
     // 「不变」只有对或中性，不是方向预测。把它当作命中会鼓励模型永远不调仓。
     const actions = items.filter((it) => it.action === 'add' || it.action === 'cut');
     const stats = summarizeEval(actions);
-    const eligible = (records || []).reduce((sum, r) => sum + (r.items?.length || 0) + (r.observe?.length || 0), 0);
+    const eligible = (records || []).reduce((sum, r) => sum + (r.items?.length ?? r.eval?.items?.length ?? 0) + (r.observe?.length || 0), 0);
     return { ...stats, total: eligible, coverageRate: eligible ? stats.decided / eligible : null };
   }
 
@@ -1818,6 +1818,7 @@ function createStrategyLog(deps) {
       total: s.overall.total,
       hitRate: s.overall.hitRate,
       coverageRate: s.overall.coverageRate,
+      directional: s.directional,
     });
     const byAction = {};
     for (const k of ['add', 'cut', 'hold']) {
@@ -1848,7 +1849,7 @@ function createStrategyLog(deps) {
         auc: q && q.metrics ? q.metrics.auc : null,
         compare: q && q.compare ? q.compare : null,
       },
-      note: '口径：每个交易日 14:30 给出加/减/不变建议并落库，次日用已公布净值回评；方向性命中率 = 对 / (对 + 错)。不构成投资建议。',
+      note: '方向命中率只看可判定的加仓和减仓，覆盖率按全部有效建议（含不变与观察）计算。按决策后 15 天内首次公布的有效涨跌回评。回放采用当前持仓，不能代表真实历史收益。',
     };
   }
 
@@ -1955,6 +1956,7 @@ function createStrategyLog(deps) {
     }
   }
 
+  let lastAutoTrainAttempt = 0;
   async function runTick() {
     const today = dateKeyOf();
     if (!isWeekdayKey(today)) return { ok: true, skipped: 'weekend' };
@@ -1981,7 +1983,9 @@ function createStrategyLog(deps) {
     if (store.quant && store.quant.enabled && store.quant.autoTrain
       && qClock >= 15 * 60 + 30 && qClock <= 16 * 60 + 30) {
       const lastAt = Number(store.quant.trainedAt) || 0;
-      if (!lastAt || Date.now() - lastAt > 7 * 24 * 3600 * 1000) {
+      if ((!lastAt || Date.now() - lastAt > 7 * 24 * 3600 * 1000)
+        && Date.now() - lastAutoTrainAttempt >= 15 * 60 * 1000) {
+        lastAutoTrainAttempt = Date.now();
         quantTrain = await trainQuantNow({ refresh: true }).catch(() => null);
       }
     }

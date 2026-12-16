@@ -27,7 +27,7 @@ import {
   compareTrendChart,
   disposeChartsIn,
   COLORS,
-} from './charts.js?v=2.34.0';
+} from './charts.js?v=2.35.0';
 
 // 纯格式化/转义工具（见 util.js）
 import {
@@ -47,15 +47,15 @@ import {
   timeText,
   hintIcon,
   setNoteTip,
-} from './util.js?v=2.34.0';
+} from './util.js?v=2.35.0';
 
 // DOM 小工具与 HTTP 封装（见 dom.js / api.js）
-import { $, $$, toast, debounce } from './dom.js?v=2.34.0';
-import { redirectToLogin, api, apiPost } from './api.js?v=2.34.0';
+import { $, $$, toast, debounce } from './dom.js?v=2.35.0';
+import { redirectToLogin, api, apiPost } from './api.js?v=2.35.0';
 // 弹层挂载（见 overlay.js）：v2.29.0 起与视图模块共用，视图里也能开弹窗
-import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.34.0';
+import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.35.0';
 // v2.30.0：重绘时的页面纵向位置复位（自动刷新不再把滚动条往上挪）
-import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.34.0';
+import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.35.0';
 
 // 版本号、存储键、本地存储与全局状态（见 core.js）
 import {
@@ -68,7 +68,7 @@ import {
   scopedKey, applyAccountScope, migrateLegacyStore, loadJSON, saveJSON,
   state, loadScopedState,
   ALERT_KINDS, ALERT_KIND_LABEL, ALERT_OP_LABEL, normalizeAlerts, isTrendAlert,
-} from './core.js?v=2.34.0';
+} from './core.js?v=2.35.0';
 
 // 基金页渲染（见 views/funds.js）
 import {
@@ -85,7 +85,7 @@ import {
   renderFundWatchTable,
   renderFundHoldSummary,
   renderFundHoldTable,
-} from './views/funds.js?v=2.34.0';
+} from './views/funds.js?v=2.35.0';
 
 // 基金页新增子页渲染（v2.10.0：涨跌分布 / 板块总览 / 场外基金四榜，见 views/fundpanes.js）
 import {
@@ -95,7 +95,7 @@ import {
   renderFundBoard,
   renderFundBoardCompareBar,
   sortFundThemes,
-} from './views/fundpanes.js?v=2.34.0';
+} from './views/fundpanes.js?v=2.35.0';
 
 // 自选基金：多组合 / 今日 TOP5 / 盈亏日历 / 组合 vs 上证（v2.10.0）
 import {
@@ -107,7 +107,7 @@ import {
   renderStrategyPerformance,
   activePortfolio,
   activeHoldings,
-} from './views/fundwatch.js?v=2.34.0';
+} from './views/fundwatch.js?v=2.35.0';
 import {
   computeFundPnl,
   computeFundDailyPnl,
@@ -119,7 +119,7 @@ import {
   portfolioVsIndex,
   intradayVsIndex,
   fundTopMovers,
-} from './views/fundpnl.js?v=2.34.0';
+} from './views/fundpnl.js?v=2.35.0';
 
 // 模拟盘盈亏日历 / 资产曲线 / 个股累计收益（v2.11.0，见 views/paperpnl.js）
 import {
@@ -129,7 +129,7 @@ import {
   paperCalendarBuckets,
   paperPnlSummary,
   paperMonthlyBars,
-} from './views/paperpnl.js?v=2.34.0';
+} from './views/paperpnl.js?v=2.35.0';
 
 // 模拟盘自动化：委托 / 条件单 / 网格定投 / 跟单 / 持仓预警 / 复盘（v2.12.0，见 views/paperauto.js）
 import {
@@ -139,7 +139,7 @@ import {
   paperOrderStatusLabel,
   conditionText,
   openPaperReplaceOrder,
-} from './views/paperauto.js?v=2.34.0';
+} from './views/paperauto.js?v=2.35.0';
 
 // 全景页行情渲染（v2.4.0 从 app.js 拆出，见 views/market.js）
 import {
@@ -149,7 +149,7 @@ import {
   renderIndexGrid, renderAssetRibbon,
   renderSectorPanel, renderPulse,
   renderNewsList, renderDashWatch, renderSessions, renderGlobalMini,
-} from './views/market.js?v=2.34.0';
+} from './views/market.js?v=2.35.0';
 
 
 /* =========================================================
@@ -733,6 +733,9 @@ function startLoad(key) {
 }
 
 async function loadWatchData(force = false) {
+  const signature = state.settings.risk + '|' + state.watchlist.map((x) => x.secid).join(',');
+  if (!force && state.loading.has('watch') && state.watchRequestKey === signature) return;
+  state.watchRequestKey = signature;
   const current = startLoad('watch');
   if (!state.watchlist.length) {
     state.loading.delete('watch');
@@ -7585,6 +7588,9 @@ async function loadFundFlow(force = false) {
 }
 
 async function loadFundWatch(force = false) {
+  const signature = state.settings.risk + '|' + state.fundWatchlist.map((x) => x.code).join(',');
+  if (!force && state.loading.has('fundwatch') && state.fundWatchRequestKey === signature) return;
+  state.fundWatchRequestKey = signature;
   const current = startLoad('fundwatch');
   if (!state.fundWatchlist.length) {
     state.loading.delete('fundwatch');
@@ -7676,16 +7682,18 @@ function refreshFundExtras(force = false) {
 async function loadFundHealth(days = 60, force = false) {
   state.fundHealthDays = Number(days) === 120 ? 120 : 60;
   if (state.loading.has('fundhealth') && !force) return;
+  const current = startLoad('fundhealth');
   state.loading.add('fundhealth');
   try {
     const data = await api(`/api/portfolio/health?days=${state.fundHealthDays}`, 60000);
+    if (!current()) return;
     state.fundHealth = data;
     state.fundHealthAt = Date.now();
     renderPortfolioHealth(data);
   } catch (err) {
-    renderPortfolioHealth({ empty: true, reason: `持仓体检读取失败：${err.message}` });
+    if (current()) renderPortfolioHealth({ empty: true, reason: `持仓体检读取失败：${err.message}` });
   } finally {
-    state.loading.delete('fundhealth');
+    if (current()) state.loading.delete('fundhealth');
   }
 }
 
@@ -8022,13 +8030,16 @@ function renderProxy() {
   table.innerHTML = head + `<tbody>${body || '<tr><td colspan="6"><div class="empty">没有匹配到可用代理数据</div></td></tr>'}</tbody>`;
 }
 
-async function loadFundSectorFlow(force = false) {  if (state.loading.has('fundsector') && !force) return;
+async function loadFundSectorFlow(force = false) {
+  if (state.loading.has('fundsector') && !force) return;
   state.loading.add('fundsector');
   try {
     const data = await api('/api/funds/sector-flow');
     state.fundSectorData = data;
     renderFundSectorView();
   } catch (err) {
+    state.fundSectorData = { unavailable: true, sectors: [], etfCount: 0, stockCount: 0 };
+    renderFundSectorView();
     handleLoadError('基金板块资金', err);
   } finally {
     state.loading.delete('fundsector');
@@ -8048,24 +8059,25 @@ function renderFundSectorView() {
     if (mainline) mainline.innerHTML = '<div class="empty">加载中…</div>';
     return;
   }
-  const key = state.fundSectorSort;
-  const list = [...(data.sectors || [])].sort((a, b) => {
-    if (key === 'pct') return (Number(b.etfAvgPct) || -999) - (Number(a.etfAvgPct) || -999);
-    if (key === 'month') return (Number(b.stockAvgMonth) || -999) - (Number(a.stockAvgMonth) || -999);
-    return (Number(b.etfNet) || 0) - (Number(a.etfNet) || 0);
-  });
-  const topFlow = [...list].sort((a, b) => b.etfNet - a.etfNet)[0];
-  const topPct = [...list].sort((a, b) => (b.etfAvgPct || -999) - (a.etfAvgPct || -999))[0];
+  const layout = $('#fundSectorChart')?.closest('.fund-sector-layout');
+  if (layout) layout.hidden = Boolean(data.unavailable);
+  const key = data.unavailable ? 'month' : state.fundSectorSort;
+  const field = { pct: 'etfAvgPct', month: 'stockAvgMonth' }[key] || 'etfNet';
+  const list = [...(data.sectors || [])].sort((a, b) => (b[field] ?? -Infinity) - (a[field] ?? -Infinity));
+  const topFlow = list.filter((s) => isNum(s.etfNet)).sort((a, b) => b.etfNet - a.etfNet)[0];
+  const topPct = list.filter((s) => isNum(s.etfAvgPct)).sort((a, b) => b.etfAvgPct - a.etfAvgPct)[0];
   const sortLabel = { flow: '主力净流入', pct: 'ETF 平均涨跌', month: '场外基金' }[key];
   if (meta) meta.textContent = `${list.length} 个板块 · ${data.date || '--'} · 按 ${sortLabel}排序 · 60 秒刷新`;
   if ($('#fundSectorCount')) $('#fundSectorCount').textContent = `${list.length} 个板块 · ETF ${data.etfCount} 只/ 场外基金 ${data.stockCount} 只`;
-  summary.innerHTML = `
+  summary.innerHTML = data.unavailable
+    ? '<div class="empty" style="grid-column:1/-1">ETF 资金流暂缺，暂停资金排名。<button class="text-link" data-source-open>查看数据源</button></div>'
+    : `
     <div class="summary-card"><div class="sc-label">板块 ETF 主力净流入</div><div class="sc-value ${toneClass(data.netInflow)}">${yiFmt(data.netInflow)}</div><div class="sc-sub">ETF 合计 · ${data.date || '--'}</div></div>
     <div class="summary-card"><div class="sc-label">流入 / 流出板块</div><div class="sc-value"><span class="tone-up">${data.inflowCount}</span> <span class="muted">/</span> <span class="tone-down">${data.outflowCount}</span></div><div class="sc-sub">共 ${list.length} 个板块</div></div>
     <div class="summary-card"><div class="sc-label">资金最强板块</div><div class="sc-value">${esc(topFlow ? topFlow.sector : '--')}</div><div class="sc-sub ${topFlow ? toneClass(topFlow.etfNet) : ''}">${topFlow ? yiFmt(topFlow.etfNet) : '--'}</div></div>
     <div class="summary-card"><div class="sc-label">涨幅最强板块</div><div class="sc-value">${esc(topPct ? topPct.sector : '--')}</div><div class="sc-sub ${topPct ? toneClass(topPct.etfAvgPct) : ''}">${topPct ? pctFmt(topPct.etfAvgPct) : '--'}</div></div>`;
 
-  sectorFlowBar($('#fundSectorChart'), list.filter((s) => s.etfCount > 0).map((s) => ({ name: s.sector, main: s.etfNet, pct: s.etfAvgPct })));
+  if (!data.unavailable) sectorFlowBar($('#fundSectorChart'), list.filter((s) => isNum(s.etfNet)).map((s) => ({ name: s.sector, main: s.etfNet, pct: s.etfAvgPct })));
 
   const inflowTop = [...list].filter((s) => s.etfCount > 0 && s.etfNet > 0).sort((a, b) => b.etfNet - a.etfNet).slice(0, 5);
   const outflowTop = [...list].filter((s) => s.etfCount > 0 && s.etfNet < 0).sort((a, b) => a.etfNet - b.etfNet).slice(0, 3);
@@ -8086,11 +8098,11 @@ function renderFundSectorView() {
   }
 
   table.innerHTML = `
-    <thead><tr><th>板块</th><th>ETF 主力净流入</th><th>ETF 平均涨跌</th><th>场外基金 数量</th><th>基金规模</th><th>代表 ETF</th><th>代表基金</th></tr></thead>
+    <thead><tr><th>板块</th><th>ETF 主力净流入</th><th>ETF 平均涨跌</th><th>场外日涨跌 / 近 1 月</th><th>基金数量</th><th>代表 ETF</th><th>代表基金</th></tr></thead>
     <tbody>${list.map((s) => `
       <tr class="sector-row" data-fund-sector="${esc(s.sector)}">
         <td><span class="sector-name-cell"><i class="s-dot"></i>${esc(s.sector)}</span></td>
-        <td class="${toneClass(s.etfNet)}">${s.etfCount ? yiFmt(s.etfNet) : '<span class="muted">无ETF</span>'}</td>
+        <td class="${toneClass(s.etfNet)}">${isNum(s.etfNet) ? yiFmt(s.etfNet) : '--'}</td>
         <td class="${toneClass(s.etfAvgPct)}">${s.etfCount ? pctFmt(s.etfAvgPct) : '--'}</td>
         <td><span class="${toneClass(s.stockAvgDay)}">${pctFmt(s.stockAvgDay)}</span> <span class="muted">/</span> <span class="${toneClass(s.stockAvgMonth)}">${pctFmt(s.stockAvgMonth)}</span></td>
         <td><span class="sector-count">${s.etfCount} ETF · ${s.stockCount} 基金</span></td>
@@ -8108,7 +8120,7 @@ function openFundSector(name) {
     <div class="fund-summary-grid">
       <div class="summary-card"><div class="sc-label">ETF 主力净流入</div><div class="sc-value ${toneClass(s.etfNet)}">${yiFmt(s.etfNet)}</div><div class="sc-sub">${s.etfCount} 只 ETF</div></div>
       <div class="summary-card"><div class="sc-label">ETF 平均涨跌</div><div class="sc-value ${toneClass(s.etfAvgPct)}">${pctFmt(s.etfAvgPct)}</div><div class="sc-sub">当日</div></div>
-      <div class="summary-card"><div class="sc-label">场外基金数<数</div><div class="sc-value ${toneClass(s.stockAvgMonth)}">${pctFmt(s.stockAvgMonth)}</div><div class="sc-sub">${s.stockCount} 只基金</div></div>
+      <div class="summary-card"><div class="sc-label">场外近 1 月平均涨跌</div><div class="sc-value ${toneClass(s.stockAvgMonth)}">${pctFmt(s.stockAvgMonth)}</div><div class="sc-sub">${s.stockCount} 只基金</div></div>
       <div class="summary-card"><div class="sc-label">板块基金数</div><div class="sc-value">${s.fundCount}</div><div class="sc-sub">ETF + 场外</div></div>
     </div>
     <div class="panel-head"><div><h3>板块内 ETF</h3><span class="muted small">按主力净流入排序</span></div><span class="badge">${s.etfs.length} 只</span></div>
@@ -9412,10 +9424,16 @@ function unionPortfolioList(a, b, key) {
 }
 
 function refreshFundPanelsAfterPortfolioChange() {
+  for (const key of ['fundwatch', 'fundpnl', 'fundintraday', 'watch']) {
+    currentLoads.delete(key);
+    state.loading.delete(key);
+  }
+  state.fundPnl = null;
+  state.fundIntraday = null;
+  state.fundIntradayLoading = false;
   state.fundWatchData = null;
   // 手机模拟盘仍同步持仓条目，行情和体检只在打开对应页面时取。
   if (state.view === 'paper' && paperPhone?.matches) {
-    state.fundPnl = null;
     state.watchData = null;
     if (!state.cloudAlerts?.enabled && state.alerts.some((a) => a.active)) loadWatchData();
     return;
@@ -9425,6 +9443,7 @@ function refreshFundPanelsAfterPortfolioChange() {
   renderFundwatchPanels();
   loadFundWatch();
   loadFundPnl(true);
+  if (state.view === 'fundwatch' && ['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare(true);
   loadWatchData(true).catch(() => {});
 }
 
@@ -11698,7 +11717,7 @@ async function refreshFast() {
       return;
     }
     await loadOverview();
-    await loadWatchData(true);
+    await loadWatchData();
     if (state.view === 'fundwatch' || state.view === 'strategy') loadFundWatch();
     if (state.view === 'fundwatch' && ['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare();
     // v2.9.2：模拟盘账户也跟 15 秒刷新走（此前只有切页/手动刷新才拉，盘中看着「上面的金额不会变」）

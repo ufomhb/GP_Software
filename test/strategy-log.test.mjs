@@ -850,3 +850,82 @@ test('参数体检：没有体检结果时拒绝采纳，objective 有样本下�
   const obj = log.objectiveOf({ decided: 40, hitRate: 0.6, coverageRate: 0.49 }, 20);
   assert.equal(obj, 0.42, '0.6 × sqrt(0.49) = 0.42');
 });
+
+test('定时策略只归档发送成功的内容，重记及修改阈值都不影响原建议和次日评价', async (t) => {
+  const { log, state, setToday } = makeHarness();
+  const day = state.today;
+  let cfg = { channel: 'serverchan', token: 'test-only' };
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (_, req) => {
+    sent.push(req.body.get('desp'));
+    return Response.json({ code: sent.length === 1 ? 1 : 0 });
+  });
+  const push = createPushService({
+    store: { loadPushConfig: () => cfg, savePushConfig: (next) => { cfg = next; } },
+    loadUsers: () => ({ users: [{ primary: true }] }),
+    loadPortfolio: () => ({ holdings: { '110022': { shares: 1000, cost: 1 } } }),
+    market: {
+      shanghaiToday: () => day,
+      getFundWatch: async () => ({ items: [row({ estimatePct: 0.8, estimateFrozen: false })] }),
+    },
+    preparePushRecord: log.preparePushRecord,
+  });
+  const slot = { key: 'strategy', time: '14:31' };
+  const clock = push.pushClock(new Date(day + 'T06:31:00Z'));
+  await push.handleDueSlot(cfg, slot, clock);
+  assert.equal(state.records.size, 0);
+  assert.equal(cfg.lastResult.ok, false);
+  await push.handleDueSlot(cfg, slot, clock);
+  assert.equal(cfg.lastSent.strategy, day);
+  assert.match(sent[1], /1000 → \*\*300\*\*（−700 份/);
+  const rec = state.records.get(day);
+  assert.equal(rec.source, 'push');
+  assert.equal(rec.slotTime, '14:31');
+  assert.equal(rec.items[0].action, 'cut');
+  assert.equal(rec.items[0].targetShares, 300);
+  assert.equal(rec.items[0].pct, 0.8);
+  portState = makePort([row({ decisionPct: -2, estimateFrozen: true })]);
+  await log.tick();
+  assert.equal((await log.recordNow({ force: true })).recorded, false);
+  assert.deepEqual(state.records.get(day), rec);
+  state.meta.bands.cutBand = 2;
+  setToday('2026-11-16');
+  portState = makePort([row({ pct: -0.6, navPct: -0.6, navDate: state.today })]);
+  await log.evaluateNow();
+  assert.equal(state.records.get(day).eval.items[0].verdict, 'right');
+});
+
+test('自选分批取行情，持仓缺价时不因分母缩小而强制减仓', async () => {
+  const batches = [];
+  const push = createPushService({
+    store: { loadPushConfig: () => ({}) },
+    loadUsers: () => ({ users: [{ primary: true }] }),
+    loadPortfolio: () => ({
+      funds: Array.from({ length: 20 }, (_, i) => ({ code: String(110022 + i) })),
+      holdings: { '110022': { shares: 1000 }, '999999': { shares: 2000 } },
+    }),
+    market: {
+      shanghaiToday: () => '2026-11-13',
+      getFundWatch: async (codes) => {
+        batches.push(codes.length);
+        return { items: codes.includes('110022') ? [row({ estimatePct: 0.1 })] : [] };
+      },
+    },
+  });
+  const port = await push.collectPortfolio();
+  assert.deepEqual(batches, [20, 1]);
+  assert.equal(port.rows[0].weight, null);
+  const classified = push.classifyPortfolio(port);
+  assert.equal(classified.cut.length, 0);
+  assert.equal(classified.pending.some((item) => item.code === '999999'), true);
+});
+
+test('方向命中不计不变，覆盖率计算包含观察项', () => {
+  const h = makeHarness();
+  seedEvaluated(h, '2026-11-10', [{ action: 'hold', verdict: 'right' }, { action: 'cut', verdict: 'wrong' }]);
+  h.state.records.get('2026-11-10').observe = [{ code: 'O' }];
+  const d = h.log.performance().all.directional;
+  assert.equal(d.total, 3);
+  assert.equal(d.hitRate, 0);
+  assert.equal(d.coverageRate, 1 / 3);
+});
