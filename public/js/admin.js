@@ -881,10 +881,15 @@ async function loadSource() {
     const labels = { eastmoney: '东方财富', tencent: '腾讯行情', ths: '同花顺', sina: '新浪财经' };
     $('#srcList').innerHTML = (status.capabilities || []).map((cap) => {
       const active = (cap.providers || []).find((p) => p.key === cap.active) || {};
-      const tone = cap.builtin ? 'warn' : active.state === 'ok' ? 'ok' : active.state === 'fail' ? 'fail' : '';
-      const detail = cap.builtin
-        ? cap.note || '内置多源回退'
-        : `${cap.desc || ''}${cap.active ? ` · 当前 ${labels[cap.active] || cap.active}` : ''}${active.state === 'fail' ? ` · ${active.error || '失败'}` : ''}`;
+      const primary = cap.providers?.find((p) => p.key === cap.primary);
+      const tone = cap.unavailable ? 'fail' : cap.fallback || cap.builtin ? 'warn' : active.state === 'ok' ? 'ok' : '';
+      const detail = cap.builtin ? cap.note : [
+        cap.unavailable ? '全部来源暂不可用' : cap.active ? '上次返回 ' + labels[cap.active] : '尚未取数',
+        primary && '首选 ' + primary.label,
+        primary?.error,
+        primary?.cooldownUntil > Date.now() && '冷却至 ' + fmtClock(primary.cooldownUntil),
+        cap.fallback && cap.fallbackLoss, cap.desc,
+      ].filter(Boolean).join(' · ');
       const select = cap.builtin
         ? '<span class="admin-badge user">内置</span>'
         : `<select data-source-cap="${esc(cap.key)}">
@@ -1932,7 +1937,7 @@ const ST_RULE_FIELDS = [
   ['ruleQuantWeight', 'quantWeight'], ['ruleQuantAddProb', 'quantAddProb'], ['ruleQuantCutProb', 'quantCutProb'],
 ];
 const ST_BAND_FIELDS = [
-  ['bandAdd', 'addBand'], ['bandCut', 'cutBand'], ['bandHold', 'holdBand'], ['bandWindow', 'evalWindow'],
+  ['bandAdd', 'addBand'], ['bandCut', 'cutBand'], ['bandHold', 'holdBand'],
 ];
 const ST_DEFAULT_RULES = {
   addScore: 65, addDip: 1.2, strongScore: 80, strongDip: 2,
@@ -2042,6 +2047,9 @@ function stBandVal(bands, key) {
 /** 历史记录口径文字（决策日用什么涨跌口径）；没有可识别口径时返回空串 */
 function stBasisLabel(rec) {
   if (!rec) return '';
+  if (rec.source === 'push') return '已推送 · ' + (rec.sentAt ? fmtClock(rec.sentAt) : rec.slotTime);
+  if (rec.decisionFrozen === false) return '盘中估值';
+  if (rec.decisionFrozen === true) return '收盘冻结';
   let basis = rec.decisionBasis;
   if (!basis && Array.isArray(rec.items)) {
     const hit = rec.items.find((it) => it && it.decisionBasis);
@@ -2301,7 +2309,7 @@ function renderStrategyToday(data) {
   const rec = data.todayRecord;
   const rows = [];
   rows.push(['记录状态', rec
-    ? `已记录 · ${esc(fmtClock(rec.createdAt))}${rec.source === 'auto' ? '（自动）' : '（手动）'}${rec.late ? ' · 收盘后补记' : ''}`
+    ? `已记录 · ${esc(fmtClock(rec.createdAt))}${rec.source === 'push' ? '（推送原件）' : rec.source === 'auto' ? '（自动）' : '（手动）'}${rec.late ? ' · 收盘后补记' : ''}`
     : '今天还没记录']);
   if (rec) {
     const c = (rec.snapshot && rec.snapshot.counts) || {};
@@ -2325,9 +2333,12 @@ function renderStrategyToday(data) {
     <div class="admin-kv"><span>${label}</span><b>${value}</b></div>`).join('');
 
   const time = fmtClock(Date.now());
-  $('#stNote').innerHTML = data.isWeekday
-    ? `今天是交易日（${esc(data.today)}），14:35 之后会自动记录当天建议；也可以随时手动记录。当前 ${esc(time)}。`
-    : `今天不是工作日，不会自动记录；如需留档可手动记录。`;
+  const sent = rec?.source === 'push';
+  $('#stReRecord').disabled = sent;
+  $('#stRecord').disabled = Boolean(rec);
+  $('#stNote').textContent = sent
+    ? '已保存定时推送时的建议。次日按当时的阈值评价，收盘后不覆盖。'
+    : data.isWeekday ? `工作日 14:35 后自动补记缺失的建议。当前 ${time}。` : '非工作日可手动记录。';
 }
 
 function renderStrategyStats(data) {
@@ -2341,23 +2352,18 @@ function renderStrategyStats(data) {
     ? `${n(stats.days)} 个交易日 · ${n(stats.items)} 条建议（实盘 ${liveDays} 天 / 回测 ${bfDays} 天）`
     : '还没有可评价的记录';
 
-  // v2.9.1：三列并列——方向性命中率（严格）、覆盖率、中性率。
-  // 「不变」中性多不代表策略差，主指标改为方向性命中率，中性率单独展示。
-  const strictRate = ov.decided > 0 ? `${((ov.right / ov.decided) * 100).toFixed(0)}%` : '--';
-  const coverage = ov.total > 0 ? `${((ov.decided / ov.total) * 100).toFixed(0)}%` : '--';
-  const neutral = ov.total > 0 ? `${((ov.flat / ov.total) * 100).toFixed(0)}%` : '--';
-  const kpiTip = stTipRegister('kpi',
-    '<b>口径说明</b>：方向性命中率 = 对/(对+错)，是策略真实的方向判断力；'
-    + '覆盖率 = 可判定/全部；中性率 = 中性/全部（「不变」遇到大波动会记中性，中性多不等于错）。'
-    + '<br>自动调参用的是「方向性命中率 × √覆盖率」，并做前后验证。');
+  const directional = stats.directional || {};
+  const detail = (group) => {
+    const s = group?.directional || {};
+    return `${stPctText2(s.hitRate)}（${n(s.right)}/${n(s.decided)}）`;
+  };
+  const kpiTip = stTipRegister('kpi', '仅统计加减仓中能判定方向的建议。不变、中性和未评均不算命中。');
   $('#stStats').innerHTML = `<div class="st-kpi"${kpiTip}>
-      <span class="st-kpi-label">方向性命中率</span>
-      <b class="st-kpi-value">${strictRate}</b>
+    <span class="st-kpi-label">加减仓方向命中率</span><b class="st-kpi-value">${stPctText2(directional.hitRate)}</b>
     </div>
-    <div class="st-kpi-sub">
-      覆盖率 <b>${coverage}</b> · 中性率 <b>${neutral}</b> · 对 ${ov.right} / 错 ${ov.wrong} / 中性 ${ov.flat} / 未评 ${ov.skipped} · 共 ${ov.total} 条（可判定 ${ov.decided}）
-    </div>
-    <div class="st-kpi-sub">含中性命中率（对/全部） ${stCoverRate(ov.right, ov.total)}</div>`;
+    <div class="st-kpi-sub">实盘 ${detail(data.statsLive)} · 回测 ${detail(data.statsBackfill)}</div>
+    <div class="st-kpi-sub">方向覆盖率 ${stPctText2(directional.coverageRate)} · 可判定 ${n(directional.decided)} / ${n(directional.total)} 条</div>
+    <div class="st-kpi-sub">全部动作（含不变） · 对 ${ov.right} / 错 ${ov.wrong} / 中性 ${ov.flat} / 未评 ${ov.skipped}</div>`;
 
   // 按动作表：最后一列 = 对/条数（含中性口径）
   const actionRows = ST_ACTION_ORDER.map((action) => {
@@ -2380,11 +2386,11 @@ function renderStrategyStats(data) {
   const addBand = stBandVal(data.bands, 'addBand');
   const cutBand = stBandVal(data.bands, 'cutBand');
   const holdBand = stBandVal(data.bands, 'holdBand');
-  $('#stHitNote').innerHTML = '方向性命中率 = <b>对 / (对 + 错)</b>；覆盖率 = 可判定/全部；中性率 = 中性/全部。<br>'
+  $('#stHitNote').innerHTML = '方向命中率仅统计加减仓，按<b>对 / (对 + 错)</b>计算。方向覆盖率以全部建议及观察为分母。<br>'
     + `判定：加仓 次日涨过 <b>+${addBand}%</b> 算对、跌过 <b>-${addBand}%</b> 算错；`
     + `减仓反之（次日跌过 <b>-${cutBand}%</b> 算对）；`
     + `不变 次日 |涨跌| ≤ <b>按基金自身波动自适应</b>（ATR14% × 0.55，夹在 1.2%~3.0%，没有 ATR 时用 ${holdBand}%）算对，超出记中性。<br>`
-    + `样本 = <b>实盘记录 + 回测记录</b>；自动调参用「方向性命中率 × √覆盖率」，前 70% 训练、后 30% 验证，验证不改善不采纳。<br>`
+    + `自动调参按时间先选一个候选，再用后段数据验证方向命中率与覆盖率。验证未改善则保留原参数。<br>`
     + `可判定样本不足 ${ST_MIN_SAMPLES} 条的评分区间 / 市场氛围行显示「样本不足」；鼠标停在任意一行可看具体明细。`;
 
   // 按评分区间（折叠区，仅统计加仓/减仓建议）
@@ -2528,9 +2534,8 @@ function renderStrategyBackfill(data) {
   }
   const note = $('#stBfNote');
   if (note) {
-    note.innerHTML = '回测口径：逐日按现有规则重建 <b>15:00 当日估值</b>（重仓股穿透 / 目标 ETF 穿透），不用收盘后已公布净值；'
-      + '技术评分、「加/减/不变」规则、次日判定窗口都与实盘一致，回测记录同样计入命中率与自动调参。'
-      + '近似之处：权重复用最新季报、沿用当前份额、市场氛围只按三大指数（历史涨跌家数 / 成交额不可得）。';
+    note.innerHTML = '回测使用<b>当前持仓和可取得的披露明细</b>重建历史收盘估值。持仓变化、披露时差及盘中波动均可能造成偏差。'
+      + '结果仅用于比较规则，不能代表 14:30 推送的实际表现。次日优先用已公布涨幅，缺失时按相邻净值计算。';
   }
   const ov = stTotals(st.overall || {});
   const box = $('#stBfStats');
@@ -2710,7 +2715,7 @@ function renderStrategyQuant(q) {
   const body = $('#stQuantBody');
   if (!body) return;
   if (!cfg.trainedAt) {
-    body.innerHTML = '<div class="admin-empty">还没有训练过：先点「训练模型」用近 120 个交易日的持仓历史训练并做样本外验证</div>';
+    body.innerHTML = '<div class="admin-empty">' + esc(cfg.reason || '点击「训练模型」，按所选窗口进行样本外验证。') + '</div>';
     return;
   }
   const m = cfg.metrics || {};
@@ -2718,15 +2723,20 @@ function renderStrategyQuant(q) {
   const live = cfg.live || null;
   const kv = (label, value) => `<div class="admin-kv"><span>${label}</span><b>${value}</b></div>`;
   const rows = [];
-  rows.push(kv('样本外 AUC', `${stNumText2(m.auc)} <span class="muted small">（≥ ${cfg.gate ? cfg.gate.minAuc : 0.55} 可用）</span>`));
+  rows.push(kv('上涨 AUC', `${stNumText2(m.auc)} <span class="muted small">（≥ ${cfg.gate ? cfg.gate.minAuc : 0.55} 可用）</span>`));
   rows.push(kv('Brier / 校准误差', `${stNumText2(m.brier)} / ${stPctText2(m.ece)}`));
-  rows.push(kv('方向准确率', stPctText2(m.directionAccuracy)));
+  rows.push(kv('下跌 AUC / 校准误差', stNumText2(m.downAuc) + ' / ' + stPctText2(m.downEce)));
+  rows.push(kv('验证日 / 剔除跨段标签', `${n(m.days)} 天 / ${n(m.purged)} 条`));
+  rows.push(kv('涨 / 平 / 跌样本', ['up', 'flat', 'down'].map((k) => n(cfg.sample?.counts?.[k])).join(' / ')));
+  rows.push(kv('三分类准确率', stPctText2(m.directionAccuracy)));
   rows.push(kv('样本外预测 / 折数', `${n(m.predictions)} 条 / ${n(m.folds)} 折`));
   if (cmp) {
     const base = cmp.baseline || {};
     const qt = cmp.quant || {};
     const delta = (v) => (v === null || v === undefined ? '--' : `${v > 0 ? '+' : ''}${(Number(v) * 100).toFixed(1)} pp`);
-    rows.push(kv('同区间：规则 → 量化', `${stPctText2(base.hitRate)} → ${stPctText2(qt.hitRate)} <span class="${(cmp.hitRateDelta || 0) >= 0 ? 'ok' : 'bad'}">${delta(cmp.hitRateDelta)}</span>`));
+    rows.push(kv('样本外对比区间', `${esc(cmp.from)} 至 ${esc(cmp.to)}`));
+    rows.push(kv('可判定加减仓数', `${n(base.decided)} → ${n(qt.decided)}`));
+    rows.push(kv('规则 → 量化（方向）', `${stPctText2(base.hitRate)} → ${stPctText2(qt.hitRate)} <span class="${(cmp.hitRateDelta || 0) >= 0 ? 'ok' : 'bad'}">${delta(cmp.hitRateDelta)}</span>`));
     rows.push(kv('覆盖率（可判定/全部）', `${stPctText2(base.coverageRate)} → ${stPctText2(qt.coverageRate)}`));
   }
   if (live && live.n) {

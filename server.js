@@ -351,7 +351,7 @@ async function fetchQuoteList(secids, group) {
   // 这里用其它数据源补齐缺的那些，行情页不至于大面积空白。
   // v2.31.1：补位是「尽力而为」——冷却中的源直接跳过，失败也不记失败次数，
   // 避免借补位把已经被风控的源反复重打、把冷却越叠越长。
-  for (const provider of ['eastmoney', 'tencent', 'sina']) {
+  for (const provider of getSourceConfig().strict ? [] : ['eastmoney', 'tencent', 'sina']) {
     if (provider === source) continue;
     if (isSourceCoolingDown('quotes', provider)) continue;
     missing = unique.filter((id) => !merged.has(id));
@@ -538,13 +538,22 @@ async function getFlow(secid) {
 
 async function getOverview() {
   return cached('overview', 9000, async () => {
-    const [cn, global, commodities, fx, marketFlow] = await Promise.all([
-      fetchQuoteList(GROUPS.cn, 'cn'),
-      fetchQuoteList(GROUPS.global, 'global'),
-      fetchQuoteList(GROUPS.commodities, 'commodities'),
-      fetchQuoteList(GROUPS.fx, 'fx'),
-      getFlow('1.000001').catch(() => ({ points: [], last: 0, date: null })),
+    // 各组独立容错。仅复用同组短时快照，并保留真实采集时间。
+    const groups = ['cn', 'global', 'commodities', 'fx'];
+    const [results, marketFlow] = await Promise.all([
+      Promise.allSettled(groups.map((group) => cached('overview:' + group, 9000, async () => ({
+        items: await fetchQuoteList(GROUPS[group], group), at: Date.now(),
+      })))),
+      getFlow('1.000001').catch(() => ({ points: [], last: null, date: null, unavailable: true })),
     ]);
+    const partial = [];
+    const [cn, global, commodities, fx] = results.map((res, i) => {
+      const value = res.value;
+      if (!value?.items?.length || value.stale) partial.push(groups[i]);
+      if (!value || Date.now() - value.at > 5 * 60 * 1000) return [];
+      return value.stale ? value.items.map((q) => ({ ...q, stale: true, cachedAt: value.at })) : value.items;
+    });
+    if (!cn.length && !global.length && !commodities.length && !fx.length) throw new Error('市场快照全部不可用');
     // 只统计沪、深、北三个全市场口径指数，避免沪深300/创业板等重叠样本重复计数。
     const breadthCodes = new Set(['000001', '399001', '899050']);
     const breadthRows = cn.filter(
@@ -575,9 +584,10 @@ async function getOverview() {
         note: '当前数据源不提供涨跌家数，切换至东方财富后恢复',
       };
       try {
+        if (getSourceConfig().strict || isSourceCoolingDown('quotes', 'ths')) throw new Error('未启用补位');
         const { data } = await runSourceProvider('quotes', 'ths', [['1.000001', '0.399001'], 'cn']);
         const rows = data.filter((q) => q.up !== null && q.up !== undefined);
-        if (rows.length) {
+        if (rows.length === 2) {
           breadth = rows.reduce(
             (acc, q) => {
               acc.up += Number(q.up) || 0;
@@ -605,12 +615,13 @@ async function getOverview() {
       breadth,
       marketFlow,
       sessions: getSessions(),
-      stale: Boolean(marketFlow.stale),
+      partial,
+      stale: Boolean(marketFlow.stale || partial.length),
       source: `行情快照: ${[...new Set(['cn', 'global', 'commodities', 'fx']
         .map((g) => QUOTE_SOURCE.get(g))
         .filter(Boolean))]
         .map(sourceLabel)
-        .join('/') || '东方财富'} · 个股资金流: ${sourceLabel(marketFlow.source || 'eastmoney')}`,
+        .join('/') || '东方财富'} · 个股资金流: ${marketFlow.source ? sourceLabel(marketFlow.source) : '暂无数据'}`,
     };
   });
 }
@@ -7410,7 +7421,7 @@ registerSource(
     eastmoney: (secid) => emStockFlow(secid),
     sina: (secid) => sinaStockFlow(secid),
   },
-  ['1.000001'],
+  ['1.600519'], // 按个股探测，避免用新浪未覆盖的指数来判断个股接口健康度
 );
 
 registerSource(
@@ -7475,6 +7486,9 @@ function applySourceConfig(req, q) {
     patch.overrides = overrides;
   }
   const config = saveSourceConfig(patch, { replaceOverrides: doReset });
+  for (const key of cache.keys()) {
+    if (/^(overview|sectors|sectorperiod|flow|rank|news|watchlist|fundwatch)(:|$)/.test(key)) cache.delete(key);
+  }
   return { ok: true, config, status: sourceStatus() };
 }
 
@@ -12691,7 +12705,7 @@ async function getFundPnlSeries(codes, days = 400, options = {}) {
         const points = navRows
           .slice()
           .reverse()
-          .map((r) => ({ d: String(r.FSRQ || ''), c: num(r.DWJZ), pct: num(r.JZZZL) }))
+          .map((r) => ({ d: String(r.FSRQ || ''), c: num(r.DWJZ), pct: r.JZZZL == null || r.JZZZL === '' ? null : num(r.JZZZL) }))
           .filter((x) => Number.isFinite(x.c) && x.c > 0);
         return points.length ? { code, type, name: '', points } : null;
       });

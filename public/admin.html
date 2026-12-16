@@ -490,7 +490,7 @@
           <div id="stQuantBody" class="admin-table-wrap"><div class="admin-empty">还没有训练过：先点「训练模型」用近 120 个交易日的持仓历史训练并做样本外验证</div></div>
           <p class="admin-note" id="stQuantNote">
             量化只做「证据层」：规则仍决定加/减/不变，量化给的是<b>次日上涨 / 震荡 / 下跌的概率</b>。
-            所有指标都是<b>样本外</b>（滚动训练，只用当天之前的数据）；不达标（AUC &lt; 0.55 / 校准误差 &gt; 12% / 样本不足）就不参与决策，页面会如实说明。
+            涨跌概率按时间滚动验证。两边 AUC 均须达到 0.55、校准误差均不超过 12%，并覆盖至少 15 个验证日和 30 条预测。因子相关性为全区间描述，不能当作未来收益。
             关闭开关后行为与未加量化时完全一致。
           </p>
         </article>
@@ -798,14 +798,14 @@
           <label><span>加仓判对阈值 %</span><input type="number" id="bandAdd" min="0.1" max="20" step="0.1"></label>
           <label><span>减仓判对阈值 %</span><input type="number" id="bandCut" min="0.1" max="20" step="0.1"></label>
           <label><span>不变的合理波动 %</span><input type="number" id="bandHold" min="0.1" max="20" step="0.1"></label>
-          <label><span>评价窗口（工作日）</span><input type="number" id="bandWindow" min="1" max="10" step="1"></label>
+          <label><span>评价窗口</span><span>15 个自然日内首个有效涨跌幅</span></label>
         </div>
         <div class="admin-actions">
           <button type="button" class="admin-btn primary" id="stSave">保存参数</button>
           <button type="button" class="admin-btn" id="stReset">恢复默认</button>
         </div>
         <p class="admin-note">
-          决策口径：记录与推送只用持仓基金的 <b>15:00 当日估值</b>，不用收盘后公布的真实净值；覆盖重记也会重新取各基金估值。
+          盘中推送按当时估值或场内报价生成，发送成功后保存原建议。收盘后的估值更新不会覆盖已发送的快照。
           评价口径：次日只认<b>已公布净值</b>（盘中估算不算）。
           加仓命中 = 次日涨过阈值；减仓命中 = 次日跌过阈值；不变命中 = 次日波动在合理区间内。
           加减仓固定比例最少 1 成，避免加建仓后对次日涨跌无感。

@@ -114,7 +114,7 @@ function createPushService(deps) {
    生成当日策略并推送，不依赖浏览器是否打开。
    ========================================================= */
 const pushNum = (v, d = 2) => (Number.isFinite(Number(v)) ? Number(v).toFixed(d) : '--');
-const pushSigned = (v, d = 2) => (Number.isFinite(Number(v)) ? `${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(d)}` : '--');
+const pushSigned = (v, d = 2) => (v != null && v !== '' && Number.isFinite(Number(v)) ? `${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(d)}` : '--');
 const PUSH_SLOT_DEFAULTS = [
   { key: 'strategy', label: '持仓策略（加仓/减仓/不变）', time: '14:30', enabled: true },
   { key: 'valuation', label: '当日基金净值/估值', time: '19:30', enabled: true },
@@ -222,7 +222,7 @@ async function collectPortfolio() {
   const byCode = new Map();
   for (let i = 0; i < codes.length; i += 20) {
     const watch = await getFundWatch(codes.slice(i, i + 20), 'balanced');
-    for (const item of watch.items || []) if (item?.code) byCode.set(String(item.code), item);
+    for (const item of watch.items || []) if (item?.code) byCode.set(String(item.code), watch.stale ? { ...item, pctStale: true, estimatePct: null } : item);
   }
   // 漏报的持仓仍进入「未更新」。不能将它从分母删除，再对剩下的基金做集中度减仓。
   const items = codes.map((code) => byCode.get(String(code)) || {
@@ -359,8 +359,9 @@ function pushTone(pct) {
 async function collectMarketPulse() {
   try {
     const ov = await getOverview();
-    const cn = ov.cn || [];
-    const find = (arr, code) => (arr || []).find((q) => q && q.code === code) || null;
+    if (ov.stale && !ov.partial?.length) return null;
+    const cn = (ov.cn || []).filter((q) => !q.stale);
+    const find = (arr, code) => (arr || []).find((q) => q && !q.stale && q.code === code) || null;
     const glob = ov.global || [];
     const comm = ov.commodities || [];
     const fx = ov.fx || [];
@@ -369,7 +370,7 @@ async function collectMarketPulse() {
     const cyb = find(cn, '399006');
     const kc50 = find(cn, '000688');
     const hs300 = find(cn, '000300');
-    const b = ov.breadth || {};
+    const b = ov.partial?.includes('cn') ? {} : ov.breadth || {};
     const amountYi = (Number(sh && sh.amountYi) || 0) + (Number(sz && sz.amountYi) || 0);
     // 只合计沪深两市，不把沪深300、创业板等重叠指数重复计算。
     const mainYi = [sh, sz].every((q) => Number.isFinite(q?.mainYi)) ? sh.mainYi + sz.mainYi : null;
@@ -701,7 +702,7 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
     // 1) 集中度强制减仓
     if (r.weight !== null && r.weight > R.concentrationPct && totals.marketValue > 0) {
       const targetMv = totals.marketValue * (R.concentrationTargetPct / 100);
-      const targetShares = Math.floor(targetMv / r.price);
+      const targetShares = Math.floor(r.shares * R.concentrationTargetPct / r.weight);
       const delta = Math.min(r.shares, Math.max(0, r.shares - targetShares));
       if (delta > 0) {
         cut.push({
@@ -861,7 +862,7 @@ function buildStrategyReport(port, pulse, opts = {}) {
   const kindCount = (k) => held.filter((r) => (r.decisionKind ?? r.pctKind) === k).length;
   const frozen = held.filter((r) => r.estimateFrozen && r.decisionPct != null).length;
   const estimated = held.filter((r) => r.decisionKind !== 'market' && r.decisionPct != null).length;
-  const summary = `市值 ${pushNum(totals.marketValue, 0)} 元 ｜ 今日 ${pushSigned(totals.portfolioPct, 2)}%（${pushSigned(totals.dayProfit, 0)} 元）${totals.profit === null ? '' : ` ｜ 累计 ${pushSigned(totals.profit, 0)} 元（${pushSigned(totals.profitPct, 2)}%）`}`;
+  const summary = !covered ? '持仓缺少有效决策数据，暂不给出调仓动作' : `市值 ${pushNum(totals.marketValue, 0)} 元 ｜ 今日 ${pushSigned(totals.portfolioPct, 2)}%（${pushSigned(totals.dayProfit, 0)} 元）${totals.profit === null ? '' : ` ｜ 累计 ${pushSigned(totals.profit, 0)} 元（${pushSigned(totals.profitPct, 2)}%）`}`;
   const caliber = [
     kindCount('official') ? `官方估值 ${kindCount('official')} 只` : '',
     kindCount('estimate') ? `盘中估值 ${kindCount('estimate')} 只` : '',
