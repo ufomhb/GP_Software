@@ -57,12 +57,12 @@ function clampQuantConfig(raw) {
     autoTrain: auto,
     days: Math.round(clamp(Number(src.days) || DEFAULT_QUANT.days, 60, 180)),
     vetoMode: ['off', 'soft', 'hard'].includes(veto) ? veto : 'soft',
-    trainedAt: Number(src.trainedAt) || 0,
+    trainedAt: incompatible ? 0 : Number(src.trainedAt) || 0,
     usable: src.usable === true && !incompatible,
     reason: incompatible ? '旧模型未按新口径验证，请重新训练' : String(src.reason || ''),
     compare: src.compare && src.compare.method === 'walk-forward' ? src.compare : null,
     sample: src.sample && typeof src.sample === 'object' ? src.sample : null,
-    metrics: src.metrics && typeof src.metrics === 'object' ? src.metrics : null,
+    metrics: !incompatible && src.metrics && typeof src.metrics === 'object' ? src.metrics : null,
     factors: Array.isArray(src.factors) ? src.factors : [],
     model: !incompatible && src.model && typeof src.model === 'object' ? src.model : null,
     history: Array.isArray(src.history) ? src.history.slice(-MAX_HISTORY) : [],
@@ -87,6 +87,12 @@ const EVAL_MAX_WAIT_DAYS = 15;
 function evalWindowEnd(date) {
   const start = Date.parse(String(date).slice(0, 10) + 'T00:00:00Z');
   return Number.isFinite(start) ? new Date(start + EVAL_MAX_WAIT_DAYS * 86400000).toISOString().slice(0, 10) : '';
+}
+
+// ETF 盘中日 K 的收盘字段仍在变化。以这份行情的采集时间为准，不能用读缓存时的时间。
+function isFinalEtfBar(date, collectedAt) {
+  if (!Number.isFinite(collectedAt) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  return collectedAt >= Date.parse(date + 'T15:00:00+08:00');
 }
 
 function firstReturn(series, date, dates = [...(series?.keys() || [])].sort()) {
@@ -393,7 +399,7 @@ function snapshotOf(raw) {
 }
 
 module.exports = {
-  EVAL_MAX_WAIT_DAYS, evalWindowEnd, firstReturn,
+  EVAL_MAX_WAIT_DAYS, evalWindowEnd, firstReturn, isFinalEtfBar,
   DEFAULT_QUANT,
   QUANT_GATES,
   CLASS_ORDER,

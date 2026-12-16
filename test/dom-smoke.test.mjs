@@ -2506,6 +2506,28 @@ test('DOM：v2.14.0 持仓行有买入按钮、点击股票名打开详情，且
   app.state.paper = prev;
 });
 
+test('DOM：模拟持仓排序和仅看可卖可叠加，不改变账户原始持仓', () => {
+  const { paper, paperSellableOnly, paperPosSort } = app.state;
+  const fx = paperFixture(0);
+  fx.positions.push({ ...fx.positions[0], secid: '0.000001', code: '000001', available: 0, marketValue: 200000 });
+  try {
+    Object.assign(app.state, { paper: fx, paperPosSort: 'default', paperSellableOnly: false });
+    app.renderPaper();
+    const codes = () => [...document.querySelectorAll('.paper-pos-table tr[data-paper-secid]')].map((tr) => tr.dataset.paperSecid);
+    const select = document.querySelector('#paperPosSort');
+    select.value = 'marketValue';
+    select.dispatchEvent(new window.Event('change'));
+    assert.deepEqual(codes(), ['0.000001', '1.600519']);
+    document.querySelector('#paperSellableOnly').click();
+    assert.deepEqual(codes(), ['1.600519']);
+    document.querySelector('#paperSellableOnly').click();
+    assert.deepEqual(codes(), ['0.000001', '1.600519']);
+    assert.equal(fx.positions[0].secid, '1.600519');
+  } finally {
+    Object.assign(app.state, { paper, paperSellableOnly, paperPosSort });
+  }
+});
+
 test('DOM：v2.14.0 最近成交默认只显示最新 5 条，可展开 / 收起', () => {
   const prev = app.state.paper;
   const prevOpen = app.state.paperTradesOpen;
@@ -3776,6 +3798,13 @@ test('模拟下单换股后忽略迟到报价，分时未返回时即可按限�
     first.resolve(Response.json({ items: [{ ...a, price: 1501 }] }));
     await flush();
     assert.equal(app.state.paperTrade.quote.secid, b.secid);
+    change(shares, '100');
+    document.querySelector('[data-share-step="1"]').click();
+    assert.equal(shares.value, '200');
+    document.querySelector('[data-share-step="-1"]').click();
+    assert.equal(shares.value, '100');
+    change(shares, '151');
+    assert.equal(document.querySelector('#paperSubmit').disabled, true);
     document.querySelector('[data-paper-ratio="0.25"]').click();
     assert.equal(shares.value, '2400');
     change(input, '10.50');

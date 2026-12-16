@@ -105,3 +105,19 @@ test('长假后只认 15 日窗口内有效涨跌，实盘校准剔除回填与�
   assert.equal(legacy.usable, false);
   assert.equal(legacy.model, null);
 });
+
+test('报价交易日按数据源解析，缺日期不能拿系统当天替代', () => {
+  const { quoteDay } = require('../lib/marketdata.js');
+  assert.equal(quoteDay('20261216153000'), '2026-12-16');
+  assert.equal(quoteDay('2026-12-16'), '2026-12-16');
+  assert.equal(quoteDay(Date.parse('2026-12-15T16:01:00Z') / 1000), '2026-12-16');
+  assert.equal(quoteDay(null), '');
+});
+
+test('ETF 次日评价只允许收盘后采集的日线，盘中快照跨过收盘时间仍不可用', () => {
+  const day = '2026-12-16';
+  assert.equal(quant.isFinalEtfBar(day, Date.parse(day + 'T14:59:59+08:00')), false);
+  assert.equal(quant.isFinalEtfBar(day, Date.parse(day + 'T15:00:00+08:00')), true);
+  assert.equal(quant.isFinalEtfBar(day, null), false);
+  assert.equal(quant.isFinalEtfBar(day, Date.parse('2026-12-17T11:30:00+08:00')), true);
+});

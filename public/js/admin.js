@@ -1956,7 +1956,7 @@ const ST_SCORE_ORDER = ['<35', '35-45', '45-65', '65-80', '>=80', '无评分'];
 const ST_MARKET_ORDER = ['偏多', '震荡', '偏空', '未知'];
 const ST_MARKET_CLS = { '偏多': 'st-up', '偏空': 'st-down', '震荡': 'st-flat', '未知': 'st-flat' };
 const ST_BASIS_LABEL = {
-  estimate: '15:00 估值',
+  estimate: '当日估值',
   'estimate-repaired': '估值（已修正）',
   'estimate-replay': '15:00 估值（回测重建）',
 };
@@ -2324,7 +2324,7 @@ function renderStrategyToday(data) {
     const observes = (rec && rec.observe) || [];
     const withQ = items.filter((it) => it && it.quant).length;
     const vetoed = observes.filter((it) => it && it.rule === 'quant-veto').length;
-    rows.push(['量化', `${stQuantStatusTag(q)}${q.usable ? ` · 模型 ${esc(q.modelVersion || 'q1')}` : ''}`
+    rows.push(['量化', `${stQuantStatusTag(q)}${q.usable ? ` · 模型 ${esc(q.modelVersion || '--')}` : ''}`
       + `${withQ ? ` · 带概率建议 ${withQ} 条` : ''}${vetoed ? ` · 量化否决 ${vetoed} 条` : ''}`
       + `<span class="muted small"> · ${esc(ST_QUANT_VETO_LABEL[q.vetoMode] || '进观察')}</span>`]);
   }
@@ -2361,7 +2361,8 @@ function renderStrategyStats(data) {
   $('#stStats').innerHTML = `<div class="st-kpi"${kpiTip}>
     <span class="st-kpi-label">加减仓方向命中率</span><b class="st-kpi-value">${stPctText2(directional.hitRate)}</b>
     </div>
-    <div class="st-kpi-sub">实盘 ${detail(data.statsLive)} · 回测 ${detail(data.statsBackfill)}</div>
+    <div class="st-kpi-sub">已推送并评价 ${n(data.statsPushed?.days)} 天 · 方向命中 ${detail(data.statsPushed)}</div>
+    <div class="st-kpi-sub">全部实盘 ${detail(data.statsLive)} · 回测 ${detail(data.statsBackfill)}</div>
     <div class="st-kpi-sub">方向覆盖率 ${stPctText2(directional.coverageRate)} · 可判定 ${n(directional.decided)} / ${n(directional.total)} 条</div>
     <div class="st-kpi-sub">全部动作（含不变） · 对 ${ov.right} / 错 ${ov.wrong} / 中性 ${ov.flat} / 未评 ${ov.skipped}</div>`;
 
@@ -2541,7 +2542,8 @@ function renderStrategyBackfill(data) {
   const box = $('#stBfStats');
   if (box) {
     box.innerHTML = st.days
-      ? `<div class="st-kpi"><span class="st-kpi-label">回测含中性命中率</span><b class="st-kpi-value">${stCoverRate(ov.right, ov.total)}</b></div>
+      ? `<div class="st-kpi"><span class="st-kpi-label">回测加减仓方向命中率</span><b class="st-kpi-value">${stPctText2(st.directional?.hitRate)}</b></div>
+         <div class="st-kpi-sub">命中 ${n(st.directional?.right)} / 可判定 ${n(st.directional?.decided)} 条 · 方向覆盖率 ${stPctText2(st.directional?.coverageRate)}</div>
          <div class="st-kpi-sub">对 ${ov.right} · 错 ${ov.wrong} · 中性 ${ov.flat} · 未评 ${ov.skipped} · 共 ${ov.total} · 可判定 ${ov.decided} 条</div>`
       : '<div class="admin-empty">还没有回测记录，点上面的「回测最近半年」生成</div>';
   }
@@ -2723,7 +2725,7 @@ function renderStrategyQuant(q) {
   const live = cfg.live || null;
   const kv = (label, value) => `<div class="admin-kv"><span>${label}</span><b>${value}</b></div>`;
   const rows = [];
-  rows.push(kv('上涨 AUC', `${stNumText2(m.auc)} <span class="muted small">（≥ ${cfg.gate ? cfg.gate.minAuc : 0.55} 可用）</span>`));
+  rows.push(kv('上涨 AUC', `${stNumText2(m.auc)} <span class="muted small">（门槛 ≥ ${cfg.gate ? cfg.gate.minAuc : 0.55}）</span>`));
   rows.push(kv('Brier / 校准误差', `${stNumText2(m.brier)} / ${stPctText2(m.ece)}`));
   rows.push(kv('下跌 AUC / 校准误差', stNumText2(m.downAuc) + ' / ' + stPctText2(m.downEce)));
   rows.push(kv('验证日 / 剔除跨段标签', `${n(m.days)} 天 / ${n(m.purged)} 条`));
@@ -2781,13 +2783,14 @@ function renderStrategyFactors(q) {
 async function stQuantTrain() {
   const btn = $('#stQuantTrain');
   if (!btn) return;
-  if (!window.confirm('训练会重放最近 120 个交易日（需要持仓净值历史），约 20~60 秒；期间不影响现有建议与推送。开始吗？')) return;
+  const days = Math.max(60, Math.min(180, Math.trunc(Number($('#stQuantDays').value) || 120)));
+  if (!window.confirm(`将用最近 ${days} 个交易日训练，约需 20~60 秒。新模型验证不达标时，后续推送将只使用规则。开始训练吗？`)) return;
   btn.disabled = true;
   const oldText = btn.textContent;
   btn.textContent = '训练中（约 20~60 秒）…';
   try {
-    const days = Number($('#stQuantDays').value) || 120;
     const data = await apiPost('/api/admin/strategy/quant/train', { confirm: true, days, refresh: true }, 180000);
+    if (data.ok === false) throw new Error(data.message || data.reason || '训练未完成');
     if (data.usable) {
       toast(`训练完成：样本外 AUC ${stNumText2(data.metrics && data.metrics.auc)}，可以打开量化开关试用`, 'ok', 8000);
     } else {

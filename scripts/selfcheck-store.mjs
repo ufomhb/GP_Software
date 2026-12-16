@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { isDeepStrictEqual } from 'node:util';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -100,8 +101,11 @@ if (FIXTURE) {
       { key: 'strategy', label: '持仓策略（加仓/减仓/不变）', time: '14:30', enabled: true },
       { key: 'valuation', label: '当日基金净值/估值', time: '19:30', enabled: true },
     ],
-    funds: [],
-    holdings: {},
+    funds: [{ code: '000001', name: '示例基金', type: 'open' }],
+    holdings: { '000001': {
+      shares: 200, cost: 1.25, addedAt: Date.UTC(2024, 1, 1), updatedAt: Date.UTC(2024, 2, 1),
+      ops: [{ id: 'test-add', at: Date.UTC(2024, 2, 1), type: 'add', shares: 100, nav: 1.5, beforeShares: 100, afterShares: 200 }],
+    } },
     lastSent: {},
     lastResult: null,
     followUp: {},
@@ -123,10 +127,12 @@ if (!users.length) {
   console.error('自测需要至少一个账号（data/users.json）');
   process.exit(1);
 }
+const pushFile = join(DATA, 'push-config.json');
+const push = existsSync(pushFile) ? JSON.parse(readFileSync(pushFile, 'utf8')) : {};
+const hasChannelConfig = Object.keys(push).some((k) => !['funds', 'holdings'].includes(k));
 const jsonPortfolio = (() => {
   const file = join(DATA, 'userdata', `${String(primary.id).replace(/[^a-zA-Z0-9_-]/g, '')}.json`);
   const own = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { watchlist: [] };
-  const push = JSON.parse(readFileSync(join(DATA, 'push-config.json'), 'utf8'));
   return {
     funds: (push.funds || []).map((f) => ({ code: f.code, name: f.name || '', type: f.type === 'etf' ? 'etf' : 'open' })),
     holdings: push.holdings || {},
@@ -163,7 +169,10 @@ ok('会话可用（/api/auth/me）', me.status === 200 && me.json?.user?.id === 
 const pf = await api('/api/portfolio');
 ok('自选基金数量与 JSON 一致', Array.isArray(pf.json?.funds) && pf.json.funds.length === jsonPortfolio.funds.length,
   `db=${pf.json?.funds?.length} json=${jsonPortfolio.funds.length}`);
-ok('持仓内容与 JSON 一致', JSON.stringify(pf.json?.holdings || {}) === JSON.stringify(jsonPortfolio.holdings));
+ok('对外持仓的份额和成本与 JSON 一致', isDeepStrictEqual(pf.json?.holdings || {}, store.publicHoldings(jsonPortfolio.holdings)));
+const expectedMain = store.publicPortfolioHoldings(store.loadPortfolio(primary).holdings);
+const actualMain = pf.json?.portfolios?.find((group) => group.isDefault)?.holdings;
+ok('主持仓的建仓日、加减仓流水与 JSON 一致', isDeepStrictEqual(actualMain, expectedMain));
 ok('自选股数量与 JSON 一致', (pf.json?.watchlist || []).length === jsonPortfolio.watchlist.length);
 
 const before = (pf.json?.funds || []).map((f) => f.code);
@@ -183,14 +192,17 @@ ok('写入后立即可读（110022）', (after.json?.funds || []).some((f) => f.
 const admin = await api('/api/admin/stats');
 ok('统计接口可用（读库内统计）', admin.status === 200, String(admin.status));
 const pushCfg = await api('/api/push/config');
-ok('推送配置可读且 token 已打码', pushCfg.status === 200 && String(pushCfg.json?.config?.token || '').includes('****'),
-  `${pushCfg.status} ${String(pushCfg.json?.config?.token || '').slice(0, 12)}`);
+const masked = pushCfg.json?.config?.token;
+const expectedMask = push.token ? String(push.token).slice(0, 4) + '****' + String(push.token).slice(-4) : '';
+ok('推送配置可读，已设置的 token 必须脱敏，未配置时保持为空',
+  pushCfg.status === 200 && masked === expectedMask, String(pushCfg.status));
 
 const db2 = new (require('node:sqlite').DatabaseSync)(join(DATA, 'gp.sqlite'), { readOnly: true });
 const pushRow = db2.prepare('SELECT * FROM push_config WHERE id = 1').get();
 const columns = db2.prepare('PRAGMA table_info(push_config)').all().map((c) => c.name);
 ok('push_config 不再保存 funds/holdings', !columns.includes('funds') && !columns.includes('holdings'), columns.join(','));
-ok('push_config 有渠道设置', Boolean(pushRow && pushRow.channel), pushRow && pushRow.channel);
+ok('渠道设置与源文件一致，只有持仓时不创建推送配置',
+  hasChannelConfig ? pushRow?.channel === (push.channel || 'serverchan') : !pushRow);
 const fundRows = db2.prepare('SELECT COUNT(*) AS n FROM portfolio_funds WHERE user_id = ?').get(String(primary.id));
 ok('自选已落到 portfolio_funds', Number(fundRows.n) === before.length + 1, `n=${fundRows.n}`);
 db2.close();

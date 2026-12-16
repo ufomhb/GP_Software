@@ -628,27 +628,33 @@ async function getOverview() {
 
 /* v2.32.0：两市成交额较上一交易日的变化
    用于全景「主力净流入」下面的「较上一日缩量 / 增量」。
-   上证 / 深证指数的日 K 金额字段单位是万元，这里统一换成元。 */
+   两所必须为同一天、同一货币单位。快照可补当前交易日，历史不全就隐藏差额。 */
 async function getMarketTurnover() {
   const today = shanghaiToday();
   return cached(`turnover:${today}`, 300000, async () => {
-    const klines = await Promise.all(
-      ['1.000001', '0.399001'].map((secid) => getKline(secid, 101, 6).catch(() => null)),
-    );
-    const byDate = new Map();
-    for (const k of klines) {
-      for (const c of (k && k.candles) || []) {
+    const ids = ['1.000001', '0.399001'];
+    const [overview, ...klines] = await Promise.all([
+      getOverview().catch(() => null),
+      ...ids.map((secid) => getKline(secid, 101, 6).catch(() => null)),
+    ]);
+    const markets = klines.map((k, i) => {
+      const amounts = new Map();
+      for (const c of (k && !k.stale && k.candles) || []) {
         const d = String(c.d).slice(0, 10);
-        const amount = Number(c.a) * 1e4;
-        if (!d || !Number.isFinite(amount) || amount <= 0) continue;
-        byDate.set(d, (byDate.get(d) || 0) + amount);
+        const amount = Number(c.a) * (k.source === 'sohu' ? 1e4 : 1);
+        if (d && d <= today) amounts.set(d, Number.isFinite(amount) && amount > 0 ? amount : null);
       }
+      const q = overview?.cn?.find((item) => item.secid === ids[i]);
+      if (!overview?.stale && !q?.stale && q?.quoteDate === today && q.amount > 0) amounts.set(today, q.amount);
+      return amounts;
+    });
+    const dates = [...new Set(markets.flatMap((m) => [...m.keys()]))].sort();
+    const byDate = new Map();
+    for (const d of dates) {
+      if (markets.every((m) => m.get(d) > 0)) byDate.set(d, markets[0].get(d) + markets[1].get(d));
     }
-    const dates = [...byDate.keys()].sort();
-    if (!dates.length) throw new Error('未获取到指数成交额');
-    const todayKey = dates.includes(today) ? today : dates[dates.length - 1];
-    const todayIdx = dates.indexOf(todayKey);
-    const prevKey = todayIdx > 0 ? dates[todayIdx - 1] : '';
+    const todayKey = dates.at(-1) || null;
+    const prevKey = dates.at(-2);
     const todayAmount = byDate.get(todayKey) || null;
     const prevAmount = prevKey ? byDate.get(prevKey) || null : null;
     const delta = todayAmount !== null && prevAmount !== null ? todayAmount - prevAmount : null;
@@ -661,8 +667,9 @@ async function getMarketTurnover() {
       delta: delta === null ? null : round(delta, 0),
       deltaPct: delta !== null && prevAmount > 0 ? round((delta / prevAmount) * 100, 2) : null,
       updatedAt: Date.now(),
-      source: 'index-kline',
-      note: '两市成交额 = 上证指数 + 深证成指的日 K 成交额；差值为今日与上一交易日收盘成交额之差。',
+      source: 'index-kline+quotes',
+      unavailable: todayAmount === null,
+      note: '两市成交额为沪深两所同日金额之和，任一市场缺报时不计算差额。',
     };
   });
 }
@@ -3364,7 +3371,7 @@ async function getFundWatch(codes, risk = 'balanced') {
     const etfCodes = list.filter((c) => isEtfLike(c, ''));
     const openCodes = list.filter((c) => !isEtfLike(c, ''));
     const etfQuotes = etfCodes.length
-      ? await fetchQuoteList(etfCodes.map((c) => fundSecid(c)).filter(Boolean), 'fund')
+      ? await fetchQuoteList(etfCodes.map((c) => fundSecid(c)).filter(Boolean), 'fund').catch(() => [])
       : [];
     const infoRows = openCodes.length ? await fetchFundMNFInfo(openCodes).catch(() => []) : [];
     const infoMap = new Map(infoRows.map((r) => [r.FCODE, r]));
@@ -3518,25 +3525,26 @@ async function getFundWatch(codes, risk = 'balanced') {
     });
     const map = new Map();
     for (const q of etfQuotes) {
+      const date = q.quoteDate || '';
+      const fresh = date === today && q.priceMode === 'live' && Number.isFinite(q.pct);
       map.set(q.code, {
         ...q,
-        pctKind: 'market',
-        // 场内 ETF：收盘价就是 15:00 的当日涨跌，没有独立估值，决策用它。
-        decisionPct: q.pct,
-        decisionKind: 'market',
-        pctDate: today,
-        pctLabel: '场内实时',
-        pctNote: '',
-        pctStale: false,
-        navDate: today,
+        type: 'etf',
+        pctKind: fresh ? 'market' : 'stale',
+        decisionPct: fresh ? q.pct : null,
+        decisionKind: fresh ? 'market' : 'stale',
+        pctDate: date,
+        pctLabel: fresh ? '场内实时' : '当日未更新',
+        pctNote: fresh ? '' : '缺少当日成交，暂不参与调仓',
+        pctStale: !fresh,
+        navDate: date,
         navPct: q.pct,
-        date: today,
-        // ETF 走场内实时价：它本身就是「当日涨跌」，没有独立的官方估值。
-        navPctToday: q.pct,
+        date,
+        navPctToday: fresh ? q.pct : null,
         navPctShow: q.pct,
-        navPctShowDate: today,
-        navPctIsToday: true,
-        navPctLagging: false,
+        navPctShowDate: date,
+        navPctIsToday: fresh,
+        navPctLagging: !fresh,
         estimate: null,
         estimatePct: null,
         estimateAt: '',
@@ -3551,6 +3559,7 @@ async function getFundWatch(codes, risk = 'balanced') {
       try {
         if (item.type === 'etf' && item.secid) {
           const kline = await getKline(item.secid, 101, 120);
+          if (kline.stale || item.pctStale) { item.advice = null; return; }
           item.advice = stockAdvice(
             { name: item.name || item.code, price: item.price, pct: item.decisionPct ?? item.pct, mainPct: item.mainPct },
             kline.candles,
@@ -4047,7 +4056,8 @@ async function estimateFundDayPctBatch(list) {
     // v2.9.2：只有真实成交价才能参与估值。开盘前 / 停牌时 quote 是「昨收顶替」，
     // 它的 pct 我们记 0，如果拿来算估值会得出「今天涨跌 0%」的假结论。
     if (q && q.priceMode && q.priceMode !== 'live') continue;
-    if (q && Number.isFinite(Number(q.pct))) pctByCode.set(String(code), Number(q.pct));
+    if (q?.quoteDate && q.quoteDate !== asOf) continue;
+    if (q && q.pct != null && q.pct !== '' && Number.isFinite(Number(q.pct))) pctByCode.set(String(code), Number(q.pct));
   }
   for (const f of plans) {
     const p = f.profile;
@@ -7561,7 +7571,7 @@ strategyLogRef = strategyLog;
    - 场外基金：净值序列（T-1）+ 当日 15:00 估值那一根；
    60 秒进程内缓存，避免 14:30 推送 / 页面刷新时反复打行情接口。
    --------------------------------------------------------- */
-const { predictLive: quantPredictLive } = require('./src/services/strategy-quant');
+const { isFinalEtfBar, predictLive: quantPredictLive } = require('./src/services/strategy-quant');
 const QUANT_BARS_TTL = 60 * 1000;
 const quantBarsCache = new Map();
 
@@ -7578,6 +7588,7 @@ async function quantBarsOf(code, decisionPct) {
       const secid = fundSecid(key);
       if (secid) {
         const k = await getKline(secid, 101, 140);
+        if (k.stale) return [];
         bars = ((k && k.candles) || [])
           .map((c) => ({
             d: String(c.d || '').slice(0, 10),
@@ -7625,6 +7636,7 @@ async function quantMarketBars() {
   let bars = [];
   try {
     const k = await getKline('1.000001', 101, 160);
+    if (k.stale) return [];
     bars = ((k && k.candles) || [])
       .map((c) => ({
         d: String(c.d || '').slice(0, 10),
@@ -12690,9 +12702,11 @@ async function getFundPnlSeries(codes, days = 400, options = {}) {
           const secid = fundSecid(code);
           if (!secid) return null;
           const kline = await getKline(secid, 101, Math.min(900, span + 40));
+          if (options.strategy && kline?.stale) return null;
           const candles = (kline && kline.candles) || [];
           const points = candles
             .map((c) => ({ d: String(c.d).slice(0, 10), c: num(c.c) }))
+            .filter((x) => !options.strategy || isFinalEtfBar(x.d, kline.updatedAt))
             .filter((x) => Number.isFinite(x.c) && x.c > 0);
           return points.length ? { code, type, name: (kline && kline.name) || '', points } : null;
         }

@@ -113,7 +113,7 @@ function createPushService(deps) {
    自选基金与持仓由前端同步到 data/push-config.json；到点后由服务端
    生成当日策略并推送，不依赖浏览器是否打开。
    ========================================================= */
-const pushNum = (v, d = 2) => (Number.isFinite(Number(v)) ? Number(v).toFixed(d) : '--');
+const pushNum = (v, d = 2) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v).toFixed(d) : '--');
 const pushSigned = (v, d = 2) => (v != null && v !== '' && Number.isFinite(Number(v)) ? `${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(d)}` : '--');
 const PUSH_SLOT_DEFAULTS = [
   { key: 'strategy', label: '持仓策略（加仓/减仓/不变）', time: '14:30', enabled: true },
@@ -319,7 +319,7 @@ async function collectPortfolio() {
     } catch { /* 量化不可用 → 与未启用等价 */ }
   }
   const profit = !incomplete && costValue > 0 && !rows.some((r) => r.held && !r.cost) ? marketValue - costValue : null;
-  const profitPct = costValue > 0 ? (profit / costValue) * 100 : null;
+  const profitPct = profit !== null && costValue > 0 ? (profit / costValue) * 100 : null;
   const portfolioPct = dayValue > dayProfit ? (dayProfit / (dayValue - dayProfit)) * 100 : null;
   const pendingRows = rows.filter((r) => r.pctStale);
   const heldRows = rows.filter((r) => r.held);
@@ -360,7 +360,8 @@ async function collectMarketPulse() {
   try {
     const ov = await getOverview();
     if (ov.stale && !ov.partial?.length) return null;
-    const cn = (ov.cn || []).filter((q) => !q.stale);
+    const today = shanghaiToday?.();
+    const cn = (ov.cn || []).filter((q) => !q.stale && (!q.quoteDate || q.quoteDate === today));
     const find = (arr, code) => (arr || []).find((q) => q && !q.stale && q.code === code) || null;
     const glob = ov.global || [];
     const comm = ov.commodities || [];
@@ -370,8 +371,8 @@ async function collectMarketPulse() {
     const cyb = find(cn, '399006');
     const kc50 = find(cn, '000688');
     const hs300 = find(cn, '000300');
-    const b = ov.partial?.includes('cn') ? {} : ov.breadth || {};
-    const amountYi = (Number(sh && sh.amountYi) || 0) + (Number(sz && sz.amountYi) || 0);
+    const b = !cn.length || ov.partial?.includes('cn') ? {} : ov.breadth || {};
+    const amountYi = [sh, sz].every((q) => Number.isFinite(q?.amountYi)) ? sh.amountYi + sz.amountYi : null;
     // 只合计沪深两市，不把沪深300、创业板等重叠指数重复计算。
     const mainYi = [sh, sz].every((q) => Number.isFinite(q?.mainYi)) ? sh.mainYi + sz.mainYi : null;
     let ma = null;
@@ -406,7 +407,7 @@ async function collectMarketPulse() {
 }
 
 function pushPct(v) {
-  if (!Number.isFinite(Number(v))) return '--';
+  if (v == null || v === '' || !Number.isFinite(Number(v))) return '--';
   const n = Number(v);
   return `${n > 0 ? '+' : ''}${n.toFixed(2)}%`;
 }
@@ -443,7 +444,7 @@ function buildOutlook(pulse) {
   }
   const ext = [];
   const pushExt = (label, q) => {
-    if (q && Number.isFinite(Number(q.pct))) ext.push(`${label} ${pushPct(q.pct)}`);
+    if (q && q.pct != null && Number.isFinite(Number(q.pct))) ext.push(`${label} ${pushPct(q.pct)}`);
   };
   pushExt('纳指', pulse.ndx);
   pushExt('标普', pulse.spx);
@@ -612,7 +613,7 @@ function pctKindLabel(kind) {
 
 // 只有「今天」的口径才算今日涨跌：官方净值、场内实时价，或我们自己的盘中穿透估算。
 function isTodayPct(r) {
-  return Boolean(r) && !r.pctStale && Number.isFinite(Number(r.pct)) && r.pctKind !== 'stale';
+  return Boolean(r) && !r.pctStale && r.pct != null && r.pct !== '' && Number.isFinite(Number(r.pct)) && r.pctKind !== 'stale';
 }
 
 /**
@@ -922,14 +923,14 @@ function buildStrategyReport(port, pulse, opts = {}) {
 function buildValuationReport(port, opts = {}) {
   const { rows, totals, today } = port;
   const slotTime = opts.slotTime || '19:30';
-  const official = (r) => (r.pctKind === 'nav' || r.pctKind === 'market') && Number.isFinite(Number(r.pct));
+  const official = (r) => (r.pctKind === 'nav' || r.pctKind === 'market') && isTodayPct(r);
   const fresh = rows.filter(official).sort((a, b) => Number(b.pct) - Number(a.pct));
   const pending = rows.filter((r) => !official(r));
-  const estRows = rows.filter((r) => (r.pctKind === 'holdings' || r.pctKind === 'etf') && Number.isFinite(Number(r.pct)));
+  const estRows = rows.filter((r) => (r.pctKind === 'holdings' || r.pctKind === 'etf') && isTodayPct(r));
   const officialHeld = fresh.filter((r) => r.held && r.dayProfit !== null);
   const officialMv = officialHeld.reduce((s, r) => s + r.marketValue, 0);
   const officialDp = officialHeld.reduce((s, r) => s + r.dayProfit, 0);
-  const officialPct = officialMv > 0 ? (officialDp / officialMv) * 100 : null;
+  const officialPct = officialMv > officialDp ? (officialDp / (officialMv - officialDp)) * 100 : null;
   const estHeld = estRows.filter((r) => r.held && r.dayProfit !== null);
   const estMv = estHeld.reduce((s, r) => s + r.marketValue, 0);
   const estDp = estHeld.reduce((s, r) => s + r.dayProfit, 0);
@@ -937,7 +938,7 @@ function buildValuationReport(port, opts = {}) {
   const down = fresh.filter((r) => Number(r.pct) < 0).length;
   const best = fresh[0];
   const worst = fresh[fresh.length - 1];
-  const fmtPct = (v) => (Number.isFinite(Number(v)) ? `${Number(v) > 0 ? '+' : ''}${Number(v).toFixed(2)}%` : '--');
+  const fmtPct = (v) => (v != null && v !== '' && Number.isFinite(Number(v)) ? `${Number(v) > 0 ? '+' : ''}${Number(v).toFixed(2)}%` : '--');
 
   const summary = fresh.length
     ? `已出当日净值 ${fresh.length}/${rows.length} 只 ｜ 当日盈亏 ${pushSigned(officialDp, 0)} 元（${pushSigned(officialPct, 2)}%）`
@@ -951,7 +952,7 @@ function buildValuationReport(port, opts = {}) {
     fresh.length
       ? `涨 ${up} 只 / 跌 ${down} 只${best ? ` · 最强 ${best.name} ${fmtPct(best.pct)}` : ''}${worst && worst !== best ? ` · 最弱 ${worst.name} ${fmtPct(worst.pct)}` : ''}`
       : '',
-    estMv > 0 ? `穿透估算参考（未确认）：${pushSigned((estDp / estMv) * 100, 2)}%，覆盖 ${estHeld.length} 只持有基金，等官方净值出来再算数` : '',
+    estMv > estDp ? `穿透估算参考（未确认）：${pushSigned((estDp / (estMv - estDp)) * 100, 2)}%，覆盖 ${estHeld.length} 只持有基金，等官方净值出来再算数` : '',
   ].filter(Boolean);
 
   const freshLines = fresh.map((r) => {

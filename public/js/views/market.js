@@ -204,11 +204,11 @@ export function renderSectorPanel() {
     if (!data) {
       kpis.innerHTML = '<div class="kpi"><span class="k-label">加载中</span><span class="k-value">--</span></div>';
     } else {
-      const topPct = [...data.items].sort((a, b) => b.pct - a.pct)[0];
-      const topMain = data.items[0];
+      const topPct = data.items.filter((s) => isNum(s.pct)).sort((a, b) => b.pct - a.pct)[0];
+      const topMain = data.items.find((s) => isNum(s.main));
       kpis.innerHTML = `
         <div class="kpi"><span class="k-label">板块合计净流入</span><span class="k-value ${toneClass(data.netInflow)}">${yiFmt(data.netInflow)}</span></div>
-        <div class="kpi"><span class="k-label">净流入板块</span><span class="k-value">${data.inflowCount}<span class="muted small"> / ${data.total}</span></span></div>
+        <div class="kpi"><span class="k-label">净流入板块</span><span class="k-value">${topMain ? data.inflowCount : '--'}<span class="muted small"> / ${data.flowCount ?? data.total}</span></span></div>
         <div class="kpi"><span class="k-label">领涨板块</span><span class="k-value">${esc(topPct ? topPct.name : '--')}</span></div>
         <div class="kpi"><span class="k-label">资金最强</span><span class="k-value">${esc(topMain ? topMain.name : '--')}</span></div>`;
     }

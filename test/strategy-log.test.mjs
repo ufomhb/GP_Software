@@ -893,6 +893,8 @@ test('定时策略只归档发送成功的内容，重记及修改阈值都不�
   portState = makePort([row({ pct: -0.6, navPct: -0.6, navDate: state.today })]);
   await log.evaluateNow();
   assert.equal(state.records.get(day).eval.items[0].verdict, 'right');
+  assert.equal(log.snapshot().statsPushed.directional.hitRate, 1);
+  assert.equal(log.snapshot().statsPushed.days, 1);
 });
 
 test('自选分批取行情，持仓缺价时不因分母缩小而强制减仓', async () => {
@@ -928,4 +930,18 @@ test('方向命中不计不变，覆盖率计算包含观察项', () => {
   assert.equal(d.total, 3);
   assert.equal(d.hitRate, 0);
   assert.equal(d.coverageRate, 1 / 3);
+});
+
+test('清空所有持仓和自选后仍能用历史公布涨跌回评，优先使用含分红的公布值', async () => {
+  const h = makeHarness({ today: '2026-11-16', extraDeps: {
+    collectPortfolio: async () => { throw new Error('清空自选'); },
+    getFundPnlSeries: async () => ({ items: [{ code: '110022', points: [
+      { d: '2026-11-13', c: 1 }, { d: '2026-11-16', c: 0.99, pct: 0.7 },
+    ] }] }),
+  } });
+  h.state.records.set('2026-11-13', { date: '2026-11-13', items: [{ code: '110022', action: 'add' }] });
+  assert.equal((await h.log.evaluateNow()).evaluated, 1);
+  const answer = h.state.records.get('2026-11-13').eval.items[0];
+  assert.equal(answer.evalPct, 0.7);
+  assert.equal(answer.verdict, 'right');
 });

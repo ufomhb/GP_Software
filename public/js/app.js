@@ -539,12 +539,12 @@ async function loadHeroSeries() {
    差值 = 今日两市总成交额 − 上一交易日两市总成交额。 */
 function turnoverSubHtml() {
   const t = state.turnover;
-  if (!t || !isNum(t.delta) || !isNum(t.prev)) return '全市场主力';
+  if (!t || t.stale || t.date !== shanghaiTodayKey() || !isNum(t.delta) || !isNum(t.prev)) return '全市场主力';
   const yi = Math.abs(Number(t.delta)) / 1e8;
   const pct = isNum(t.deltaPct) ? `（${Number(t.deltaPct) >= 0 ? '+' : ''}${nf(t.deltaPct, 2)}%）` : '';
   const up = Number(t.delta) >= 0;
   const label = up ? '较上一日增量' : '较上一日缩量';
-  return `全市场主力 · ${label} <span class="${up ? 'tone-up' : 'tone-down'}">${up ? '+' : '-'}${nf(yi, 0)} 亿</span>${pct}`;
+  return `两市成交额 · ${label} <span class="${up ? 'tone-up' : 'tone-down'}">${up ? '+' : '-'}${nf(yi, 0)} 亿</span>${pct}`;
 }
 
 function updateHeroFlowSub() {
@@ -6039,7 +6039,8 @@ function startPaperLimitHold(btn, dir, pointerId) {
   } catch { /* jsdom / 老浏览器没有指针捕获，靠 window 兜底 */ }
   stepPaperLimit(dir); // 按下立刻走一档，手感和单击一致
   hold.delay = setTimeout(() => {
-    if (paperLimitHold !== hold) return;
+    if (paperLimitHold !== hold || !btn.isConnected) return;
+    stepPaperLimit(dir);
     hold.repeat = setInterval(() => {
       if (paperLimitHold !== hold || !btn.isConnected) { stopPaperLimitHold(); return; }
       stepPaperLimit(dir);
