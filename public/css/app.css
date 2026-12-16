@@ -4907,3 +4907,95 @@ html[data-theme="light"] .paper-rank-sort-field::after { border-top-color: #6474
   html[data-theme=light] :is(.paper-auto-modal,.paper-batch-modal) :is(.input-wrap,.seg,.paper-batch-summary,.paper-ratio-seg) { background-color: var(--bg); color: var(--text); }
   html[data-theme=light] .paper-batch-modal .paper-ratio-seg button { color: var(--text); }
 }
+
+/* 12/16 · 手机本页目录与交易操作 */
+#pageDirectory, #jumpToTop, .sb-compact { display: none; }
+.paper-position-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; }
+.paper-position-tools :is(button, select), #pageDirectory, #jumpToTop {
+  background: var(--panel); color: var(--text-2); border: 1px solid var(--line-strong);
+  border-radius: 9px; padding: 0 10px; min-height: 36px; font: inherit; cursor: pointer;
+}
+.paper-position-tools [aria-pressed=true] { color: var(--accent); border-color: currentColor; }
+#paperForm .paper-share-stepper { padding: 0 3px; min-height: 44px; gap: 6px; }
+.paper-share-stepper label { color: var(--text-2); font-size: 13px; flex: none; }
+.paper-share-stepper button {
+  flex: none; width: 42px; height: 42px; font: 600 21px var(--num); color: var(--accent); cursor: pointer;
+  border: none; background: color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 7px; touch-action: manipulation;
+}
+#paperShares { min-width: 0; text-align: center; flex: 1; font-variant-numeric: tabular-nums; }
+#paperShares::-webkit-inner-spin-button { appearance: none; }
+html[data-theme=light] .source-banner :is(strong, span, b, .sb-close) { color: #854d0e; }
+
+@media (max-width: 780px), ((orientation: landscape) and (max-height: 520px) and (max-width: 1000px)) {
+  html { scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .topbar {
+    display: grid; grid-template-columns: minmax(0,1fr) auto auto;
+    grid-template-areas: "brand actions actions" "search search directory"; gap: 6px 8px;
+  }
+  .brand { grid-area: brand; }
+  .top-actions { grid-area: actions; }
+  .top-actions .btn { min-width: 40px; min-height: 40px; }
+  .search { grid-area: search; min-width: 0; width: 100%; }
+  .search input { height: 40px; padding-right: 8px; font-size: 16px; }
+  .search kbd { display: none; }
+  #pageDirectory { display: flex; grid-area: directory; min-height: 40px; align-items: center; gap: 6px; font-size: 13px; color: var(--accent); }
+  #pageDirectory svg { width: 17px; height: 17px; }
+  .page-directory-links .sheet-item { font-size: 14px; min-height: 48px; color: var(--text); overflow-wrap: anywhere; }
+  #jumpToTop.visible {
+    display: block; position: fixed; bottom: calc(68px + env(safe-area-inset-bottom)); right: 12px; z-index: 90;
+    width: 44px; height: 44px; border-radius: 50%; color: var(--accent); font-size: 22px; box-shadow: 0 4px 14px #0003;
+  }
+  .view :is(.panel, .seg, .fund-subnav, .battle-tabs) { scroll-margin-top: 8px; min-width: 0; }
+  .source-banner { padding: 1px 4px 1px 10px; gap: 6px; margin: 6px 10px 0; flex-wrap: nowrap; }
+  .source-banner .sb-text { flex: 1; }
+  .source-banner .sb-text :is(span, strong) { display: none; }
+  .sb-compact { display: block; font-size: 12px; font-weight: 500; }
+  .source-banner [data-source-open] { border: 0; background: transparent; color: var(--accent); min-height: 42px; padding: 0 3px; font-size: 12px; }
+  .source-banner .sb-close { width: 40px; height: 42px; }
+  .mtab { font-size: 11px; }
+  .view-head > .head-actions { width: 100%; gap: 6px; }
+  .view-head > .head-actions .seg, .view .panel-head .seg {
+    display: flex; min-width: 0; max-width: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin;
+  }
+  .view-head .seg button, .view .panel-head .seg button, .fund-subnav button, #battleTabs button {
+    flex: 1 0 auto; min-height: 38px; font-size: 12px; padding: 0 8px; white-space: nowrap;
+  }
+  #view-china .view-head .head-actions, #view-sectors .view-head .head-actions { display: grid; grid-template-columns: minmax(0,1fr); }
+  #view-china .view-head:has([data-klt="1"].is-active) :is(#cnIndSeg,#cnFqtSeg) { display: none; }
+  #dataTabSeg, #globalRegionSeg, #comSeg { width: 100%; }
+  .view-head .head-actions:is(.watch-add,.fund-add) { display: grid; grid-template-columns: minmax(0,1fr) auto; }
+  #view-funds .head-actions.fund-add { grid-template-columns: minmax(0,1fr) auto auto; }
+  .head-actions:is(.watch-add,.fund-add) :is(.fund-search-wrap,.input-wrap) { min-width: 0; width: 100%; }
+  .head-actions:is(.watch-add,.fund-add) .btn { width: auto; padding: 0 10px; min-height: 42px; }
+  .head-actions:is(.watch-add,.fund-add) input { font-size: 16px; min-width: 0; width: 100%; }
+  .head-actions.watch-add [data-goto] { min-height: 36px; justify-self: start; }
+  .fund-search-pop { width: calc(100vw - 22px); }
+  .fund-search-item { min-height: 48px; }
+  .fund-search-item .fs-name, .fund-search-item .fs-add { font-size: 13px; }
+  #fundPortfolioTabs button, .view .table-tools button { min-height: 40px; font-size: 13px; }
+  .view:not(#view-paper) .table td, .view:not(#view-paper) .table th { font-size: 12px; }
+  .view:not(#view-paper) .table .t-sub { font-size: 11px; }
+  .view:not(#view-paper) .table-scroll { overscroll-behavior-inline: contain; }
+  #watchTable .watch-stock-table:not(.is-sorting) .watch-actions [data-watch-action="alert"] { display: inline-flex; justify-content: center; align-items: center; }
+  #watchTable .watch-actions [data-watch-action="chart"] { display: none; }
+  #watchTable .watch-actions button { width: 34px; height: 42px; font-size: 13px; }
+  #watchTable .watch-stock-table .t-name { white-space: normal; max-width: 24vw; }
+  #watchTable .watch-stock-table :is(td,th) { padding-inline: 3px; }
+  #watchTable .watch-stock-table .t-code { display: block; }
+  #view-paper:not([data-paper-section="positions"]) .paper-position-tools { display: none; }
+  .paper-position-tools :is(button,select) { min-height: 42px; font-size: 12px; min-width: 0; }
+  #view-paper .paper-pos-table tr td[colspan]:first-child { grid-area: auto / 1 / auto / -1; }
+  #paperForm .paper-qty { grid-template-columns: minmax(0,1fr); }
+  #paperForm .paper-qty .paper-share-stepper { width: 100%; padding-inline: 2px; height: 46px; }
+  #paperForm .paper-qty input { font-size: 17px; }
+  #paperForm .paper-preview-warn { line-height: 1.5; }
+}
+@media (max-width: 375px) {
+  .top-actions .account-chip { max-width: 80px; }
+  #view-funds .head-actions.fund-add input { font-size: 16px; padding: 0; }
+  #view-funds .head-actions.fund-add .input-wrap span { display: none; }
+  #view-funds .head-actions.fund-add .btn { padding-inline: 7px; }
+  #watchTable .watch-actions button { width: 29px; }
+  #watchTable .watch-stock-table :is(td,th) { font-size: 11px; }
+  .source-banner .sb-dot { display: none; }
+}

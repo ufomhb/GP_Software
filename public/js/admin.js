@@ -2715,7 +2715,7 @@ function renderStrategyQuant(q) {
   const body = $('#stQuantBody');
   if (!body) return;
   if (!cfg.trainedAt) {
-    body.innerHTML = '<div class="admin-empty">' + esc(cfg.reason || '点击「训练模型」，按所选窗口进行样本外验证。') + '</div>';
+    body.innerHTML = '<div class="admin-empty">' + esc(cfg.reason || '还没有训练过。点击「训练模型」，按所选窗口进行样本外验证。') + '</div>';
     return;
   }
   const m = cfg.metrics || {};

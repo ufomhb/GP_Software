@@ -48,6 +48,9 @@
       <div class="search-pop" id="searchPop" hidden></div>
     </div>
 
+    <button type="button" id="pageDirectory" aria-label="本页目录与快捷操作">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 4h2m3 0h11M2 10h2m3 0h11M2 16h2m3 0h11"/></svg>本页
+    </button>
     <div class="top-actions">
       <button class="btn ghost source-chip" id="sourceChip" title="查看数据源状态与切换">
         <i class="dot" id="sourceChipDot"></i>
@@ -87,6 +90,7 @@
     <div class="ticker-viewport"><div class="ticker-track" id="tickerTrack"></div></div>
   </div>
 
+  <button id="jumpToTop" type="button" aria-label="返回顶部">↑</button>
   <div class="source-banner" id="sourceBanner" hidden></div>
 
   <nav class="mainnav" aria-label="主导航">
@@ -693,7 +697,7 @@
         <div class="head-actions fund-add">
           <div class="fund-search-wrap">
             <div class="input-wrap grow">
-              <input id="fundSearchInput" type="search" placeholder="搜索基金代码 / 名称，如 510300" autocomplete="off">
+              <input id="fundSearchInput" type="search" placeholder="基金代码或名称" autocomplete="off">
               <span>⌕</span>
             </div>
             <div id="fundSearchPop" class="search-pop fund-search-pop" hidden></div>
@@ -1378,7 +1382,7 @@
         <div class="head-actions fund-add">
           <div class="fund-search-wrap">
             <div class="input-wrap grow">
-              <input id="fwSearchInput" type="search" placeholder="搜索基金代码 / 名称，如 510300" autocomplete="off">
+              <input id="fwSearchInput" type="search" placeholder="基金代码或名称" autocomplete="off">
               <span>⌕</span>
             </div>
             <div id="fwSearchPop" class="search-pop fund-search-pop" hidden></div>
@@ -1575,10 +1579,10 @@
         <div>
           <div class="eyebrow">STOCK WATCHLIST</div>
           <h1>自选股票</h1>
-          <p>自选股评分、条件预警与盯盘；模拟交易已经独立成「模拟交易」板块</p>
+          <p>点股票查看走势，点「警」设置价格预警</p>
         </div>
         <div class="head-actions watch-add">
-          <div class="input-wrap grow"><input id="watchAddInput" type="search" placeholder="输入代码或名称，如 600519"><span>+</span></div>
+          <div class="input-wrap grow"><input id="watchAddInput" type="search" placeholder="股票代码或名称"><span>+</span></div>
           <button class="btn primary" id="watchAddBtn">加入自选</button>
           <button class="text-link" data-goto="paper" title="模拟账户、委托、自动交易、复盘都搬到独立板块了">模拟交易 →</button>
         </div>

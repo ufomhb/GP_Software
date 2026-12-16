@@ -282,7 +282,8 @@ function renderFundWatchSummary() {
   const fresh = items.filter((x) => !x.pctStale && x.pctKind !== 'stale' && isNum(x.pct));
   const pending = items.length - fresh.length;
   const avg = fresh.length ? fresh.reduce((s, x) => s + Number(x.pct), 0) / fresh.length : null;
-  const etfNet = items.filter((x) => x.type === 'etf').reduce((s, x) => s + (Number(x.mainYi) || 0), 0);
+  const etfs = items.filter((x) => x.type === 'etf' && isNum(x.mainYi));
+  const etfNet = etfs.length ? etfs.reduce((s, x) => s + Number(x.mainYi), 0) : null;
   const best = [...fresh].sort((a, b) => Number(b.pct) - Number(a.pct))[0];
   el.innerHTML = `
     <div class="summary-card"><div class="sc-label">自选基金数量</div><div class="sc-value">${items.length}</div><div class="sc-sub">ETF + 场外基金</div></div>

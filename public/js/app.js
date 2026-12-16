@@ -308,7 +308,7 @@ function todayText() {
 
 async function getKlineCached(secid, klt = 101, limit = 140, fqt = null) {
   // 复权口径默认跟随设置；切换复权后 key 变化，不会拿到另一口径的旧缓存。
-  const fq = [0, 1, 2].includes(Number(fqt)) ? Number(fqt) : Number(state.settings.fqt) || 0;
+  const fq = fqt != null && [0, 1, 2].includes(Number(fqt)) ? Number(fqt) : Number(state.settings.fqt) || 0;
   const key = `${secid}:${klt}:${limit}:fq${fq}`;
   const hit = state.klineCache.get(key);
   // 分时图要跟着行情刷新走，其它周期没必要频繁重取。
@@ -415,6 +415,10 @@ function renderClock() {
   el.textContent = `${now.toLocaleTimeString('zh-CN', { timeZone: 'Asia/Hong_Kong', hour12: false })} HKT`;
   if (state.lastUpdate && state.settings.autoRefresh) {
     state.countdown = Math.max(0, state.countdown - 1);
+    if (state.overviewFailed || navigator.onLine === false) {
+      setFreshness('stale', '上次更新 ' + timeText(state.lastUpdate));
+      return;
+    }
     setFreshness(state.overview && state.overview.stale ? 'stale' : 'live', state.overview && state.overview.stale ? `缓存 · ${state.countdown}s` : `实时 · ${state.countdown}s`);
   }
 }
@@ -485,7 +489,15 @@ async function loadOverview() {
   state.loading.add('overview');
   try {
     const data = await api('/api/overview');
+    const groups = ['cn', 'global', 'commodities', 'fx'];
+    if (groups.some((g) => !Array.isArray(data[g]))) throw new Error('行情字段缺失');
+    for (const group of groups) {
+      for (const q of state.overview?.[group] || []) {
+        if (state.quotes.get(q.secid) === q) state.quotes.delete(q.secid);
+      }
+    }
     state.overview = data;
+    state.overviewFailed = false;
     state.lastUpdate = Date.now();
     state.countdown = state.settings.interval;
     data.cn.forEach((q) => state.quotes.set(q.secid, q));
@@ -507,7 +519,8 @@ async function loadOverview() {
     // 行情加载完成后再刷新数据源状态，避免首屏把「未检测」误显示为正常。
     loadSourceStatus(true);
   } catch (err) {
-    if (!state.sourceStatus) loadSourceStatus();
+    state.overviewFailed = true;
+    loadSourceStatus(true);
     handleLoadError('行情总览', err);
   } finally {
     state.loading.delete('overview');
@@ -592,7 +605,13 @@ function renderDashboard() {
    ========================================================= */
 function renderHero() {
   const o = state.overview && state.overview.cn && state.overview.cn.find((q) => q.code === '000001');
-  if (!o) return;
+  if (!o) {
+    if (state.overview?.partial?.includes('cn')) {
+      for (const id of ['heroPrice', 'heroChange', 'heroStats']) if ($('#' + id)) $('#' + id).textContent = '--';
+      if ($('#heroStamp')) $('#heroStamp').textContent = 'A 股行情暂缺';
+    }
+    return;
+  }
   const price = $('#heroPrice');
   const change = $('#heroChange');
   const tag = $('#cnSessionTag');
@@ -611,14 +630,14 @@ function renderHero() {
     const info = dataStamp(cnSess);
     stamp.hidden = false;
     stamp.className = `data-stamp ${info.cls}`;
-    stamp.textContent = info.label;
+    stamp.textContent = o.stale ? '缓存 · ' + timeText(o.cachedAt) : info.label;
     stamp.title = info.tip || info.label;
   }
   const breadth = state.overview.breadth || {};
   const flow = state.overview.marketFlow || {};
   const sseQ = state.overview.cn.find((q) => q.code === '000001') || o;
   const szseQ = state.overview.cn.find((q) => q.code === '399001') || {};
-  const totalAmount = (Number(sseQ.amount) || 0) + (Number(szseQ.amount) || 0);
+  const totalAmount = isNum(sseQ.amount) && isNum(szseQ.amount) ? Number(sseQ.amount) + Number(szseQ.amount) : null;
   const amplitude = isNum(o.high) && isNum(o.low) && isNum(o.prevClose) && o.prevClose
     ? ((o.high - o.low) / o.prevClose) * 100
     : null;
@@ -705,8 +724,18 @@ async function loadNews() {
   }
 }
 
+// 同一栏目允许切换目标触发新请求，只有最新一轮可以更新界面、清除加载状态。
+const currentLoads = new Map();
+function startLoad(key) {
+  const id = Symbol(key);
+  currentLoads.set(key, id);
+  return () => currentLoads.get(key) === id;
+}
+
 async function loadWatchData(force = false) {
+  const current = startLoad('watch');
   if (!state.watchlist.length) {
+    state.loading.delete('watch');
     state.watchData = { items: [] };
     renderDashWatch();
     renderWatchTable();
@@ -715,12 +744,12 @@ async function loadWatchData(force = false) {
     if (state.view === 'strategy') renderPortfolioAdvice();
     return;
   }
-  if (state.loading.has('watch') && !force) return;
   state.loading.add('watch');
   try {
     // v2.17.0：全部自选都取（最多 200 只）；服务端只给前 60 只算技术评分
     const ids = state.watchlist.map((w) => w.secid).slice(0, 200);
     const data = await api(`/api/watchlist?secids=${encodeURIComponent(ids.join(','))}&risk=${state.settings.risk}`);
+    if (!current()) return;
     state.watchData = data;
     (data.items || []).forEach((it) => {
       if (it.quote) state.quotes.set(it.quote.secid, it.quote);
@@ -731,9 +760,9 @@ async function loadWatchData(force = false) {
     checkAlerts();
     if (state.view === 'strategy') renderPortfolioAdvice();
   } catch (err) {
-    handleLoadError('自选行情', err);
+    if (current()) handleLoadError('自选行情', err);
   } finally {
-    state.loading.delete('watch');
+    if (current()) state.loading.delete('watch');
   }
 }
 
@@ -862,30 +891,33 @@ async function loadChinaChart(force = false) {
   const limit = klt === 101 ? 2600 : klt === 102 ? 600 : klt === 103 ? 132 : 240;
   try {
     const k = await getKlineCached(secid, klt, limit);
+    if (secid !== state.cnIndex || klt !== state.cnKlt) return;
     state.cnKline = k;
     if (klt !== 101) state.cnAdvice = null;
     else if (state.cnStock) state.cnAdvice = state.cnStock.advice;
     renderChinaChart();
     if (klt === 101) renderChinaSnapshot();
   } catch (err) {
-    handleLoadError('指数 K 线', err);
+    if (secid === state.cnIndex && klt === state.cnKlt) handleLoadError('指数 K 线', err);
   }
 }
 
 async function loadChinaStock(force = false) {
   const secid = state.cnIndex;
-  if (!force && state.cnStock && state.cnStock.quote && state.cnStock.quote.secid === secid) {
+  if (!force && Date.now() - state.cnStockAt < 30000 && state.cnStock && state.cnStock.quote && state.cnStock.quote.secid === secid) {
     state.cnAdvice = state.cnStock.advice;
     renderChinaSnapshot();
     return;
   }
   try {
     const data = await api(`/api/stock?secid=${encodeURIComponent(secid)}&risk=${state.settings.risk}`);
+    if (secid !== state.cnIndex) return;
+    state.cnStockAt = Date.now();
     state.cnStock = data;
     state.cnAdvice = data.advice;
     renderChinaSnapshot();
   } catch (err) {
-    handleLoadError('指数详情', err);
+    if (secid === state.cnIndex) handleLoadError('指数详情', err);
   }
 }
 
@@ -1211,18 +1243,12 @@ function renderChinaDistribution() {
 async function loadChinaRanks(force = false) {
   if (!force && state.ranks.gain.length && withinTtl('cnRanks', state.cnRanksAt)) { renderRanks(); return; }
   try {
-    const [gain, loss, inflow, outflow] = await Promise.all([
-      api('/api/rank?type=gain&limit=8'),
-      api('/api/rank?type=loss&limit=8'),
-      api('/api/rank?type=inflow&limit=8'),
-      api('/api/rank?type=outflow&limit=8'),
-    ]);
-    state.ranks = {
-      gain: gain.items || [],
-      loss: loss.items || [],
-      inflow: inflow.items || [],
-      outflow: outflow.items || [],
-    };
+    const keys = ['gain', 'loss', 'inflow', 'outflow'];
+    const results = await Promise.allSettled(keys.map((type) => api('/api/rank?type=' + type + '&limit=8')));
+    results.forEach((res, i) => {
+      state.ranks[keys[i]] = res.value?.items || [];
+    });
+    if (results.some((r) => r.status === 'rejected')) handleLoadError('部分榜单', new Error('数据暂缺'));
     state.cnRanksAt = Date.now();
     renderRanks();
   } catch (err) {
@@ -1296,6 +1322,7 @@ function renderGlobalTable() {
 }
 
 async function loadGlobalChart(force = false) {
+  const selected = state.globalIndex;
   const chartEl = $('#globalChart');
   const resetChart = () => {
     if (!chartEl) return;
@@ -1306,7 +1333,7 @@ async function loadGlobalChart(force = false) {
     chartEl.innerHTML = '';
   };
   try {
-    if (!force && state.globalKline && state.globalKline.secid === state.globalIndex) {
+    if (!force && Date.now() - state.globalChartAt < 180000 && state.globalKline && state.globalKline.secid === state.globalIndex) {
       // v2.33.0：日K 数据没变就别重绘。以前每 15 秒 dispose + 重建 + notMerge，
       // 用户拖好的缩放区间会被直接打回默认值。
       if (!sameKlineSig(state.globalKline, state.globalKlineSig)) {
@@ -1317,6 +1344,9 @@ async function loadGlobalChart(force = false) {
       return;
     }
     const k = await getKlineCached(state.globalIndex, 101, 150);
+    if (selected !== state.globalIndex) return;
+    state.globalChartAt = Date.now();
+    if (!force && sameKlineSig(k, state.globalKlineSig)) return;
     state.globalKline = k;
     state.globalKlineSig = klineSigOf(k);
     const q = getBySecid(state.globalIndex) || {};
@@ -1326,6 +1356,7 @@ async function loadGlobalChart(force = false) {
     resetChart();
     candleChart(chartEl, k, { zoomStart: 20, indicator: currentIndicator() });
   } catch (err) {
+    if (selected !== state.globalIndex) return;
     resetChart();
     if (chartEl) chartEl.innerHTML = '<div class="empty">该市场历史K 线暂不可用，最新报价与涨跌幅仍正常显示。</div>';
     handleLoadError('该市场走势', err);
@@ -1413,17 +1444,21 @@ async function loadUS(force = false) {
 }
 
 async function loadUSChart(force = false) {
-  if (!force && state.usKline && state.usKline.secid === state.usIndex) { renderUSChart(); return; }
-  if (state.loading.has('uschart') && !force) return;
-  state.loading.add('uschart');
+  const selected = state.usIndex;
+  if (!force && state.usKline?.secid === selected && Date.now() - state.usChartAt < 180000) return;
+  const key = 'uschart:' + selected;
+  if (state.loading.has(key)) return;
+  state.loading.add(key);
   try {
-    const data = await api(`/api/kline?secid=${encodeURIComponent(state.usIndex)}&klt=101&limit=160`);
+    const data = await api(`/api/kline?secid=${encodeURIComponent(selected)}&klt=101&limit=160`);
+    if (selected !== state.usIndex) return;
+    state.usChartAt = Date.now();
     state.usKline = data;
     renderUSChart();
   } catch (err) {
-    handleLoadError('美股指数走势', err);
+    if (selected === state.usIndex) handleLoadError('美股指数走势', err);
   } finally {
-    state.loading.delete('uschart');
+    state.loading.delete(key);
   }
 }
 
@@ -1933,9 +1968,11 @@ function renderFuturesTables() {
 }
 
 async function loadCommodityChart(force = false) {
+  const selected = state.comSecid;
+  const range = state.comDays;
   try {
     const days = [30, 65, 130, 260].includes(Number(state.comDays)) ? Number(state.comDays) : 260;
-    if (!force && state.comKline && state.comKline.secid === state.comSecid && state.comKlineDays === days) {
+    if (!force && Date.now() - state.comChartAt < 180000 && state.comKline && state.comKline.secid === state.comSecid && state.comKlineDays === days) {
       // v2.33.0：数据没变就不重绘（同「全球」页，保住缩放）
       if (!sameKlineSig(state.comKline, state.comKlineSig)) {
         state.comKlineSig = klineSigOf(state.comKline);
@@ -1944,12 +1981,15 @@ async function loadCommodityChart(force = false) {
       return;
     }
     const k = await getKlineCached(state.comSecid, 101, days);
+    if (selected !== state.comSecid || range !== state.comDays) return;
+    state.comChartAt = Date.now();
+    if (!force && sameKlineSig(k, state.comKlineSig) && state.comKlineDays === days) return;
     state.comKline = k;
     state.comKlineSig = klineSigOf(k);
     state.comKlineDays = days;
     renderCommodityChart();
   } catch (err) {
-    handleLoadError('期货走势', err);
+    if (selected === state.comSecid && range === state.comDays) handleLoadError('期货走势', err);
   }
 }
 
@@ -2336,7 +2376,9 @@ async function loadAdvice(force = false) {
   if (state.loading.has('advice') && !force) return;
   state.loading.add('advice');
   try {
-    const data = await api(`/api/advice?risk=${state.settings.risk}`);
+    const risk = state.settings.risk;
+    const data = await api(`/api/advice?risk=${risk}`);
+    if (risk !== state.settings.risk) return;
     state.advice = data;
     renderPulse();
     if (state.view === 'strategy') renderStrategy();
@@ -2622,12 +2664,13 @@ function renderPortfolioAdvice() {
   const fundRows = funds.map((f) => {
     const name = cleanName(f.name || (state.fundWatchlist.find((w) => w.code === f.code) || {}).name || f.code);
     const fresh = !f.pctStale && f.pctKind !== 'stale' && Number.isFinite(Number(f.pct));
-    return { ...f, name, cat: fundCategoryOf(name), pctN: fresh ? Number(f.pct) : NaN, flowN: Number(f.mainYi) };
+    return { ...f, name, cat: fundCategoryOf(name), pctN: fresh ? Number(f.pct) : NaN, flowN: isNum(f.mainYi) ? Number(f.mainYi) : NaN };
   });
   const avgStock = stocks.length ? stocks.reduce((s, x) => s + (Number(x.advice.score) || 0), 0) / stocks.length : null;
   const validFundPct = fundRows.map((x) => x.pctN).filter((x) => Number.isFinite(x));
   const avgFund = validFundPct.length ? validFundPct.reduce((s, x) => s + x, 0) / validFundPct.length : null;
-  const etfFlow = fundRows.filter((x) => x.type === 'etf').reduce((s, x) => s + (Number(x.mainYi) || 0), 0);
+  const etfs = fundRows.filter((x) => x.type === 'etf' && isNum(x.mainYi));
+  const etfFlow = etfs.length ? etfs.reduce((s, x) => s + Number(x.mainYi), 0) : null;
   const catCounts = fundRows.reduce((m, x) => { m[x.cat] = (m[x.cat] || 0) + 1; return m; }, {});
   const catText = Object.entries(catCounts).map(([k, n]) => `${FUND_CAT_LABEL[k]} ${n}`).join(' · ');
   const suggestions = [];
@@ -2809,11 +2852,11 @@ function switchBattleTab(tab) {
 
 function loadBattleTab(tab, force = false) {
   if (tab === 'overview') { renderBattleOverview(); return; }
-  if (tab === 'sectors') { renderBattleSectors(); if (!state.battleSectors) loadBattleSectors(force); return; }
-  if (tab === 'moves') { renderMoveTable(); if (!state.battleMoves) loadBattleMoves(force); return; }
-  if (tab === 'ladder') { renderLadder(); if (!state.battleLadder) loadBattleLadder(force); return; }
-  if (tab === 'timeline') { renderTimeline(); if (!state.battleTimeline) loadBattleTimeline(force); return; }
-  if (tab === 'tenday') { renderTenDay(); return; }
+  if (tab === 'sectors') { renderBattleSectors(); if (force || !state.battleSectors) return loadBattleSectors(force); return; }
+  if (tab === 'moves') { renderMoveTable(); if (force || !state.battleMoves) return loadBattleMoves(force); return; }
+  if (tab === 'ladder') { renderLadder(); if (force || !state.battleLadder) return loadBattleLadder(force); return; }
+  if (tab === 'timeline') { renderTimeline(); if (force || !state.battleTimeline) return loadBattleTimeline(force); return; }
+  if (tab === 'tenday') { if (force) return loadBattleTenDay(true); renderTenDay(); return; }
   if (tab === 'review') { renderStrategy(); return; }
 }
 
@@ -3531,6 +3574,7 @@ async function loadBattleTenDay(force = false) {
   }
   try {
     const data = await api(`/api/ten-day?dir=${dir}${force ? '&force=1' : ''}`, 30000);
+    if (state.battleTenDayDir !== dir) return;
     state.battleTenDay = data;
     renderTenDay();
     if (data.pending) {
@@ -4151,10 +4195,13 @@ async function refreshPaperAccount() {
       state.paperReviewAt = 0;
     }
     state.paper = next;
+    state.paperStale = false;
     state.paperAt = Date.now();
     state.paperReload = () => loadPaper(true);
   } catch (err) {
     if (state.paper) {
+      state.paperStale = true;
+      renderPaper();
       toast('账户刷新失败，当前为上次快照', 'warn');
     } else if ($('#paperPanel')) {
       $('#paperPanel').innerHTML = `<div class="empty">账户加载失败 · ${esc(err.message)} <button class="btn" id="paperRetry">重试</button></div>`;
@@ -4726,7 +4773,15 @@ function renderPaper() {
   // 0 收益用中性色，避免"平盘也标红"
   const tone = d.profit > 0 ? 'tone-up' : d.profit < 0 ? 'tone-down' : 'muted';
   const priceUpdated = d.pricesAsOf ? timeText(d.pricesAsOf) : (d.updatedAt ? timeText(d.updatedAt) : '--:--:--');
-  const posRows = (d.positions || []).map((p) => {
+  const positions = d.positions || [];
+  const canSell = (p) => Number(p.available ?? p.shares) > 0;
+  const sort = state.paperPosSort || 'default';
+  const filtered = positions.filter((p) => !state.paperSellableOnly || canSell(p));
+  if (sort !== 'default') filtered.sort((a, b) => {
+    const value = (p) => isNum(p[sort]) ? Number(p[sort]) : -Infinity;
+    return value(b) - value(a);
+  });
+  const posRows = filtered.map((p) => {
     // v2.17.0：当天清仓的持仓保留 0 股记录，只给「买入」入口；隔日自动消失
     const zero = Number(p.shares) <= 0;
     const avail = p.available !== undefined ? p.available : p.shares;
@@ -4744,7 +4799,7 @@ function renderPaper() {
     <td class="${toneClass(p.realizedAmount)}">${p.realizedAmount === null || p.realizedAmount === undefined ? '--' : `${signedFmt(p.realizedAmount, 2)}${p.realizedPct === null || p.realizedPct === undefined ? '' : `<div class="t-sub">${nf(p.realizedPct, 2)}%</div>`}`}</td>
     <td><div class="paper-pos-actions"><button class="text-link" data-paper-buy="${esc(p.secid)}" data-paper-code="${esc(p.code || '')}" data-paper-name="${esc(p.name || '')}" title="${zero ? '重新买入这只股票' : '继续买入这只股票'}">买入</button>${zero ? '' : `<button class="text-link" data-paper-sell="${esc(p.secid)}" data-paper-name="${esc(p.name)}" data-paper-code="${esc(p.code || '')}" data-paper-shares="${avail}" ${Number(avail) <= 0 ? 'disabled title="暂无可卖股数"' : ''}>卖出</button>`}</div></td>
   </tr>`;
-  }).join('') || '<tr><td colspan="11"><div class="empty">还没有模拟持仓。点「模拟买入」按最新价建仓。</div></td></tr>';
+  }).join('') || `<tr><td colspan="11"><div class="empty">${positions.length && state.paperSellableOnly ? '暂无可卖持仓，可关闭「仅看可卖」查看全部。' : '还没有模拟持仓。点「模拟买入」按最新价建仓。'}</div></td></tr>`;
 
   const trades = Array.isArray(d.trades) ? d.trades : [];
   const tradeLimit = 5;
@@ -4782,6 +4837,7 @@ function renderPaper() {
 
   const pending = (d.orders || []).filter((o) => ['pending', 'partial'].includes(o.status)).length;
   el.innerHTML = `
+    ${state.paperStale ? '<div class="paper-preview-warn" role="status">上次快照 · 账户刷新失败 <button class="text-link" id="paperRetry">重试</button></div>' : ''}
     ${paperMobileHeader(d, sessionBadge, priceUpdated, ruleText)}
     <div class="panel-head">
       <div>
@@ -4809,6 +4865,13 @@ function renderPaper() {
     </div>
     <nav class="paper-pages" aria-label="模拟交易栏目">${paperPages.map(([key, label]) =>
       `<button data-paper-page="${key}">${label}${key === 'orders' && pending ? `<sup>${pending}</sup>` : ''}</button>`).join('')}</nav>
+    ${positions.length ? `<div class="paper-position-tools">
+      <button type="button" id="paperSellableOnly" aria-pressed="${!!state.paperSellableOnly}">仅看可卖 · ${positions.filter(canSell).length}</button>
+      <select id="paperPosSort" aria-label="持仓排序">
+        ${[['default','默认顺序'],['marketValue','市值从高到低'],['dayPnl','今日盈亏从高到低'],['profitPct','收益率从高到低']].map(([key, label]) =>
+          `<option value="${key}"${sort === key ? ' selected' : ''}>${label}</option>`).join('')}
+      </select>
+    </div>` : ''}
     <div class="table-scroll mt12" data-scroll-key="paper-pos"><table class="table paper-pos-table">
       <thead><tr><th>持仓</th><th>股数</th><th>成本</th><th>现价</th><th>当日涨跌 / 盈亏</th><th>市值</th><th>仓位</th><th>浮盈</th><th>收益率</th><th>已实现</th><th></th></tr></thead>
       <tbody>${posRows}</tbody>
@@ -4830,6 +4893,15 @@ function renderPaper() {
     <div id="paperRankBody" ${state.paperRankOpen ? '' : 'hidden'}><div class="empty small">加载排行榜…</div></div>`;
 
   bindPaperPages(el);
+  $('#paperRetry', el)?.addEventListener('click', () => loadPaper(true));
+  $('#paperSellableOnly', el)?.addEventListener('click', () => {
+    state.paperSellableOnly = !state.paperSellableOnly;
+    renderPaper();
+  });
+  $('#paperPosSort', el)?.addEventListener('change', (event) => {
+    state.paperPosSort = event.target.value;
+    renderPaper();
+  });
   const buyBtn = $('#paperBuyBtn');
   if (buyBtn) buyBtn.addEventListener('click', () => openPaperTrade('buy'));
   const autoBtn = $('#paperAutoBtn');
@@ -5720,7 +5792,9 @@ function renderPaperPreview() {
   const avail = paperAvailableCash(d);
   const cashAfter = t.side === 'buy' ? avail - amount - fee - transfer : Number(d.cash) + amount - fee - tax - transfer;
   const heldAfter = paperTotalShares(target.secid) - shares;
-  const short = t.side === 'buy' ? avail + 0.005 < amount + fee + transfer : paperHeldShares(target.secid) < shares;
+  const validation = paperValidateShares({ side: t.side, shares, secid: target.secid, price: px, cash: avail, held: paperHeldShares(target.secid) });
+  if (submit) submit.disabled = !validation.ok || !!t.submitting;
+  const net = t.side === 'buy' ? amount + fee + transfer : amount - fee - tax - transfer;
   const maxBuy = t.side === 'buy' ? paperMaxBuyShares({ price: px, cash: avail, secid: target.secid }) : null;
   if (ticket) ticket.textContent = `${target.code || target.secid} · ${isLimit ? '限价' : '市价'} ${nf(shares, 0)} 股 · 预计 ${nf(amount, 2)} 元`;
   const taxLabel = t.side === 'sell'
@@ -5732,7 +5806,9 @@ function renderPaperPreview() {
     ${t.side === 'buy' ? `<div class="paper-preview-row"><span>最多可买（含费用）</span><b>${nf(maxBuy, 0)} 股</b></div>` : ''}
     <div class="paper-preview-row"><span>成交后${t.side === 'buy' ? '可用资金' : '剩余份额'}</span><b>${t.side === 'buy' ? `${nf(cashAfter, 2)} 元` : `${nf(Math.max(0, heldAfter), 0)} 股`}</b></div>
     ${isLimit ? `<div class="paper-preview-line muted small">限价委托下单即锁定：买入冻结「委托价 × 股数 + 佣金」、卖出冻结对应可卖股数；撤单或到期自动释放。</div>` : ''}
-    ${short ? `<div class="paper-preview-warn">${t.side === 'buy' ? `可用资金不足（最多可买 ${nf(maxBuy, 0)} 股），请减少股数或改按比例买入` : '持仓不足（T+1 锁定的部分今天不能卖）'}</div>` : ''}`;
+    <div class="paper-preview-row"><span>${t.side === 'buy' ? '预计支出' : '预计到账'}（含费用）</span><b>${nf(net, 2)} 元</b></div>
+    ${!validation.ok ? `<div class="paper-preview-warn" role="status">${esc(validation.message)}</div>` : ''}`;
+  if (!validation.ok && ticket) ticket.textContent = validation.message;
 }
 
 /** 重画下单弹窗里的分时图；限价模式下把当前限价画成一条与 X 轴平行的虚线（v2.18.0） */
@@ -6046,10 +6122,12 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
         <button type="button" class="text-link paper-chart-toggle" aria-expanded="false" aria-controls="paperIntraday">查看分时</button>
         <div id="paperIntraday" class="paper-intraday"></div>
         <div class="paper-qty">
-          <label class="input-wrap">
-            <span>股数</span>
+          <div class="input-wrap paper-share-stepper">
+            <button type="button" data-share-step="-1" aria-label="减少股数">−</button>
+            <label for="paperShares">股数</label>
             <input id="paperShares" type="number" min="1" step="1" inputmode="numeric" value="100" placeholder="如 100 / 200 / 500">
-          </label>
+            <button type="button" data-share-step="1" aria-label="增加股数">+</button>
+          </div>
           <div class="paper-ratio-seg" id="paperRatioSeg" role="group" aria-label="按比例下单">
             <button type="button" data-paper-ratio="0.25">1/4</button>
             <button type="button" data-paper-ratio="0.3333">1/3</button>
@@ -6202,8 +6280,20 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
     if (!preferSharesFocus && !touch) symbolInput.focus();
   }
 
-  // 股数 / 比例
+  // 加减键使用同一套市场规则。卖出全量中的零股仍可用「全部」恢复。
   const sharesInput = $('#paperShares');
+  $$('[data-share-step]').forEach((btn) => btn.addEventListener('click', () => {
+    const t = state.paperTrade;
+    if (!t?.target || !sharesInput || t.submitting) { if (!t?.target) toast('请先选择标的', 'warn'); return; }
+    const { step, min } = paperLotRuleOf(t.target.secid);
+    const now = Number(sharesInput.value) || 0;
+    const plus = btn.dataset.shareStep === '1';
+    let next = (plus ? Math.floor(now / step) + 1 : Math.ceil(now / step) - 1) * step;
+    next = Math.max(t.side === 'buy' ? min : step, next);
+    if (t.side === 'sell') next = Math.min(paperHeldShares(t.target.secid), next);
+    sharesInput.value = next || '';
+    sharesInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+  }));
   if (sharesInput) {
     sharesInput.addEventListener('input', () => {
       if (state.paperTrade) state.paperTrade.ratio = null;
@@ -7286,6 +7376,7 @@ async function checkAlerts() {
       const q = state.quotes.get(alert.secid)
         || (items.find((it) => it.quote && it.quote.secid === alert.secid) || {}).quote
         || null;
+      if (q?.stale || state.watchData?.stale) continue;
       let kline = null;
       // 只有量比与趋势类规则才需要 K 线；价格 / 涨跌幅用快照即可，避免多余请求。
       if (alert.kind === 'volume' || isTrendAlert(alert.kind)) {
@@ -7494,7 +7585,9 @@ async function loadFundFlow(force = false) {
 }
 
 async function loadFundWatch(force = false) {
+  const current = startLoad('fundwatch');
   if (!state.fundWatchlist.length) {
+    state.loading.delete('fundwatch');
     state.fundWatchData = { items: [] };
     renderPortfolioTabs();
     renderFundTopMovers();
@@ -7506,12 +7599,18 @@ async function loadFundWatch(force = false) {
     if (state.view === 'strategy') renderPortfolioAdvice();
     return;
   }
-  if (state.loading.has('fundwatch') && !force) return;
   state.loading.add('fundwatch');
   try {
-    const codes = state.fundWatchlist.map((f) => f.code).slice(0, 20);
-    const data = await api(`/api/funds/watch?codes=${encodeURIComponent(codes.join(','))}&risk=${state.settings.risk}`);
-    state.fundWatchData = data;
+    const codes = state.fundWatchlist.map((f) => f.code);
+    const risk = state.settings.risk;
+    const parts = [];
+    for (let i = 0; i < codes.length; i += 20) {
+      const batch = codes.slice(i, i + 20);
+      const data = await api(`/api/funds/watch?codes=${encodeURIComponent(batch.join(','))}&risk=${risk}`);
+      if (!current()) return;
+      parts.push(data);
+    }
+    state.fundWatchData = { ...parts[0], items: parts.flatMap((part) => part.items || []), stale: parts.some((part) => part.stale) };
     renderPortfolioTabs();
     renderFundTopMovers();
     renderFundWatchSummary();
@@ -7521,9 +7620,9 @@ async function loadFundWatch(force = false) {
     renderFundPnl();
     if (state.view === 'strategy') renderPortfolioAdvice();
   } catch (err) {
-    handleLoadError('自选基金', err);
+    if (current()) handleLoadError('自选基金', err);
   } finally {
-    state.loading.delete('fundwatch');
+    if (current()) state.loading.delete('fundwatch');
   }
 }
 
@@ -7609,6 +7708,8 @@ async function loadStrategyPerformance(force = false) {
 async function loadFundPnl(force = false) {
   const held = fundHeldList(activeHoldings());
   if (!held.length) {
+    currentLoads.delete('fundpnl');
+    state.loading.delete('fundpnl');
     state.fundPnl = { items: [], missing: [], index: null, codes: '' };
     renderFundPnl();
     renderFundPnlCalendar();
@@ -7617,29 +7718,33 @@ async function loadFundPnl(force = false) {
     return;
   }
   const codes = held.map((f) => f.code).join(',');
-  if (!force && state.fundPnl && state.fundPnl.codes === codes) {
+  if (!force && state.fundPnl?.codes === codes && Date.now() - state.fundPnl.at < 600000) {
     renderFundPnl();
     renderFundPnlCalendar();
     renderFundVsIndex();
     return;
   }
-  if (state.loading.has('fundpnl') && !force) return;
+  if (!force && state.loading.has('fundpnl') && state.pnlRequestCodes === codes) return;
+  const current = startLoad('fundpnl');
+  state.pnlRequestCodes = codes;
   state.loading.add('fundpnl');
   const note = $('#fundPnlNote');
   if (note) note.textContent = '正在计算盈亏曲线：首次需要拉取净值历史（最多约 2 年），可能要 10~40 秒…';
   try {
     const data = await api(`/api/funds/pnl-series?codes=${encodeURIComponent(codes)}&days=${Number(state.fundPnlDays) || 800}&index=1.000001`, 180000);
+    if (!current()) return;
     state.fundPnl = { ...(data || {}), codes, at: Date.now() };
     renderFundPnl();
     renderFundPnlCalendar();
     renderFundVsIndex();
     if (['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare();
   } catch (err) {
+    if (!current()) return;
     if (note) note.textContent = `盈亏曲线加载失败：${err.message}`;
     renderFundPnlCalendar();
     renderFundVsIndex();
   } finally {
-    state.loading.delete('fundpnl');
+    if (current()) state.loading.delete('fundpnl');
   }
 }
 
@@ -7647,28 +7752,37 @@ async function loadFundPnl(force = false) {
 async function loadFundIntradayCompare(force = false) {
   const held = fundHeldList(activeHoldings());
   if (!held.length) {
+    currentLoads.delete('fundintraday');
+    state.loading.delete('fundintraday');
+    state.fundIntradayLoading = false;
     state.fundIntraday = null;
     renderFundVsIndex();
     return;
   }
   const codes = held.map((f) => f.code).slice(0, 8).join(',');
-  if (!force && state.fundIntraday && state.fundIntraday.codes === codes) {
+  if (!force && state.fundIntraday?.codes === codes && Date.now() - state.fundIntraday.at < 60000) {
     renderFundVsIndex();
     return;
   }
-  if (state.loading.has('fundintraday')) return;
+  if (!force && state.loading.has('fundintraday') && state.intradayRequestCodes === codes) return;
+  const current = startLoad('fundintraday');
+  state.intradayRequestCodes = codes;
   state.loading.add('fundintraday');
   state.fundIntradayLoading = true;
   renderFundVsIndex();
   try {
     const data = await api(`/api/funds/intraday-series?codes=${encodeURIComponent(codes)}&index=1.000001`, 90000);
+    if (!current()) return;
     state.fundIntraday = { ...(data || {}), codes, at: Date.now() };
   } catch (err) {
+    if (!current()) return;
     state.fundIntraday = { codes, funds: [], index: null, note: `当日估算加载失败：${err.message}`, at: Date.now() };
   } finally {
-    state.loading.delete('fundintraday');
-    state.fundIntradayLoading = false;
-    renderFundVsIndex();
+    if (current()) {
+      state.loading.delete('fundintraday');
+      state.fundIntradayLoading = false;
+      renderFundVsIndex();
+    }
   }
 }
 
@@ -10195,7 +10309,8 @@ function renderSourceChip() {
   const dot = $('#sourceChipDot');
   if (dot) dot.className = `dot ${degraded ? 'warn' : 'ok'}`;
   const text = $('#sourceChipText');
-  if (text) text.textContent = degraded ? '备用数据源' : '数据源正常';
+  if (text) text.textContent = st.unavailable ? '部分数据缺失' : degraded ? '备用数据源'
+    : st.capabilities?.some((c) => c.active) ? '数据源正常' : '等待取数';
   const parts = (st.capabilities || [])
     .filter((c) => !c.builtin && c.active)
     .map((c) => `${c.label} ：${sourceLabelOf(c.active)}`);
@@ -10206,7 +10321,7 @@ function renderSourceChip() {
 function degradedSourceCaps() {
   const st = state.sourceStatus;
   return ((st && st.capabilities) || []).filter(
-    (c) => !c.builtin && c.active && c.providers[0] && c.active !== c.providers[0].key,
+    (c) => !c.builtin && (c.unavailable || (c.fallback ?? (c.active && c.active !== (c.primary || c.providers?.[0]?.key)))),
   );
 }
 
@@ -10230,13 +10345,17 @@ function renderSourceBanner() {
     el.hidden = true;
     return;
   }
-  const losses = [...new Set(fallbackCaps.map((c) => c.fallbackLoss).filter(Boolean))];
+  const losses = [...new Set(fallbackCaps.filter((c) => !c.unavailable).map((c) => c.fallbackLoss).filter(Boolean))];
+  const missing = fallbackCaps.filter((c) => c.unavailable).length;
+  const summary = [missing ? missing + ' 项暂无数据' : '', fallbackCaps.length > missing ? (fallbackCaps.length - missing) + ' 项使用备用源' : ''].filter(Boolean).join(' · ');
   el.hidden = false;
   el.innerHTML = `<span class="sb-dot"></span>
     <div class="sb-text">
-      <strong>首选数据源受限，部分数据已由备用源提供</strong>
+      <strong>${missing ? esc(summary) : '首选数据源受限，部分数据已由备用源提供'}</strong>
+      <b class="sb-compact">${esc(summary)}</b>
       <span>${fallbackCaps
-        .map((c) => `${esc(c.label)}：${esc(sourceLabelOf(c.providers[0].key))} → ${esc(sourceLabelOf(c.active))}`)
+        .map((c) => c.unavailable ? `${esc(c.label)}暂无数据`
+          : `${esc(c.label)}：${esc(sourceLabelOf(c.primary || c.providers[0].key))} → ${esc(sourceLabelOf(c.active))}`)
         .join(' · ')}${losses.length ? `。${esc(losses.join('；'))}` : ''}</span>
     </div>
     <button class="btn small" data-source-open>查看数据源</button>
@@ -10346,7 +10465,7 @@ async function openSourceStatus() {
       <p class="setting-note">数据源的切换属于全局配置，已移到「后台管理 → 数据源」。普通用户在这里只能查看当前状态。</p>
       <div class="push-actions">
         ${state.auth && (state.auth.role === 'admin' || state.auth.role === 'super') ? '<a class="btn small primary" href="/admin.html" target="_blank" rel="noreferrer">打开后台管理</a>' : ''}
-        <button class="btn small" id="sourceStatusReload">重新检测</button>
+        <button class="btn small" id="sourceStatusReload">刷新状态</button>
       </div>
     </div>`, 'drawer-overlay');
   const render = (st) => {
@@ -10354,10 +10473,15 @@ async function openSourceStatus() {
     if (!box || !st) return;
     box.innerHTML = (st.capabilities || []).map((cap) => {
       const active = (cap.providers || []).find((p) => p.key === cap.active) || {};
-      const tone = cap.builtin ? 'builtin' : active.state === 'ok' ? 'ok' : active.state === 'fail' ? 'fail' : 'unknown';
-      const detail = cap.builtin
-        ? cap.note || '内置多源回退'
-        : `${cap.desc || ''}${cap.active ? ` · 当前 ${sourceLabelOf(cap.active)}` : ''}${active.state === 'fail' ? ` · ${active.error || '失败'}` : ''}`;
+      const primary = cap.providers?.find((p) => p.key === cap.primary);
+      const tone = cap.unavailable ? 'fail' : cap.fallback ? 'warn' : cap.builtin ? 'builtin' : active.state || 'unknown';
+      const detail = cap.builtin ? cap.note : [
+        cap.unavailable ? '未取得有效数据' : cap.active ? '上次返回 ' + sourceLabelOf(cap.active) : '等待取数',
+        primary?.error && (primary.label + ' ' + primary.error),
+        primary?.cooldownUntil > Date.now() && '冷却至 ' + timeText(primary.cooldownUntil),
+        cap.fallback && cap.fallbackLoss,
+        cap.desc,
+      ].filter(Boolean).join(' · ');
       return `<div class="source-row">
         <div class="sr-main"><div class="sr-label"><i class="dot ${tone}"></i>${esc(cap.label)}${cap.builtin ? '<span class="tag-mini">内置多源</span>' : ''}</div><div class="sr-sub">${esc(detail)}</div></div>
       </div>`;
@@ -10373,16 +10497,18 @@ async function openSourceStatus() {
   $('#sourceStatusReload') && $('#sourceStatusReload').addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     btn.disabled = true;
-    btn.textContent = '检测中…';
+    btn.textContent = '读取中…';
     try {
-      const data = await api('/api/source/probe', 90000);
-      render(data.status || data);
-      toast('数据源检测完成', 'ok');
+      const data = await api('/api/source/status', 8000);
+      state.sourceStatus = { ...data, at: Date.now() };
+      render(data);
+      renderSourceChip();
+      renderSourceBanner();
     } catch (err) {
-      toast(`检测失败：${err.message}`, 'err');
+      toast(`读取失败：${err.message}`, 'err');
     } finally {
       btn.disabled = false;
-      btn.textContent = '重新检测';
+      btn.textContent = '刷新状态';
     }
   });
 }
@@ -10729,6 +10855,7 @@ function showView(view) {
 }
 
 function navigate(view) {
+  if (window.scrollY && paperPhone?.matches) window.scrollTo(0, 0);
   if (state.view === view) { loadView(view); return; }
   pushViewRoute(view);
   showView(view);
@@ -10760,9 +10887,11 @@ async function loadLonghu(force = false) {
   if (!force && state.longhu && state.longhu._key === key) { renderLonghu(); return; }
   try {
     const data = await api(`/api/longhu?limit=60${date ? `&date=${encodeURIComponent(date)}` : ''}`, 30000);
+    if (date !== state.longhuDate) return;
     state.longhu = { ...data, _key: key };
     renderLonghu();
   } catch (err) {
+    if (date !== state.longhuDate) return;
     handleLoadError('龙虎榜', err);
     if ($('#longhuTable')) $('#longhuTable').innerHTML = `<tbody><tr><td><div class="empty">龙虎榜加载失败：${esc(err.message)}</div></td></tr></tbody>`;
   }
@@ -10812,9 +10941,11 @@ async function loadCalendar(type = 'lift') {
   if ($('#calendarTable')) $('#calendarTable').innerHTML = '<tbody><tr><td><div class="empty">加载中…</div></td></tr></tbody>';
   try {
     const data = await api(`/api/calendar?type=${kind}&limit=40`, 30000);
+    if (state.calendarType !== kind) return;
     state.calendar = { ...data, type: kind };
     renderCalendar();
   } catch (err) {
+    if (state.calendarType !== kind) return;
     handleLoadError(CAL_NAME[kind], err);
     if ($('#calendarTable')) $('#calendarTable').innerHTML = `<tbody><tr><td><div class="empty">加载失败：${esc(err.message)}</div></td></tr></tbody>`;
   }
@@ -11062,6 +11193,7 @@ async function scoreScreener() {
     for (let b = 0; b < batches.length; b += 1) {
       if (btn) btn.textContent = `评分中… ${b + 1}/${batches.length}`;
       const res = await apiPost('/api/screener/score', { secids: batches[b] }, 90000);
+      if (state.screener !== d) return;
       const map = new Map(((res && res.items) || []).map((x) => [x.secid, x]));
       for (const it of d.items) {
         const s = map.get(it.secid);
@@ -11358,7 +11490,8 @@ function parseHashRoute() {
   if (raw.startsWith('/')) {
     const seg = raw.slice(1).split('/');
     const kind = seg[0] || '';
-    const key = decodeURIComponent(seg[1] || '');
+    let key;
+    try { key = decodeURIComponent(seg[1] || ''); } catch { return { view: 'dashboard' }; }
     if (DETAIL_KINDS.includes(kind) && key) return { detail: { kind, key } };
     return { view: 'dashboard' };
   }
@@ -11515,7 +11648,9 @@ function loadView(view) {
 /* =========================================================
    加载失败处理
    ========================================================= */
+let loadErrors = 0;
 function handleLoadError(label, err) {
+  loadErrors += 1;
   const last = state.errors.get(label) || 0;
   if (Date.now() - last > 30000) {
     state.errors.set(label, Date.now());
@@ -11536,11 +11671,11 @@ function startTimers() {
   clearInterval(slowTimer);
   if (!state.settings.autoRefresh) return;
   fastTimer = setInterval(() => {
-    if (document.hidden) return;
+    if (document.hidden || navigator.onLine === false || manualRefresh) return;
     refreshFast();
   }, Math.max(5, Number(state.settings.interval) || 15) * 1000);
   slowTimer = setInterval(() => {
-    if (document.hidden) return;
+    if (document.hidden || navigator.onLine === false || manualRefresh) return;
     if (state.view === 'paper' && paperPhone?.matches) {
       loadOverview(); // 底部切页和预警仍需最新的全局状态
       return;
@@ -11564,7 +11699,8 @@ async function refreshFast() {
     }
     await loadOverview();
     await loadWatchData(true);
-    if (state.view === 'fundwatch') loadFundWatch();
+    if (state.view === 'fundwatch' || state.view === 'strategy') loadFundWatch();
+    if (state.view === 'fundwatch' && ['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare();
     // v2.9.2：模拟盘账户也跟 15 秒刷新走（此前只有切页/手动刷新才拉，盘中看着「上面的金额不会变」）
     // v2.13.0：模拟交易独立成板块后，只在「模拟交易」页自动刷新
     if (state.view === 'paper') {
@@ -11581,8 +11717,8 @@ async function refreshFast() {
       loadCsi300Ratio();
       await loadChinaChart();
     }
-    if (state.view === 'global') loadGlobalChart();
-    if (state.view === 'us') { loadUS(true); loadUSMinutes(); }
+    if (state.view === 'global') { loadGlobalChart(); loadHk(); }
+    if (state.view === 'us') { loadUS(true); loadUSChart(); }
     if (state.view === 'commodities') { loadCommodityChart(); loadMetalsIntraday(); }
     if (state.view === 'strategy') {
       loadBattle();
@@ -11596,6 +11732,8 @@ async function refreshFast() {
       if (state.fundView === 'theme') loadFundThemes(true);
       if (state.fundView === 'openfund') loadFundBoard(true);
       if (state.fundView === 'flow') loadFundFlow(true);
+      if (state.fundView === 'openflow') loadOpenFlow();
+      if (state.fundView === 'proxy') loadProxy();
       if (state.fundView === 'bond') loadBondFund(true);
       if (state.fundView === 'stock') {
         loadStockFund();
@@ -11607,7 +11745,21 @@ async function refreshFast() {
   }
 }
 
-async function refreshAll(manual = false) {
+let manualRefresh = null;
+function refreshAll(manual = false) {
+  if (manualRefresh) return manualRefresh;
+  if (navigator.onLine === false) { toast('当前离线，已保留上次数据', 'warn'); return; }
+  const button = $('#refreshBtn');
+  if (button) button.disabled = true;
+  manualRefresh = refreshCurrent(manual).catch((err) => handleLoadError('刷新', err)).finally(() => {
+    manualRefresh = null;
+    if (button) button.disabled = false;
+  });
+  return manualRefresh;
+}
+
+async function refreshCurrent(manual) {
+  const before = loadErrors;
   if (state.view === 'paper' && paperPhone?.matches) {
     if (manual) toast('正在刷新模拟账户…', 'info', 1600);
     if (paperVisible('rank')) state.paperRank = null;
@@ -11615,7 +11767,8 @@ async function refreshAll(manual = false) {
     if (paperVisible('review')) state.paperReviewAt = 0;
     return loadPaper(true);
   }
-  if (manual) toast('正在刷新全部数据…', 'info', 1600);
+  if (manual) toast('正在刷新行情与当前板块…', 'info', 1600);
+  state.klineCache.clear();
   await Promise.allSettled([
     loadOverview(),
     loadSectors(state.view === 'sectors' ? state.sectorPageType : state.sectorType, true),
@@ -11624,7 +11777,14 @@ async function refreshAll(manual = false) {
     loadWatchData(true),
   ]);
   if (state.view === 'china') { await loadChinaRanks(true); await loadChinaStock(true); await loadChinaChart(); await loadChinaDistribution(true); await loadCsi300Ratio(true); await loadIndexCompare(true); await loadChinaPeriods(true); }
-  if (state.view === 'global') await loadGlobalChart(true);
+  if (state.view === 'global') await Promise.all([loadGlobalChart(true), loadHk(true)]);
+  if (state.view === 'data') {
+    if (state.dataTab === 'longhu') await loadLonghu(true);
+    if (state.dataTab === 'calendar') await loadCalendar(state.calendarType);
+    if (state.dataTab === 'cb') await loadConvertibles(true);
+    if (state.dataTab === 'screener' && state.screener) await loadScreener();
+  }
+  if (state.view === 'stockwatch') await loadCloudAlerts();
   if (state.view === 'us') { await loadUS(true); await loadUSChart(true); await loadUSMinutes(true); }
   if (state.view === 'fundwatch') { await loadFundWatch(true); await loadFundPnl(true); if (['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare(true); }
   if (state.view === 'paper') {
@@ -11649,11 +11809,12 @@ async function refreshAll(manual = false) {
   }
   if (state.view === 'sectors') { await loadSectorPeriod(true); renderSectorPage(); }
   if (state.view === 'strategy') {
-    await loadBattle(true);
+    await Promise.all([loadBattle(true), loadFundWatch(true)]);
     renderStrategy();
     await loadBattleTab(state.battleTab, true);
   }
-  toast('数据已刷新', 'ok', 1800);
+  if (loadErrors !== before || state.overview?.stale) toast('部分数据未更新，请留意缓存和缺失提示', 'warn', 3200);
+  else toast('数据已刷新', 'ok', 1800);
 }
 
 /* =========================================================
@@ -13104,6 +13265,7 @@ function openMobileMoreSheet() {
     <div class="sheet-section">
       <div class="sheet-title">应用</div>
       <div class="sheet-grid">
+        <button type="button" class="sheet-item" data-source-open><span>数据源状态</span><small>查看来源与缺失项</small></button>
         <button type="button" class="sheet-item" data-shell-install><span>安装到桌面</span><small>像 App 一样全屏打开</small></button>
         <button type="button" class="sheet-item" data-shell-notify><span>消息通知</span><small>模拟成交 / 委托 / 分红</small></button>
       </div>
@@ -13147,7 +13309,48 @@ function openMobileFundSheet() {
   bindShellSheet(ov);
 }
 
+// 打开时再读当前可见标题，随基金子页、后台显隐配置及动态面板变化。
+function openPageDirectory() {
+  const view = $('.view.is-active');
+  if (!view) return;
+  const links = [];
+  const seen = new Set();
+  for (const heading of $$('h3, .panel-head h2, .paper-pages, #battleTabs, #fundSubnav, #dataTabSeg', view)) {
+    if (!heading.getClientRects().length || heading.closest('[hidden]')) continue;
+    const target = heading.closest('.panel') || heading;
+    const label = heading.matches('.paper-pages') ? '持仓与交易记录'
+      : heading.matches('#battleTabs, #fundSubnav, #dataTabSeg') ? '切换栏目'
+        : heading.textContent.trim().split(' · ')[0].trim();
+    if (!label || seen.has(target)) continue;
+    links.push({ label, target });
+    seen.add(target);
+  }
+  const title = $('h1', view)?.textContent || '全景';
+  const sheet = mountOverlay(`<div class="modal modal-md shell-sheet-modal">
+    <div class="modal-head"><div class="modal-title"><h2>${esc(title)} · 本页目录</h2></div><button class="modal-close" data-close aria-label="关闭">×</button></div>
+    <div class="sheet-section"><div class="sheet-grid page-directory-links">
+      ${links.map(({ label }, i) => `<button type="button" class="sheet-item" data-jump="${i}">${esc(label)}</button>`).join('')}
+    </div></div>
+    <div class="modal-actions"><button class="btn" data-source-open>数据源状态</button><button class="btn primary" data-page-refresh>刷新数据</button></div>
+  </div>`);
+  sheet?.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.hasAttribute('data-page-refresh')) { closeOverlay(); refreshAll(true); return; }
+    const link = links[button.dataset.jump];
+    if (!link) return;
+    closeOverlay();
+    requestAnimationFrame(() => link.target.scrollIntoView({ block: 'start' }));
+  });
+}
+
 function bindMobileTabs() {
+  $('#pageDirectory')?.addEventListener('click', openPageDirectory);
+  const top = $('#jumpToTop');
+  if (top) {
+    top.addEventListener('click', () => window.scrollTo(0, 0));
+    window.addEventListener('scroll', () => top.classList.toggle('visible', window.scrollY > window.innerHeight), { passive: true });
+  }
   const nav = $('#mobileTabs');
   if (!nav) return;
   renderMobileTabs();

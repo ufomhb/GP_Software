@@ -817,3 +817,15 @@ body.admin-modal-open { overflow: hidden; }
 @media (max-width: 720px) {
   .st-quant-grid { grid-template-columns: 1fr; }
 }
+
+@media (max-width: 780px) {
+  .admin-card, .admin-card-head, .admin-kv-list, .st-quant-grid > label { min-width: 0; }
+  .admin-card-head { flex-wrap: wrap; gap: 6px; }
+  .admin-card-head .muted, .admin-kv b, .admin-source-row .sr-sub { overflow-wrap: anywhere; }
+  .admin-actions .admin-btn, .admin-source-row select, .st-quant-grid :is(input[type=number],select) { min-height: 42px; }
+  #stQuantBody .admin-kv { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap: 8px; padding-block: 9px; font-size: 13px; }
+  #stQuantBody .admin-kv b { white-space: normal; text-align: right; }
+  .st-kpi { flex-wrap: wrap; }
+  .st-kpi-sub, .st-kpi-label { font-size: 13px; }
+  .admin-table-wrap { max-width: 100%; overscroll-behavior-inline: contain; }
+}
