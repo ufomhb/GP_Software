@@ -2846,7 +2846,18 @@ function renderStrategyQuant(q) {
     rows.push(kv('单基金频率基准 · Brier / 准确率',
       stNumText2(m.fundPrior.multiBrier, 4) + ' / ' + stPctText2(m.fundPrior.accuracy)));
   }
-  for (const [key,label] of [['reference','15 因子'],['baseline','组合频率'],['fundPrior','单基金频率']]) {
+  if (m.q4) {
+    rows.push(kv('上一版 → 本版 · 三分类准确率', stPctText2(m.q4.accuracy)+' → '+stPctText2(m.directionAccuracy)));
+    rows.push(kv('上一版 → 本版 · Brier 越小越好', stNumText2(m.q4.multiBrier,4)+' → '+stNumText2(m.multiBrier,4)));
+    const ci=m.accuracyInterval;
+    if (ci) {
+      const points=x=>(x*100).toFixed(2);
+      rows.push(kv('准确率差值 · 按交易日配对',points(ci.delta)+' 个百分点，95% 区间 ['+points(ci.low)+', '+points(ci.high)+']'
+        +(ci.low<=0 && ci.high>=0?'，改善尚不确定':'')));
+    }
+    rows.push(kv('波动校正覆盖',n(m.adjusted)+' / '+n(m.predictions)+' 条样本外预测'));
+  }
+  for (const [key,label] of [['q4','上一版'],['reference','15 因子'],['baseline','组合频率'],['fundPrior','单基金频率']]) {
     const v=m.paired?.[key];
     if (!v) continue;
     const note=v.low>0 ? '区间内均有改善' : v.high<0 ? '区间内误差更高' : '区间包含零，改善尚不确定';
@@ -2859,7 +2870,11 @@ function renderStrategyQuant(q) {
   }
   if (m.blend?.weights) {
     const weights = m.blend.weights.map(w => stPctText2(w, 0)).join(' / ');
-    rows.push(kv('最终权重 · 20 因子 / 15 因子 / 频率', weights));
+    if (m.blend.conditionalWeight) {
+      rows.push(kv('预测组合', '波动与方向分开估计 '+stPctText2(m.blend.conditionalWeight,0)+' · 基础模型 '+stPctText2(1-m.blend.conditionalWeight,0)));
+      rows.push(kv('适用范围', '场内与场外分开校准，缺失波动数据或涨跌阈值不对称时仅用基础模型'));
+    }
+    rows.push(kv('基础权重 · 20 因子 / 15 因子 / 频率', weights));
     if (m.blend.priorMode==='pooled') {
       rows.push(kv('频率分量', '各基金单独估计，加入相当于 '+n(m.blend.priorWeight)+' 条样本的组合频率，减小小样本波动'));
     }
@@ -2867,7 +2882,7 @@ function renderStrategyQuant(q) {
     if (m.blend.selection === 'paired-one-se') {
       rows.push(kv('内部验证误差 · 单基金频率 → 入选组合',
         stNumText2(m.blend.baseline, 4) + ' → ' + stNumText2(m.blend.selected, 4)));
-      rows.push(kv('技术权重', m.blend.weights[2] === 1 ? '本轮仅保留频率分量，持仓判断沿用原规则'
+      rows.push(kv('技术权重', m.blend.weights[2] === 1 ? (m.blend.conditionalWeight?'基础模型采用频率，另做波动校正':'本轮仅保留频率分量，持仓判断沿用原规则')
         : '与最低误差相差一个标准误以内时，选择技术权重更低的方案'));
     }
   }

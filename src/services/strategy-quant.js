@@ -148,6 +148,8 @@ function buildDataset(history, { bands = {} } = {}) {
     history.navByCode.get(String(code)), date, seriesDates.get(String(code)) || [],
   );
 
+  const threshold=v=>Number.isFinite(Number(v))?Number(v):0.3;
+  const asymmetric=threshold(bands.addBand)!==threshold(bands.cutBand);
   for (const date of history.dates) {
     const map = history.factorsByDate.get(date);
     if (!map || !map.size) continue;
@@ -160,6 +162,7 @@ function buildDataset(history, { bands = {} } = {}) {
       const x = FACTOR_KEYS.map((k) => (fac.values[k] === undefined ? null : fac.values[k]));
       out.samples.push({
         date, code, x, y: CLASS_ORDER.indexOf(cls), cls, nextPct: next.pct, nextDate: next.knownDate || next.date,
+        ...(asymmetric?{asymmetric:true}:{}),
         ...(next.knownDate ? { returnDate: next.date } : {}),
       });
       out.factorRows.push({ date, code, values: fac.values, ret: next.pct });
@@ -285,7 +288,9 @@ function trainQuant({ history, bands = {}, config = {} } = {}) {
   const enriched = { ...model, version: QUANT_MODEL_VERSION, classMean: cm, features: FACTOR_KEYS.slice(), marketRequired };
   metrics.blend=model.blend;
   const gateFail = [];
-  if (model.blend.weights[2] === 1) gateFail.push('内部验证未显示技术因子有增益，仅显示频率分析');
+  if (model.regime && (!metrics.adjusted || !metrics.q4 || metrics.multiBrier>=metrics.q4.multiBrier
+      || metrics.directionAccuracy<metrics.q4.accuracy)) gateFail.push('波动校正须降低样本外概率误差且准确率不低于上一版');
+  if (model.blend.weights[2] === 1 && !model.regime) gateFail.push('内部验证未显示技术因子有增益，仅显示频率分析');
   if (!(metrics.multiBrier < metrics.fundPrior?.multiBrier)) gateFail.push('三分类概率误差未低于单基金频率基准');
   if (!(metrics.skill>0)) gateFail.push('三分类概率误差未优于训练期频率基准');
   if (metrics.multiBrier>metrics.reference.multiBrier) gateFail.push('三分类概率误差高于原 15 因子模型');

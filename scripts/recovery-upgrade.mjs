@@ -15,7 +15,7 @@ import { inspect, recoveryCheck, sha256 } from './recovery-check.mjs';
 function tableHashes(db,names) {
   const out={};
   for(const name of names) {
-    if(!/^[a-z_]+$/.test(name)) throw new Error('异常表名');
+    if(!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) throw new Error('异常表名');
     const columns=db.prepare('PRAGMA table_info('+name+')').all();
     const order=columns.map((_,i)=>i+1).join(',');
     const stmt=db.prepare('SELECT * FROM '+name+' ORDER BY '+order);
@@ -44,10 +44,12 @@ export function rehearseUpgrade(source, expected, stateDir, configHash, output='
     fs.chmodSync(copy,0o600);
     if (sha256(copy)!==expected) throw new Error('复制时快照有变化');
     const db=new DatabaseSync(copy);
-    let summaries=0, contentVerified=false;
+    let summaries=0, contentVerified=false, comparedTables=0;
     try {
       db.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON');
-      const before=tableHashes(db,Object.keys(base.tables));
+      const names=db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r=>r.name);
+      const before=tableHashes(db,names);
+      comparedTables=names.length;
       const result=store.runMigrations(db);
       if (result.to!==store.SCHEMA_VERSION || result.warnings.length) throw new Error('结构升级预演失败');
       const drift=store.schemaDrift(db);
@@ -57,7 +59,7 @@ export function rehearseUpgrade(source, expected, stateDir, configHash, output='
       const config=JSON.parse(db.prepare("SELECT value_json FROM paper_state WHERE key='config'").get().value_json);
       if (!isDeepStrictEqual(config,raw)) throw new Error('升级前后规则不一致');
       summaries=config.capitalBatches?.length || 0;
-      contentVerified=isDeepStrictEqual(before,tableHashes(db,Object.keys(base.tables)));
+      contentVerified=isDeepStrictEqual(before,tableHashes(db,names));
       if (!contentVerified) throw new Error('升级前后业务表内容不一致');
       db.exec('PRAGMA journal_mode=DELETE');
     } finally { db.close(); }
@@ -77,7 +79,7 @@ export function rehearseUpgrade(source, expected, stateDir, configHash, output='
       try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
       if (sha256(output)!==sha256(copy)) throw new Error('导出副本摘要不一致');
     }
-    return {ok:true,isolated:true,from:base.version,to:next.version,integrity:true,configVerified:true,contentVerified,
+    return {ok:true,isolated:true,from:base.version,to:next.version,integrity:true,configVerified:true,contentVerified,comparedTables,
       ...(output ? {outputSha256:sha256(output)} : {}),
       summaries,journals:next.paper.batches,stableTables:Object.keys(base.tables).length,
       paperUnchanged:true,ms:Math.round(performance.now()-started)};

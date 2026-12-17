@@ -15,14 +15,15 @@ function other(side) {
   check(instances.includes(side), '未知节点');
   return side === 'nas' ? 'imac' : 'nas';
 }
-const root = () => path.join(os.homedir(), '.gp-writer');
+// NAS 的 SSH 登录目录和 systemd 主目录可能不同，固定使用数据卷上独立于业务目录的位置。
+const root = () => process.env.GP_WRITER_HOME || (process.platform==='linux' && path.resolve(__dirname,'../../..')==='/data'
+  ? '/data/.gp-writer' : path.join(os.homedir(), '.gp-writer'));
 function stateDir() {
   return process.env.GP_WRITER_DIR || path.join(root(), 'state');
 }
 function required(data) {
   return process.env.GP_REQUIRE_WRITER === '1' || Boolean(process.env.GP_WRITER_DIR)
-    || fs.existsSync(path.join(data, 'switch', 'writer-required'))
-    || fs.existsSync(path.join(data, 'switch', 'writer.json'));
+    || fs.existsSync(path.join(data, 'switch', 'writer-required'));
 }
 function persist(file, content) {
   const dir = path.dirname(file);

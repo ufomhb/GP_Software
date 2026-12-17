@@ -19,7 +19,11 @@ const holdout=[['510180','510310','159901','159949'],
 const audit=[['510330','510510','510580','159902'],
   ['512070','512760','512980','515700'],
   ['515180','515880','159995','512200']];
-const pick = cohort => cohort === 'audit' ? audit : cohort === 'holdout' ? holdout : development;
+// q5 确认组在取数和查看分数前固定。与前三组代码不重叠，向前再延伸独立 180 日。
+const confirmation=[['159919','159922','510210','510230'],
+  ['512290','512900','512710','512720'],
+  ['512890','515170','515120','515060']];
+export const pick = cohort => cohort==='confirmation' ? confirmation : cohort === 'audit' ? audit : cohort === 'holdout' ? holdout : development;
 // 与回测截止时间一致，上海时间收盘半小时后才允许纳入当日日线。
 export const cutDay=(at=Date.now())=>new Date(at-(15.5-8)*3600000).toISOString().slice(0,10);
 
@@ -37,7 +41,7 @@ export async function fetchData(through, cohort='development') {
         const id=(code.startsWith('15')?'0':'1')+'.'+code;
         const {status,body}=await client.get('/api/kline?secid='+id+'&klt=101&limit=1200&fqt=0');
         if (status!==200 || !body?.candles?.length || body.stale) throw new Error('历史日线获取失败 '+code);
-        const candles=body.candles.filter(c=>c.d<=through).slice(cohort==='audit'?-995:-950);
+        const candles=body.candles.filter(c=>c.d<=through).slice(cohort==='confirmation'?-1180:cohort==='audit'?-995:-950);
         rows[code]={candles,source:body.source};
       }
     }
@@ -46,7 +50,7 @@ export async function fetchData(through, cohort='development') {
   } finally { await app.stop(); }
 }
 
-function getHistory(rows,codes,from,count) {
+export function getHistory(rows,codes,from,count) {
   const until=from+count;
   const calendar=F.normalizeBars(rows['000001'].candles).map(b=>b.d);
   const dates=calendar.slice(from,until);
@@ -69,14 +73,15 @@ function getHistory(rows,codes,from,count) {
   return {dates,codes,days:dates.length,factorsByDate,navByCode};
 }
 
-function score(ds,pooled,out) {
+function score(ds,pooled,out,previous=false) {
   const {predictions:p,folds,purged}=walkForward(ds.samples,{
-    k:3,folds:5,fitFold:rows=>ensemble.train(rows,{pooled}),predictFold:ensemble.predict,
+    k:3,folds:5,fitFold:rows=>ensemble.train(rows,{pooled,adaptive:pooled&&!previous}),predictFold:ensemble.predict,
   });
   if (folds!==4 || p.some(r=>r.knownBy>=r.date)) throw new Error('时间切分不完整或存在标签越界');
-  if (out) out.push(...p.map(({date,code,y,p,prior,reference,fundPrior})=>({date,code,y,p,prior,reference,fundPrior})));
+  if (out) out.push(...p.map(({date,code,y,p,prior,reference,fundPrior,q4,adjusted})=>({date,code,y,p,prior,reference,fundPrior,q4,adjusted})));
   const m=ensemble.diagnostics(p);
   return {
+    ...(previous?{}:{q4:m.q4.multiBrier,q4Accuracy:m.q4.accuracy,adjusted:m.adjusted}),
     predictions:p.length,days:new Set(p.map(r=>r.date)).size,folds,purged,
     accuracy:accuracy(p.map(r=>r.p),p.map(r=>r.y)),brier:m.multiBrier,baseline:m.baseline.multiBrier,
     reference:m.reference.multiBrier,referenceAccuracy:m.reference.accuracy,
@@ -86,11 +91,11 @@ function score(ds,pooled,out) {
   };
 }
 
-export function compare(rows, cohort='development') {
+export function compare(rows, cohort='development', {previous=false}={}) {
   const groups=pick(cohort);
   const combined=[];
   const earlier=[];
-  const offsets=cohort==='audit'?[720,540,360,180,0]:[540,360,180,0];
+  const offsets=cohort==='confirmation'?[900,720,540,360,180,0]:cohort==='audit'?[720,540,360,180,0]:[540,360,180,0];
   const calendar=F.normalizeBars(rows['000001']?.candles).map(b=>b.d);
   if (calendar.length<offsets[0]+260) throw new Error('大盘交易日不足 '+(offsets[0]+260)+' 日');
   const panels=[];
@@ -101,7 +106,7 @@ export function compare(rows, cohort='development') {
       const ds=Q.buildDataset(history);
       if (ds.dates.length!==180 || ds.samples.length!==180*codes.length) throw new Error('第 '+(i+1)+' 组 '+history.dates[0]+' 至 '+history.dates.at(-1)+' 样本不完整，不能直接比较');
       panels.push({group:i+1,from:history.dates[0],to:history.dates.at(-1),through:calendar[end-offset],
-        global:score(ds,false),pooled:score(ds,true,offset===720?earlier:combined)});
+        global:score(ds,false,null,previous),pooled:score(ds,true,offset>=720?earlier:combined,previous)});
     }
   }
   const mean=type=>Object.fromEntries(['brier','accuracy','auc','downAuc','reference','referenceAccuracy','baseline','fundPrior','fundAccuracy'].map(k=>
@@ -116,18 +121,27 @@ export function compare(rows, cohort='development') {
     for (const key of ['prior','fundPrior','reference']) {
       summary[key]={...ensemble.describe(samples,key),interval:ensemble.pairedInterval(samples,key)};
     }
+    if (!previous) {
+      summary.adjusted=samples.filter(r=>r.adjusted).length;
+      summary.q4={...ensemble.describe(samples,'q4'),interval:ensemble.pairedInterval(samples,'q4'),
+        accuracyInterval:ensemble.pairedInterval(samples,'q4','accuracy')};
+    }
     return summary;
   }
   const aggregate=summarize([...earlier,...combined]);
+  const historical=cohort==='confirmation'?panels.filter(p=>p.through===calendar[end-900]):[];
   return {through:calendar.at(-1),cohort,aggregate,
-    ...(earlier.length?{earlier:summarize(earlier),recent:summarize(combined)}:{}),version:F.QUANT_MODEL_VERSION,groups,calendar:calendar.length,
+    ...(!previous?{brierWins:panels.filter(p=>p.pooled.brier<p.pooled.q4).length,
+      accuracyWins:panels.filter(p=>p.pooled.accuracy>p.pooled.q4Accuracy).length,
+      ...(historical.length?{newPeriod:summarize(earlier.filter(r=>r.date<=historical[0].through))}:{})}:{}),
+    ...(earlier.length?{earlier:summarize(earlier),recent:summarize(combined)}:{}),version:previous?'q4':F.QUANT_MODEL_VERSION,groups,calendar:calendar.length,
     sources:Object.fromEntries(codes.map(id=>[id,rows[id].source])),digest,meanGlobal:mean('global'),meanPooled:mean('pooled'),
     wins:panels.filter(p=>p.pooled.brier<p.global.brier).length,panels};
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
-  const cohort=process.argv.includes('--audit')?'audit':process.argv.includes('--holdout')?'holdout':'development';
+  const cohort=process.argv.includes('--confirmation')?'confirmation':process.argv.includes('--audit')?'audit':process.argv.includes('--holdout')?'holdout':'development';
   const through=process.argv.slice(2).find(x=>!x.startsWith('--'))||cutDay();
   const data=await fetchData(through,cohort);
-  console.log(JSON.stringify(compare(data,cohort)));
+  console.log(JSON.stringify(compare(data,cohort,{previous:process.argv.includes('--previous')})));
 }
