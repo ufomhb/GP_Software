@@ -65,6 +65,32 @@ def check_cards(page, view, width):
         }"""), ("active-tab", width, view)
 
 
+def check_deployment_tabs(page, base):
+    """避免把整个页面无溢出误判为横向滚动容器内的选中项完全可见。"""
+    page.route(base + "/api/admin/deploy/status*", lambda route: route.fulfill(json={"supported": False}))
+    page.route(base + "/api/admin/switch/witness", lambda route: route.fulfill(json={"configured": False}))
+    page.goto(base + "/admin.html", wait_until="domcontentloaded")
+    page.locator('[data-sec="deploy"]').first.click()
+    page.locator('#adminTabs [data-tab="witness"]').click()
+    page.locator("#witnessView .wa-heading").wait_for()
+    sizes = [(320, 680), (360, 720), (375, 812), (390, 844), (412, 915),
+             (768, 1024), (844, 390), (320, 680), (1024, 768), (1440, 900)]
+    for w, h in sizes:
+        page.set_viewport_size({"width": w, "height": h})
+        page.wait_for_timeout(220)
+        shown = page.locator("#adminTabs").evaluate("""el=>{
+          const r=el.getBoundingClientRect();
+          const tabs=[...el.querySelectorAll('button')];
+          return tabs.length===4 && tabs.every(tab=>{
+            const t=tab.getBoundingClientRect();
+            return t.left>=r.left-.1 && t.right<=r.right+.1 && t.width>=42
+              && tab.scrollWidth<=tab.clientWidth+1 && (innerWidth>540 || t.height>=44);
+          });
+        }""")
+        assert shown, ("admin-deploy-tabs", w, h)
+    return len(sizes)
+
+
 def run():
     info = json.load(sys.stdin)
     base = info["base"]
@@ -121,8 +147,9 @@ def run():
         assert abs(actual-last) < 100, ("restore", last, actual)
         page.locator("#jumpToTop").tap()
         page.wait_for_function("scrollY===0")
+        layouts = check_deployment_tabs(page, base)
         assert not errors, errors[:4]
-        print(json.dumps({"engine": engine, "hardware": False, "passed": len(SCREENS)*len(VIEWS), "pageErrors": len(errors),
+        print(json.dumps({"engine": engine, "deploymentTabLayouts": layouts, "hardware": False, "passed": len(SCREENS)*len(VIEWS), "pageErrors": len(errors),
                           "fundScroll": [last, actual], "cardClipping": False, "jumpToTop": True}))
         browser.close()
 
