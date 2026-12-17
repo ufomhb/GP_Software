@@ -9,7 +9,7 @@
   "productionTraffic": false,
   "physicalPowerTest": false,
   "transport": "temporary SSH reverse loopback, isolated keys",
-  "sha256": "995c0116dc545b354f8c5c19d6e46a3eb6881fdcf51c4019de694086b94e3d87",
+  "sha256": "6016e0ff8237508e52ca65febf2bb2e81231c7bf3d0b08bd69b034901e530769",
   "manifestFilesPerHost": 131,
   "init": [
     {
@@ -18,7 +18,7 @@
       "issued": true,
       "preflight": true,
       "strict": true,
-      "clockGapMs": 1546
+      "clockGapMs": 1618
     },
     {
       "instance": "imac",
@@ -26,7 +26,7 @@
       "issued": false,
       "preflight": true,
       "strict": true,
-      "clockGapMs": 788
+      "clockGapMs": 770
     }
   ],
   "original": [
@@ -134,7 +134,7 @@
   ],
   "post": "intentionally empty demo login attempt; 401 means application processed it, 503 means node refused all business requests",
   "productionRecheck": {
-    "utc": "2026-12-17T19:21:05.264Z",
+    "utc": "2026-12-17T19:55:35.279Z",
     "version": "2.40.2",
     "holder": "nas",
     "epoch": 1,

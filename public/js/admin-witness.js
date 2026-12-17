@@ -1,7 +1,8 @@
 'use strict';
 
 // 观察窗口只发只读挑战。离开、切换账号、后台挂起都会废弃未返回的请求。
-window.mountWitness = function ({$,api,apiPost,esc,toast,dateTime,age,active,superUser}) {
+window.mountWitness = function (ui) {
+  const $=ui.$;
   const url='/api/admin/switch/witness';
   const body=$('#witnessView'), refresh=$('#witnessRefresh'), stamp=$('#witnessStamp');
   if (!body || !refresh) return null;
@@ -10,11 +11,11 @@ window.mountWitness = function ({$,api,apiPost,esc,toast,dateTime,age,active,sup
   const labels={healthy:'通过',starting:'启动检查中',unhealthy:'未通过'};
   const node=k=>k==='nas'?'NAS':k==='imac'?'iMac':'—';
   let timer, countdown, seq=0, current=null, pending=false;
-  const field=(label,value,kind='')=>`<div class="admin-kv"><span>${esc(label)}</span><b class="${kind}">${esc(value)}</b></div>`;
-  const badge=(text,kind='admin')=>`<span class="admin-badge ${kind}">${esc(text)}</span>`;
-  const stat=(label,text,sub)=>`<div><span>${esc(label)}</span><b>${esc(text)}</b><small>${esc(sub)}</small></div>`;
-  const time=t=>t?dateTime(t):'—';
-  const ageOf=t=>t?age(Math.max(0,(current.at-t)/1000)):'未收到';
+  const field=(label,value,kind='')=>`<div class="admin-kv"><span>${ui.esc(label)}</span><b class="${kind}">${ui.esc(value)}</b></div>`;
+  const badge=(text,kind='admin')=>`<span class="admin-badge ${kind}">${ui.esc(text)}</span>`;
+  const stat=(label,text,sub)=>`<div><span>${ui.esc(label)}</span><b>${ui.esc(text)}</b><small>${ui.esc(sub)}</small></div>`;
+  const time=t=>t?ui.dateTime(t):'—';
+  const ageOf=t=>t?ui.age(Math.max(0,(current.at-t)/1000)):'未收到';
   const clock=t=>t?new Date(t).toLocaleTimeString('zh-CN',{hour12:false,timeZone:'Asia/Hong_Kong'}):'—';
 
   function machines(c) {
@@ -25,9 +26,9 @@ window.mountWitness = function ({$,api,apiPost,esc,toast,dateTime,age,active,sup
       const health=!c.reachable?'无法查询':!a.at?'待上报':!a.online?'心跳超时':!aligned?'身份不符':'在线';
       const role=a.role==='active'?'主机':a.role==='standby'?'备机':'待确认';
       return `<section><div class="wa-node"><b>${node(id)}</b>${badge(health,aligned?'ok':a.at?'fail':'user')}</div>
-        <div class="wa-role">${role}${a.epoch?' · 第 '+esc(a.epoch)+' 代':''}</div>
-        <div>守卫心跳　${esc(ageOf(a.at))}</div>
-        <div class="${Math.abs(a.offset)>=3000?'wa-drift':''}">请求时差　${esc(offset)}</div></section>`;
+        <div class="wa-role">${role}${a.epoch?' · 第 '+ui.esc(a.epoch)+' 代':''}</div>
+        <div>守卫心跳　${ui.esc(ageOf(a.at))}</div>
+        <div class="${Math.abs(a.offset)>=3000?'wa-drift':''}">请求时差　${ui.esc(offset)}</div></section>`;
     }).join('');
   }
   function backups(c) {
@@ -46,11 +47,11 @@ window.mountWitness = function ({$,api,apiPost,esc,toast,dateTime,age,active,sup
   function commands(data) {
     const info=data.container;
     const status=info ? phases[info.status] || '未知' : data.canInspect?'核验失败':'只读';
-    const controls=superUser() && info?.actions;
+    const controls=ui.superUser() && info?.actions;
     const buttons=controls ? ['start','restart','stop'].filter(op=>info.actions.includes(op))
       .map(op=>`<button type="button" data-witness="${op}" class="admin-btn ${op==='stop'?'danger':''}"${data.busy?' disabled':''}>${names[op]}容器</button>`).join(''):'';
     const note=!data.canInspect?'此节点只读。请在 NAS 后台或已接入的 Windows 部署端管理。':
-      !info?'无法确认容器身份和权限，请在 NAS 核实登记。':!superUser()?'管理员只读。容器操作需要超级管理员权限。':
+      !info?'无法确认容器身份和权限，请在 NAS 核实登记。':!ui.superUser()?'管理员只读。容器操作需要超级管理员权限。':
       data.busy?'有维护任务正在进行或已禁用操作。':!buttons?'当前状态不允许操作。':'所有操作需要确认，并记入用户管理中的登录记录。';
     return `<article class="admin-card wa-commands">
         <div class="wa-heading"><h3>容器管理</h3>${badge(status,info?.status==='running'?'ok':'user')}</div>
@@ -89,7 +90,7 @@ window.mountWitness = function ({$,api,apiPost,esc,toast,dateTime,age,active,sup
         ${stat('写入许可',node(data.holder),'本机记录 · 第 '+data.epoch+' 代')}
         ${stat(strict?'租约剩余':'观察租约',lease,c.reachable?'到期 '+clock(c.until):'等待核验')}
       </div>
-      <p class="wa-rule">${rule}</p>${notices.map(text=>`<p class="wa-notice" role="alert">${esc(text)}</p>`).join('')}
+      <p class="wa-rule">${rule}</p>${notices.map(text=>`<p class="wa-notice" role="alert">${ui.esc(text)}</p>`).join('')}
     </article>
     ${local ? `<article class="admin-card">
       <div class="wa-heading"><h3>守卫心跳</h3><span>每分钟上报</span></div>
@@ -108,22 +109,22 @@ window.mountWitness = function ({$,api,apiPost,esc,toast,dateTime,age,active,sup
     stamp.textContent='';
   }
   async function load() {
-    if (pending || !active() || document.hidden) return;
+    if (pending || !ui.active() || document.hidden) return;
     clearTimeout(timer);
     clearInterval(countdown);
     const mine=++seq;
     refresh.disabled=true;
     if (!current) stamp.textContent='正在核验…';
     try {
-      const result=await api(url,24000);
-      if (mine===seq && active()) {
+      const result=await ui.api(url,24000);
+      if (mine===seq && ui.active()) {
         render(result);
         const remaining=result.check?.until-result.at;
         const tag=body.querySelector('.wa-stats > div:last-child b');
         if (remaining>0 && tag) {
           const start=performance.now();
           countdown=setInterval(()=>{
-            if (seq!==mine || !active()) { clearInterval(countdown); return; }
+            if (seq!==mine || !ui.active()) { clearInterval(countdown); return; }
             const seconds=Math.ceil((remaining-performance.now()+start)/1000);
             tag.textContent=seconds>0?seconds+' 秒':'已过期';
             if (seconds<=0 || (result.mode==='enforce' && seconds<=20 && remaining>20000)) {
@@ -134,20 +135,20 @@ window.mountWitness = function ({$,api,apiPost,esc,toast,dateTime,age,active,sup
         }
       }
     } catch(e) {
-      if (mine!==seq || !active()) return;
+      if (mine!==seq || !ui.active()) return;
       current=null;
       stamp.textContent='读取失败';
-      body.innerHTML=`<article class="admin-card"><p class="wa-notice" role="alert">${esc(e.message)}</p></article>`;
+      body.innerHTML=`<article class="admin-card"><p class="wa-notice" role="alert">${ui.esc(e.message)}</p></article>`;
     } finally {
       if (mine===seq) {
         refresh.disabled=false;
-        if (active() && !document.hidden) timer=setTimeout(load,30000);
+        if (ui.active() && !document.hidden) timer=setTimeout(load,30000);
       }
     }
   }
   body.addEventListener('click',async e=>{
     const op=e.target.closest('[data-witness]')?.dataset.witness, info=current?.container;
-    if (pending || !active() || !Object.hasOwn(names,op) || !superUser() || !info?.actions?.includes(op) || current.busy) return;
+    if (pending || !ui.active() || !Object.hasOwn(names,op) || !ui.superUser() || !info?.actions?.includes(op) || current.busy) return;
     const impact=op==='stop'?'心跳和快照核验会暂停，直到手动启动。':op==='restart'?'重启期间核验会短暂中断。':'启动后会恢复接收守卫心跳。';
     if (!window.confirm('确认'+names[op]+' NAS 仲裁观察容器？\n'+impact+'\n不会切换主备，也不会开启自动接管。')) return;
     const mine=++seq;
@@ -158,18 +159,18 @@ window.mountWitness = function ({$,api,apiPost,esc,toast,dateTime,age,active,sup
     body.querySelectorAll('button').forEach(b=>{ b.disabled=true; });
     stamp.textContent='正在'+names[op]+'…';
     try {
-      await apiPost(url,{action:op,revision:info.revision,confirm:true},45000);
-      if (mine===seq && active()) toast('观察容器已'+names[op],'ok');
+      await ui.apiPost(url,{action:op,revision:info.revision,confirm:true},45000);
+      if (mine===seq && ui.active()) ui.toast('观察容器已'+names[op],'ok');
     } catch(e) {
-      if (mine===seq && active()) toast(e.message,'err');
+      if (mine===seq && ui.active()) ui.toast(e.message,'err');
     } finally {
       pending=false;
-      if (active()) await load();
+      if (ui.active()) await load();
     }
   });
   refresh.addEventListener('click',load);
   document.addEventListener('visibilitychange',()=>{
-    if (active()) { if (document.hidden) stop(); else load(); }
+    if (ui.active()) { if (document.hidden) stop(); else load(); }
   });
   return {load,stop};
 };

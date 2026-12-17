@@ -50,7 +50,7 @@ test('后台菜单正好 9 项，被合并的子页都不再单独占菜单', ()
     'overview', 'users', 'system', 'deploy', 'strategy', 'paper', 'push', 'ui', 'changelog',
   ], '菜单应为：概览 / 用户管理 / 系统状态 / 系统部署 / 持仓策略 / 模拟交易 / 定时推送 / 界面管理 / 更新履历');
 
-  for (const gone of ['logins', 'stats', 'logs', 'source', 'deployImac', 'switch', 'dataops', 'net']) {
+  for (const gone of ['logins', 'stats', 'logs', 'source', 'deployImac', 'switch', 'witness', 'dataops', 'net']) {
     assert.ok(!keys.includes(gone), `「${gone}」已经被合并进分组菜单，不应再单独出现`);
   }
   assert.ok(!html.includes('data-sec="net"'), '手机访问不应再占菜单项');
@@ -61,7 +61,7 @@ test('五个分组菜单的子页 tab 与 section 一一对应', () => {
   const expected = {
     users: ['users', 'logins', 'stats'],
     system: ['system', 'logs', 'source'],
-    deploy: ['deploy', 'deployImac', 'switch'],
+    deploy: ['deploy', 'deployImac', 'switch', 'witness'],
     strategy: ['strategy', 'dataops'],
     paper: ['paper', 'quant'],
   };
@@ -138,6 +138,7 @@ function mountAdmin() {
   window.addEventListener('unhandledrejection', (e) => errors.push(String((e.reason && e.reason.message) || e.reason)));
   window.fetch = () => new Promise(() => {});
   window.eval(readFileSync(join(ROOT, 'public', 'js', 'admin-research.js'), 'utf8'));
+  window.eval(readFileSync(join(ROOT, 'public', 'js', 'admin-witness.js'), 'utf8'));
   window.eval(js);
   const d = window.document;
   return {
@@ -189,15 +190,55 @@ test('DOM：点菜单切到分组默认子页，点 tab 切子页，重进分组
     ui.d.querySelector('[data-goto-sec="logs"]').click();
     assert.deepEqual(ui.activeSection(), ['sec-logs']);
     ui.nav('deploy');
-    assert.equal(ui.tabs(), 'deploy*,deployImac,switch');
+    assert.equal(ui.tabs(), 'deploy*,deployImac,switch,witness');
     ui.tab('switch');
     assert.deepEqual(ui.activeSection(), ['sec-switch']);
     ui.nav('deploy');
-    assert.equal(ui.tabs(), 'deploy,deployImac,switch*', '系统部署也要记住上次停的「线上切换」');
+    assert.equal(ui.tabs(), 'deploy,deployImac,switch*,witness', '系统部署也要记住上次停的「线上切换」');
+    ui.d.querySelector('[data-goto-sec="witness"]').click();
+    assert.deepEqual(ui.activeSection(), ['sec-witness']);
+    ui.nav('overview');
+    ui.nav('deploy');
+    assert.equal(ui.tabs(), 'deploy,deployImac,switch,witness*');
     assert.equal(ui.errors.length, 0, `不应有脚本错误：${ui.errors.join(' / ')}`);
   } finally {
     ui.window.close();
   }
+});
+
+test('DOM：仲裁面板区分心跳、同名快照摘要不符、权限和失联，离开后不显示迟到的状态', async () => {
+  const ui=mountAdmin();
+  try {
+    const now=Date.now();
+    const info={at:now,configured:true,mode:'shadow',placement:'nas-docker',stable:true,holder:'nas',epoch:1,
+      certUntil:now+365*86400000,canInspect:true,maxAge:1800000,
+      container:{status:'running',actions:['stop'],revision:'3'.repeat(64)},
+      check:{reachable:true,match:true,until:now+30000,registered:now-1000,fresh:true,holder:'nas',agents:{
+        nas:{at:now,online:true,aligned:true,role:'active',epoch:1,offset:5},
+        imac:{at:now,online:true,aligned:true,role:'standby',epoch:1,offset:4100,copyAt:now-1000,identical:false}
+      }}};
+    const body=ui.d.querySelector('#witnessView');
+    ui.d.querySelector('#adminApp').hidden=false;
+    ui.window.fetch=async url=>url==='/api/admin/switch/witness' ? {ok:true,json:async()=>info} : new Promise(()=>{});
+    ui.nav('deploy');
+    ui.tab('witness');
+    await ui.tick();
+    assert.match(body.textContent,/同机观察/);
+    assert.match(body.textContent,/摘要不一致/);
+    assert.match(body.textContent,/5 秒限制/);
+    assert.equal(body.querySelector('[data-witness]'),null,'非超级管理员不能操作');
+    info.check={reachable:false};
+    ui.d.querySelector('#witnessRefresh').click();
+    await ui.tick();
+    assert.match(body.textContent,/无法连接/);
+    assert.doesNotMatch(body.textContent,/签名通过|摘要一致/);
+    info.check={reachable:true,match:true};
+    ui.d.querySelector('#witnessRefresh').click();
+    ui.nav('users');
+    await ui.tick();
+    assert.equal(body.textContent,'');
+    assert.equal(ui.errors.length,0);
+  } finally { ui.window.close(); }
 });
 
 test('DOM：模拟交易分组展示本人策略，启动需确认，暂停不需要二次确认，刷新保留草稿', async () => {
