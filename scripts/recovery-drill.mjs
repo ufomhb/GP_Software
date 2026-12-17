@@ -95,6 +95,7 @@ function install(app, instance, source, previous) {
     const after=inspect(dbPath(app));
     assert.deepEqual(after.tables,source.report.tables);
     assert.deepEqual(after.paper,source.report.paper);
+    return prepared.confirmBeforeActivation;
   } finally { prepared.close(); }
 }
 
@@ -104,10 +105,12 @@ async function takeover({source,instance,old,previous,cookie,count}) {
   const reachable=await fetch(old.base+'/api/health',{signal:AbortSignal.timeout(1500)}).then(()=>true,()=>false);
   assert.equal(reachable,false);
   setRole(old,instance==='imac'?'nas':'imac','standby');
-  const app=await startApp({mode:'sqlite',env,beforeStart:ctx=>install(ctx,instance,source,previous)});
+  let confirm;
+  const app=await startApp({mode:'sqlite',env,beforeStart:ctx=>{confirm=install(ctx,instance,source,previous);}});
   try {
     await health(app,instance,'standby');
     const localMs=Math.round(performance.now()-started);
+    assert.equal(confirm(),true);
     setRole(app,instance,'active');
     const status=await health(app,instance,'active');
     const client=app.client(cookie);
@@ -135,7 +138,7 @@ async function takeover({source,instance,old,previous,cookie,count}) {
     assert.equal(decision.decideTunnel({role:former,publicHealth:status}).allow,false);
     assert.equal(decision.decideWatchdog({role:former}).allow,false);
     return {app,client,detail:{instance,localMs,verifiedMs:Math.round(performance.now()-started),
-      restoredWatch:count,session:true,pendingUnchanged:true,capitalOnce:true,rulesVerified:true,hashVerified:true,oldSideFenced:true}};
+      restoredWatch:count,session:true,pendingUnchanged:true,capitalOnce:true,rulesVerified:true,hashVerified:true,freshBeforeActive:true,oldSideFenced:true}};
   } catch (err) {
     await app.stop();
     throw err;

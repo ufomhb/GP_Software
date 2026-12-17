@@ -1677,8 +1677,8 @@ function createStrategyLog(deps) {
   function buildStats(store, { source = 'all' } = {}) {
     const records = (store.records || []).filter((r) => {
       if (source === 'push') return r.source === 'push';
-      if (source === 'live') return r.source !== 'backfill';
-      if (source === 'backfill') return r.source === 'backfill';
+      if (source === 'live') return r.source !== 'backfill' && !r.backfill;
+      if (source === 'backfill') return r.source === 'backfill' || r.backfill;
       return true;
     });
     const evaluated = records.filter((r) => r.eval);
@@ -1695,7 +1695,7 @@ function createStrategyLog(deps) {
     // 评分区间只统计「加仓 / 减仓」：不变没有方向性评分，硬分档会误导。
     const byScore = {};
     const scoreGroups = {};
-    for (const it of items.filter((x) => x.action === 'add' || x.action === 'cut')) {
+    for (const it of items.filter((x) => (x.action === 'add' || x.action === 'cut') && x.rule !== 'concentration')) {
       const key = bucketOfScore(it.score);
       if (!scoreGroups[key]) scoreGroups[key] = [];
       scoreGroups[key].push(it);
@@ -1705,8 +1705,8 @@ function createStrategyLog(deps) {
     }
 
     // 按市场氛围分档：验证「偏空时少加仓 / 偏多时多加仓」到底有没有效果。
-    const byMarket = {};
-    const marketGroups = {};
+    const byMarket = Object.create(null);
+    const marketGroups = Object.create(null);
     for (const { it, record } of pairs) {
       const key = (record.market && record.market.verdict) || '未记录';
       if (!marketGroups[key]) marketGroups[key] = [];
@@ -1725,7 +1725,15 @@ function createStrategyLog(deps) {
     const ordered=evaluated.slice().sort((a,b)=>a.date.localeCompare(b.date));
     predictive.recent=statsOfRecords(ordered.slice(-20));
     predictive.previous=statsOfRecords(ordered.slice(-40,-20));
-    predictive.decidedDays=ordered.filter(r=>statsOfRecords([r]).decided>0).length;
+    // 同一天的多个基金常受同一个市场因素驱动，同时展示按日等权的结果。
+    const days = ordered.map(r => statsOfRecords([r])).filter(d => d.decided > 0);
+    predictive.decidedDays = days.length;
+    predictive.dailyHitRate = days.length ? round4(days.reduce((n,d) => n + d.hitRate, 0) / days.length) : null;
+    predictive.byMarket = Object.create(null);
+    for (const [key, group] of Object.entries(marketGroups)) {
+      const subset = group.filter(it => it.rule !== 'concentration' && (it.action === 'add' || it.action === 'cut'));
+      if (subset.length) predictive.byMarket[key] = { n: subset.length, ...summarizeEval(subset) };
+    }
     // v2.33.0：口径可信度——多少天的决策真的基于 15:00 冻结估值。
     // 14:35 自动记录若拿到盘中实时估值，会落在 unfrozen 里；这两组混在一起算命中率会失真。
     const frozenRecords = evaluated.filter((r) => r.decisionFrozen === true);
@@ -1759,62 +1767,29 @@ function createStrategyLog(deps) {
   /** 文字建议（人工参考；实际改参数由下面的自动调参完成） */
   function buildSuggestions(stats, rules) {
     const out = [];
-    const rate = (x) => (x && x.hitRate !== null ? `${(x.hitRate * 100).toFixed(0)}%（${x.right}/${x.decided}）` : '样本不足');
-    const add = stats.byAction.add;
-    const cut = stats.byAction.cut;
-
-    if (add.decided >= 5 && add.hitRate !== null && add.hitRate < 0.5) {
-      const next = Math.min(100, Number(rules.addScore) + 5);
-      out.push({
-        key: 'addScore',
-        level: 'warn',
-        text: `加仓命中率只有 ${rate(add)}：次日在加仓后多数没涨。建议把加仓评分门槛从 ${rules.addScore} 提到 ${next}，或把强信号比例从 ${rules.strongRatio}% 降到常规 ${rules.baseRatio}%（仍不少于 1 成），减少「抄底抄在半山腰」。`,
-      });
-    } else if (add.decided >= 5 && add.hitRate !== null && add.hitRate >= 0.6) {
-      out.push({ key: 'addScore', level: 'ok', text: `加仓命中率 ${rate(add)}，当前评分门槛 ${rules.addScore} 有效，先保持不变继续积累样本。` });
+    const signal = stats.predictive;
+    const rate = s => (s.hitRate * 100).toFixed(1) + '%（' + s.right + '/' + s.decided + '）';
+    for (const [action, name, field] of [['add','加仓','addScore'], ['cut','减仓','cutScore']]) {
+      const rows = signal?.[action] || stats.byAction[action];
+      if (!rows || rows.decided < 5 || !Number.isFinite(rows.hitRate)) continue;
+      const level = rows.hitRate < 0.5 ? 'warn' : 'info';
+      const next = rows.decided < 10 || (signal?.decidedDays ?? stats.days) < 5
+        ? '可判定条数或日期偏少，暂不据此改参数。'
+        : '可在参数体检中与当前评分门槛 ' + rules[field] + ' 分做分段比较，先核对覆盖率和末段表现。';
+      out.push({ key: field, level, text: name + '方向命中 ' + rate(rows) + '。' + next });
     }
-
-    if (cut.decided >= 5 && cut.hitRate !== null && cut.hitRate < 0.5) {
-      const next = Math.max(20, Number(rules.cutScore) - 5);
-      out.push({
-        key: 'cutScore',
-        level: 'warn',
-        text: `减仓命中率只有 ${rate(cut)}：减仓后次日反而上涨。建议把减仓评分门槛从 ${rules.cutScore} 降到 ${next}（只在更弱的票上减），或把减仓触发涨幅从 ${rules.cutRise}% 调高到 ${(Number(rules.cutRise) + 0.4).toFixed(1)}%。`,
-      });
-    } else if (cut.decided >= 5 && cut.hitRate !== null && cut.hitRate >= 0.6) {
-      out.push({ key: 'cutScore', level: 'ok', text: `减仓命中率 ${rate(cut)}，当前减仓门槛 ${rules.cutScore} 有效。` });
+    const bear = signal?.byMarket?.['偏空'];
+    if (bear?.decided >= 5 && bear.hitRate < 0.5) {
+      out.push({ key: 'marketWeight', level: 'warn', text: '偏空时的方向命中为 ' + rate(bear)
+        + '。可分别核对加仓和减仓信号，市场氛围权重需另做分段验证。' });
     }
-
-    const hold = stats.byAction.hold;
-    if (hold.n >= 10 && hold.flat > hold.right) {
-      out.push({
-        key: 'holdBand',
-        level: 'info',
-        text: `「不变」里有 ${hold.flat} 条次日出现了明显方向：说明当时的信号偏保守。可以考虑放宽加仓/减仓的触发阈值（例如跌幅门槛从 ${rules.addDip}% 降到 ${Math.max(0.6, Number(rules.addDip) - 0.4).toFixed(1)}%），让更多标的参与判断。`,
-      });
+    if (signal && signal.decidedDays >= 5 && Math.abs(signal.dailyHitRate - signal.hitRate) >= 0.1) {
+      out.push({ key: 'dateWeight', level: 'info', text: '按天平均和按条统计的命中率相差至少 10 个百分点。'
+        + '个别日期信号较多，请结合分段结果判断稳定性。' });
     }
-
-    const bear = stats.byMarket && stats.byMarket['偏空'];
-    if (bear && bear.decided >= 5 && bear.hitRate !== null && bear.hitRate < 0.5) {
-      out.push({
-        key: 'marketWeight',
-        level: 'warn',
-        text: `偏空氛围下命中率只有 ${rate(bear)}：说明逆着市场加/减仓容易吃亏。建议把「市场氛围权重」从 ${rules.marketWeight} 调高到 ${Math.min(2, Number(rules.marketWeight) + 0.3).toFixed(1)}，让偏空时加减仓判断更谨慎。`,
-      });
-    } else if (bear && bear.decided >= 5 && bear.hitRate !== null && bear.hitRate >= 0.6) {
-      out.push({
-        key: 'marketWeight',
-        level: 'ok',
-        text: `偏空氛围下命中率 ${rate(bear)}，当前市场氛围权重 ${rules.marketWeight} 有效，先保持。`,
-      });
-    }
-
-    if (stats.days < 5) {
-      out.push({
-        key: 'sample',
-        level: 'info',
-        text: `目前只有 ${stats.days} 个交易日的样本，命中率还不足以下结论。建议先积累到 10 个交易日以上（每个交易日 14:35 自动记录），再依据统计调参。`,
-      });
+    if (stats.days < 5 || (signal && (signal.decidedDays < 5 || signal.decided < 10))) {
+      out.push({ key: 'sample', level: 'info', text: '当前有 ' + stats.days
+        + ' 天实际记录已回评。加减仓方向样本仍少，历史回放和集中度减仓不计入这些提示。' });
     }
     return out;
   }
@@ -1917,6 +1892,7 @@ function createStrategyLog(deps) {
       hitRate: s.overall.hitRate,
       coverageRate: s.overall.coverageRate,
       directional: s.directional,
+      predictive: { ...s.predictive, byMarket: undefined },
     });
     const byAction = {};
     for (const k of ['add', 'cut', 'hold']) {
@@ -1929,25 +1905,31 @@ function createStrategyLog(deps) {
         hitRate: x.hitRate === undefined ? null : x.hitRate,
       };
     }
-    const q = store.quant;
+    const q = quantState(store);
+    const liveActions = {
+      add: { n: live.predictive.add.total, ...live.predictive.add },
+      cut: { n: live.predictive.cut.total, ...live.predictive.cut },
+      hold: live.byAction.hold,
+    };
     return {
       ok: true,
       scope: '主账号持仓（系统级口径）',
       updatedAt: Date.now(),
       all: pick(all),
-      live: pick(live),
+      live: { ...pick(live), byAction: liveActions, lastEvaluated: live.lastEvaluated },
       backfill: pick(bf),
       byAction,
       lastEvaluated: all.lastEvaluated,
       bands: store.bands,
       quant: {
         enabled: Boolean(q && q.enabled),
-        usable: Boolean(q && q.usable && q.model),
+        usable: Boolean(q.usable),
+        annotateOnly: q.weight === 0 || q.vetoMode === 'off',
         trainedAt: q ? q.trainedAt : 0,
         auc: q && q.metrics ? q.metrics.auc : null,
         compare: q && q.compare ? q.compare : null,
       },
-      note: '方向命中率只看可判定的加仓和减仓，覆盖率按全部有效建议（含不变与观察）计算。按决策后 15 天内首次公布的有效涨跌回评。回放采用当前持仓，不能代表真实历史收益，不构成投资建议。',
+      note: '用决策后 15 天内首次公布的有效涨跌回评。方向命中率只看实际记录的加减仓，排除集中度减仓和历史回放。覆盖率分母含观察和不变。统计不代表投资收益，不构成投资建议。',
     };
   }
 
@@ -1958,7 +1940,7 @@ function createStrategyLog(deps) {
     const stats = buildStats(store, { source: 'all' });
     const statsLive = buildStats(store, { source: 'live' });
     const statsBackfill = buildStats(store, { source: 'backfill' });
-    const suggestions = buildSuggestions(stats, store.rules);
+    const suggestions = buildSuggestions(statsLive, store.rules);
     const sourceFilter = ['live', 'backfill', 'all'].includes(String(source)) ? String(source) : 'all';
     const maxRows = Math.max(1, Math.min(200, Math.trunc(Number(limit) || 60)));
     const mapped = store.records
@@ -1969,7 +1951,7 @@ function createStrategyLog(deps) {
         slotTime: r.slotTime,
         sentAt: r.sentAt || null,
         source: r.source,
-        backfill: Boolean(r.backfill),
+        backfill: r.source === 'backfill' || Boolean(r.backfill),
         late: Boolean(r.late),
         // 旧记录没有 decisionBasis：只要有一个标的用了真实净值，就标「旧净值口径」；
         // 全部是估值/穿透估算的（如 11/18 17:04 补记）则应标 15:00 估值，不能冤枉成净值口径。

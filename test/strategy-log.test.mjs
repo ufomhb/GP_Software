@@ -240,7 +240,7 @@ test('参数：保存后马上生效并被夹到合理区间', () => {
   assert.ok(res.bands.evalWindow <= 10);
 });
 
-test('建议：加仓命中率过低时给出提高门槛的具体建议', () => {
+test('建议：少量加仓样本表现低时提示复核，避免直接断定门槛有效', () => {
   const rules = { ...pushService.DEFAULT_STRATEGY_RULES };
   const stats = {
     days: 5,
@@ -944,4 +944,27 @@ test('清空所有持仓和自选后仍能用历史公布涨跌回评，优先�
   const answer = h.state.records.get('2026-11-13').eval.items[0];
   assert.equal(answer.evalPct, 0.7);
   assert.equal(answer.verdict, 'right');
+});
+
+test('成绩单分离实际方向、风控与重建，按天平均避免信号密集日掩盖表现', () => {
+  const h = makeHarness();
+  const row = { code: 'DO-NOT-EXPOSE', name: 'private', rule: 'score-strong-dip', action: 'add', verdict: 'right', score: 78 };
+  seedEvaluated(h, '2026-11-09', [row, row, row, { ...row, action: 'cut', rule: 'concentration', verdict: 'wrong' }]);
+  seedEvaluated(h, '2026-11-10', [{ ...row, verdict: 'wrong' }]);
+  seedEvaluated(h, '2026-11-11', Array(12).fill({ ...row, verdict: 'wrong' }));
+  Object.assign(h.state.records.get('2026-11-11'), { source: 'backfill', reconstructed: true, backfill: true });
+  seedEvaluated(h, '2026-11-12', Array(12).fill({ ...row, action: 'cut', rule: 'concentration', verdict: 'wrong' }));
+  const state = h.log.snapshot();
+  assert.equal(state.statsLive.predictive.hitRate, 0.75);
+  assert.equal(state.statsLive.predictive.dailyHitRate, 0.5);
+  assert.equal(state.statsLive.predictive.decidedDays, 2);
+  assert.equal(state.statsLive.predictive.byMarket['未记录'].n, 4);
+  assert.equal(state.statsLive.predictive.riskCount, 13);
+  assert.equal(state.suggestions.some(s => s.key === 'cutScore' || s.key === 'addScore'), false);
+  const perf = h.log.performance();
+  assert.equal(perf.live.byAction.add.n, 4);
+  assert.equal(perf.live.byAction.cut.n, 0);
+  assert.equal(perf.live.predictive.hitRate, 0.75);
+  assert.equal(perf.backfill.predictive.hitRate, 0);
+  assert.doesNotMatch(JSON.stringify(perf), /DO-NOT-EXPOSE|private/);
 });

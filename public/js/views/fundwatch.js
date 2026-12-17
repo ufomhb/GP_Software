@@ -357,15 +357,16 @@ export function renderStrategyPerformance(data) {
     return;
   }
   const a = data.all || {};
-  const dir = a.directional || a;
   const live = data.live || {};
+  const dir = live.predictive || a.directional || a;
   const bf = data.backfill || {};
   const rate = (v) => (isNum(v) ? `${nf(v * 100, 1)}%` : '--');
   const q = data.quant || {};
   const cmp = q.compare || null;
   if (meta) {
-    meta.textContent = data.lastEvaluated
-      ? `最近评价 ${data.lastEvaluated} · 累计 ${a.days || 0} 个交易日 / ${a.items || 0} 条建议`
+    const latest = live.predictive ? live.lastEvaluated : data.lastEvaluated;
+    meta.textContent = latest
+      ? `最近实际评价 ${latest} · ${live.days || 0} 天记录 · 另有 ${bf.days || 0} 天回放`
       : '还没有可评价的记录（积累 2 个交易日后开始出成绩）';
   }
   if (!a.items) {
@@ -374,20 +375,20 @@ export function renderStrategyPerformance(data) {
   }
   const kpi = (label, value, sub) => `<div class="health-kpi"><span>${label}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const actionRows = ['add', 'cut', 'hold'].map((k) => {
-    const x = (data.byAction || {})[k] || {};
+    const x = (live.byAction || data.byAction || {})[k] || {};
     const label = { add: '加仓', cut: '减仓', hold: '不变' }[k];
     return `<tr><td>${label}</td><td>${x.n || 0}</td><td class="ok">${x.right || 0}</td><td class="bad">${x.wrong || 0}</td><td>${k === 'hold' ? '--' : rate(x.hitRate)}</td></tr>`;
   }).join('');
   box.innerHTML = `
     <div class="health-kpis">
-      ${kpi('方向性命中率', rate(dir.hitRate), `对 ${dir.right || 0} / 错 ${dir.wrong || 0}`)}
+      ${kpi('实际记录命中率', rate(dir.hitRate), `对 ${dir.right || 0} / 错 ${dir.wrong || 0}`)}
       ${kpi('覆盖率', rate(dir.coverageRate), `可判定 ${dir.decided || 0} / 共 ${dir.total || 0}`)}
-      ${kpi('实盘 / 回测', `${live.days || 0} / ${bf.days || 0} 天`, '实盘记录与历史回放分开统计')}
-      ${kpi('量化模型', q.usable ? '可用' : q.enabled ? '未达标' : '未启用', q.usable && isNum(q.auc) ? `样本外 AUC ${nf(q.auc, 3)}` : '后台可训练')}
+      ${kpi('记录 / 回放', `${live.days || 0} / ${bf.days || 0} 天`, `回放方向命中 ${rate(bf.predictive?.hitRate)}`)}
+      ${kpi('量化模型', !q.enabled ? '未启用' : !q.usable ? '未达标' : q.annotateOnly ? '仅标注' : '可用', q.usable && isNum(q.auc) ? `样本外 AUC ${nf(q.auc, 3)}` : '后台可训练')}
     </div>
     <div class="health-cols">
       <div>
-        <div class="health-col-title">按动作拆分</div>
+        <div class="health-col-title">实际建议 · 不含集中度减仓</div>
         <table class="table health-table">
           <thead><tr><th>动作</th><th>条数</th><th>对</th><th>错</th><th>方向命中率</th></tr></thead>
           <tbody>${actionRows}</tbody>
@@ -395,6 +396,7 @@ export function renderStrategyPerformance(data) {
       </div>
       <div>
         <div class="health-col-title">量化与规则（样本外同区间）</div>
+        ${cmp && (cmp.baseline?.decided < 10 || cmp.quant?.decided < 10) ? '<p class="muted small">可判定建议不足 10 条，暂不判断量化是否有改善。</p>' : ''}
         <ul class="health-list">${cmp && cmp.baseline && cmp.quant
           ? `<li>规则：命中 ${rate(cmp.baseline.hitRate)} · 覆盖 ${rate(cmp.baseline.coverageRate)}</li>
              <li>量化：命中 ${rate(cmp.quant.hitRate)} · 覆盖 ${rate(cmp.quant.coverageRate)}</li>

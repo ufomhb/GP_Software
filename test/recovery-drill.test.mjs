@@ -42,7 +42,7 @@ test('隔离主机进程中断后双向恢复，旧机保持停写，保留原�
   assert.equal(report.ok,true);
   assert.equal(report.afterSnapshotWriteOnlyInBackup,true);
   assert.deepEqual(report.roles.map(r=>r.instance),['imac','nas']);
-  assert.ok(report.roles.every(r=>r.session && r.pendingUnchanged && r.capitalOnce && r.rulesVerified && r.hashVerified && r.oldSideFenced));
+  assert.ok(report.roles.every(r=>r.session && r.pendingUnchanged && r.capitalOnce && r.rulesVerified && r.hashVerified && r.freshBeforeActive && r.oldSideFenced));
 });
 
 test('备机接管预检和安装均校验时效，修改文件时间不能掩盖旧内容',t=>{
@@ -146,4 +146,34 @@ test('旧快照升级演练必须比对主机摘要，完成后原库、原规�
   assert.equal(report.configVerified,true);
   assert.equal(sha256(file),hash);
   assert.equal(sha256(snapshot.file),before);
+});
+
+test('启动时快照恰好过期或文件变化，不允许升为主机，原业务库仍可还原', t => {
+  for (const change of ['time', 'source', 'destination']) {
+    const input=setup(t);
+    let now = input.now();
+    const stage=prepareStandbyDatabase({...input, now:()=>now});
+    try {
+      assert.throws(()=>stage.confirmBeforeActivation(), /尚未安装/);
+      stage.install();
+      dbOpen(input.dbFile,db=>db.exec("UPDATE users SET username='local-started'"));
+      assert.equal(stage.confirmBeforeActivation(), true);
+      if (change==='time') {
+        now += 1741000;
+        assert.throws(()=>stage.confirmBeforeActivation(), /超时/);
+      } else if (change==='source') {
+        dbOpen(input.snapshot.file,db=>db.exec("UPDATE users SET username='different'"));
+        assert.throws(()=>stage.confirmBeforeActivation(), /快照发生变化/);
+      } else {
+        fs.renameSync(input.dbFile,input.dbFile+'.temporary');
+        fs.copyFileSync(input.snapshot.file,input.dbFile);
+        assert.throws(()=>stage.confirmBeforeActivation(), /被替换/);
+        assert.throws(()=>stage.rollback(), /禁止覆盖/);
+        assert.equal(login(input.dbFile),'demo');
+        continue;
+      }
+      stage.rollback();
+      assert.equal(login(input.dbFile),'previous');
+    } finally { stage.close(); }
+  }
 });

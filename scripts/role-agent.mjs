@@ -757,6 +757,10 @@ async function doPromote({ role, cfg, snapshots, instance, now }) {
   let backupFile = '';
   // 仅在本侧尚未成为主机时回滚数据库，启动后可能存在的新写入也单独归档。
   const abortBeforeActive = (note) => {
+    const current = readRole();
+    if (current.role !== 'standby' || current.switchId !== role.switchId || current.roleChangedAt !== role.roleChangedAt) {
+      return {ok:false,changedRole:false,note:'role-changed',steps,rollback:false,backupFile};
+    }
     const stopped = appControl('stop');
     step('stop-before-rollback',stopped.ok,stopped.error || '');
     let rollback = false;
@@ -800,6 +804,13 @@ async function doPromote({ role, cfg, snapshots, instance, now }) {
       if (readRole().role !== 'standby') return {ok:false,changedRole:false,note:'role-changed',steps};
       return abortBeforeActive('peer-recovered-or-role-changed');
     }
+    try {
+      prepared.confirmBeforeActivation();
+      step('fresh-before-active', true, '接管前复核时效及来源摘要通过');
+    } catch (error) {
+      step('fresh-before-active', false, error.message);
+      return abortBeforeActive('candidate-expired-or-changed');
+    }
     const activatedAt = Date.now();
     const roleWrite = writeRoleObject({
       role:'active', instance:me, by:'failover', reason:'failover-takeover', priority:role.priority,
@@ -814,31 +825,23 @@ async function doPromote({ role, cfg, snapshots, instance, now }) {
   // 7) 起隧道（guard 脚本会再问一次 --decide tunnel，角色已 active 所以会放行）
   const tunnel = startTunnel();
   step('start-tunnel', tunnel.ok, tunnel.error || tunnel.note);
-  if (!tunnel.ok) {
-    appControl('stop');
-    writeRoleObject({
-      role: 'standby', instance: me, by: 'failover', reason: 'failover-rollback',
-      priority: role.priority, switchAt: role.switchAt, roleChangedAt: Date.now(),
-      switchId: role.switchId,
-    });
-    return { ok: false, changedRole: true, rollback: true, note: 'start-tunnel-failed', steps };
-  }
+  const abortAfterActive = note => {
+    // 已成为主机后可能接收过新写入，只撤角色，不直接用旧库覆盖。明确报告每一步失败。
+    const latest = readRole();
+    if (latest.role !== 'active' || latest.switchId !== 'failover-'+stamp) {
+      return { ok:false, changedRole:true, rollback:false, note:'role-changed', steps, backupFile };
+    }
+    const rollback = doDemote({ role, instance:me, reason:'failover-rollback', now:Date.now() });
+    for (const s of rollback.steps) step('rollback-'+s.name, s.ok, s.detail);
+    return { ok:false, changedRole:true, rollback:rollback.ok,
+      note:rollback.ok ? note : note+'-rollback-incomplete', steps, backupFile };
+  };
+  if (!tunnel.ok) return abortAfterActive('start-tunnel-failed');
 
   // 8) 验证公网确实是自己在服务（唯一可信依据：/api/health 里的 instance）
   const verify = await waitPublicSelf(cfg, cfg.failover.verifyTimeoutSec, me);
   step('verify-public', verify.ok, verify.detail);
-  if (!verify.ok) {
-    // 9) 回滚：关隧道 → 停应用 → 角色回 standby → 进入冷却（由调用方写 lastActionAt）
-    stopTunnel();
-    appControl('stop');
-    writeRoleObject({
-      role: 'standby', instance: me, by: 'failover', reason: 'failover-rollback',
-      priority: role.priority, switchAt: role.switchAt, roleChangedAt: Date.now(),
-      switchId: role.switchId,
-    });
-    return { ok: false, changedRole: true, rollback: true, note: 'verify-failed', steps };
-  }
-
+  if (!verify.ok) return abortAfterActive('verify-failed');
   return { ok: true, changedRole: true, note: 'promoted', steps, snapshot: snapshot.name, backupFile };
 }
 

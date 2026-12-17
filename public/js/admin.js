@@ -2163,6 +2163,7 @@ function stTipRegister(key, html) {
 function stTipEvalRows(data) {
   const rows = [];
   for (const rec of (data.records || [])) {
+    if (data.statsLive?.predictive && (rec?.source === 'backfill' || rec?.backfill)) continue;
     const ev = rec && rec.eval;
     for (const it of ((ev && ev.items) || [])) rows.push({ rec, it });
   }
@@ -2193,14 +2194,15 @@ function stActionTipHtml(data, action) {
 /** 评分区间某一行：展示该区间里的加仓/减仓建议 */
 function stScoreTipHtml(data, bucket) {
   const rows = stTipEvalRows(data)
-    .filter(({ it }) => (it.action === 'add' || it.action === 'cut') && stBucketOfScore(it.score) === bucket);
+    .filter(({ it }) => it.rule !== 'concentration' && (it.action === 'add' || it.action === 'cut') && stBucketOfScore(it.score) === bucket);
   return stTipGroupHtml(`评分区间 ${bucket} 的加仓/减仓建议`, rows);
 }
 
 /** 按市场氛围某一行：展示该氛围下记录的建议 */
 function stMarketTipHtml(data, verdict) {
   const rows = stTipEvalRows(data)
-    .filter(({ rec }) => rec && rec.market && String(rec.market.verdict) === String(verdict));
+    .filter(({ rec, it }) => String(rec?.market?.verdict || '未记录') === String(verdict)
+      && (!data.statsLive?.predictive || (it.rule !== 'concentration' && ['add','cut'].includes(it.action))));
   return stTipGroupHtml(`市场氛围「${verdict}」下的建议`, rows);
 }
 
@@ -2384,15 +2386,15 @@ function renderStrategyToday(data) {
 }
 
 function renderStrategyStats(data) {
-  const stats = data.stats || {};
+  const stats = data.statsLive?.predictive ? data.statsLive : (data.stats || {});
   const overall = stats.overall || {};
   const byAction = stats.byAction || {};
   const ov = stTotals(overall);
   const liveDays = n((data.statsLive || {}).days);
   const bfDays = n((data.statsBackfill || {}).days);
   $('#stHitMeta').textContent = stats.days
-    ? `${n(stats.days)} 个交易日 · ${n(stats.items)} 条建议（实盘 ${liveDays} 天 / 回测 ${bfDays} 天）`
-    : '还没有可评价的记录';
+    ? `实际记录 ${liveDays} 天 · ${n(stats.items)} 条建议 · 另有 ${bfDays} 天回放`
+    : `还没有实际建议完成评价 · 历史回放 ${bfDays} 天`;
 
   const directional = stats.directional || {};
   const signal = stats.predictive || directional;
@@ -2402,13 +2404,13 @@ function renderStrategyStats(data) {
   };
   const kpiTip = stTipRegister('kpi', '按下一次公布的净值评价加减仓方向。集中度减仓属于风险控制，不计入预测。');
   $('#stStats').innerHTML = `<div class="st-kpi"${kpiTip}>
-    <span class="st-kpi-label">方向预测命中率</span><b class="st-kpi-value">${stPctText2(signal.hitRate)}</b>
+    <span class="st-kpi-label">实际记录 · 方向预测命中率</span><b class="st-kpi-value">${stPctText2(signal.hitRate)}</b>
     </div>
     ${stats.predictive ? `<div class="st-kpi-sub">加仓 ${summary(signal.add)} · 减仓 ${summary(signal.cut)}</div>
     <div class="st-kpi-sub">最近 20 个评价日 ${summary(signal.recent)} · 再前 20 日 ${summary(signal.previous)}</div>
     <div class="st-kpi-sub">剔除 ${n(signal.riskCount)} 次集中度减仓 · 含风控的加减仓命中率 ${summary(directional)}</div>` : ''}
     <div class="st-kpi-sub">已推送并评价 ${n(data.statsPushed?.days)} 天 · 方向命中 ${detail(data.statsPushed)}</div>
-    <div class="st-kpi-sub">实盘记录 ${detail(data.statsLive)} · 回测 ${detail(data.statsBackfill)}</div>
+    <div class="st-kpi-sub">按日等权 ${stPctText2(signal.dailyHitRate)} · 历史回放（单独统计）${detail(data.statsBackfill)}</div>
     <div class="st-kpi-sub">方向覆盖率 ${stPctText2(signal.coverageRate)} · 可判定 ${n(signal.decided)} / ${n(signal.total)} 条${signal.decidedDays != null ? ' · 涉及 ' + n(signal.decidedDays) + ' 天' : ''}</div>
     <div class="st-kpi-sub">全部动作（含不变和风控） · 对 ${ov.right} / 错 ${ov.wrong} / 中性 ${ov.flat} / 未评 ${ov.skipped}</div>`;
 
@@ -2426,14 +2428,14 @@ function renderStrategyStats(data) {
     </tr>`;
   }).join('');
   $('#stActionTable').innerHTML = `<table class="admin-table st-table">
-    <thead><tr><th>动作</th><th>条数</th><th>对</th><th>错</th><th>中性</th><th>未评</th><th>含中性命中率</th></tr></thead>
+    <thead><tr><th>动作（含风控）</th><th>条数</th><th>对</th><th>错</th><th>中性</th><th>未评</th><th>含中性命中率</th></tr></thead>
     <tbody>${actionRows}</tbody></table>`;
 
   // 公式说明：以含中性口径为主，阈值跟着 data.bands 走
   const addBand = stBandVal(data.bands, 'addBand');
   const cutBand = stBandVal(data.bands, 'cutBand');
   const holdBand = stBandVal(data.bands, 'holdBand');
-  $('#stHitNote').innerHTML = '方向预测只统计可判定的加减仓，按<b>对 / (对 + 错)</b>计算。覆盖率分母含观察与被否决标的，两项均剔除集中度风控。<br>'
+  $('#stHitNote').innerHTML = '本卡按实际建议记录统计，历史回放单列。按日等权先算每日命中率，再取有可判定信号各日的平均数。<br>方向预测只统计可判定的加减仓，按<b>对 / (对 + 错)</b>计算。覆盖率分母含观察与被否决标的，两项均剔除集中度风控。<br>'
     + `判定：加仓 次日涨过 <b>+${addBand}%</b> 算对、跌过 <b>-${addBand}%</b> 算错；`
     + `减仓反之（次日跌过 <b>-${cutBand}%</b> 算对）；`
     + `不变 次日 |涨跌| ≤ <b>按基金自身波动自适应</b>（ATR14% × 0.55，夹在 1.2%~3.0%，没有 ATR 时用 ${holdBand}%）算对，超出记中性。<br>`
@@ -2456,7 +2458,7 @@ function renderStrategyStats(data) {
     : '<div class="admin-empty">还没有加仓/减仓建议的评价数据</div>';
 
   // 按市场氛围（折叠区，没有数据就整块不渲染）
-  const byMarket = stats.byMarket || {};
+  const byMarket = stats.predictive?.byMarket || stats.byMarket || {};
   const marketBlock = $('#stMarketBlock');
   if (marketBlock) {
     const marketKeys = ST_MARKET_ORDER.filter((k) => byMarket[k])
@@ -2581,6 +2583,7 @@ function stEstimateCoverage(quality) {
 function renderStrategyBackfill(data) {
   const bf = data.backfill || null;
   const st = data.statsBackfill || {};
+  const signal = st.predictive || st.directional || {};
   const meta = $('#stBfMeta');
   if (meta) {
     meta.textContent = bf
@@ -2596,8 +2599,8 @@ function renderStrategyBackfill(data) {
   const box = $('#stBfStats');
   if (box) {
     box.innerHTML = st.days
-      ? `<div class="st-kpi"><span class="st-kpi-label">回测加减仓方向命中率</span><b class="st-kpi-value">${stPctText2(st.directional?.hitRate)}</b></div>
-         <div class="st-kpi-sub">命中 ${n(st.directional?.right)} / 可判定 ${n(st.directional?.decided)} 条 · 方向覆盖率 ${stPctText2(st.directional?.coverageRate)}</div>
+      ? `<div class="st-kpi"><span class="st-kpi-label">回测加减仓方向命中率</span><b class="st-kpi-value">${stPctText2(signal.hitRate)}</b></div>
+         <div class="st-kpi-sub">命中 ${n(signal.right)} / 可判定 ${n(signal.decided)} 条 · 方向覆盖率 ${stPctText2(signal.coverageRate)}</div>
          <div class="st-kpi-sub">对 ${ov.right} · 错 ${ov.wrong} · 中性 ${ov.flat} · 未评 ${ov.skipped} · 共 ${ov.total} · 可判定 ${ov.decided} 条</div>`
       : '<div class="admin-empty">还没有回测记录，点上面的「回测最近半年」生成</div>';
   }

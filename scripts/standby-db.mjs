@@ -116,6 +116,7 @@ export function prepareStandbyDatabase({ snapshot, dbFile, instance, failover, n
     if (sha256(tmp) !== digest) throw new Error('快照复制校验失败');
     const summary = migrateCopy(tmp);
     const ready = sha256(tmp);
+    const staged = fs.lstatSync(tmp);
     syncFile(tmp);
     return {
       summary, close,
@@ -129,8 +130,24 @@ export function prepareStandbyDatabase({ snapshot, dbFile, instance, failover, n
         installed = true;
         return previous ? backup : '';
       },
+      confirmBeforeActivation() {
+        if (!installed) throw new Error('尚未安装候选快照');
+        // 应用启动、健康检查和对端再探测都可能耗时。确认身份与源文件，而非比较
+        // 目标数据库内容摘要，因为启动流程本身可能已写入合法的状态记录。
+        const current = fs.lstatSync(dest);
+        if (!current.isFile() || current.dev !== staged.dev || current.ino !== staged.ino) {
+          throw new Error('启动期间目标数据库被替换');
+        }
+        if (sha256(file) !== digest) throw new Error('启动期间快照发生变化');
+        fresh();
+        return true;
+      },
       rollback() {
         if (!installed) return;
+        const current = fs.lstatSync(dest);
+        if (!current.isFile() || current.dev !== staged.dev || current.ino !== staged.ino) {
+          throw new Error('目标数据库已被替换，禁止覆盖');
+        }
         if (previous && sha256(backup)!==previous) throw new Error('原库备份校验值发生变化');
         saveStopped(dest,quarantine);
         if (previous) {

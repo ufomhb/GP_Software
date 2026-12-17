@@ -428,7 +428,7 @@
               <button type="button" class="admin-link" id="stMoreToggle" aria-expanded="false">展开评分区间 / 按市场氛围明细</button>
               <div id="stMoreBody" hidden>
                 <div class="st-block">
-                  <div class="st-block-head">评分区间（仅统计加仓/减仓建议）</div>
+                  <div class="st-block-head">评分区间（实际加减仓，不含风控）</div>
                   <div id="stScoreTable" class="admin-table-wrap"></div>
                   <p class="admin-note">
                     「条数」= 该区间加仓/减仓建议的条数（例如「&lt;35 条数 1」表示该区间只有 1 条加仓/减仓建议）；不变建议不参与评分区间统计。
@@ -445,7 +445,7 @@
         </div>
 
         <article class="admin-card">
-          <div class="admin-card-head"><h2>改进建议</h2><span class="muted small">按命中率给出，改不改由你决定</span></div>
+          <div class="admin-card-head"><h2>改进建议</h2><span class="muted small">只看实际记录，调整前请做参数体检</span></div>
           <ul id="stSuggestions" class="st-suggestions"><li class="admin-empty">加载中…</li></ul>
         </article>
 

@@ -3934,3 +3934,21 @@ test('跨设备同步按上次成功提交的名单合并，组合编辑不覆�
     for(const [key,value] of Object.entries(store)) localStorage.setItem(key,value);
   }
 });
+
+test('系统持仓表现以实际记录为主，回放和集中度减仓不抬高方向命中率，模型关闭时不显示已启用', () => {
+  app.renderStrategyPerformance({ ok:true,
+    all: { days:60, items:120, directional:{hitRate:0.97, coverageRate:0.95} },
+    live: { lastEvaluated:'2026-12-09', days:2, items:4,
+      predictive:{ right:1, wrong:3, hitRate:0.25, coverageRate:0.4, decided:4, total:10 },
+      byAction:{ add:{ n:4, right:1, wrong:3, hitRate:0.25 } } },
+    byAction:{ add:{ n:120, right:120, wrong:0, hitRate:1 } },
+    backfill: {days:58, predictive:{hitRate:0.88}},
+    quant: { enabled:false, usable:true, auc:0.63 },
+  });
+  const body = document.querySelector('#fundStrategyBody').textContent;
+  assert.match(body, /25\.0%/);
+  assert.match(body, /回放方向命中 88\.0%/);
+  assert.match(body, /未启用/);
+  assert.doesNotMatch(body, /97\.0%|100\.0%/);
+  assert.match(document.querySelector('#fundStrategyMeta').textContent, /2026-12-09/);
+});
