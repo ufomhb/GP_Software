@@ -68,4 +68,9 @@ function createDailyHistory({ today, cached, codeOf, build, request = fetch, clo
     return { candles: series.candles.slice(-limit), collectedAt: series.collectedAt };
   };
 }
-module.exports = { dailyPhase, createDailyHistory };
+// 新浪日线的成交量以股为单位，归一化快照及其他日线以手为单位。
+function intradayBar(q, day, source) {
+  return { d:day, o:q.open, c:q.price, h:q.high, l:q.low, a:q.amount,
+    v:q.volume * (source === 'sina' ? 100 : 1), pct:(q.price / q.prevClose - 1) * 100 };
+}
+module.exports = { dailyPhase, createDailyHistory, intradayBar };

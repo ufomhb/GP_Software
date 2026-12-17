@@ -5,16 +5,18 @@
  * 后台费率 / 规则 / 委托有效期、限价委托与撤单、T+1 开关的实际效果、
  * 条件单、网格 / 定投、跟单、持仓预警、复盘、分红除权、更新履历拆分。
  *
- * 涉及实时行情的用例取不到行情时跳过（不把网络当测试前提）。
+ * 成交条件测试固定有效时段报价，GP_TEST_LIVE_QUOTES=1 时严格核对真实报价。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startApp } from './helpers/app.mjs';
+import { orderQuotes } from './helpers/paper-quotes.mjs';
 
-async function withUsers(fn, { count = 1 } = {}) {
-  const app = await startApp({ env: { ALLOW_REGISTER: '1' } });
+const withOrderUsers = fn => withUsers(fn,{env:orderQuotes()});
+async function withUsers(fn, { count = 1, env = {} } = {}) {
+  const app = await startApp({ env: { ALLOW_REGISTER: '1', ...env } });
   const clients = [];
   try {
     for (let i = 0; i < count; i += 1) {
@@ -29,11 +31,12 @@ async function withUsers(fn, { count = 1 } = {}) {
   }
 }
 
-/** 取不到实时行情时给一个明确的跳过原因（返回 null 表示跳过） */
+/** 验证报价接口及交易入参 */
 async function liveQuote(c, secid = '1.600519') {
   const r = await c.get(`/api/quotes?secids=${encodeURIComponent(secid)}`);
   const q = (r.body && r.body.items || [])[0];
-  if (!q || !(Number(q.price) > 0) || (q.priceMode && q.priceMode !== 'live')) return null;
+  assert.equal(r.status,200);
+  assert.ok(q?.price > 0 && q.priceMode === 'live', '应有有效报价');
   return q;
 }
 
@@ -82,15 +85,14 @@ test('后台配置：费率、T+1/涨跌停/停牌开关、委托有效期都能
 
 /* ---------------- 限价委托 / 撤单 / 部分成交 ---------------- */
 
-test('限价委托：挂单 → 出现在委托列表 → 撤单成功（无行情则跳过）', async (t) => {
-  await withUsers(async (c) => {
+test('限价委托：挂单 → 出现在委托列表 → 撤单成功', async () => {
+  await withOrderUsers(async (c) => {
     const q = await liveQuote(c);
-    if (!q) { t.diagnostic('跳过：需要实时行情'); return; }
     const limitPrice = Math.max(0.01, Math.round(Number(q.price) * 0.5 * 100) / 100);
     const place = await c.post('/api/paper/trade', {
       secid: '1.600519', side: 'buy', orderType: 'limit', limitPrice, shares: 100, validDays: 1,
     });
-    if (place.status !== 200) { t.diagnostic(`跳过：下单返回 ${place.status} ${JSON.stringify(place.body)}`); return; }
+    assert.equal(place.status,200,JSON.stringify(place.body.error));
     assert.equal(place.body.pending, true, '远低于现价的限价单应当挂着');
     assert.equal(place.body.order.status, 'pending');
     assert.equal(place.body.order.limitPrice, limitPrice);
@@ -112,14 +114,13 @@ test('限价委托：挂单 → 出现在委托列表 → 撤单成功（无行�
   });
 });
 
-test('限价委托：卖价高于现价时挂着不成交；限价超出涨停价被拒（无行情则跳过）', async (t) => {
-  await withUsers(async (c) => {
+test('限价委托：卖价高于现价时挂着不成交；限价超出涨停价被拒', async () => {
+  await withOrderUsers(async (c) => {
     const q = await liveQuote(c);
-    if (!q) { t.diagnostic('跳过：需要实时行情'); return; }
     // 先用市价买 100 股（T+1 关掉，后面才有持仓可卖）
     await c.post('/api/admin/paper/config', { trading: { t1: false } });
     const buy = await c.post('/api/paper/trade', { secid: '1.600519', side: 'buy', shares: 100 });
-    if (buy.status !== 200) { t.diagnostic(`跳过：买入返回 ${buy.status}`); return; }
+    assert.equal(buy.status,200,JSON.stringify(buy.body.error));
     const sellLimit = Math.round(Number(q.price) * 1.5 * 100) / 100;
     const sell = await c.post('/api/paper/trade', {
       secid: '1.600519', side: 'sell', orderType: 'limit', limitPrice: sellLimit, shares: 100,
@@ -142,12 +143,11 @@ test('限价委托：卖价高于现价时挂着不成交；限价超出涨停�
 
 /* ---------------- T+1 强校验 ---------------- */
 
-test('T+1：默认开，当日买入当日卖出被拒；关掉后可以卖（无行情则跳过）', async (t) => {
-  await withUsers(async (c) => {
+test('T+1：默认开，当日买入当日卖出被拒；关掉后可以卖', async () => {
+  await withOrderUsers(async (c) => {
     const q = await liveQuote(c);
-    if (!q) { t.diagnostic('跳过：需要实时行情'); return; }
     const buy = await c.post('/api/paper/trade', { secid: '1.600519', side: 'buy', shares: 100 });
-    if (buy.status !== 200) { t.diagnostic(`跳过：买入返回 ${buy.status}`); return; }
+    assert.equal(buy.status,200,JSON.stringify(buy.body.error));
     const pos = buy.body.account.positions.find((p) => p.secid === '1.600519');
     assert.equal(pos.available, 0, '当日买入的可卖应为 0');
     assert.equal(pos.locked, 100);
@@ -441,7 +441,7 @@ test('更新履历：客户端拿简化版，后台拿完整明细；老版本�
 test('v2.18.0 休市：市价买卖被服务端拒绝，限价可以挂但不开盘不成交', async () => {
   const closedAt = Date.parse('2026-11-24T20:00:00+08:00');
   const app = await startApp({
-    env: { ALLOW_REGISTER: '1', GP_PAPER_HOURS_DISABLE: '0', GP_PAPER_CLOCK: String(closedAt) },
+    env: { ALLOW_REGISTER: '1', ...orderQuotes({fixed:true}), GP_PAPER_CLOCK: String(closedAt) },
   });
   try {
     const c = app.client();
@@ -449,7 +449,7 @@ test('v2.18.0 休市：市价买卖被服务端拒绝，限价可以挂但不开
     assert.ok([200, 201].includes(reg.status), JSON.stringify(reg.body));
     const quoteRes = await c.get('/api/quotes?secids=1.600519');
     const q = ((quoteRes.body || {}).items || [])[0];
-    if (!q || !(Number(q.price) > 0)) return; // 取不到行情就跳过（不把网络当测试前提）
+    assert.ok(q?.price>0);
 
     const market = await c.post('/api/paper/trade', { secid: '1.600519', side: 'buy', shares: 100 });
     assert.equal(market.status, 400);
@@ -557,13 +557,7 @@ test('v2.24.0 复盘：带指数基准字段与按评级分组的统计（没有
 /* ---------------- v2.24.0：识别「按评级复盘」字段；撮合 tick 必须落账（B1 集成回归） ---------------- */
 
 test('撮合 tick 落账：使用确定的交易时段报价，核对持仓现金及成交流水', async () => {
-  const clock = Date.parse('2026-12-17T10:00:00+08:00');
-  const stub = `global.fetch=async url=>{
-    if(!String(url).includes('/api/qt/ulist.np/get'))throw new Error('offline');
-    return Response.json({data:{diff:[{f13:1,f12:'600519',f14:'样本',f2:100,f18:99,f5:30000,f6:300000000,f124:${clock / 1000}}]}});
-  };`;
-  const app = await startApp({ env: { ALLOW_REGISTER: '1', GP_PAPER_CLOCK:String(clock),
-    NODE_OPTIONS:'--import=data:text/javascript;base64,'+Buffer.from(stub).toString('base64') } });
+  const app = await startApp({ env: { ALLOW_REGISTER:'1', ...orderQuotes({fixed:true}) } });
   try {
     const c = app.client();
     const reg = await c.post('/api/auth/register', { username: 'sweep1', password: 'sweep-pw-100' });
@@ -793,9 +787,8 @@ test('v2.27.0 仿真度开关：默认全关（行为与上一版一致），能
 });
 
 test('v2.27.0 改单：限价委托改价改量走 /api/paper/order/replace，撤单后不能再改', async () => {
-  await withUsers(async (admin) => {
+  await withOrderUsers(async (admin) => {
     const q = await liveQuote(admin);
-    if (!q) return; // 取不到实时价就跳过（不把网络当测试前提）
     // 挂一个远离现价的限价买单，保证不会被立即撮合
     const low = Math.max(0.01, Math.round(Number(q.price) * 0.5 * 100) / 100);
     const created = await admin.post('/api/paper/trade', {

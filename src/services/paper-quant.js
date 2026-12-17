@@ -4,6 +4,7 @@
 const L = require('./paper-ledger');
 const A = require('./paper-automation');
 const Risk = require('./paper-risk');
+const { intradayBar } = require('./ashare-history');
 const { stockAdvice } = require('../../lib/engine');
 
 const DEFAULTS = Object.freeze({
@@ -58,9 +59,7 @@ function scoreOf(q, history, day, previous) {
       || Math.abs(bars.at(-1).c - q.prevClose) > 0.011
       || bars.some((b, i) => ![b.c, b.h, b.l, b.o].every(x => Number.isFinite(x) && x > 0)
         || (i && String(b.d) <= String(bars[i - 1].d)))) return null;
-  // 新浪日线成交量为股，快照统一为手。其余日线来源为手。
-  bars.push({ d: day, o: q.open, c: q.price, h: q.high, l: q.low, a: q.amount,
-    v: q.volume * (history.source === 'sina' ? 100 : 1), pct: (q.price / q.prevClose - 1) * 100 });
+  bars.push(intradayBar(q, day, history.source));
   const score = stockAdvice(q, bars).score;
   return Number.isFinite(score) ? score : null;
 }

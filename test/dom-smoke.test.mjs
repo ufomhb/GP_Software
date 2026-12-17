@@ -703,6 +703,31 @@ function mountEmptyOverlay() {
   return document.querySelector('#overlayRoot .overlay');
 }
 
+test('DOM：旧日线只展示历史，列表和个股详情都不产生今天的评级或仓位',()=>{
+  const before={watchlist:app.state.watchlist,watchData:app.state.watchData};
+  const quote={secid:'1.600001',code:'600001',name:'样本甲',price:10,priceMode:'prevClose'};
+  const item={quote,advice:null,reason:'日线未更新',historyThrough:'2013-07-18'};
+  try {
+    app.state.watchlist=[quote];
+    app.state.watchData={items:[item]};
+    app.renderWatchTable();
+    const row=document.querySelector('#watchTable tbody tr');
+    assert.equal(row.querySelector('.watch-mobile-score').textContent,item.reason);
+    assert.match(row.querySelector('[data-col="score"]').getAttribute('title'),/2013-07-18/);
+    mountEmptyOverlay();
+    app.renderStockModal({...item,kline:{candles:[{d:item.historyThrough,o:9,c:10,h:10,l:9,v:100}],series:{}}});
+    const modal=document.querySelector('#overlayRoot .modal');
+    assert.match(modal.textContent,/日线未更新.*2013-07-18/s);
+    assert.doesNotMatch(modal.textContent,/参考仓位|规则模型观点/);
+    assert.ok(modal.querySelector('#stockKline'));
+    assert.ok(modal.querySelector('#modalWatch'));
+  } finally {
+    document.querySelector('#overlayRoot').innerHTML='';
+    Object.assign(app.state,before);
+    app.renderWatchTable();
+  }
+});
+
 test('DOM：A 股个股弹窗用加宽版面，盘口 10 项全部渲染', () => {
   mountEmptyOverlay();
   app.renderStockModal({

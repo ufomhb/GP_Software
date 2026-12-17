@@ -3763,7 +3763,10 @@ function updateWatchScores(data, signature, force) {
     for (const item of target.items) {
       if (!item.quote || item.advice) continue;
       const value = scores.get(item.quote.secid);
-      if (value) Object.assign(item,value);
+      if (value?.advice && (item.quote.stale || item.quote.priceMode === 'missing'
+        || (value.scoreMode === 'intraday' && (item.quote.priceMode !== 'live' || value.scoreThrough !== item.quote.quoteDate)))) {
+        item.reason='报价待更新';
+      } else if (value) Object.assign(item,value);
       else if (job.running) { pending++; item.reason='计算中'; }
     }
     target.pendingScores = pending;
@@ -3773,8 +3776,11 @@ function updateWatchScores(data, signature, force) {
   const ids = list.map(i=>i.quote.secid).sort((a,b)=>Number(priority.has(b))-Number(priority.has(a)));
   job.applyScores(data);
   const run = async () => {
-    while (ids.length && job === scoreJob && !document.hidden) {
-      const batch = ids.splice(0,12);
+    const deferred = [];
+    let retries = 0;
+    while ((ids.length || deferred.length) && job === scoreJob && !document.hidden) {
+      const retry = !ids.length;
+      const batch = (retry ? deferred : ids).splice(0,12);
       let results;
       try {
         const res = await api('/api/watchlist?phase=scores&risk='+encodeURIComponent(risk)+'&secids='+encodeURIComponent(batch.join(',')), 20000);
@@ -3783,14 +3789,20 @@ function updateWatchScores(data, signature, force) {
       if (job !== scoreJob || state.watchRequestKey !== signature) return;
       for (const id of batch) {
         const item = results.get(id);
-        scores.set(id,{advice:item?.advice || null,reason:item?.reason || (item?.advice?'':'评分暂缺')});
+        if (item?.scoreDeferred && !retry && retries < 24) {
+          deferred.push(id);
+          retries++;
+          continue;
+        }
+        scores.set(id,{advice:item?.advice || null,reason:item?.scoreDeferred ? '日线响应超时' : item?.reason || (item?.advice?'':'评分暂缺'),
+          scoreThrough:item?.scoreThrough, scoreMode:item?.scoreMode, historyThrough:item?.historyThrough});
       }
       job.applyScores(state.watchData);
       if (state.view==='stockwatch' && !state.watchSortMode) { renderWatchTable(); renderWatchAdvice(); }
       if (state.view==='strategy') renderPortfolioAdvice();
       if (state.view==='dashboard') renderDashWatch();
     }
-    job.at = ids.length ? 0 : Date.now();
+    job.at = ids.length || deferred.length ? 0 : Date.now();
     job.running = false;
   };
   // 不阻塞价格、预警和下一次轮询
@@ -3878,14 +3890,17 @@ function renderWatchTable() {
       <th>股票</th><th data-col="last">最新</th><th>涨跌幅</th><th data-col="flow">主力净流入</th>
       <th data-col="score">技术评分</th><th data-col="rating">评级 / 仓位</th><th data-col="industry">行业</th><th>操作</th>
     </tr></thead>
-    <tbody>${sorted.map(({ quote, advice: av, reason }) => {
+    <tbody>${sorted.map(({ quote, advice: av, reason, scoreThrough, scoreMode, historyThrough }) => {
       const q = quote || {};
+      const detail = av && scoreThrough ? (scoreMode==='intraday' ? '盘中估算 ' : '日线截至 ') + scoreThrough
+        : [reason, historyThrough && '最新日线 '+historyThrough].filter(Boolean).join(' · ');
+      const scoreText = av ? av.score + ' 分' : reason ? reason.length>6 ? '暂无评分' : reason : '';
       return `<tr ${sorting ? '' : 'draggable="true"'} data-drag-secid="${esc(q.secid)}" data-stock-secid="${esc(q.secid)}" title="${sorting ? '点右侧 ↑↓ 调整顺序' : '拖动行排序，点击查看详情'}">
         <td><span class="fund-drag-grip">⋮⋮</span><span class="t-name">${esc(cleanName(q.name))}</span><span class="t-code">${esc(q.code)}</span></td>
-        <td data-col="last" class="t-price">${q.priceMode === 'missing' ? '缺报' : stockFmt(q.price)}${q.priceMode === 'prevClose' ? '<div class="t-sub">昨收</div>' : ''}${av ? `<span class="watch-mobile-score">${esc(av.score)} 分</span>` : ''}</td>
+        <td data-col="last" class="t-price">${q.priceMode === 'missing' ? '缺报' : stockFmt(q.price)}${q.priceMode === 'prevClose' ? '<div class="t-sub">昨收</div>' : ''}${scoreText ? `<span class="watch-mobile-score" title="${esc(detail)}">${esc(scoreText)}</span>` : ''}</td>
         <td class="t-chg ${toneClass(q.pct)}"${q.priceMode === 'prevClose' ? ' title="开盘前没有成交价，现价与涨跌幅按昨收计算"' : ''}>${pctFmt(q.pct)}</td>
         <td data-col="flow" class="t-chg ${toneClass(q.mainYi)}">${yiFmt(q.mainYi)}</td>
-        <td data-col="score" class="t-price ${av && av.score >= 60 ? 'tone-up' : av && av.score < 45 ? 'tone-down' : ''}">${av ? av.score : esc(reason || '—')}</td>
+        <td data-col="score" title="${esc(detail)}" class="t-price ${av && av.score >= 60 ? 'tone-up' : av && av.score < 45 ? 'tone-down' : ''}">${av ? av.score : esc(reason || '—')}</td>
         <td data-col="rating">${av ? `<span class="badge tone-${av.rating.tone}">${esc(av.rating.label)}</span><div class="t-sub">${esc(av.position.text)}</div>` : '--'}</td>
         <td data-col="industry" class="t-dim">${esc(q.industry || '--')}</td>
         <td><div class="fund-watch-actions watch-actions">
@@ -10294,7 +10309,7 @@ function renderStockModal(data) {
   overlay.innerHTML = `<div class="modal modal-stock">
     <div class="modal-head">
       <div>
-        <div class="modal-title"><h2>${esc(cleanName(q.name))}</h2><span class="code">${esc(q.code)} · ${esc(q.secid)}</span><span class="badge tone-${a.rating.tone}">${esc(a.rating.label)}</span></div>
+        <div class="modal-title"><h2>${esc(cleanName(q.name))}</h2><span class="code">${esc(q.code)} · ${esc(q.secid)}</span>${a ? `<span class="badge tone-${a.rating.tone}">${esc(a.rating.label)}</span>` : ''}</div>
         <div class="muted small mt8">${esc(q.industry || '')} ${q.market === 1 ? '· 沪市' : q.market === 0 ? '· 深市' : ''}</div>
       </div>
       <button class="modal-close" data-close>×</button>
@@ -10302,8 +10317,8 @@ function renderStockModal(data) {
     <div class="modal-price-row">
       <span class="modal-price ${toneClass(q.pct)}">${stockFmt(q.price)}</span>
       <span class="modal-chg ${toneClass(q.pct)}">${pctFmt(q.pct)} ${signedFmt(q.change)}</span>
-      <span class="badge">评分 ${a.score} / 100</span>
-      <span class="badge">参考仓位 ${esc(a.position.text)}</span>
+      ${a ? `<span class="badge">评分 ${a.score} / 100</span>
+      <span class="badge">参考仓位 ${esc(a.position.text)}</span>` : '<span class="badge">暂无评分</span>'}
     </div>
     <div class="modal-kline-tools">
       <div class="seg seg-sm modal-ind-seg" title="K 线副图指标">
@@ -10332,7 +10347,8 @@ function renderStockModal(data) {
       </div>
       <div class="modal-side">
         <div class="modal-advice">
-          <div class="ma-top"><span class="muted small">规则模型观点</span><span class="ma-score tone-${a.rating.tone}">${a.score}</span></div>
+          ${a ? `<div class="ma-top"><span class="muted small">规则模型观点</span><span class="ma-score tone-${a.rating.tone}">${a.score}</span></div>
+          <div class="muted small">${data.scoreThrough ? esc((data.scoreMode==='intraday'?'盘中估算 ':'日线截至 ')+data.scoreThrough):''}</div>
           <p>${esc(a.summary)}</p>
           <div class="modal-section-title">支撑 / 压力</div>
           <div class="snapshot-grid">
@@ -10344,6 +10360,7 @@ function renderStockModal(data) {
           <div class="modal-section-title">评分依据</div>
           <div class="modal-reasons">${a.reasons.map((r) => `<div>${esc(r)}</div>`).join('') || '<div>暂无明显正向信号</div>'}</div>
           ${a.risks && a.risks.length ? `<div class="modal-section-title">风险提示</div><div class="modal-reasons">${a.risks.map((r) => `<div>${esc(r)}</div>`).join('')}</div>` : ''}
+          ` : `<strong>${esc(data.reason || '评分暂缺')}</strong><p>暂不生成技术评级与仓位建议。${data.historyThrough ? '可用日线截至 '+esc(data.historyThrough)+'。' : ''}</p>`}
         </div>
         <div class="modal-actions">
           <button class="btn primary" id="modalWatch" ${inWatch ? 'disabled' : ''}>${inWatch ? '已加入自选' : '加入自选'}</button>
@@ -10368,7 +10385,7 @@ function renderStockModal(data) {
           <button class="btn primary block mt8" id="modalAlertAdd">添加预警</button>
           <p class="note-tip muted small mt8">${hintIcon('预警保存在本机浏览器，只在页面打开时监控；触发后会发浏览器通知（需授权）。云端推送见后台「定时推送」。', '预警说明')}<span class="hint-label">预警说明</span></p>
         </div>
-        <div class="disclaimer">${esc(a.disclaimer)}</div>
+        <div class="disclaimer">${esc(a?.disclaimer || '')}</div>
       </div>
     </div>
   </div>`;

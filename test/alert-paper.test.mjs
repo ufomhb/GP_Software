@@ -2,17 +2,18 @@
  * 服务端预警（2.4）与模拟交易（3.3）的接口级测试
  *
  * 用隔离实例（临时目录 + 随机端口）跑真实的 HTTP 流程，不碰仓库 data/。
- * 约定：涉及实时行情的用例（买入成交）在取不到行情时跳过，而不是把测试判红——
- * 这两块的核心是"规则存储 / 校验 / 账本记账"，不应该被上游网络绑死。
+ * 交易用例默认使用固定的有效时段报价，GP_TEST_LIVE_QUOTES=1 时严格核对真实报价。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startApp } from './helpers/app.mjs';
+import { orderQuotes } from './helpers/paper-quotes.mjs';
 
-async function withApp(fn) {
-  const app = await startApp();
+const withOrderApp = fn => withApp(fn,orderQuotes());
+async function withApp(fn, env = {}) {
+  const app = await startApp({env});
   const c = app.client();
   try {
     const r = await c.req('/api/auth/register', {
@@ -157,8 +158,8 @@ test('模拟交易：管理员仍可重置账户（客户端入口已移除）',
   });
 });
 
-test('模拟交易：能拿到行情时买入会扣钱建仓，卖出后仓位归零', async (t) => {
-  await withApp(async (c) => {
+test('模拟交易：有效报价下买入会扣钱建仓，卖出后仓位归零', async () => {
+  await withOrderApp(async (c) => {
     // v2.12.0：默认开启 T+1 强校验（当日买入不能当日卖出）。
     // 这个用例验证的是账本记账，所以先把 T+1 关掉；T+1 的拦截另有专门用例。
     const off = await c.post('/api/admin/paper/config', { trading: { t1: false } });
@@ -167,11 +168,7 @@ test('模拟交易：能拿到行情时买入会扣钱建仓，卖出后仓位�
       method: 'POST',
       json: { secid: '1.600519', side: 'buy', shares: 100, note: '测试买入' },
     });
-    if (buy.status !== 200) {
-      // 离线/上游不可达时不判红：这块的真实约束是账本记账，不是行情可用性
-      t.diagnostic(`跳过：买入需要实时行情（${buy.status} ${JSON.stringify(buy.body)}）`);
-      return;
-    }
+    assert.equal(buy.status,200,JSON.stringify(buy.body.error));
     const acc = buy.body.account;
     assert.equal(acc.positions.length, 1, '应有 1 个持仓');
     assert.equal(acc.positions[0].shares, 100);
@@ -220,7 +217,8 @@ test('个股资讯：能取到时返回带 url 的条目，取不到也不 500',
   await withApp(async (c) => {
     const r = await c.req('/api/stock/news?code=600519&limit=3');
     if (r.status !== 200) {
-      t.diagnostic(`跳过：资讯源不可达（${r.status}）`);
+      assert.notEqual(r.status,500);
+      t.skip(`资讯源不可达（${r.status}）`);
       return;
     }
     assert.ok(Array.isArray(r.body.items));
@@ -291,15 +289,12 @@ test('模拟交易：比例参数非法时在取行情之前就拒绝', async ()
   });
 });
 
-test('模拟交易：按比例买入成交在整手，按「全部」能一次卖光（无行情则跳过）', async (t) => {
-  await withApp(async (c) => {
+test('模拟交易：按比例买入成交在整手，按「全部」能一次卖光', async () => {
+  await withOrderApp(async (c) => {
     // 同上：先关 T+1，才能在同一用例里验证「全部卖出」
     await c.post('/api/admin/paper/config', { trading: { t1: false } });
     const buy = await c.req('/api/paper/trade', { method: 'POST', json: { secid: '1.600519', side: 'buy', ratio: 0.25 } });
-    if (buy.status !== 200) {
-      t.diagnostic(`跳过：比例买入需要实时行情（${buy.status} ${JSON.stringify(buy.body)}）`);
-      return;
-    }
+    assert.equal(buy.status,200,JSON.stringify(buy.body.error));
     const acc = buy.body.account;
     assert.equal(acc.positions.length, 1);
     assert.equal(acc.positions[0].shares % 100, 0, 'A 股按 100 股整手');
@@ -530,17 +525,14 @@ test('v2.11.0 超过可买股数：拒绝且账户零变化', async () => {
   });
 });
 
-test('v2.11.0 同一 clientOrderId 并发重试只成交一次（无行情则跳过）', async (t) => {
-  await withApp(async (c) => {
+test('v2.11.0 同一 clientOrderId 并发重试只成交一次', async () => {
+  await withOrderApp(async (c) => {
     const payload = { secid: '1.600519', side: 'buy', shares: 100, clientOrderId: 'dup-order-1' };
     const [r1, r2] = await Promise.all([
       c.post('/api/paper/trade', payload),
       c.post('/api/paper/trade', payload),
     ]);
-    if (r1.status !== 200 || r2.status !== 200) {
-      t.diagnostic(`跳过：需要实时行情（${r1.status}/${r2.status}）`);
-      return;
-    }
+    for (const r of [r1,r2]) assert.equal(r.status,200,JSON.stringify(r.body.error));
     const dupes = [r1.body, r2.body].filter((x) => x.duplicate);
     assert.equal(dupes.length, 1, '两次提交只有一次真正成交');
     const acc = await c.get('/api/paper');

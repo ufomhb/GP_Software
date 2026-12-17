@@ -1784,6 +1784,8 @@ function aggregateCandles(candles, period) {
   return finishCandles([...groups.values()]);
 }
 
+const collectWatchScores = require('./src/services/watch-scores').createWatchScores();
+const { watchAdvice } = require('./src/services/watch-advice');
 const { dailyPhase, createDailyHistory } = require('./src/services/ashare-history');
 const fetchSohuDaily = createDailyHistory({ today: shanghaiToday, cached, codeOf: sohuAshareCode, build: buildCandles });
 
@@ -1859,7 +1861,7 @@ async function fetchAshareSina(secid, klt, limit, allowAdjusted = true, meta = {
   const url =
     'https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData' +
     `?symbol=${symbol}&scale=${scale}&ma=no&datalen=${Math.min(1000, need)}`;
-  const text = await fetchSinaText(url);
+  const text = await fetchSinaText(url, klt===101 && limit<=250 ? 3500 : 20000);
   let rows;
   try { rows = JSON.parse(text); } catch { throw new Error('新浪 K 线返回格式异常'); }
   if (!Array.isArray(rows) || !rows.length) throw new Error('未获取到 K 线数据');
@@ -1902,7 +1904,7 @@ async function fetchEastmoneyKline(secid, klt = 101, limit = 200, fqt = 1) {
     `?secid=${encodeURIComponent(secid)}&klt=${kltMap[klt] || 101}&fqt=${fq}` +
     '&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61' +
     `&lmt=${Math.max(1, limit)}`;
-  const json = await fetchJSON(url, 20000);
+  const json = klt===101 && limit<=250 && fq===0 ? await fetchJSON(url,3500,1) : await fetchJSON(url,20000);
   const rows = json?.data?.klines;
   if (!Array.isArray(rows) || !rows.length) throw new Error('未获取到 K 线数据');
   return buildCandles(rows.map((line) => String(line).split(',')), {
@@ -3560,11 +3562,10 @@ async function getFundWatch(codes, risk = 'balanced') {
         if (item.type === 'etf' && item.secid) {
           const kline = await getKline(item.secid, 101, 120);
           if (kline.stale || item.pctStale) { item.advice = null; return; }
-          item.advice = stockAdvice(
-            { name: item.name || item.code, price: item.price, pct: item.decisionPct ?? item.pct, mainPct: item.mainPct },
-            kline.candles,
-            { risk },
-          );
+          const result = watchAdvice(item,kline,{risk,holidays:loadPaperHolidays()});
+          item.advice = result.advice;
+          item.scoreThrough = result.scoreThrough;
+          item.scoreReason = result.reason;
           return;
         }
         // 场外基金按最近净值序列计算均线 / RSI / MACD 技术评分。
@@ -5555,8 +5556,8 @@ async function getStock(secid, risk = 'balanced', fqt = 0) {
     }
     kline.name = quote.name || kline.name;
     kline.code = quote.code || kline.code;
-    const advice = stockAdvice(quote, kline.candles, { risk: lvl });
-    return { quote, kline, advice, updatedAt: Date.now() };
+    const result = watchAdvice(quote,kline,{risk:lvl,holidays:loadPaperHolidays(),adjusted:fq!==0});
+    return { quote, kline, ...result, updatedAt: Date.now() };
   });
 }
 
@@ -5569,17 +5570,17 @@ async function getWatchlist(secids, risk = 'balanced', phase = '') {
   if (!quotes.length) throw Object.assign(new Error('未收到自选报价'), {status:503});
   if (phase === 'quotes') return { items: quotes.map(quote => ({ quote })), updatedAt: Date.now() };
   const adviceSecids = new Set(unique.slice(0, 60));
-  const settled = await mapLimit(quotes, 6, async (quote) => {
+  const holidays = loadPaperHolidays();
+  const score = async quote => {
     if (!adviceSecids.has(quote.secid)) return { quote, advice: null };
     try {
       const kline = await getKline(quote.secid, 101, 120);
-      if (kline.stale || !kline.candles?.length) return { quote, advice:null, reason:'日线过期或缺失' };
-      return { quote, advice: stockAdvice(quote, kline.candles, { risk: lvl }),
-        scoreSource: kline.source, scoreThrough: kline.candles.at(-1).d, historyAt: kline.updatedAt };
+      return {quote,...watchAdvice(quote,kline,{risk:lvl,holidays})};
     } catch {
       return { quote, advice: null, reason:'日线暂不可用' };
     }
-  });
+  };
+  const settled = phase==='scores' ? await collectWatchScores(quotes,score) : await mapLimit(quotes,6,score);
   return { items: settled, updatedAt: Date.now() };
 }
 

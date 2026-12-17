@@ -75,28 +75,44 @@ export async function oneRound(size,cache,quotesOnly,fetchBatch) {
     ...summarizeQuotes(rows,now),missing:size-rows.length};
   if (quotesOnly) return result;
   const queue=rows.map(q=>q.secid);
-  const ms=[],errors=[],missingReasons={},scoreSources={},scoreDates={};
+  const ms=[],errors=[],missingReasons={},scoreSources={},scoreDates={},scoreModes={},historyDates={};
   let firstScoresMs = null;
-  let scored=0;
-  while (queue.length) {
-    const batch=queue.splice(0,12);
+  let scored=0, deferred=0, retried=0;
+  const pending=[];
+  while (queue.length || pending.length) {
+    const retry=!queue.length;
+    const batch=(retry ? pending : queue).splice(0,12);
     const res=await fetchBatch('scores',batch);
     ms.push(res.ms);
     if (res.status!==200) errors.push({batch:ms.length,status:res.status});
     for (const item of res.items) {
+      if (item.scoreDeferred && !retry) {
+        deferred++;
+        if (retried<24) {
+          pending.push(item.quote.secid);
+          retried++;
+          continue;
+        }
+      }
+      if (item.historyThrough) {
+        const date=String(item.historyThrough).slice(0,10);
+        historyDates[date]=(historyDates[date]||0)+1;
+      }
       if (Number.isFinite(item.advice?.score)) {
+        const mode=item.scoreMode||'unknown';
+        scoreModes[mode]=(scoreModes[mode]||0)+1;
         if (firstScoresMs == null) firstScoresMs = elapsed(started);
         scored++;
         const source = item.scoreSource || 'unknown', day = String(item.scoreThrough || 'unknown').slice(0,10);
         scoreSources[source] = (scoreSources[source] || 0) + 1;
         scoreDates[day] = (scoreDates[day] || 0) + 1;
       } else {
-        const reason=item.reason || '未返回有效评分';
+        const reason=item.scoreDeferred ? '日线响应超时' : item.reason || '未返回有效评分';
         missingReasons[reason]=(missingReasons[reason]||0)+1;
       }
     }
   }
-  return {...result,scored,scoreMissing:size-scored,firstScoresMs,scoreSources,scoreDates,
+  return {...result,scored,deferred,retried,scoreMissing:size-scored,firstScoresMs,scoreSources,scoreDates,scoreModes,historyDates,
     missingReasons,errors,scoreBatchesMs:ms,batchMs:timings(ms),
     totalMs:elapsed(started),finishedAt:iso()};
 }
