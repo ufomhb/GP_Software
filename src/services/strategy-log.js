@@ -1133,6 +1133,7 @@ function createStrategyLog(deps) {
     }
 
     const history = {
+      holdingKey:quantService.holdingKey(held),
       days: windowDays,
       from: plan[0] || '',
       to: plan[plan.length - 1] || '',
@@ -1247,6 +1248,9 @@ function createStrategyLog(deps) {
 
       const latest = readStore();
       const prev = latest.quant;
+      if (history.holdingKey && deps.currentHoldings && quantService.holdingKey(deps.currentHoldings()) !== history.holdingKey) {
+        return { ok:false, reason:'训练期间持仓已变化，请使用最新持仓重新训练' };
+      }
       if (JSON.stringify([latest.bands,latest.rules,prev.days]) !== JSON.stringify([store.bands,store.rules,store.quant.days])) {
         return { ok:false, reason:'训练期间策略参数或判定阈值发生变化，请重新训练' };
       }
@@ -1272,7 +1276,7 @@ function createStrategyLog(deps) {
         sample: result.sample,
         metrics: result.metrics,
         factors: result.factors,
-        model: ok ? {...model,trainedAt:result.trainedAt,universe:[...history.codes].sort()} : null,
+        model: ok ? {...model,trainedAt:result.trainedAt,universe:[...history.codes].sort(),holdingKey:history.holdingKey} : null,
         live:null,
         compare,
         history: [
@@ -1324,6 +1328,12 @@ function createStrategyLog(deps) {
   function quantState(storeLike) {
     const store = storeLike || readStore();
     const snap = quantService.snapshotOf(store.quant);
+    if (snap.usable && store.quant.model?.holdingKey && deps.currentHoldings) {
+      if (quantService.holdingKey(deps.currentHoldings()) !== store.quant.model.holdingKey) {
+        snap.usable = false;
+        snap.reason = '持仓代码、份额或成本已变化，当前按规则分析，请用新组合重新训练';
+      }
+    }
     return {
       ...snap,
       // 决策侧的融合参数以 rules 为准（策略参数弹窗 / 体检 / 手动都能改）
@@ -1341,6 +1351,7 @@ function createStrategyLog(deps) {
     // 盘中每次预测只读配置，不加载数百条历史记录。名单改变后暂时退回规则。
     const q = quantService.clampQuantConfig(strategyStore.loadMeta()?.quant);
     if (!q.enabled || !q.usable || !q.model) return null;
+    if (Array.isArray(rows) && q.model.holdingKey && quantService.holdingKey(rows)!==q.model.holdingKey) return null;
     if (Array.isArray(rows) && Array.isArray(q.model.universe)) {
       const codes = rows.filter(r => r.held).map(r => String(r.code)).sort();
       if (JSON.stringify(codes) !== JSON.stringify(q.model.universe)) return null;

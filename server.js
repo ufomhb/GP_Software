@@ -7564,6 +7564,12 @@ const strategyLog = createStrategyLog({
     saveMeta: dataStore.saveStrategyMeta,
   },
   collectPortfolio: pushService.collectPortfolio,
+  currentHoldings: () => {
+    const primary=loadUsers().users.find(u=>u.primary);
+    if (!primary) return [];
+    const map=loadPortfolio(primary).holdings || {};
+    return Object.entries(map).map(([code,h])=>({code,shares:h?.shares,cost:h?.cost}));
+  },
   classifyPortfolio: pushService.classifyPortfolio,
   normalizeStrategyRules: pushService.normalizeStrategyRules,
   defaultRules: pushService.DEFAULT_STRATEGY_RULES,
@@ -7655,7 +7661,7 @@ async function quantBarsOf(code, decisionPct) {
 let quantMarketCache = { at: 0, bars: [] };
 async function quantMarketBars() {
   const now = Date.now();
-  if (quantMarketCache.bars.length && now - quantMarketCache.at < 5 * 60 * 1000) return quantMarketCache.bars;
+  if (quantMarketCache.bars.at(-1)?.d === shanghaiToday() && now - quantMarketCache.at < 5 * 60 * 1000) return quantMarketCache.bars;
   let bars = [];
   try {
     const k = await getKline('1.000001', 101, 160);
@@ -7674,7 +7680,7 @@ async function quantMarketBars() {
 }
 
 /** 给持仓行挂量化概率；任何异常都返回原行（等价于未启用） */
-async function quantEnrichRows(rows) {
+async function quantEnrichRows(rows, {today=shanghaiToday()}={}) {
   try {
     const model = strategyLogRef ? strategyLogRef.getQuantModel(rows) : null;
     if (!model || !Array.isArray(rows) || !rows.length) return rows;
@@ -7684,6 +7690,7 @@ async function quantEnrichRows(rows) {
       if (r && r.code !== undefined) pctByCode.set(String(r.code), r.decisionPct);
     }
     return await quantPredictLive({
+      asOf:today,
       rows,
       model,
       marketBars,

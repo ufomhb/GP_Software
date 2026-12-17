@@ -276,7 +276,9 @@ function trainQuant({ history, bands = {}, config = {} } = {}) {
   if (!model) return { ...base, reason: '模型训练失败（样本类别或特征异常），本次不启用量化' };
 
   const cm = classMeans(ds.samples);
-  const enriched = { ...model, version: QUANT_MODEL_VERSION, classMean: cm, features: FACTOR_KEYS.slice() };
+  const marketColumn = FACTOR_KEYS.indexOf('mktRet1');
+  const marketRequired = ds.samples.some(r=>Number.isFinite(r.x[marketColumn]));
+  const enriched = { ...model, version: QUANT_MODEL_VERSION, classMean: cm, features: FACTOR_KEYS.slice(), marketRequired };
   metrics.blend=model.blend;
   const gateFail = [];
   if (!(metrics.skill>0)) gateFail.push('三分类概率误差未优于训练期频率基准');
@@ -334,30 +336,47 @@ function predictForHistory({ history, validation, bands = {} } = {}) {
  * @param {Array} [input.marketBars] 上证日线
  * @param {object} input.model 已训练模型
  */
-async function predictLive({ rows = [], barsOf, marketBars = null, model } = {}) {
+async function predictLive({ rows = [], barsOf, marketBars = null, model, asOf = '' } = {}) {
   if (!model || typeof barsOf !== 'function') return rows;
-  const out = [];
-  for (const row of rows) {
-    if (!row) { out.push(row); continue; }
-    if (!row.held || row.pctStale || row.decisionKind === 'stale' || row.decisionPct === null) { out.push(row); continue; }
-    let factors = null;
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      const bars = await barsOf(String(row.code));
-      factors = buildFactors({ bars: bars || [], marketBars });
-    } catch {
-      factors = null;
+  if (model.marketRequired && (!Array.isArray(marketBars) || marketBars.length < 21
+    || (asOf && marketBars.at(-1)?.d !== asOf))) return rows;
+  const out = [...rows];
+  const data = new Map();
+  let next = 0;
+  async function work() {
+    while (next < rows.length) {
+      const index = next++;
+      const row = rows[index];
+      if (!row?.held || !row.code || row.pctStale || row.decisionKind === 'stale'
+        || row.decisionPct == null || row.decisionPct === '' || !Number.isFinite(Number(row.decisionPct))
+        || (asOf && row.pctDate && row.pctDate !== asOf)) continue;
+      try {
+        const code = String(row.code);
+        if (!data.has(code)) data.set(code, Promise.resolve().then(()=>barsOf(code)));
+        const bars = await data.get(code);
+        if (asOf && (!Array.isArray(bars) || bars.at(-1)?.d !== asOf || bars.some(b=>b.d > asOf)
+          || !Number.isFinite(Number(bars.at(-1)?.c)) || !(bars.at(-1).c > 0))) continue;
+        const factors = buildFactors({ bars, marketBars });
+        if (!factors?.ready || (model.marketRequired && !Number.isFinite(factors.values.mktRet1))) continue;
+        const x = FACTOR_KEYS.map(k=>factors.values[k] ?? null);
+        const pred = predictionOf(ensemble.predict(model, x).p, {
+          classMean: model.classMean || { up: 0, flat: 0, down: 0 },
+          version: model.version || QUANT_MODEL_VERSION,
+        });
+        if (pred && model.trainedAt) pred.trainedAt = model.trainedAt;
+        if (pred) out[index] = { ...row, quant: pred };
+      } catch { /* 单只数据不完整时仅该标的使用原规则 */ }
     }
-    if (!factors || !factors.ready) { out.push(row); continue; }
-    const x = FACTOR_KEYS.map((k) => (factors.values[k] === undefined ? null : factors.values[k]));
-    const pred = predictionOf(ensemble.predict(model, x).p, {
-      classMean: model.classMean || { up: 0, flat: 0, down: 0 },
-      version: model.version || QUANT_MODEL_VERSION,
-    });
-    if (pred && model.trainedAt) pred.trainedAt = model.trainedAt;
-    out.push(pred ? { ...row, quant: pred } : row);
   }
+  await Promise.all(Array.from({length:Math.min(4,rows.length)},work));
   return out;
+}
+
+function holdingKey(rows) {
+  const values = rows.filter(r=>r && r.held !== false && Number(r.shares)>0)
+    .map(r=>[String(r.code), Number(r.shares), Number(r.cost)>0 ? Number(r.cost) : 0])
+    .sort(([a],[b])=>a.localeCompare(b));
+  return require('node:crypto').createHash('sha256').update(JSON.stringify(values)).digest('hex');
 }
 
 /** 实盘校准（次日评价后调用）：把已评价记录里的量化概率与实际结果对账 */
@@ -445,6 +464,7 @@ module.exports = {
   trainInWorker,
   predictForHistory,
   predictLive,
+  holdingKey,
   predictionOf,
   liveCalibration,
   snapshotOf,

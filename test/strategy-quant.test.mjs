@@ -417,3 +417,24 @@ test('调参、变更周期和规则后清除过期对照，不允许把旧组�
     assert.match(log.quantState().reason,/重新训练/);
   }
 });
+
+test('组合份额发生变化时，模型接口和实时决策同时退回规则，训练中变化不覆盖原结果', async()=>{
+  const quant=require('../src/services/strategy-quant');
+  const deps=quantDeps();
+  const row=heldRow({code:'110022',shares:1200,navDate:deps.cal.at(-2)});
+  let current=[row];
+  const {log,state}=makeHarness({deps:{...deps,currentHoldings:()=>current},today:deps.cal.at(-1)});
+  state.port=makePort([row]);
+  const model={version:require('../lib/quant/factors').QUANT_MODEL_VERSION,holdingKey:quant.holdingKey([row]),universe:['110022']};
+  state.meta.quant={model,enabled:true,usable:true,trainedAt:123};
+  assert.ok(log.getQuantModel(current));
+  assert.equal(log.quantState().usable,true);
+  current=[{...row,shares:Number(row.shares)+1}];
+  assert.equal(log.getQuantModel(current),null);
+  assert.equal(log.quantState().usable,false);
+  assert.match(log.quantState().reason,/持仓/);
+  const res=await log.trainQuantNow({days:120,refresh:true});
+  assert.equal(res.ok,false);
+  assert.match(res.reason,/持仓已变化/);
+  assert.equal(state.meta.quant.trainedAt,123);
+});

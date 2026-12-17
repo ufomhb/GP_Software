@@ -81,3 +81,58 @@ test('跟踪校准限当次训练，覆盖观察和否决预测，排除回测�
   assert.equal(live.downBrier,0.06);
   assert.equal(quant.liveCalibration([rec],{trainedAt:456}),null);
 });
+
+test('实时预测按日期校验，上限四路，跳过过期指数、旧净值、未知涨跌和未来数据', async()=>{
+  const model={...ensemble.train(fixture()),marketRequired:true,trainedAt:123};
+  const bars=Array.from({length:40},(_,i)=>({d:date(i),c:100+i%7,v:20}));
+  const asOf=bars.at(-1).d;
+  const rows=['a','b','c','d','e','f','bad','old','future','none','stale','late','a'].map(code=>({
+    code,held:true,pctDate:code==='late'?date(34):asOf,pctStale:code==='stale',decisionPct:code==='none'?null:0,
+  }));
+  let calls=0,max=0,running=0;
+  async function barsOf(code) {
+    max=Math.max(++running,max);
+    calls++;
+    await new Promise(resolve=>setImmediate(resolve));
+    running--;
+    if (code==='bad') throw new Error('retry');
+    if (code==='old') return bars.slice(0,-1);
+    if (code==='future') return [...bars,{d:date(40),c:999}];
+    return bars;
+  }
+  const options={rows,barsOf,model,asOf};
+  assert.equal(await quant.predictLive({...options,marketBars:bars.slice(0,-1)}),rows);
+  assert.equal(calls,0);
+  const out=await quant.predictLive({...options,marketBars:bars});
+  assert.equal(calls,9);
+  assert.equal(max,4);
+  assert.deepEqual(out.map(r=>r.code),rows.map(r=>r.code));
+  assert.equal(out.filter(r=>r.quant).length,7);
+  assert.equal(out[0].quant.trainedAt,123);
+  assert.deepEqual(out.slice(6,12),rows.slice(6,12));
+  assert.equal(rows.some(r=>r.quant),false);
+});
+
+test('持仓签名不受行顺序和市价波动干扰，对代码、成本、份额变化敏感',()=>{
+  const rows=[{code:'abc',shares:'10',cost:2,price:5},{code:'abc2',shares:12,cost:null}];
+  const key=quant.holdingKey(rows);
+  assert.equal(quant.holdingKey([rows[1],{...rows[0],price:50},{code:'abc3',shares:0}]),key);
+  for (const patch of [{cost:3},{shares:11},{code:'new'}]) {
+    assert.notEqual(quant.holdingKey([{...rows[0],...patch},rows[1]]),key);
+  }
+});
+
+test('成组抽样按交易日配对，重复同日样本不制造虚假精度，少于 20 天隐藏区间',()=>{
+  const rows=Array.from({length:40},(_,i)=>({
+    date:date(i),p:i%2?[1,0,0]:[0,1,0],reference:i%2?[0,1,0]:[1,0,0],y:0,
+  }));
+  const a=ensemble.pairedInterval(rows);
+  assert.ok(a.low<0 && a.high>0);
+  assert.equal(a.delta,0);
+  assert.deepEqual(ensemble.pairedInterval([...rows].reverse()),a);
+  assert.deepEqual(ensemble.pairedInterval([...rows,...new Array(99).fill(rows[0])]),a);
+  assert.equal(ensemble.pairedInterval(rows.slice(0,19)),null);
+  const consistent=ensemble.pairedInterval(rows.map(r=>({...r,p:[1,0,0],reference:[0,1,0]})));
+  assert.equal(consistent.low,2);
+  assert.equal(consistent.high,2);
+});

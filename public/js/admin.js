@@ -2796,6 +2796,17 @@ function renderStrategyQuant(q) {
       [m.baseline.multiBrier, m.reference.multiBrier, m.multiBrier].map(x => stNumText2(x, 4)).join(' / ')));
     rows.push(kv('相对频率基准的误差降幅', `${stPctText2(m.skill)} · ${n(m.improved)} / ${n(m.folds)} 段改善`));
   }
+  for (const [key,label] of [['reference','15 因子'],['baseline','频率基准']]) {
+    const v=m.paired?.[key];
+    if (!v) continue;
+    const note=v.low>0 ? '区间内均有改善' : v.high<0 ? '区间内误差更高' : '区间包含零，改善尚不确定';
+    rows.push(kv('按日平均 Brier 降低量 · 对比'+label,
+      stNumText2(v.delta,4)+' · 95% 区间 ['+stNumText2(v.low,4)+', '+stNumText2(v.high,4)+'] · '+note));
+  }
+  if (m.paired?.reference) {
+    const v=m.paired.reference;
+    rows.push(kv('区间计算',n(v.days)+' 个样本外交易日，每 '+n(v.block)+' 天一组，重复抽样 '+n(v.draws)+' 次'));
+  }
   if (m.blend?.weights) {
     const weights = m.blend.weights.map(w => stPctText2(w, 0)).join(' / ');
     rows.push(kv('最终权重 · 20 因子 / 15 因子 / 频率', weights));
