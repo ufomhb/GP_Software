@@ -283,6 +283,12 @@ function showApp() {
 
 function showLogin(message = '', ok = false) {
   quantLab?.clear();
+  $('#opsDialog')?.close?.();
+  $('#opsContent')?.replaceChildren();
+  $('#opsTasks')?.replaceChildren();
+  state.paperPage=0;
+  $('#paperSearch').value='';
+  paperCapitalPendingId='';
   quantData = null;
   quantSeq++;
   $('#quantToggle').disabled = true;
@@ -474,6 +480,7 @@ function loginRows(logins) {
 }
 
 async function loadOverview() {
+  loadTaskStatus();
   try {
     const data = await api('/api/admin/overview?days=14');
     const today = data.today || {};
@@ -531,6 +538,7 @@ async function loadUsers() {
         <td class="num">${fmtDuration(u.week && u.week.activeMs)}<br><small class="muted">${n(u.week && u.week.requests)} 次请求</small></td>
         <td><select data-user-role="${esc(u.id)}" ${canEdit ? '' : 'disabled'}>${roleOptions(u.role, state.me.role)}</select></td>
         <td class="ops">
+          ${u.role==='admin' && state.me.role==='super' ? '<button type="button" class="admin-btn" data-scopes="'+esc(u.id)+'">业务权限</button>' : ''}
           <button type="button" class="admin-btn" data-reset="${esc(u.id)}" data-name="${esc(u.username)}">重置密码</button>
           <button type="button" class="admin-btn danger" data-kick="${esc(u.id)}" data-name="${esc(u.username)}">强制下线</button>
         </td>
@@ -3342,7 +3350,18 @@ function renderPaperAdmin(data) {
   if (meta) {
     meta.textContent = `${users.length} 个用户 · 隐藏 ${n(totals.hidden)} 个 · 初始资金 ${n(cfg.initial).toLocaleString('zh-CN')} 元 · 未结委托 ${n(totals.activeOrders || 0)} 笔 · 持仓取价：${data.estimated ? '部分按成本估算' : '实时'}`;
   }
-  const rows = users.map((u) => {
+  renderPaperPage(users, cfg);
+}
+
+function renderPaperPage(users, cfg) {
+  const query = $('#paperSearch').value.trim().toLowerCase();
+  const matched = users.filter(u=>String(u.username).toLowerCase().includes(query));
+  const pages = Math.max(1,Math.ceil(matched.length/25));
+  const page = state.paperPage = Math.max(0,Math.min(pages-1,state.paperPage || 0));
+  $('#paperPage').textContent = (page+1)+' / '+pages+' · '+matched.length+' 户';
+  $('#paperPrev').disabled=!page;
+  $('#paperNext').disabled=page+1===pages;
+  const rows = matched.slice(page*25,page*25+25).map((u) => {
     const profit = Number(u.profit) || 0;
     const tone = profit > 0 ? 'ok' : profit < 0 ? 'bad' : '';
     return `<tr>
@@ -3565,7 +3584,7 @@ function renderPaperCapitalBatches(batches) {
     <td class="num">+${n(b.amount).toLocaleString('zh-CN')}</td>
     <td class="num">${n(b.users)} 个</td>
     <td class="num">${n(b.total).toLocaleString('zh-CN')}</td>
-    <td>${b.onlyTraded ? '仅已有模拟记录' : '全部账户'}</td>
+    <td>${b.onlyTraded ? '仅已有模拟记录' : '全部账户'} <button type="button" class="admin-btn" data-batch="${esc(b.batchId)}">${b.failed ? b.failed+' 户待处理' : '逐户结果'}</button></td>
     <td class="muted">${esc(b.note || '—')}${b.by ? ` · ${esc(b.by)}` : ''}</td>
   </tr>`).join('');
   box.innerHTML = `<table class="admin-table"><thead><tr><th>时间</th><th>每户增加</th><th>账户数</th><th>合计</th><th>范围</th><th>备注 / 操作者</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -3582,16 +3601,32 @@ async function submitPaperCapital() {
   }
   const note = String(noteInput ? noteInput.value : '').slice(0, 60);
   const cmd = $('#paperCapitalBtn');
-  const text = `确定给${onlyTraded ? '已有模拟记录的' : '全部'}账户各增加 ${amount.toLocaleString('zh-CN')} 元？\n\n现金与本金同步增加，累计盈亏不会被抬高；该操作不可撤销。`;
-  if (!window.confirm(text)) return;
+  const hint = $('#paperCapitalHint');
+  cmd.disabled = true;
+  let preview;
+  try {
+    preview = await apiPost('/api/admin/paper/inject', { amount, note, onlyTraded, preview:true, batchId:paperCapitalPendingId || undefined });
+    if (preview.duplicate) { paperCapitalPendingId=''; hint.textContent='原批次已经完成，无需重复提交。'; await loadPaper(); return; }
+    const text = (onlyTraded?'仅已有模拟记录':'全部账户')+' · '+preview.users+' 户，每户 '+amount.toLocaleString()+' 元，合计 '+preview.total.toLocaleString()+' 元。'
+      +(preview.skipped?' 排除未交易 '+preview.skipped+' 户。':'')+(preview.resumed?' 将续跑原批次。':'');
+    hint.textContent = text;
+    if (!preview.users || !window.confirm(text+'\\n确认执行模拟盘加资？')) return;
+  } catch (err) {
+    hint.textContent='无法预览，未提交。'+err.message;
+    return;
+  } finally { cmd.disabled=false; }
   // 同一批次只生成一次 id：超时 / 重试复用，服务端幂等，不会重复加钱
   if (!paperCapitalPendingId) paperCapitalPendingId = `cap-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
   const batchId = paperCapitalPendingId;
   if (cmd) { cmd.disabled = true; cmd.textContent = '提交中…'; }
-  const hint = $('#paperCapitalHint');
   if (hint) hint.textContent = '正在给目标账户增加资金，请稍候（提交期间不要关闭页面）…';
   try {
-    const res = await apiPost('/api/admin/paper/inject', { amount, note, onlyTraded, batchId }, 60000);
+    const res = await apiPost('/api/admin/paper/inject', { amount, note, onlyTraded, batchId, signature:preview.signature }, 60000);
+    if (res.failed) {
+      hint.textContent = res.users + ' 户成功，' + res.failed + ' 户失败。请查看逐户结果并续跑原批次。';
+      await loadPaper();
+      return;
+    }
     paperCapitalPendingId = '';
     toast(res.duplicate
       ? '该批次已经执行过，本次未重复加钱'
@@ -4113,11 +4148,104 @@ function bindChrome() {
   setInterval(() => {
     if (document.hidden || $('#adminApp').hidden) return;
     if (state.section === 'quant') loadQuant();
+    else if (state.section === 'overview') loadTaskStatus();
     else if (state.section === 'logins') loadLogins();
     else if (state.section === 'stats') loadStats();
     else if (state.section === 'system') loadSystem(); // 走 15 秒缓存，不额外打 SSH
   }, 60000);
 }
 
+async function loadTaskStatus() {
+  const actor=state.me;
+  try {
+    const data=await api('/api/admin/tasks');
+    if (state.me!==actor || !data.tasks) return;
+    const bad = t=>t.failures || t.late;
+    const issues=data.tasks.filter(bad);
+    $('#opsMeta').textContent=[data.role, data.store, 'v'+data.version, '回测任务 '+data.jobs, '异常 '+issues.length, fmtClock(data.at)].join(' · ');
+    $('#opsTasks').innerHTML = data.tasks.filter(t=>!$('#opsErrors').checked || bad(t)).map(t=>{
+      const label = t.failures ? '连续失败 '+t.failures+' 次' : t.late?'延迟':t.running?'运行中':t.success?'已检查':'待首次检查';
+      const detail=t.error || t.detail || (t.skips?'上轮未结束，跳过 '+t.skips+' 次':'');
+      return '<div class="ops-task'+(bad(t)?' warn':'')+'"><div><b>'+esc(t.label)+'</b><span>'+esc(label)+'</span></div>'
+        +'<small>'+(t.success?'最近成功 '+esc(fmtClock(t.success)):'尚无成功记录')+(t.ms!=null?' · '+n(t.ms)+' ms':'')+'</small>'
+        +'<p>'+esc(detail)+'</p></div>';
+    }).join('') || '<p>当前没有异常任务</p>';
+    $('#opsEvents').textContent=data.events.slice(0,3).map(e=>fmtClock(e.at)+' '+data.tasks.find(t=>t.key===e.key)?.label+' '+e.message).join(' · ') ||
+      '每分钟检查一次。这里显示本进程的调度结果，休市或没有待处理数据也可正常完成检查。';
+  } catch(err) { if (actor===state.me) $('#opsMeta').textContent='任务状态读取失败，'+err.message; }
+}
+function openOps(title) {
+  const dialog=$('#opsDialog');
+  $('#opsTitle').textContent=title;
+  $('#opsContent').replaceChildren();
+  if (!dialog.open) dialog.showModal();
+  return $('#opsContent');
+}
+
+function editScopes(id) {
+  const u=state.users.find(x=>x.id===id);
+  if (!u || state.me.role!=='super') return;
+  const box=openOps(u.username+' 的管理权限');
+  const names={capital:'批量加资、重置与账本修复',rules:'全局规则、休市日与分红',restore:'持仓恢复'};
+  box.innerHTML='<p>仅影响后台管理操作。本人自选量化仍然可用。</p>'+Object.entries(names).map(([key,title])=>
+    '<label class="quant-setting"><input type="checkbox" value="'+key+'" '+(!u.scopes || u.scopes.includes(key)?'checked':'')+'>'+title+'</label>').join('')+
+    '<button type="button" class="admin-btn primary">保存权限</button>';
+  box.querySelector('button').onclick=async()=>{
+    const scopes=[...box.querySelectorAll('input:checked')].map(f=>f.value);
+    try {
+      await apiPost('/api/admin/users/scopes',{id,scopes});
+      $('#opsDialog').close();
+      await loadUsers();
+      toast('权限已保存');
+    } catch(err){toast(err.message,'err');}
+  };
+}
+
+async function showBatch(id) {
+  const actor=state.me;
+  try {
+    const job=await api('/api/admin/paper/capital-details?batchId='+encodeURIComponent(id));
+    if (actor!==state.me) return;
+    const box=openOps('加资明细 · '+id);
+    const done=new Set(job.done);
+    const reasons=new Map((job.result?.failures || []).map(r=>[r.username,r.reason]));
+    const rows=job.targets.map(u=>[u.username,done.has(u.id)?'已完成':reasons.get(u.username)||'未完成']);
+    box.innerHTML='<p>每户 '+job.amount.toLocaleString()+' 元 · 完成 '+done.size+'/'+rows.length+' 户</p><button type="button" class="admin-btn">导出明细</button>'
+      +(done.size<rows.length?' <button class="admin-btn primary" data-resume>续跑未完成账户</button>':'')
+      +'<div class="admin-table-wrap">'+quantTable(['用户名','结果'],rows.map(r=>r.map(x=>esc(x))))+'</div>';
+    box.querySelector('button').onclick=()=>{
+      const url=URL.createObjectURL(new Blob([JSON.stringify(job,null,2)],{type:'application/json'}));
+      const a=document.createElement('a');
+      a.href=url;a.download='capital-'+id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+    };
+    const resume=box.querySelector('[data-resume]');
+    if (resume) resume.onclick=()=>{
+      $('#paperCapitalAmount').value=job.amount;
+      $('#paperCapitalNote').value=job.note;
+      $('#paperCapitalOnlyTraded').checked=job.onlyTraded;
+      paperCapitalPendingId=id;
+      $('#opsDialog').close();
+      submitPaperCapital();
+    };
+  } catch(err){toast(err.message,'warn');}
+}
+
+function bindOps() {
+  $('#opsErrors').addEventListener('change',loadTaskStatus);
+  document.addEventListener('click',event=>{
+    const btn=event.target.closest('button');
+    if(btn?.dataset.batch) showBatch(btn.dataset.batch);
+    if(btn?.dataset.scopes) editScopes(btn.dataset.scopes);
+  });
+  const page = next=>{
+    state.paperPage=next;
+    if(state.paper) renderPaperPage(state.paper.users || [],state.paper.config||{});
+  };
+  $('#paperSearch').oninput=()=>page(0);
+  $('#paperPrev').onclick=()=>page(state.paperPage-1);
+  $('#paperNext').onclick=()=>page(state.paperPage+1);
+}
+
+bindOps();
 bindChrome();
 checkSession();

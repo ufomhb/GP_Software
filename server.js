@@ -47,6 +47,10 @@ const dataStore = require('./lib/store');
 // 模拟交易账本（v2.11.0）：费用/整手/已实现累计/增量资金/逐日盈亏的纯逻辑
 const paperLedger = require('./src/services/paper-ledger');
 const paperSweep = require('./src/services/paper-sweep');
+const tasks = require('./src/services/task-monitor').createMonitor({
+  sweep:'模拟盘撮合', quant:'自选量化扫描', research:'每周调参调度', alerts:'云端预警',
+  push:'定时推送检查', equity:'历史权益回补', archive:'市场快照归档', strategy:'持仓策略评价',
+});
 const { createQuantRunner } = require('./src/services/paper-quant-runner');
 const { createResearch } = require('./src/services/paper-research');
 const { auditEquity } = require('./src/services/paper-insights');
@@ -10012,7 +10016,7 @@ async function alertsTick() {
     for (const key of ['alerts', PAPER_ALERT_KEY, FUND_ALERT_KEY]) {
       for (const id of dataStore.listUserExtraOwners(key)) ownerSet.add(String(id));
     }
-    if (!ownerSet.size) return;
+    if (!ownerSet.size) { alertStatus=null; return; }
     const owners = paperSweep.rotate([...ownerSet], alertOffset++);
     const byId = new Map((dataStore.loadUsers().users || []).map(u => [String(u.id),u]));
     const stats = alertStatus = { at:Date.now(), owners:owners.length, checked:0, failed:0, rules:0,
@@ -11350,7 +11354,7 @@ async function paperSweepTick() {
     // 历史日线可能很慢，不阻塞下一轮撮合。
     if (!seedingEquity) {
       seedingEquity = true;
-      paperEquityBackfill(byId, owners).catch(err => console.error('权益补齐失败', err.message))
+      tasks.run('equity', () => paperEquityBackfill(byId,owners))
         .finally(() => { seedingEquity = false; });
     }
   } catch (err) {
@@ -13079,10 +13083,21 @@ const fundAnalytics = require('./src/services/fund-analytics').createFundAnalyti
   STOCK_FUND_TYPES,
 });
 
+function scanSummary(s) {
+  if (!s || s.standby) return { detail:s?.standby ? '备用主机' : '无启用账户' };
+  const missed = Math.max(0, (s.requested || 0) - (s.received || 0));
+  const failures = (s.errors||0)+(s.failed||0)+(s.sourceErrors||0);
+  return {
+    detail: s.error ? '轮次中断' : '已查 '+s.checked+'/'+s.owners+' 户 · 缺报 '+missed
+      + (s.rules!=null ? ' · 规则 '+s.rules+' · 待轮转 '+s.deferred+' · 触发 '+s.triggered : ' · 成交 '+s.trades),
+    error: s.error ? '轮次执行失败' : failures ? failures+' 项获取或处理失败' : '',
+  };
+}
+
 const paperQuantDeps = {
   users: () => loadUsers().users || [], isAdmin: isAdminUser, portfolio: loadPortfolio,
   accountOf: getPaperAccount, save: savePaperAccount, lock: withPaperLock,
-  quotesFor: paperQuotes, historyFor: (id, days = 120) => getKline(id, 101, days),
+  industries: resolvePaperIndustries, quotesFor: paperQuotes, historyFor: (id, days = 120) => getKline(id, 101, days),
   config: loadPaperConfig, holidaysOf: loadPaperHolidays, corporateOf: loadCorporateEvents,
   limitRatio: paperLimitRatio, slippage: paperSlippageBpsOf,
   writable: () => {
@@ -13104,6 +13119,12 @@ const paperResearch = createResearch({
 const httpRoutes = createHttpRoutes({
   paperResearch,
   paperQuant,
+  taskStatus: () => ({ ...tasks.status(), role: readLocalRole()?.role || (paperStandbyCache.standby?'standby':'本机'),
+    version:VERSION, store:STORE_MODE, jobs:paperResearch.jobs?.() || 0 }),
+  grantsFor: id => dataStore.loadUserExtra(id,'admin_scopes',null),
+  saveGrants: (id, scopes) => dataStore.saveUserExtra(id,'admin_scopes',scopes),
+  capitalDetails: batchId => readJsonSafe(path.join(__dirname, 'data','paper-capital',
+    crypto.createHash('sha256').update(String(batchId)).digest('hex')+'.json'),null),
   ALLOW_REGISTER,
   FUND_SORT_MAP,
   HOST,
@@ -14128,17 +14149,13 @@ server.listen(PORT, HOST, () => {
   }
   // 每分钟检查一次是否到了基金策略推送时间（时区按东八区）。
   setInterval(() => {
-    runPushTick().catch(() => {});
-    // 持仓策略：补齐昨日评价 + 14:35 后自动记录当天建议（内部做幂等与交易日判断）
-    strategyLog.tick().catch(() => {});
-    // 服务端预警（阶段 2.4）：关掉页面也继续盯，命中走推送
-    alertsTick().catch(() => {});
-    // 每日市场快照归档（v2.24.0）：15:05 后每天一份，失败不影响其它任务
-    dailyArchive.tick().catch(() => {});
-    // 模拟盘自动撮合（v2.12.0）：挂单 / 条件单 / 网格 / 定投 / 分红除权
-    paperSweepTick().catch(() => {});
-    paperQuant.tick().catch(err => console.error('自选量化任务异常', err.message));
-    try { paperResearch.tick(); } catch (err) { console.error('自动调参调度异常', err.message); }
+    tasks.run('push',runPushTick);
+    tasks.run('strategy',()=>strategyLog.tick());
+    tasks.run('alerts',alertsTick,()=>scanSummary(alertStatus));
+    tasks.run('archive',()=>dailyArchive.tick());
+    tasks.run('sweep',paperSweepTick,()=>scanSummary(sweepStatus));
+    tasks.run('quant',()=>paperQuant.tick(),report=>report);
+    tasks.run('research',()=>paperResearch.tick());
     // v2.33.0：盘中预热作战中心（30 秒节流），事件流不再依赖「有人开页面」
     battleWarmTick();
   }, 60000);

@@ -84,6 +84,11 @@
 
       <!-- 概览 -->
       <section class="admin-section is-active" id="sec-overview">
+        <article class="admin-card ops-board">
+          <div class="admin-card-head"><h2>任务运行状态</h2><span class="muted small" id="opsMeta">读取本机任务…</span>
+          <label><input type="checkbox" id="opsErrors"> 只看异常</label></div>
+          <div id="opsTasks" class="ops-tasks"></div><p class="admin-note" id="opsEvents" role="status"></p>
+        </article>
         <div class="admin-cards" id="ovCards"></div>
         <div class="admin-grid2">
           <article class="admin-card">
@@ -687,6 +692,9 @@
             <h2>用户模拟盘</h2>
             <span class="muted small" id="paperMeta">—</span>
           </div>
+          <div class="admin-filter"><input id="paperSearch" type="search" placeholder="搜索模拟账户" aria-label="搜索模拟账户">
+            <button class="admin-btn" id="paperPrev" type="button">上一页</button><span id="paperPage"></span><button class="admin-btn" id="paperNext" type="button">下一页</button></div>
+          <p class="admin-note">搜索和分页仅影响下方列表，不改变加资范围。</p>
           <div id="paperUsers" class="admin-table-wrap"><div class="admin-empty">加载中…</div></div>
         </article>
         <article class="admin-card" id="paperDetailWrap" hidden>
@@ -721,11 +729,21 @@
             <label>每日最多开仓 (次)<input name="maxBuys" type="number" min="1" max="10" required></label>
             <label>日亏停买 / 本金 (%)<input name="lossPct" type="number" min="1" max="10" required></label>
             <label>全户回撤停买 (%)<input name="drawdownPct" type="number" min="1" max="50" required></label>
+            <label>总仓位上限 (%)<input name="exposurePct" type="number" min="1" max="100" required></label>
+            <label>单行业上限 (%)<input name="industryPct" type="number" min="1" max="100" required></label>
           </form>
+          <p class="admin-note">按买入后全户权益计算，100% 表示不额外限制。行业限制启用后，持仓或目标缺行业时不新开仓。回测以当前行业分类估算。</p>
+          <label class="quant-setting"><input type="checkbox" id="quantObserve">只观察信号，不写入模拟成交或自动调参</label>
           <p class="admin-note" id="quantBudget"></p>
           <label class="quant-setting"><input type="checkbox" id="quantAutoTune">每周自动优化并应用通过验证的买入分、卖出分和止盈幅度</label>
           <label class="quant-setting" id="quantRebase" hidden><input type="checkbox" id="quantResetRisk">重新启动时以首次完整估值重设回撤基准，解除回撤停买</label>
           <p class="admin-note" id="quantLastTune"></p>
+          <details class="quant-notes"><summary>策略版本与最近扫描</summary>
+            <p class="admin-note">暂停后可以选取旧参数填入草稿，再回测或确认启动。不会撤销历史成交。</p>
+            <div class="admin-filter"><select id="quantVersion" aria-label="历史版本"></select><button type="button" class="admin-btn" id="quantRestore">恢复到表单</button></div>
+            <div class="admin-table-wrap" id="quantRuns"></div>
+          </details>
+          <div class="quant-links"><a href="#quantLab">回测</a> · <a href="#quantRows">扫描</a> · <a href="#quantTrades">成交</a></div>
           <details class="quant-notes"><summary>查看买卖条件和盈亏口径</summary>
             <p>全户回撤从策略首次完整估值开始，包含手动持仓，扣除追加资金影响。持仓缺价时暂停新买入。回撤触线后保留卖出规则，跨日仍停买，需暂停并明确重设基准才能恢复。手动交易和其他交易计划不受此开关限制。</p>
             <p>自动优化默认关闭。开启后每周最后一个交易日 15:30 后，以最近 250 个交易日择参，仅在独立验证通过、行情完整且没有触发停买时更新。不会调整仓位、止损和回撤限制。</p>
@@ -746,6 +764,8 @@
           </div>
           <p class="quant-scope">按当前自选和模拟本金空仓起步，用前日收盘信号在次日开盘模拟成交。计入费税、滑点及已登记分红送转，期末持仓按收盘估值。历史结果不能保证未来收益。</p>
           <p class="admin-note">手动回测不改账户或运行参数。优化用前 70% 选参，后 30% 独立验证。60 日仅供探索，验证天数不足以自动采纳。</p>
+          <div class="admin-filter"><select id="quantArchive" aria-label="选择报告"><option value="">最近任务</option></select>
+            <button type="button" id="quantCancel" class="admin-btn" hidden>取消等待或取数</button></div>
           <p id="quantLabStatus" role="status" class="quant-scope"></p>
           <div id="quantReport" hidden>
             <div id="quantMetrics" class="admin-cards"></div>
@@ -946,5 +966,9 @@
   </div>
   <script src="/js/admin-research.js?v=2.37.0"></script>
   <script src="/js/admin.js?v=2.37.0"></script>
+  <dialog id="opsDialog" aria-labelledby="opsTitle">
+    <form method="dialog"><div class="admin-card-head"><h2 id="opsTitle"></h2><button class="admin-btn" value="cancel">关闭</button></div></form>
+    <div id="opsContent"></div>
+  </dialog>
 </body>
 </html>

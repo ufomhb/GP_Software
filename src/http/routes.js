@@ -51,7 +51,7 @@ function createHttpRoutes(deps) {
     // v2.33.0：读某一天的市场快照（只读、需登录；文件内容不含账号/持仓）
     readArchive,
     getPaper,
-    getPaperAdminOverview,
+    getPaperAdminOverview, taskStatus, grantsFor, saveGrants, capitalDetails,
     paperQuant,
     paperResearch,
     getPaperPnl,
@@ -395,6 +395,34 @@ async function handleAdmin(req, res, url) {
   const p = url.pathname;
   const q = url.searchParams;
 
+  if (p === '/api/admin/tasks' && req.method === 'GET') return taskStatus();
+  if (p === '/api/admin/paper/capital-details' && req.method === 'GET') {
+    const job = capitalDetails(q.get('batchId') || '');
+    if (!job) throw Object.assign(new Error('该批次暂无逐户记录'),{status:404});
+    return job;
+  }
+  if (p === '/api/admin/users/scopes' && req.method === 'POST') {
+    requireSuper(req);
+    const target = loadUsers().users.find(u=>u.id===req.body?.id);
+    const scopes = req.body?.scopes;
+    if (!target || roleOf(target)!=='admin' || !Array.isArray(scopes)
+      || scopes.some(k=>!['capital','rules','restore'].includes(k))) {
+      throw Object.assign(new Error('只能为普通管理员配置有效的业务权限'),{status:400});
+    }
+    const before = grantsFor(target.id);
+    saveGrants(target.id, [...new Set(scopes)]);
+    recordLoginEvent(req, {user:actor,ok:true,action:'role', reason:target.username+' 业务权限 '+(before?.join('/')??'默认全部')+' → '+(scopes.join('/')||'全部关闭')});
+    return {ok:true};
+  }
+  if (req.method === 'POST' && !isSuperUser(actor)) {
+    const scope = ['/api/admin/paper/inject','/api/admin/paper/reset','/api/admin/paper/repair-fills','/api/admin/paper/rebuild-equity'].includes(p) ? 'capital'
+      : /^\/api\/admin\/paper\/(config|holidays|dividends)(\/|$)/.test(p) ? 'rules'
+      : p.startsWith('/api/admin/portfolio/') && p.includes('restore') ? 'restore' : '';
+    if (scope) {
+      const allowed = grantsFor(actor.id);
+      if (Array.isArray(allowed) && !allowed.includes(scope)) throw Object.assign(new Error('该操作需要超级管理员授予相应业务权限'),{status:403});
+    }
+  }
   if (p === '/api/admin/users' && req.method === 'GET') {
     const todayKey = statsDateKey();
     const cutoff = Date.now() - STATS_ONLINE_WINDOW;
@@ -404,6 +432,7 @@ async function handleAdmin(req, res, url) {
         const week = userStatsSummary(u.id, 7);
         return {
           ...publicUser(u),
+          scopes: isSuperUser(actor) && roleOf(u)==='admin' ? grantsFor(u.id) : undefined,
           lastLoginIp: u.lastLoginIp || '',
           today: today
             ? {
@@ -514,14 +543,17 @@ async function handleAdmin(req, res, url) {
     return paperQuant.status(actor);
   }
   if (p === '/api/admin/paper/quant/backtest' && req.method === 'GET') {
-    return paperResearch.status(actor);
+    return paperResearch.status(actor,q.get('run')||'');
+  }
+  if (p === '/api/admin/paper/quant/cancel' && req.method === 'POST') {
+    return paperResearch.cancel(actor);
   }
   if (p === '/api/admin/paper/quant/backtest' && req.method === 'POST') {
     return paperResearch.start(actor, req.body);
   }
   if (p === '/api/admin/paper/quant' && req.method === 'POST') {
     const body = req.body || {};
-    if (Object.keys(body).some(k => !['enabled', 'confirm', 'version', 'rules', 'autoTune', 'resetRisk'].includes(k))) {
+    if (Object.keys(body).some(k => !['enabled', 'confirm', 'version', 'rules', 'autoTune', 'resetRisk', 'observeOnly'].includes(k))) {
       throw Object.assign(new Error('仅可配置本人策略，不接受标的、交易指令或其他账户'), { status: 400 });
     }
     const result = await paperQuant.change(actor, body);

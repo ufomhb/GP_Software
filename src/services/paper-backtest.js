@@ -55,7 +55,7 @@ function prepare({ stocks, index, end, days, cfg, principal, events = [] }) {
         : last.c * last.v * (stock.source === 'sina' ? 1 : 100);
       return { bar, signalDay: last.d, prev: last.c, turnover, score };
     });
-    series.push({ secid, name, ratio, samples });
+    series.push({ secid, name, ratio, industry:stock.industry, samples });
   }
   if (!series.length) throw new Error('没有满足起始日历史要求的自选股票，需至少 60 个预热交易日和完整回测区间');
   if (gaps === series.length * days) throw new Error('所有交易日均缺少可用行情，无法回测');
@@ -82,7 +82,7 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
       const sample = stock.samples[i];
       const pos = account.positions[secid];
       const held = pos?.shares > 0;
-      if (sample.bar) open.set(secid, { price: sample.bar.o });
+      if (sample.bar) open.set(secid, { price: sample.bar.o, industry:stock.industry });
       else if (held) missing = true;
       if (sample.score == null || (hold && i !== start)) continue;
       const change = held ? (sample.prev / pos.cost - 1) * 100 : null;
@@ -115,6 +115,7 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
         || (cfg.trading.volumeCap && shares > A.volumeCapShares({ quote: q, pct: cfg.trading.volumeCapPct, lot: step }).shares)) {
         blocked++; continue;
       }
+      if (!hold && !held && Q.exposureIssue(account,open,secid,shares,price,cfg.fees,rules)) { blocked++; continue; }
       const fill = (held ? L.applySell : L.applyBuy)(account, { quote: { ...q, price }, shares, today: day, t1: true, at, fees: cfg.fees });
       if (fill.error) { blocked++; continue; }
       account = fill.account;
@@ -181,6 +182,7 @@ function optimize(data, rules, end) {
   if (end - split < 30 || tested.sells < 3 || validation.sells < 3) reasons.push('验证期不足 30 天或双方卖出少于 3 笔');
   if (tested.haltedAt || tested.mdd > validation.mdd) reasons.push('验证回撤触线或高于原策略');
   if (tested.pct <= 0 || tested.pct - validation.pct < 0.5) reasons.push('验证收益未转正或改善不足 0.5 个百分点');
+  if (rules.industryPct<100 && data.series.some(s=>!s.industry)) reasons.push('部分行业未确认');
   if (data.gaps || data.omitted.length || !data.useIndex || data.dates.at(-1) !== data.end) reasons.push('行情、交易日或名单覆盖不完整');
   return { grid: grid.length, selected, train, best, validation, tested, reasons, accepted: !reasons.length };
 }

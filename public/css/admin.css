@@ -889,3 +889,17 @@ body.admin-modal-open { overflow: hidden; }
   #quantChart svg { min-height: 123px; }
   #quantTuning .admin-table td:nth-child(2), #quantFills .admin-table td:last-child { grid-column: 1 / -1; }
 }
+
+.ops-board { margin-bottom:16px; }
+.ops-tasks { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px;}
+.ops-task { border-top:1px solid var(--line-strong);padding:12px 0; }
+.ops-task div { display:flex;justify-content:space-between;gap:8px;align-items:center; }
+.ops-task span { color:var(--accent);font-size:12px; }
+.ops-task.warn span { color:var(--gold); }
+.ops-task small,.ops-task p { color:var(--text-2);font-size:12px;line-height:1.6;overflow-wrap:anywhere;margin:4px 0; }
+#opsDialog { width:min(520px,94vw);max-height:82dvh;background:var(--panel);color:var(--text);border:1px solid var(--line-strong);border-radius:14px;padding:20px;overflow:auto; }
+#opsDialog::backdrop { background:rgba(3,8,18,.75); }
+#opsTitle { overflow-wrap:anywhere; }
+#paperSearch { min-width:0;max-width:100%; }
+#opsContent .admin-table-wrap {margin-top:14px;}
+#opsContent .admin-btn { min-height:42px; }

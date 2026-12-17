@@ -8,17 +8,17 @@ const { stockAdvice } = require('../../lib/engine');
 
 const DEFAULTS = Object.freeze({
   buyScore: 75, sellScore: 40, stopLoss: 5, takeProfit: 12,
-  budgetPct: 5, maxBuys: 3, lossPct: 2, drawdownPct: 10,
+  budgetPct: 5, maxBuys: 3, lossPct: 2, drawdownPct: 10, exposurePct: 100, industryPct: 100,
 });
 const RANGES = {
   buyScore: [50, 100], sellScore: [0, 60], stopLoss: [1, 30], takeProfit: [1, 100],
-  budgetPct: [1, 20], maxBuys: [1, 10], lossPct: [1, 10], drawdownPct: [1, 50],
+  budgetPct: [1, 20], maxBuys: [1, 10], lossPct: [1, 10], drawdownPct: [1, 50], exposurePct: [1, 100], industryPct: [1, 100],
 };
 
 function settings(input) {
   const cfg = {};
   for (const [key, [min, max]] of Object.entries(RANGES)) {
-    const v = key === 'drawdownPct' && input?.[key] === undefined ? DEFAULTS[key] : input?.[key];
+    const v = ['drawdownPct','exposurePct','industryPct'].includes(key) && input?.[key] === undefined ? DEFAULTS[key] : input?.[key];
     if (!Number.isInteger(v) || v < min || v > max) {
       throw Object.assign(new Error('策略参数须为范围内的整数（' + key + '）'), { status: 400 });
     }
@@ -73,6 +73,28 @@ function activeConflict(account, id) {
 
 function daily(state, day) {
   return state?.daily?.day === day ? { ...state.daily } : { day, buys: 0, sells: 0, realized: 0, fees: 0, halted: false, traded: [] };
+}
+
+// 把账户现有全部持仓计入上限。行业限额启用时，无法分类的仓位不能被忽略。
+function exposureIssue(account, quotes, secid, shares, price, fees, rules) {
+  if (rules.exposurePct===100 && rules.industryPct===100) return '';
+  const sector = quotes.get(secid)?.industry;
+  if (rules.industryPct<100 && !sector) return '待核对行业，暂停买入';
+  let held=0, same=0;
+  for (const [key,pos] of Object.entries(account.positions)) {
+    if (!pos.shares) continue;
+    const q=quotes.get(key);
+    if (!(q?.price>0)) return '估值不完整';
+    if (rules.industryPct<100 && !q.industry) return '持仓行业缺失，暂停买入';
+    const value=pos.shares*q.price;
+    held+=value;
+    if (q.industry===sector) same+=value;
+  }
+  const value=shares*quotes.get(secid).price;
+  const equity=account.cash+held-L.buyCostOf(price*shares,fees,secid)+value;
+  if (held+value>equity*rules.exposurePct/100+0.005) return '超出总仓位上限';
+  if (same+value>equity*rules.industryPct/100+0.005) return '超出行业仓位上限';
+  return '';
 }
 
 function signalOf(held, change, score, rules) {
@@ -173,11 +195,15 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
         shares > A.volumeCapShares({ quote: q, pct: cfg.trading.volumeCapPct, lot: step }).shares)) {
       row.reason = '超出单笔数量或成交量限制'; continue;
     }
+    if (buy) {
+      const issue = exposureIssue(account,quotes,id,shares,price,cfg.fees,rules);
+      if (issue) {row.reason=issue;continue;}
+    }
     const fill = (buy ? L.applyBuy : L.applySell)(account, {
       quote: { ...q, price }, shares, today: day, t1: true, at: now, fees: cfg.fees,
       source: 'quant', note: '自选量化 · ' + row.reason + ' · ' + row.score + ' 分',
       clientOrderId: 'quant-' + day + '-' + id,
-      signal: { stockScore: row.score, quoteAt: q.quoteAt, quoteSource: row.provider, rules },
+      signal: { stockScore: row.score, quoteAt: q.quoteAt, quoteSource: row.provider, version:state.version, rules },
     });
     if (fill.error) { row.reason = fill.error.message; continue; }
     account = fill.account;
@@ -215,4 +241,4 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
   return { account, rows, trades, riskChanged: Boolean(riskChanged), incomplete: !risk };
 }
 
-module.exports = { DEFAULTS, settings, isStock, session, daily, evaluate, scoreOf, quoteIssue, signalOf };
+module.exports = { DEFAULTS, exposureIssue, settings, isStock, session, daily, evaluate, scoreOf, quoteIssue, signalOf };

@@ -3754,11 +3754,11 @@ let scoreJob = null;
 function updateWatchScores(data, signature, force) {
   const list = data.items.filter(it => it.quote);
   if (!force && scoreJob?.key === signature && (scoreJob.running || Date.now()-scoreJob.at < 90000)) {
-    scoreJob.render(data);
+    scoreJob.applyScores(data);
     return;
   }
   const scores = new Map();
-  const job = scoreJob = {key:signature, running:true, render(target) {
+  const job = scoreJob = {key:signature, running:true, applyScores(target) {
     let pending = 0;
     for (const item of target.items) {
       if (!item.quote || item.advice) continue;
@@ -3771,7 +3771,7 @@ function updateWatchScores(data, signature, force) {
   const risk = state.settings.risk;
   const priority = new Set((state.paper?.positions || []).filter(x=>x.shares>0).map(x=>x.secid));
   const ids = list.map(i=>i.quote.secid).sort((a,b)=>Number(priority.has(b))-Number(priority.has(a)));
-  job.render(data);
+  job.applyScores(data);
   const run = async () => {
     while (ids.length && job === scoreJob && !document.hidden) {
       const batch = ids.splice(0,12);
@@ -3785,7 +3785,7 @@ function updateWatchScores(data, signature, force) {
         const item = results.get(id);
         scores.set(id,{advice:item?.advice || null,reason:item?.reason || (item?.advice?'':'评分暂缺')});
       }
-      job.render(state.watchData);
+      job.applyScores(state.watchData);
       if (state.view==='stockwatch' && !state.watchSortMode) { renderWatchTable(); renderWatchAdvice(); }
       if (state.view==='strategy') renderPortfolioAdvice();
       if (state.view==='dashboard') renderDashWatch();

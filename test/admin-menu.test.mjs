@@ -238,7 +238,7 @@ test('DOM：模拟交易分组展示本人策略，启动需确认，暂停不�
     assert.equal(input.value, '80');
     ui.d.querySelector('#quantOptimize').click();
     await ui.tick();
-    assert.deepEqual(research, [{ days: 120, optimize: true, rules: { ...rules, buyScore: 80, drawdownPct: 10 } }]);
+    assert.deepEqual(research, [{ days: 120, optimize: true, rules: { ...rules, buyScore: 80, drawdownPct: 10, exposurePct: 100, industryPct: 100 } }]);
     assert.equal(posts.length, 0);
     ui.window.confirm = () => false;
     button.click();

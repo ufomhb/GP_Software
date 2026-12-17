@@ -10,7 +10,7 @@ const fail = (status, msg) => Object.assign(new Error(msg), { status });
 // 一个进程共用历史日线。每分钟最多新取 20 只，最多 4 个并发；慢请求不占用模拟盘写锁。
 // 只缓存当日所需的历史部分。盘中报价每轮重新批取，不能用历史缓存触发交易。
 function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, quotesFor, historyFor,
-  config, holidaysOf, corporateOf, limitRatio, slippage, writable, clock = Date.now }) {
+  config, holidaysOf, corporateOf, limitRatio, slippage, writable, industries, clock = Date.now }) {
   const reports = new Map();
   const histories = new Map();
   const attempts = new Map();
@@ -33,7 +33,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const today = Q.daily(state, L.shanghaiDateKey(now));
     const session = Q.session(now, holidaysOf());
     const watch = watchOf(user);
-    const report = reports.get(user.id);
+    const report = reports.get(user.id) || state.lastScan;
     const last = report && report.version === state.version ? report : null;
     const rows = new Map(last?.rows.map(r => [r.secid, r]));
     const frozen = L.frozenOf(account, config().fees);
@@ -51,7 +51,8 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       enabled: state.enabled === true, username: user.username, version: state.version || '',
       rules: { ...Q.DEFAULTS, ...state.rules }, changedAt: state.changedAt || null,
       risk: state.risk || null, incomplete: !!last?.incomplete, autoTune: !!state.autoTune,
-      lastTune: state.lastTune || null,
+      lastTune: state.lastTune || null, observeOnly:!!state.observeOnly, scans:state.scans || [],
+      versions:state.versions || [],
       writable: writable(), session, items, eligible: items.filter(i => Q.isStock(i.secid)).length,
       lastAt: last?.at || null, error: last?.error || '', scored: items.filter(i => Number.isFinite(i.score)).length,
       principal: L.round2(account.initial + account.capital.injected),
@@ -76,7 +77,12 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       const rules = body.enabled ? Q.settings(body.rules) : state.rules || Q.DEFAULTS;
       if (body.resetRisk && (!body.enabled || body.resetRisk !== true || !state.risk?.haltedAt)) throw fail(400, '仅可在回撤停买后重新启动时重设基准');
       account.adminAuto = { ...state, enabled: body.enabled, rules, version: randomUUID(), changedAt: clock() };
-      if (body.enabled) account.adminAuto.autoTune = body.autoTune === true;
+      if (body.enabled) {
+        account.adminAuto.observeOnly = body.observeOnly===true;
+        account.adminAuto.autoTune = body.autoTune === true && !account.adminAuto.observeOnly;
+        account.adminAuto.versions = [...(state.versions || []),{ at:clock(), version:account.adminAuto.version, rules,
+          source:account.adminAuto.observeOnly?'观察':'启动' }].slice(-20);
+      }
       if (body.resetRisk) delete account.adminAuto.risk;
       save(user, account, { touch: false });
       reports.delete(user.id);
@@ -122,7 +128,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     }
   }
 
-  async function scan(user, version, ids, day) {
+  async function scan(user, version, ids, day, needIndustry) {
     const quotes = new Map();
     let missing = false;
     for (let i = 0; i < ids.length; i += 50) {
@@ -131,7 +137,11 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         for (const q of part) quotes.set(q.secid, q);
       } catch { missing = true; }
     }
-    await lock(() => {
+    if (needIndustry && industries) {
+      const labels=await industries(ids,quotes);
+      for (const [key,q] of quotes) quotes.set(key,{...q,industry:labels.get(key)||''});
+    }
+    return lock(() => {
       // 行情请求期间可暂停、移除自选、重置账户、改权限或切换主备。锁内重读，旧任务不可恢复已暂停的策略。
       const current = currentAdmin(user.id);
       const account = accountOf(current);
@@ -141,10 +151,21 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
           || L.shanghaiDateKey(now) !== day || !Q.session(now, holidays).open) return;
       const result = Q.evaluate({ account, watch: watchOf(current), quotes, histories,
         now, holidays, cfg: config(), corporate: corporateOf(), limitRatio, slippage });
-      // 只提交本人的原模拟盘，不调用跟单分发，不产生其他账号的交易。
-      if (result.trades.length || result.riskChanged) save(current, result.account, { touch: !!result.trades.length });
-      reports.set(user.id, { at: now, version, rows: result.rows, incomplete: result.incomplete,
-        error: missing ? '部分行情请求失败，缺报标的未交易' : '' });
+      const observation = account.adminAuto.observeOnly;
+      // 观察模式仅展示这轮模拟决策，不提交假设持仓、风控或成交。
+      const rows = result.rows;
+      if (observation) for (const row of rows) {
+        if (['buy','sell'].includes(row.action)) { row.reason=(row.action==='buy'?'拟买入':'拟卖出')+' '+row.shares+' 股 · '+row.reason; row.action='hold'; }
+      }
+      const report = { at:now, version, rows, incomplete:result.incomplete, error: missing ? '部分行情请求失败，缺报标的未交易' : '' };
+      const scans = [...(account.adminAuto.scans||[]), {at:now, version, observation:!!observation,
+        count:rows.length, scored:rows.filter(r=>r.score!=null).length, signals:result.trades.length,
+        skipped:rows.filter(r=>r.action==='skip').length, incomplete:result.incomplete }].slice(-30);
+      const next = observation ? account : result.account;
+      next.adminAuto={...next.adminAuto,scans,lastScan:report};
+      save(current,next,{touch:!observation && !!result.trades.length});
+      reports.set(user.id,report);
+      return report;
     });
   }
 
@@ -165,7 +186,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         stocks.sort((a, b) => (account.positions[b]?.shares || 0) - (account.positions[a]?.shares || 0));
         stocks.forEach(id => ids.add(id));
         const held = Object.keys(account.positions).filter(id => account.positions[id].shares > 0);
-        jobs.push({ user, version: account.adminAuto.version, stocks: [...new Set([...held, ...stocks])] });
+        jobs.push({ user, version: account.adminAuto.version, needIndustry:account.adminAuto.rules?.industryPct<100, stocks: [...new Set([...held, ...stocks])] });
       }
       if (!jobs.length) return;
       // 行情慢时，优先让已有日线的标的正常扫描。其余标的下一轮继续。
@@ -174,15 +195,22 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       try {
         await Promise.race([warmingUp, new Promise(resolve => { timer = setTimeout(resolve, 5000); })]);
       } finally { clearTimeout(timer); }
-      for (const { user, version, stocks } of jobs) {
-        try { await scan(user, version, stocks, day); }
+      let count=0, failures=0;
+      for (const { user, version, stocks, needIndustry } of jobs) {
+        try {
+          const report = await scan(user, version, stocks, day, needIndustry);
+          if (report) count++;
+          if (report?.error || report?.incomplete) failures++;
+        }
         catch (err) {
           if (err.status !== 403) {
+            failures++;
             reports.set(user.id, { at: clock(), version, rows: [], error: '本轮扫描异常，请查看服务日志' });
             console.error('自选量化扫描异常', err.message);
           }
         }
       }
+      return { detail:'已扫描 '+count+'/'+jobs.length+' 户', error:failures ? failures+' 户异常或估值不完整' : '' };
     } finally { running = false; }
   }
 
