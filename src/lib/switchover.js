@@ -51,6 +51,8 @@ const SCRIPT_FILES = [
   'scripts/tunnel-guard.sh',
   'scripts/watchdog-guard.sh',
   'scripts/pull-nas-snapshots.sh',
+  'scripts/pull-smb.py',
+  'scripts/pull-smb-requirements.txt',
   'scripts/db-counts.mjs',
   'scripts/install-role-guards.sh',
 ];

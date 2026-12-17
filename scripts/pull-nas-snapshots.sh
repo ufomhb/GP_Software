@@ -13,17 +13,29 @@
 #   本地只保留最新 24 份（够覆盖 4 小时，切库时用最新的）。
 #
 # 约定：
-#   - 凭据在 ~/.nas-cred（600），格式 `SMB_USER=...` / `SMB_PASS=...`；
+#   - 凭据优先读取 ~/gp/.nas-cred（600），兼容 ~/.nas-cred；
+#   - 已准备独立 Python 环境时，使用签名、加密的 SMB3 连接，无需挂载网络卷；
 #   - NAS 不可达、权限被拒或目录为空会写入明确的失败状态，不能当作同步成功；
 #   - 全程不打印密码；
 #   - 日志 > 256KB 截断（只留最后 200 行）。
 #
 # 注意：本脚本只在 iMac（macOS，有 mount_smbfs）上跑；语法保持 POSIX sh。
 set -u
+umask 077
 
 export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 
 GP_DIR="${GP_DIR:-$HOME/gp}"
+# 已启用加密传输的主机若依赖缺失应报警，不能静默改用其他方式。
+if [ -d "$GP_DIR/.sync-runtime/smb" ]; then
+  if [ ! -x "$GP_DIR/.sync-runtime/smb/bin/python3" ] || [ ! -r "$GP_DIR/scripts/pull-smb.py" ]; then
+    printf '%s error: SMB3 同步环境或脚本缺失\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "${PULL_LOG:-$GP_DIR/logs/pull-snapshots.log}"
+    exit 1
+  fi
+  export GP_DIR
+  exec "$GP_DIR/.sync-runtime/smb/bin/python3" -I "$GP_DIR/scripts/pull-smb.py"
+fi
+
 # 凭据文件跟 sync-nas.sh 用同一份：~/gp/.nas-cred（不是 ~/.nas-cred）
 # 2026-12-05 修：原默认值指向 ~/.nas-cred，且只认 SMB_USER/SMB_PASS，
 # 而实际文件里的变量是 NAS_USER/NAS_PASS/NAS_HOST/NAS_SHARE，
@@ -134,6 +146,7 @@ FAILED=0
 for remote in "$SRC"/gp-*.sqlite; do
   [ -f "$remote" ] || continue
   name=$(basename "$remote")
+  printf '%s\n' "$name" | grep -Eq '^gp-[0-9]{8}T[0-9]{6}Z\.sqlite$' || continue
   FOUND=$((FOUND + 1))
   if [ -s "$DST/$name" ] && cmp -s "$remote" "$DST/$name"; then
     continue
@@ -164,7 +177,7 @@ fi
 
 # 4) 只保留最新 KEEP 份（文件名倒序；tail -n +25 即第 25 个及以后全删）
 if [ "$COPIED" -gt 0 ] || [ "$FAILED" -gt 0 ]; then
-  ls -1 "$DST" 2>/dev/null | grep '^gp-.*\.sqlite$' | sort -r | tail -n +$((KEEP + 1)) | while IFS= read -r old; do
+  ls -1 "$DST" 2>/dev/null | grep -E '^gp-[0-9]{8}T[0-9]{6}Z\.sqlite$' | sort -r | tail -n +$((KEEP + 1)) | while IFS= read -r old; do
     [ -n "$old" ] && rm -f "$DST/$old" >/dev/null 2>&1
   done
 fi

@@ -177,7 +177,8 @@ fi
 "$NODE_BIN" --version >/dev/null 2>&1 || fail "node-not-runnable $NODE_BIN"
 
 # ---------------------------------------------------------------- 目录 / 复制脚本
-for f in role-agent.mjs tunnel-guard.sh watchdog-guard.sh pull-nas-snapshots.sh; do
+GUARD_FILES="role-agent.mjs tunnel-guard.sh watchdog-guard.sh pull-nas-snapshots.sh pull-smb.py pull-smb-requirements.txt"
+for f in $GUARD_FILES; do
   [ -f "$SRC_DIR/$f" ] || fail "missing-source $f"
 done
 
@@ -187,7 +188,7 @@ mkdir -p "$GP_DIR/logs" || fail "mkdir-logs"
 mkdir -p "$GP_DIR/backup/from-nas" || fail "mkdir-from-nas"
 mkdir -p "$GP_DIR/deploy/units" 2>/dev/null || true
 
-for f in role-agent.mjs tunnel-guard.sh watchdog-guard.sh pull-nas-snapshots.sh; do
+for f in $GUARD_FILES; do
   dest="$GP_DIR/scripts/$f"
   # 用 cat 而不是 cp：源和目标是同一个文件时 cp 会报错，cat 不会
   cat "$SRC_DIR/$f" > "$dest.tmp" 2>/dev/null || fail "copy-$f"

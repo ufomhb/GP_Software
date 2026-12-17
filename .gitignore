@@ -7,6 +7,12 @@ data/push-config.json
 data/userdata/
 data/paper-capital/
 .cf-home/
+.nas-cred
+.nas-mnt/
+.sync-runtime/
+.verify-pull-*/
+backup/from-nas/
+__pycache__/
 
 # ===== 本地运维脚本与二进制 =====
 tools/

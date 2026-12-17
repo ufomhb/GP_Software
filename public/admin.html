@@ -466,7 +466,7 @@
             <button type="button" class="admin-btn" id="stCheckApply" disabled>采纳建议</button>
           </div>
           <div id="stCheckBody" class="admin-table-wrap"><div class="admin-empty">点「体检一次」用历史数据对比参数，不会改任何设置</div></div>
-          <p class="admin-note" id="stCheckNote">目标函数 = 方向性命中率 × √覆盖率；前 70% 训练选参、后 30% 验证确认，验证改善不足就不建议改。</p>
+          <p class="admin-note" id="stCheckNote">综合目标为方向命中率 × √覆盖率，剔除集中度减仓。按日期划分 3 段，每段只用此前已公布的结果选出一个候选。同一调整须在末段和另一个窗口都达到改善要求。</p>
         </article>
 
         <!-- v2.24.0 量化增强：不替换规则，给「加/减/不变」加一层概率证据 -->
@@ -496,9 +496,9 @@
           </div>
           <div id="stQuantBody" class="admin-table-wrap"><div class="admin-empty">还没有训练过：先点「训练模型」用近 120 个交易日的持仓历史训练并做样本外验证</div></div>
           <p class="admin-note" id="stQuantNote">
-            量化只做「证据层」：规则仍决定加/减/不变，量化给的是<b>次日上涨 / 震荡 / 下跌的概率</b>。
-            涨跌概率按时间滚动验证。两边 AUC 均须达到 0.55、校准误差均不超过 12%，并覆盖至少 15 个验证日和 30 条预测。因子相关性为全区间描述，不能当作未来收益。
-            关闭开关后行为与未加量化时完全一致。
+            规则生成调仓建议，模型估计下一次净值的<b>上涨、震荡和下跌概率</b>。在每个训练区间内确定权重，随后按时间验证。
+            涨跌 AUC 均须达到 0.55，校准误差均不超过 12%，并覆盖至少 15 个验证日和 30 条预测。
+            三分类误差须在总体和多数区间低于训练期频率基准，总体不高于 15 因子对照。与纯规则比较时，综合目标不能降低。条件不满足时沿用规则。
           </p>
         </article>
 
@@ -509,7 +509,7 @@
           </div>
           <div id="stFactorBody" class="admin-table-wrap"><div class="admin-empty">还没有因子诊断：训练一次后给出每个因子的 RankIC / ICIR</div></div>
           <p class="admin-note">RankIC = 当天横截面上「因子值」与「次日涨跌」的秩相关（取每日 IC 的均值）；ICIR = IC 均值 / IC 标准差。
-            绝对值越大越有区分度，但 IC 不等于收益，也不构成投资建议。</p>
+            这里的相关性只描述样本期，不能代表未来收益。所有因子均参与新版模型训练，表内标记仅说明相关性强弱。</p>
         </article>
 
         <article class="admin-card">

@@ -2389,18 +2389,22 @@ function renderStrategyStats(data) {
     : '还没有可评价的记录';
 
   const directional = stats.directional || {};
+  const signal = stats.predictive || directional;
+  const summary = (s) => `${stPctText2(s?.hitRate)}（${n(s?.right)}/${n(s?.decided)}）`;
   const detail = (group) => {
-    const s = group?.directional || {};
-    return `${stPctText2(s.hitRate)}（${n(s.right)}/${n(s.decided)}）`;
+    return summary(group?.predictive || group?.directional);
   };
-  const kpiTip = stTipRegister('kpi', '仅统计加减仓中能判定方向的建议。不变、中性和未评均不算命中。');
+  const kpiTip = stTipRegister('kpi', '按下一次公布的净值评价加减仓方向。集中度减仓属于风险控制，不计入预测。');
   $('#stStats').innerHTML = `<div class="st-kpi"${kpiTip}>
-    <span class="st-kpi-label">加减仓方向命中率</span><b class="st-kpi-value">${stPctText2(directional.hitRate)}</b>
+    <span class="st-kpi-label">方向预测命中率</span><b class="st-kpi-value">${stPctText2(signal.hitRate)}</b>
     </div>
+    ${stats.predictive ? `<div class="st-kpi-sub">加仓 ${summary(signal.add)} · 减仓 ${summary(signal.cut)}</div>
+    <div class="st-kpi-sub">最近 20 个评价日 ${summary(signal.recent)} · 再前 20 日 ${summary(signal.previous)}</div>
+    <div class="st-kpi-sub">剔除 ${n(signal.riskCount)} 次集中度减仓 · 含风控的加减仓命中率 ${summary(directional)}</div>` : ''}
     <div class="st-kpi-sub">已推送并评价 ${n(data.statsPushed?.days)} 天 · 方向命中 ${detail(data.statsPushed)}</div>
-    <div class="st-kpi-sub">全部实盘 ${detail(data.statsLive)} · 回测 ${detail(data.statsBackfill)}</div>
-    <div class="st-kpi-sub">方向覆盖率 ${stPctText2(directional.coverageRate)} · 可判定 ${n(directional.decided)} / ${n(directional.total)} 条</div>
-    <div class="st-kpi-sub">全部动作（含不变） · 对 ${ov.right} / 错 ${ov.wrong} / 中性 ${ov.flat} / 未评 ${ov.skipped}</div>`;
+    <div class="st-kpi-sub">实盘记录 ${detail(data.statsLive)} · 回测 ${detail(data.statsBackfill)}</div>
+    <div class="st-kpi-sub">方向覆盖率 ${stPctText2(signal.coverageRate)} · 可判定 ${n(signal.decided)} / ${n(signal.total)} 条${signal.decidedDays != null ? ' · 涉及 ' + n(signal.decidedDays) + ' 天' : ''}</div>
+    <div class="st-kpi-sub">全部动作（含不变和风控） · 对 ${ov.right} / 错 ${ov.wrong} / 中性 ${ov.flat} / 未评 ${ov.skipped}</div>`;
 
   // 按动作表：最后一列 = 对/条数（含中性口径）
   const actionRows = ST_ACTION_ORDER.map((action) => {
@@ -2423,11 +2427,11 @@ function renderStrategyStats(data) {
   const addBand = stBandVal(data.bands, 'addBand');
   const cutBand = stBandVal(data.bands, 'cutBand');
   const holdBand = stBandVal(data.bands, 'holdBand');
-  $('#stHitNote').innerHTML = '方向命中率仅统计加减仓，按<b>对 / (对 + 错)</b>计算。方向覆盖率以全部建议及观察为分母。<br>'
+  $('#stHitNote').innerHTML = '方向预测只统计可判定的加减仓，按<b>对 / (对 + 错)</b>计算。覆盖率分母含观察与被否决标的，两项均剔除集中度风控。<br>'
     + `判定：加仓 次日涨过 <b>+${addBand}%</b> 算对、跌过 <b>-${addBand}%</b> 算错；`
     + `减仓反之（次日跌过 <b>-${cutBand}%</b> 算对）；`
     + `不变 次日 |涨跌| ≤ <b>按基金自身波动自适应</b>（ATR14% × 0.55，夹在 1.2%~3.0%，没有 ATR 时用 ${holdBand}%）算对，超出记中性。<br>`
-    + `自动调参按时间先选一个候选，再用后段数据验证方向命中率与覆盖率。验证未改善则保留原参数。<br>`
+    + `调参逐段向前验证，同一调整须在末段和至少一个早期窗口均通过。<br>`
     + `可判定样本不足 ${ST_MIN_SAMPLES} 条的评分区间 / 市场氛围行显示「样本不足」；鼠标停在任意一行可看具体明细。`;
 
   // 按评分区间（折叠区，仅统计加仓/减仓建议）
@@ -2633,6 +2637,15 @@ function stCheckRow(c) {
   </tr>`;
 }
 
+function labelValidationRows(container) {
+  for (const table of container.querySelectorAll('table.st-windows')) {
+    const labels = [...table.tHead.rows[0].cells].map(c => c.textContent);
+    for (const row of table.tBodies[0].rows) {
+      [...row.cells].forEach((cell, i) => { cell.dataset.label = labels[i]; });
+    }
+  }
+}
+
 function renderStrategyCheck(data) {
   const box = $('#stCheckBody');
   if (!box) return;
@@ -2654,17 +2667,26 @@ function renderStrategyCheck(data) {
     meta.textContent = `${s.from || '--'} → ${s.to || '--'} · ${n(s.records)} 天记录 · ${n(s.codes)} 只 · 目标 = 方向性命中率 × √覆盖率`;
   }
   const baseObj = (v) => (v === null || v === undefined ? '--' : Number(v).toFixed(2));
+  const windows = data.windows || [];
+  const validation = windows.length ? `<h3 class="st-window-title">分段验证 · 同一调整通过 ${n(data.support)} / ${windows.length} 段</h3>
+    <table class="admin-table st-table st-windows"><thead><tr><th>验证区间</th><th>训练选出的调整</th><th>当前 → 候选</th><th>可判定</th><th>结果</th></tr></thead>
+    <tbody>${windows.map(w => `<tr><td>${esc(w.from)} 至 ${esc(w.to)}</td>
+    <td>${w.candidate ? esc(w.candidate.field) + ' → ' + esc(String(w.candidate.to)) : '—'}</td>
+    <td>${stNumText2(w.baseline)} → ${stNumText2(w.objective)}</td><td>${n(w.decided)} 条 / ${n(w.decidedDays)} 天</td>
+    <td class="${w.passed ? 'ok' : ''}">${esc(w.reason || '未通过')}</td></tr>`).join('')}</tbody></table>` : '';
   box.innerHTML = `<div class="admin-kv-list">
-      <div class="admin-kv"><span>当前参数（训练 / 验证）</span><b>${baseObj(base.train && base.train.objective)} / ${baseObj(base.validate && base.validate.objective)}</b></div>
+      <div class="admin-kv"><span>末段当前参数（训练 / 验证）</span><b>${baseObj(base.train && base.train.objective)} / ${baseObj(base.validate && base.validate.objective)}</b></div>
       <div class="admin-kv"><span>训练段</span><b>${n(base.train && base.train.decided)} 条可判定 · 方向性命中率 ${base.train && base.train.hitRate !== null ? `${(base.train.hitRate * 100).toFixed(0)}%` : '--'}</b></div>
       <div class="admin-kv"><span>验证段</span><b>${n(base.validate && base.validate.decided)} 条可判定 · 方向性命中率 ${base.validate && base.validate.hitRate !== null ? `${(base.validate.hitRate * 100).toFixed(0)}%` : '--'}</b></div>
     </div>
+    ${validation}
     ${candidates.length
       ? `<table class="admin-table st-table mt10"><thead><tr><th>候选参数</th><th>训练目标</th><th>训练命中率</th><th>验证目标</th><th>验证命中率</th></tr></thead><tbody>${candidates.map(stCheckRow).join('')}</tbody></table>`
       : '<div class="admin-empty">没有可比较的候选参数</div>'}
     <p class="admin-note">${best
       ? `建议：<b>${esc(best.field)} ${esc(String(best.from))} → ${esc(String(best.to))}</b>（验证段目标 ${baseObj(base.validate && base.validate.objective)} → ${baseObj(best.validate.objective)}，验证命中率 ${best.validate.hitRate !== null ? `${(best.validate.hitRate * 100).toFixed(0)}%` : '--'}）。采纳后会自动记入调参历史，可回滚。`
-      : `没有找到「训练与验证同时改善 ≥ ${((data.minDelta || 0.03) * 100).toFixed(0)}%」的参数，说明当前参数在这段历史上已经是较优解；可以等积累更多样本再体检。`}</p>`;
+      : `没有调整通过全部条件，保留当前参数。每段要求目标至少提高 ${stNumText2(data.minDelta ?? 0.03)}，且方向命中率不下降。`}</p>`;
+  labelValidationRows(box);
   const applyBtn = $('#stCheckApply');
   if (applyBtn) applyBtn.disabled = !best;
 }
@@ -2681,7 +2703,7 @@ async function stCheckRun() {
     renderStrategyCheck(data);
     toast(data.best
       ? `体检完成：建议 ${data.best.field} ${data.best.from} → ${data.best.to}`
-      : '体检完成：当前参数在训练与验证上都已较优，暂不建议改', data.best ? 'ok' : 'info', 8000);
+      : '体检完成：暂未找到持续改善的参数，沿用原设置', data.best ? 'ok' : 'info', 8000);
   } catch (err) {
     toast(`体检失败：${err.message}`, 'err', 8000);
   } finally {
@@ -2768,6 +2790,17 @@ function renderStrategyQuant(q) {
   rows.push(kv('涨 / 平 / 跌样本', ['up', 'flat', 'down'].map((k) => n(cfg.sample?.counts?.[k])).join(' / ')));
   rows.push(kv('三分类准确率', stPctText2(m.directionAccuracy)));
   rows.push(kv('样本外预测 / 折数', `${n(m.predictions)} 条 / ${n(m.folds)} 折`));
+  if (m.reference && m.baseline) {
+    rows.push(kv('准确率 · 15 因子 → 新版', `${stPctText2(m.reference.accuracy)} → ${stPctText2(m.directionAccuracy)}`));
+    rows.push(kv('三分类 Brier · 频率 / 15 因子 / 新版',
+      [m.baseline.multiBrier, m.reference.multiBrier, m.multiBrier].map(x => stNumText2(x, 4)).join(' / ')));
+    rows.push(kv('相对频率基准的误差降幅', `${stPctText2(m.skill)} · ${n(m.improved)} / ${n(m.folds)} 段改善`));
+  }
+  if (m.blend?.weights) {
+    const weights = m.blend.weights.map(w => stPctText2(w, 0)).join(' / ');
+    rows.push(kv('最终权重 · 20 因子 / 15 因子 / 频率', weights));
+    rows.push(kv('权重选择', m.blend.method === 'nested' ? `训练内部前推验证 ${n(m.blend.days)} 天` : '样本有限，使用预设权重'));
+  }
   if (cmp) {
     const base = cmp.baseline || {};
     const qt = cmp.quant || {};
@@ -2775,15 +2808,27 @@ function renderStrategyQuant(q) {
     rows.push(kv('样本外对比区间', `${esc(cmp.from)} 至 ${esc(cmp.to)}`));
     rows.push(kv('可判定加减仓数', `${n(base.decided)} → ${n(qt.decided)}`));
     rows.push(kv('规则 → 量化（方向）', `${stPctText2(base.hitRate)} → ${stPctText2(qt.hitRate)} <span class="${(cmp.hitRateDelta || 0) >= 0 ? 'ok' : 'bad'}">${delta(cmp.hitRateDelta)}</span>`));
-    rows.push(kv('覆盖率（可判定/全部）', `${stPctText2(base.coverageRate)} → ${stPctText2(qt.coverageRate)}`));
+    rows.push(kv('覆盖率（剔除集中度减仓）', `${stPctText2(base.coverageRate)} → ${stPctText2(qt.coverageRate)}`));
+    rows.push(kv('方向命中率 × √覆盖率', `${stNumText2(base.objective)} → ${stNumText2(qt.objective)}`));
   }
   if (live && live.n) {
-    rows.push(kv('实盘校准（次日已公布净值）', `${n(live.n)} 条 · Brier ${stNumText2(live.brier)} · ECE ${stPctText2(live.ece)}`));
+    rows.push(kv('本次训练后已验证的预测', `${n(live.n)} 条 · ${n(live.days)} 个交易日 · 缺净值 ${n(live.missing)} 条`));
+    rows.push(kv('跟踪校准 · 上涨 / 下跌 ECE', `${stPctText2(live.ece)} / ${stPctText2(live.downEce)}`));
+    rows.push(kv('跟踪误差 · 上涨 / 下跌 Brier', `${stNumText2(live.brier)} / ${stNumText2(live.downBrier)}`));
   }
+  const windows = m.windows || [];
+  const detail = !windows.length ? '' : `<h3 class="st-window-title">样本外验证 · 概率误差越小越好</h3>
+    <table class="admin-table st-table st-windows"><thead><tr><th>验证区间</th><th>预测数</th><th>涨 / 跌 AUC</th><th>准确率</th><th>三分类 Brier<br>频率 / 15 因子 / 新版</th></tr></thead>
+    <tbody>${windows.map(w => `<tr>
+      <td>${esc(w.from)} 至 ${esc(w.to)}<div class="t-sub">训练结果已知至 ${esc(w.knownBy || w.trainEnd || '--')}</div></td>
+      <td>${n(w.n)}</td><td>${stNumText2(w.auc)} / ${stNumText2(w.downAuc)}</td>
+      <td>${stPctText2(w.accuracy)}</td><td>${stNumText2(w.baseline?.multiBrier)} / ${stNumText2(w.reference?.multiBrier)} /
+      <b class="${w.improved ? 'ok' : 'bad'}">${stNumText2(w.multiBrier)}</b></td></tr>`).join('')}</tbody></table>`;
   const reason = cfg.reason
     ? `<p class="admin-note st-quant-reason">${esc(cfg.reason)}</p>`
     : '';
-  body.innerHTML = `<div class="admin-kv-list">${rows.join('')}</div>${reason}`;
+  body.innerHTML = `<div class="admin-kv-list">${rows.join('')}</div>${reason}${detail}`;
+  labelValidationRows(body);
 }
 
 function renderStrategyFactors(q) {
@@ -2807,11 +2852,11 @@ function renderStrategyFactors(q) {
       <td class="num ${cls}">${stNumText2(f.ic)}</td>
       <td class="num">${stNumText2(f.icir, 2)}</td>
       <td class="num">${n(f.days)}</td>
-      <td>${f.selected ? '<span class="st-tag ok">入选</span>' : '<span class="st-tag skip">偏弱</span>'}</td>
+      <td>${f.selected ? '<span class="st-tag ok">|IC| ≥ 0.01</span>' : '<span class="st-tag skip">偏弱</span>'}</td>
     </tr>`;
   }).join('');
   box.innerHTML = `<table class="admin-table st-table">
-    <thead><tr><th>因子</th><th>口径</th><th>RankIC</th><th>ICIR</th><th>有效天数</th><th>状态</th></tr></thead>
+    <thead><tr><th>因子</th><th>口径</th><th>RankIC</th><th>ICIR</th><th>有效天数</th><th>全期相关性</th></tr></thead>
     <tbody>${rows}</tbody></table>`;
   return undefined;
 }

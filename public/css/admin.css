@@ -812,6 +812,20 @@ body.admin-modal-open { overflow: hidden; }
 .st-quant-grid input[type="checkbox"] { width: 17px; height: 17px; accent-color: #38bdf8; }
 .st-tag.ok { color: #22c55e; background: rgba(34, 197, 94, 0.12); }
 .st-tag.warn { color: var(--gold); background: rgba(235, 190, 80, 0.12); }
+.st-window-title { margin: 16px 0 7px; color: var(--text); font-weight: 600; font-size: 13px; }
+.st-windows { font-variant-numeric: tabular-nums; }
+.st-windows :is(th, td) { white-space: normal; vertical-align: middle; }
+#quantMode, #quantPeriod { min-width: 0; max-width: 100%; }
+#quantHistoryHint { overflow-wrap: anywhere; line-height: 1.6; }
+@media (max-width: 720px) {
+  #sec-strategy .st-windows, #sec-strategy .st-windows tbody { display: block; }
+  #sec-strategy .st-windows thead { display: none; }
+  #sec-strategy .st-windows tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px 0; border-top: 1px solid var(--line-strong); }
+  #sec-strategy .st-windows td { display: block; border: none; overflow-wrap: anywhere; padding: 5px 4px; white-space: normal; }
+  #sec-strategy .st-windows td:first-child { grid-column: 1 / -1; }
+  #sec-strategy .st-windows td::before { content: attr(data-label); display: block; margin-bottom: 3px; color: var(--muted); font-size: 11px; }
+  #sec-strategy #stCheckBody .admin-kv { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap: 8px; }
+}
 .st-quant-reason { margin: 8px 0 0; color: var(--gold); }
 .st-quant-off td { opacity: 0.55; }
 .st-quant-off td:last-child { opacity: 1; }

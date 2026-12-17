@@ -451,7 +451,7 @@ test('DOM：量化增强卡片显示状态 / 指标 / 与规则基线对比，�
     const rows = [...ui.d.querySelectorAll('#stFactorBody tbody tr')];
     assert.equal(rows.length, 2);
     assert.match(rows[0].textContent, /ret1Atr/);
-    assert.match(rows[0].textContent, /入选/);
+    assert.match(rows[0].textContent, /\|IC\| ≥ 0\.01/);
     assert.match(rows[1].textContent, /volRatio/);
     assert.match(rows[1].textContent, /偏弱/);
     assert.equal(ui.errors.length, 0, `不应有脚本错误：${ui.errors.join(' / ')}`);
