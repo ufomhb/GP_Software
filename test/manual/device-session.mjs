@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { fileURLToPath,pathToFileURL } from 'node:url';
 import { startApp,bootstrapAdmin } from '../helpers/app.mjs';
 
@@ -168,6 +169,32 @@ export async function deviceSession({host='127.0.0.1',minutes=30,onReport=()=>{}
   return { close,origin,expires,links:Object.fromEntries([...tokens].map(([token,slot])=>[slot,origin+'/pair#'+token])) };
 }
 
+// 优先使用本机 npm 附带的编码器。只生成黑白模块，链接从不交给网络二维码服务。
+export function pairingImage(link) {
+  const require=createRequire(import.meta.url);
+  const folder='qrcode-terminal/vendor/QRCode';
+  for(const lib of [folder,path.resolve(path.dirname(process.execPath),'node_modules/npm/node_modules',folder),
+    path.resolve(path.dirname(process.execPath),'../lib/node_modules/npm/node_modules',folder)]) {
+    try {
+      const QR=require(lib),level=require(lib+'/QRErrorCorrectLevel').M;
+      const code=new QR(-1,level);
+      code.addData(link);
+      code.make();
+      const n=code.getModuleCount();
+      let d='';
+      for(let y=0;y<n;y++) for(let x=0;x<n;x++) if(code.isDark(y,x))
+        d+='M'+(x+4)+' '+(y+4)+'h1v1h-1z';
+      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+(n+8)+' '+(n+8)+
+        '" width="280" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="white"/><path d="'+d+'"/></svg>';
+    } catch { /* npm 精简分发中可能没有该模块 */ }
+  }
+  // Python 备用方式仍然仅通过 stdin 传入一次性地址。
+  const qr=spawnSync(process.env.PYTHON || 'python',['-B','-c',
+    'import sys,qrcode; qrcode.make(sys.stdin.read()).save(sys.stdout.buffer, format="PNG")'],
+    {windowsHide:true,input:link,stdio:['pipe','pipe','ignore'],timeout:8000});
+  return qr.status===0 ? '<img width="280" src="data:image/png;base64,'+qr.stdout.toString('base64')+'">' : '';
+}
+
 async function main(args) {
   const arg=prefix=>args.find(v=>v.startsWith(prefix))?.slice(prefix.length);
   const host=arg('--trusted-lan=') || '127.0.0.1';
@@ -189,16 +216,22 @@ async function main(args) {
   for(const sig of ['SIGINT','SIGTERM'])process.once(sig,async()=>{await session.close();clear();});
   const parts=[];
   for(const [slot,link] of Object.entries(session.links)) {
-    const qr=spawnSync(process.env.PYTHON || 'python',['-B','-c',
-      'import sys,qrcode;qrcode.make(sys.stdin.read()).save(sys.argv[1])',path.join(dir,slot+'.png')],
-      {windowsHide:true,input:link,stdio:['pipe','ignore','ignore'],timeout:8000});
-    parts.push('<section><h2>'+slot+'</h2>'+(qr.status===0 ? '<img width="280" src="'+slot+'.png"><br>' : '')+
-      '<a href="'+link+'">复制本机一次性入口</a></section>');
+    const image=pairingImage(link);
+    parts.push('<section><h2>'+(slot==='iphone'?'iPhone · Safari':'Android · Chrome')+'</h2>'+
+      (image || '<p>本机没有二维码组件。<br>请使用下方一次性链接。</p>')+
+      '<a href="'+link+'">本机一次性链接</a></section>');
   }
-  fs.writeFileSync(entry,'<!doctype html><meta charset="utf-8"><title>寰球智投 · 手机验收</title>'+
-    '<style>body{font:18px system-ui;background:#eef3f9;color:#132639;text-align:center;padding:28px}section{display:inline-block;margin:20px;padding:22px;background:white;border-radius:16px}a{color:#0659a4}</style>'+
-    '<h1>寰球智投 · 手机验收</h1><p>仅供授权的测试手机使用。每个入口限用一次，'+minutes+' 分钟后关闭。</p>'+
-    (host==='127.0.0.1'?'<p>当前仅限本机，手机需使用 USB 端口转发。</p>':'<p>仅限同一受信任的局域网。</p>')+parts.join(''),{mode:0o600});
+  fs.writeFileSync(entry,'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="referrer" content="no-referrer">'+
+    '<meta name="viewport" content="width=device-width, initial-scale=1"><title>寰球智投 · 手机验收</title>'+
+    '<style>body{font:17px/1.6 system-ui;background:#091426;color:#e5f3ff;text-align:center;padding:24px}'+
+    'header{color:#6cdfff;letter-spacing:.1em}h1{font-size:29px;line-height:1.4}h2{margin:0 0 16px;font-size:21px}'+
+    'section{display:inline-block;vertical-align:top;margin:10px;padding:24px;background:#12243a;border:1px solid #304965;border-radius:18px}'+
+    'a{display:block;margin-top:16px;color:#85dfff}p{color:#b9cee5;max-width:650px;margin:14px auto}svg,img{max-width:100%;border-radius:10px}</style>'+
+    '<header>寰球智投　·　隔离验收</header><h1>用对应的手机打开测试页</h1><p>每个入口限用一次，有效期 '+minutes+
+    ' 分钟。只提供演示数据，禁止下单和修改账户。请勿转发链接或二维码。</p>'+
+    (host==='127.0.0.1'?'<p>当前仅限本机。请先设置本机端口 '+new URL(session.origin).port+
+      ' 的 USB 转发，iPhone 建议使用受信任的同一局域网模式。</p>':'<p>手机和电脑需连接同一受信任的局域网。</p>')+
+    parts.join('')+'<p>手机端将依次检查 12 个板块，再按提示核对 6 组操作。提交后在本机查看结果。</p></html>',{mode:0o600});
   console.log('请在本机打开',entry,'端口',new URL(session.origin).port,'有效期至',new Date(session.expires).toLocaleString());
 }
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url)
