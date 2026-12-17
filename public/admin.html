@@ -8,8 +8,8 @@
   <meta name="robots" content="noindex,nofollow">
   <title>寰球智投 · 后台管理</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1320'/%3E%3Cpath d='M14 42 26 26l9 10 15-18' stroke='%2338bdf8' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/css/app.css?v=2.36.0">
-  <link rel="stylesheet" href="/css/admin.css?v=2.36.0">
+  <link rel="stylesheet" href="/css/app.css?v=2.37.0">
+  <link rel="stylesheet" href="/css/admin.css?v=2.37.0">
 </head>
 <body class="admin-body">
   <!-- 登录 -->
@@ -566,6 +566,10 @@
       <section class="admin-section" id="sec-paper" data-group="paper" data-tab="paper">
         <div class="admin-cards" id="paperCards"></div>
         <article class="admin-card">
+          <div class="admin-card-head"><h2>最近一轮自动撮合</h2><span class="muted small">服务端每分钟检查 · 以实际完成时间为准</span></div>
+          <p class="quant-scope" id="paperSweepInfo" role="status">等待读取</p>
+        </article>
+        <article class="admin-card">
           <div class="admin-card-head">
             <h2>全局设置</h2>
             <span class="muted small">初始资金只影响新账号与后续「重置」；已有账户保留自己的初始资金，避免改写历史盈亏。</span>
@@ -702,6 +706,7 @@
           </div>
           <p id="quantScope" class="quant-scope"></p>
           <p id="quantStatus" class="admin-note" role="status"></p>
+          <p id="quantRisk" class="quant-scope"></p>
           <p id="quantWarning" role="alert" hidden></p>
         </article>
         <div id="quantCards" class="admin-cards"></div>
@@ -715,13 +720,45 @@
             <label>单股预算 / 本金 (%)<input name="budgetPct" type="number" min="1" max="20" required></label>
             <label>每日最多开仓 (次)<input name="maxBuys" type="number" min="1" max="10" required></label>
             <label>日亏停买 / 本金 (%)<input name="lossPct" type="number" min="1" max="10" required></label>
+            <label>全户回撤停买 (%)<input name="drawdownPct" type="number" min="1" max="50" required></label>
           </form>
           <p class="admin-note" id="quantBudget"></p>
+          <label class="quant-setting"><input type="checkbox" id="quantAutoTune">每周自动优化并应用通过验证的买入分、卖出分和止盈幅度</label>
+          <label class="quant-setting" id="quantRebase" hidden><input type="checkbox" id="quantResetRisk">重新启动时以首次完整估值重设回撤基准，解除回撤停买</label>
+          <p class="admin-note" id="quantLastTune"></p>
           <details class="quant-notes"><summary>查看买卖条件和盈亏口径</summary>
+            <p>全户回撤从策略首次完整估值开始，包含手动持仓，扣除追加资金影响。持仓缺价时暂停新买入。回撤触线后保留卖出规则，跨日仍停买，需暂停并明确重设基准才能恢复。手动交易和其他交易计划不受此开关限制。</p>
+            <p>自动优化默认关闭。开启后每周最后一个交易日 15:30 后，以最近 250 个交易日择参，仅在独立验证通过、行情完整且没有触发停买时更新。不会调整仓位、止损和回撤限制。</p>
             <p>交易时段每分钟扫描一次，关闭页面仍继续。按实时快照和历史日线计算技术评分，先处理卖出，再按高分优先开仓，不加仓。评分走弱、触及成本止损或止盈时，卖出可卖股数。移出自选即停止管理，不清仓。</p>
             <p>跳过当日已成交、已有挂单或计划的股票，以及行情过期、数据不足、风险警示等标的。遵守 T+1、涨跌停、冻结和模拟盘费用规则。止损可能受交易限制影响，无法保证成交或收益。</p>
             <p>自动卖出盈亏按原模拟盘的持仓均价扣除费用计算，可能包含手动建仓。日内自动卖出净亏损触线后当日不再开仓。自选浮盈亏包含手动仓位，按最近扫描价估算，缺价时不汇总。重置模拟盘将清除策略和记录。</p>
           </details>
+        </article>
+        <article class="admin-card" id="quantLab">
+          <div class="admin-card-head"><h2>历史回测与自动调参</h2>
+            <div class="admin-filter">
+              <select id="quantPeriod" aria-label="回测区间">
+                <option value="60">60 个交易日</option><option value="120" selected>120 个交易日</option><option value="250">250 个交易日</option>
+              </select>
+              <button type="button" id="quantRun" class="admin-btn" disabled>回测当前参数</button>
+              <button type="button" id="quantOptimize" class="admin-btn primary" disabled>回测并优化</button>
+            </div>
+          </div>
+          <p class="quant-scope">按当前自选和模拟本金空仓起步，用前日收盘信号在次日开盘模拟成交。计入费税、滑点及已登记分红送转，期末持仓按收盘估值。历史结果不能保证未来收益。</p>
+          <p class="admin-note">手动回测不改账户或运行参数。优化用前 70% 选参，后 30% 独立验证。60 日仅供探索，验证天数不足以自动采纳。</p>
+          <p id="quantLabStatus" role="status" class="quant-scope"></p>
+          <div id="quantReport" hidden>
+            <div id="quantMetrics" class="admin-cards"></div>
+            <div class="quant-legend"><span>当前方案</span><span>自选等额持有</span><span>沪深 300</span></div>
+            <div id="quantChart"></div>
+            <input id="quantCursor" type="range" min="0" max="1" aria-label="按交易日查看累计收益">
+            <p id="quantReadout" class="quant-scope"></p>
+            <div id="quantCompare" class="admin-table-wrap"></div>
+            <p id="quantCoverage" class="admin-note"></p>
+            <div id="quantTuning"></div>
+            <button id="quantUse" class="admin-btn" type="button" hidden>将通过验证的参数填入上方表单</button>
+            <details class="quant-notes"><summary>查看回测成交明细</summary><div id="quantFills" class="admin-table-wrap"></div></details>
+          </div>
         </article>
         <article class="admin-card">
           <div class="admin-card-head"><h2>自选扫描</h2>
@@ -907,6 +944,7 @@
       <div class="admin-modal-body" id="clBody"></div>
     </div>
   </div>
-  <script src="/js/admin.js?v=2.36.0"></script>
+  <script src="/js/admin-research.js?v=2.37.0"></script>
+  <script src="/js/admin.js?v=2.37.0"></script>
 </body>
 </html>

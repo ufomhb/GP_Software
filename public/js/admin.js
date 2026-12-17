@@ -282,10 +282,11 @@ function showApp() {
 }
 
 function showLogin(message = '', ok = false) {
+  quantLab?.clear();
   quantData = null;
   quantSeq++;
   $('#quantToggle').disabled = true;
-  for (const id of ['quantScope', 'quantStatus', 'quantRows', 'quantTrades', 'quantDays', 'quantCards', 'quantWarning', 'quantBudget']) {
+  for (const id of ['quantScope', 'quantStatus', 'quantRows', 'quantTrades', 'quantDays', 'quantCards', 'quantWarning', 'quantBudget', 'quantRisk', 'quantLastTune']) {
     $('#' + id).textContent = '';
   }
   $('#quantRules').reset();
@@ -362,6 +363,7 @@ function switchSection(section) {
   const group = TAB_GROUP[section];
   if (group) state.groupTab[group] = section;
   state.section = section;
+  if (section !== 'quant') quantLab?.stop();
   // 两个部署板块 + 线上切换各自的进度轮询：离开就停，避免后台空转
   if (section !== 'deploy') clearTimeout(state.deployTimer);
   if (section !== 'deployImac') clearTimeout(state.deployImacTimer);
@@ -3138,14 +3140,24 @@ function renderQuant(d) {
   button.textContent = d.enabled ? '立即暂停' : '启动模拟交易';
   button.className = 'admin-btn ' + (d.enabled ? 'danger' : 'primary');
   button.disabled = !d.writable || (!d.enabled && !d.eligible);
-  $('#quantState').textContent = !d.enabled ? '未启用' : !d.writable ? '本机不执行' : d.today.halted ? '仅卖出' : d.session.open ? '已启用' : '休市待机';
+  $('#quantState').textContent = !d.enabled ? '未启用' : !d.writable ? '本机不执行' : d.today.halted || d.risk?.haltedAt || d.incomplete ? '仅卖出' : d.session.open ? '已启用' : '休市待机';
   $('#quantState').classList.toggle('on', d.enabled && d.writable);
   $('#quantScope').textContent = d.username + ' 的模拟盘 · 仅管理本账号自选中的沪深 A 股，包含已有和手动买入的持仓。不会触发跟单或实盘委托。';
   $('#quantStatus').textContent = [d.session.label, d.session.next && '下次开盘 ' + d.session.next,
     '自选 ' + d.items.length + ' 只，支持 ' + d.eligible + ' 只',
     d.lastAt ? '最近扫描 ' + fmtDateTime(d.lastAt) + ' · 已评分 ' + d.scored + ' 只' : '暂无扫描记录'].filter(Boolean).join('  /  ');
-  quantWarning(!d.writable ? '当前实例未确认为活动主机，请到主机管理策略。' : d.error ||
-    (d.today.halted ? '今日自动卖出亏损已触线，暂停开仓。' : !d.eligible ? '请先在自选中添加支持的沪深股票。' : ''));
+  $('#quantRisk').textContent = d.risk ? '全户回撤 ' + quantMoney(d.risk.current) + '% · 历史最大 ' + quantMoney(d.risk.max)
+    + '% · 高点净值 ' + Number(d.risk.peak).toFixed(4) + ' · 起算 ' + fmtDateTime(d.risk.since) : '全户回撤将在启用后首次完整估值时起算。';
+  $('#quantLastTune').textContent = d.lastTune ? '上次自动优化 ' + fmtClock(d.lastTune.at) + ' · ' + d.lastTune.reason
+    + '（原买入 / 卖出 / 止盈 ' + [d.lastTune.previous.buyScore, d.lastTune.previous.sellScore, d.lastTune.previous.takeProfit].join(' / ') + '%）' : '';
+  $('#quantRebase').hidden = d.enabled || !d.risk?.haltedAt;
+  $('#quantAutoTune').disabled = d.enabled || !d.writable;
+  if (reset) {
+    $('#quantResetRisk').checked = false;
+    $('#quantAutoTune').checked = d.autoTune === true;
+  }
+  quantWarning([!d.writable && '请到活动主机管理策略。', d.error, d.risk?.haltedAt && '回撤已于 ' + fmtDateTime(d.risk.haltedAt) + ' 触线，自动停买。',
+    d.incomplete && '部分持仓缺价，已停买。', d.today.halted && '日亏触线，暂停开仓。', !d.eligible && '请先添加支持的沪深股票。'].filter(Boolean).join(' '));
   renderCards($('#quantCards'), [
     { label: '可用现金（元）', value: quantMoney(d.available), sub: '已扣冻结资金', tone: 'accent' },
     { label: '自动卖出累计盈亏', value: quantPnl(d.realized), sub: '共 ' + n(d.count) + ' 笔自动买卖' },
@@ -3153,7 +3165,7 @@ function renderQuant(d) {
     { label: '自选持仓浮盈亏', value: quantPnl(d.floating), sub: n(d.held) + ' 只持仓 · 含手动建仓' },
   ]);
   for (const field of $('#quantRules').elements) {
-    if (reset) field.value = d.rules[field.name];
+    if (reset) field.value = d.rules[field.name] ?? (field.name === 'drawdownPct' ? 10 : '');
     field.disabled = d.enabled || !d.writable;
   }
   $('#quantEditHint').textContent = d.enabled ? '暂停后可修改参数' : '启动时保存参数';
@@ -3173,11 +3185,19 @@ async function loadQuant() {
   const seq = ++quantSeq;
   try {
     const d = await api(quantPath);
-    if (seq === quantSeq) renderQuant(d);
+    if (seq === quantSeq) {
+      renderQuant(d);
+      if (state.section === 'quant') quantLab?.load();
+    }
   } catch (err) {
     if (seq === quantSeq) quantWarning('状态未更新，' + err.message);
   }
 }
+
+const quantLab = window.mountPaperResearch?.({
+  $, esc, api, apiPost, toast, fmtDateTime, fmtClock, quantTable, quantMoney, quantPnl, quantBudget,
+  data: () => quantData, active: () => state.section === 'quant' && !document.hidden && !$('#adminApp').hidden,
+});
 
 function bindQuant() {
   document.addEventListener('visibilitychange', () => {
@@ -3194,7 +3214,10 @@ function bindQuant() {
       if (!form.reportValidity()) return;
       body.rules = Object.fromEntries([...form.elements].map(f => [f.name, f.valueAsNumber]));
       if (body.rules.sellScore >= body.rules.buyScore) return quantWarning('卖出分数必须低于买入分数。');
-      if (!window.confirm('启动「' + quantData.username + '」的模拟盘自动交易？\n会使用现有现金，也可能卖出自选中的已有持仓。以后新增的自选股也会参与。关闭页面后仍自动运行，可能产生亏损。')) return;
+      body.autoTune = $('#quantAutoTune').checked;
+      body.resetRisk = !$('#quantRebase').hidden && $('#quantResetRisk').checked;
+      if (!window.confirm('启动「' + quantData.username + '」的模拟盘自动交易？\n会使用现有现金，也可能卖出自选中的已有持仓。以后新增的自选股也会参与。关闭页面后仍自动运行，可能产生亏损。'
+        + (body.autoTune ? '\n将每周自动应用通过验证的参数。' : '') + (body.resetRisk ? '\n将重设回撤基准并解除回撤停买。' : ''))) return;
       body.confirm = true;
       body.version = quantData.version;
     }
@@ -3203,7 +3226,7 @@ function bindQuant() {
     $('#quantToggle').disabled = true;
     try {
       const d = await apiPost(quantPath, body);
-      if (seq === quantSeq) renderQuant(d);
+      if (seq === quantSeq) { renderQuant(d); quantLab?.load(); }
     } catch (err) {
       if (seq === quantSeq) {
         $('#quantToggle').disabled = false;
@@ -3227,6 +3250,12 @@ async function loadPaper() {
 }
 
 function renderPaperAdmin(data) {
+  const s = data.sweep;
+  $('#paperSweepInfo').textContent = !s ? '首次撮合将在服务启动后约一分钟执行。'
+    : s.error ? '撮合任务失败，请检查服务日志。' : s.standby ? '备用实例不参与撮合。'
+    : [fmtDateTime(s.at), s.running ? '执行中' : '用时 ' + n(s.ms) + ' ms',
+      '账户已检查 ' + n(s.checked) + '/' + n(s.owners), '跳过 ' + n(s.skipped), '失败 ' + n(s.failed),
+      '报价 ' + n(s.received) + '/' + n(s.requested), '批次失败 ' + n(s.errors), '成交 ' + n(s.trades) + ' 笔'].join(' · ');
   const cfg = data.config || {};
   const users = data.users || [];
   const totals = data.totals || {};

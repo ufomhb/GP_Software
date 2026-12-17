@@ -1,0 +1,172 @@
+'use strict';
+
+// 回测独立轮询，退出页面或切换账号时丢弃旧响应。所有动态文本在进入表格前转义。
+window.mountPaperResearch = function (ui) {
+  const $ = ui.$;
+  const url = '/api/admin/paper/quant/backtest';
+  let timer, seq = 0, report = null, pending = false, previous = '';
+  const pct = x => x == null ? '—' : Number(x).toFixed(2) + '%';
+  const fields = () => [...$('#quantRules').elements];
+  const rules = () => Object.fromEntries(fields().map(f => [f.name, f.valueAsNumber]));
+  const label = r => '买入 ≥ ' + r.buyScore + ' · 卖出 ≤ ' + r.sellScore + ' · 止盈 ' + r.takeProfit + '%';
+  const status = msg => { $('#quantLabStatus').textContent = msg; };
+  function stop() {
+    seq++;
+    clearTimeout(timer);
+    pending = false;
+  }
+  function clear() {
+    stop();
+    report = null;
+    previous = '';
+    $('#quantReport').hidden = true;
+    for (const key of ['Metrics', 'Readout', 'Compare', 'Coverage', 'Tuning', 'Fills', 'Chart']) $('#quant' + key).replaceChildren();
+    status('');
+    buttons(true);
+  }
+  function buttons(busy) {
+    const d = ui.data();
+    const blocked = busy || !d?.eligible || !d.writable;
+    $('#quantRun').disabled = blocked;
+    $('#quantOptimize').disabled = blocked;
+    $('#quantPeriod').disabled = busy;
+    $('#quantUse').hidden = busy || !report?.tuning?.accepted || !d || d.enabled || !d.writable || report.changed || report.applied;
+  }
+
+  function readPoint() {
+    if (!report) return;
+    const i = Number($('#quantCursor').value);
+    const p = report.curve[i];
+    if (!p) return;
+    const x = 62 + i * 710 / Math.max(1, report.curve.length - 1);
+    $('#quantLine')?.setAttribute('transform', 'translate(' + x + ',0)');
+    $('#quantReadout').textContent = p.day + '　方案 ' + pct(p.pct) + '　等额 ' + pct(p.equal)
+      + '　沪深 300 ' + pct(p.index) + '　收盘回撤 ' + pct(p.drawdown);
+  }
+
+  function chart(curve) {
+    const keys = ['pct', 'equal', 'index'].filter(k => curve[0][k] != null);
+    const values = curve.flatMap(p => keys.map(k => p[k]));
+    const top = Math.max(1, Math.ceil(Math.max(...values)));
+    const bottom = Math.min(-1, Math.floor(Math.min(...values)));
+    const y = v => 12 + (top - v) * 166 / (top - bottom);
+    const grid = [top, 0, bottom].map(v => '<path d="M62 ' + y(v) + 'H772" stroke="var(--line-strong)"/>'
+      + '<text x="55" y="' + (y(v) + 4) + '" text-anchor="end">' + v + '%</text>').join('');
+    const paths = keys.map((k, j) => {
+      const points = curve.map((p, i) => (62 + i * 710 / (curve.length - 1)).toFixed(1) + ',' + y(p[k]).toFixed(2)).join(' ');
+      return '<polyline fill="none" stroke-width="' + (j ? 2 : 3) + '" stroke="' + ['#53cdff', '#f5c451', '#b8a4ff'][j]
+        + '" points="' + points + '"/>';
+    }).reverse().join('');
+    $('#quantChart').innerHTML = '<svg viewBox="0 0 800 210" role="img" aria-label="按交易日比较累计收益率，拖动下方滑块查看每日数据">'
+      + grid + paths + '<path id="quantLine" d="M0 10V180" stroke="currentColor" stroke-dasharray="4 4"/>'
+      + '<text x="62" y="201">' + ui.esc(curve[0].day) + '</text><text x="772" text-anchor="end" y="201">'
+      + ui.esc(curve.at(-1).day) + '</text></svg>';
+    $('#quantCursor').max = curve.length - 1;
+    $('#quantCursor').value = curve.length - 1;
+    readPoint();
+  }
+
+  function render(result) {
+    const r = result.report;
+    const s = r.strategy;
+    const key = [ui.data().username, result.at, result.changed, result.applied].join('/');
+    $('#quantReport').hidden = false;
+    if (previous === key) return;
+    previous = key;
+    report = { ...r, changed: result.changed, applied: result.applied };
+    const metrics = [
+      ['扣费收益率', pct(s.pct)], ['最大回撤', pct(s.mdd)],
+      ['超额 · 对等额持有', pct(r.excess)], ['超额 · 对沪深 300', pct(r.excessIndex)],
+    ];
+    $('#quantMetrics').innerHTML = metrics.map(([name, value]) => '<div class="admin-stat"><span>' + name + '</span><b>' + value + '</b></div>').join('');
+    chart(r.curve);
+    $('#quantCompare').innerHTML = ui.quantTable(['比较对象', '收益率', '最大回撤', '买 / 卖', '费用（元）', '卖出胜率'], [
+      ...[[s, '回测方案'], [r.equal, '自选等额持有']].map(([v, name]) =>
+        [name, pct(v.pct), pct(v.mdd), nPair(v.buys, v.sells), ui.quantMoney(v.fees), pct(v.winPct)]),
+      ['沪深 300 价格指数', pct(r.index?.pct), pct(r.index?.mdd), '—', '—', '—'],
+      ['现金', '0.00%', '0.00%', '—', '—', '—'],
+    ]);
+    $('#quantCoverage').textContent = [
+      '报告参数 ' + label(r.rules) + '，止损 ' + r.rules.stopLoss + '%，预算 ' + r.rules.budgetPct + '%，每日 ' + r.rules.maxBuys + ' 笔，日亏 / 回撤 ' + r.rules.lossPct + '% / ' + r.rules.drawdownPct + '%',
+      '本金 ' + ui.quantMoney(r.principal) + ' 元，盈亏 ' + ui.quantMoney(s.profit) + ' 元，双边成交额 / 本金 ' + pct(s.turnoverPct),
+      '样本 ' + r.included + '/' + r.universe + '，缺数 ' + r.gaps + ' 股日，未成交信号 ' + s.blocked + ' 次',
+      s.haltedAt && '回撤停买 ' + ui.fmtDateTime(s.haltedAt),
+      !r.index && '指数缺报，使用样本交易日并集，指数对比留空',
+      r.staleEnd && '最新完整交易日缺失，结束日已提前',
+      result.changed && '自选已改变，请重跑后再比较',
+      ...r.omitted.map(i => (i.name || i.secid) + ' ' + i.reason),
+    ].filter(Boolean).join('。');
+    $('#quantFills').innerHTML = ui.quantTable(['信号日', '成交日', '股票', '方向', '数量', '价格', '费用', '实现盈亏', '依据'], [...r.fills].reverse().map(t => [
+      ui.esc(t.signalDay), ui.esc(t.day), ui.esc(t.name), t.side === 'buy' ? '买入' : '卖出', Number(t.shares), ui.quantMoney(t.price),
+      ui.quantMoney(t.fee), ui.quantPnl(t.realized), ui.esc(t.reason) + ' · ' + Number(t.score) + ' 分',
+    ]), '该区间没有模拟成交');
+    const opt = r.tuning;
+    const panel = $('#quantTuning');
+    panel.replaceChildren();
+    if (opt) {
+      const summary = document.createElement('p');
+      summary.className = 'quant-scope';
+      summary.textContent = '搜索 ' + opt.grid + ' 组，按训练期收益率减最大回撤排序。候选 ' + label(opt.selected);
+      const table = document.createElement('div');
+      table.className = 'admin-table-wrap';
+      table.innerHTML = ui.quantTable(['阶段', '交易区间', '收益率', '最大回撤', '卖出笔数'],
+        [['原参数 · 训练', opt.train], ['候选 · 训练', opt.best], ['原参数 · 验证', opt.validation], ['候选 · 验证', opt.tested]]
+          .map(([title, v]) => [title, ui.esc(v.from + ' 至 ' + v.to), pct(v.pct), pct(v.mdd), Number(v.sells)]));
+      const note = document.createElement('p');
+      note.className = 'quant-scope';
+      note.textContent = result.applied ? '已由每周任务应用。' : !opt.accepted ? '保留原参数。' + opt.reasons.join('。')
+        : '候选通过验证，尚未应用。请暂停后填入表单并核对，再启动模拟交易。';
+      panel.append(summary, table, note);
+    }
+  }
+  function nPair(a, b) { return Number(a) + ' / ' + Number(b); }
+
+  async function load(body) {
+    if (!ui.active() || !ui.data() || pending) return;
+    const generation = ++seq;
+    clearTimeout(timer);
+    pending = true;
+    buttons(true);
+    try {
+      const res = body ? await ui.apiPost(url, body) : await ui.api(url);
+      if (seq !== generation || !ui.active()) return;
+      if (['queued', 'loading', 'computing'].includes(res.phase)) {
+        $('#quantReport').hidden = true;
+        status(res.phase === 'loading' ? '加载日线 ' + res.done + '/' + res.total : res.phase === 'queued' ? '任务已排队' : '正在计算收益、回撤与对照结果…');
+        timer = setTimeout(() => load(), 1800);
+        return;
+      }
+      if (res.phase === 'done') {
+        render(res);
+        status((res.scheduled ? '每周优化' : '最近回测') + ' · ' + res.report.strategy.from + ' 至 ' + res.report.strategy.to
+          + ' · ' + res.report.days + ' 个交易日 · 生成于 ' + ui.fmtDateTime(res.at));
+      } else {
+        clear();
+        status(res.error || '选择周期后运行，结果仅保存到本管理员账号。');
+      }
+      buttons(false);
+    } catch (err) {
+      if (seq === generation) { status('无法获取回测结果。' + err.message); buttons(false); }
+    } finally { if (seq === generation) pending = false; }
+  }
+
+  function submit(optimize) {
+    if (!$('#quantRules').reportValidity()) return;
+    const current = rules();
+    if (current.buyScore <= current.sellScore) return status('卖出分数必须低于买入分数。');
+    load({ rules: current, days: Number($('#quantPeriod').value), optimize });
+  }
+  $('#quantRun').addEventListener('click', () => submit(false));
+  $('#quantOptimize').addEventListener('click', () => submit(true));
+  $('#quantCursor').addEventListener('input', readPoint);
+  $('#quantUse').addEventListener('click', () => {
+    if (ui.data()?.enabled || !report?.tuning?.accepted || report.changed || report.applied) return;
+    for (const field of fields()) {
+      if (['buyScore', 'sellScore', 'takeProfit'].includes(field.name)) field.value = report.tuning.selected[field.name];
+    }
+    ui.quantBudget();
+    fields()[0].focus();
+    ui.toast('已填入买卖分数和止盈幅度，尚未启动。');
+  });
+  return { clear, load, stop };
+};
