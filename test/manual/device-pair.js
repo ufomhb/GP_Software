@@ -10,7 +10,7 @@ if(!/^[\w-]{43}$/.test(token)) {
 button.addEventListener('click',async()=>{
   button.disabled=true;
   try {
-    const res=await fetch('/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})});
+    const res=await fetch('/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,automated:navigator.webdriver===true})});
     if(!res.ok)throw new Error();
     const {slot}=await res.json();
     sessionStorage.setItem('qaHandset',slot);

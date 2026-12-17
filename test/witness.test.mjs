@@ -212,6 +212,31 @@ test('真实回环服务并发申请、只读挑战、计划交接、旧主重�
   await assert.rejects(w.confirm(f.policy,f.imac.state()));
 });
 
+test('接入前通过只读挑战确认整份配置，错误绑定或离线时不得写入强制标记',async t=>{
+  const url=await loopback(),f=pair({url});
+  const server=await serveWitness({dir:f.dir});
+  t.after(async()=>{if(server.listening) await new Promise(r=>server.close(r));f.clear();});
+  const marker=w.marker(f.nas.data);
+  fs.unlinkSync(marker);
+  authority.persist(path.join(f.nas.states,'writer.json'),f.raw.nas);
+  const opts={...f.nas,policy:f.policy};
+  const v=await host.attach(opts);
+  assert.ok(v.ok && v.policyHash===w.pin(f.policy));
+  assert.ok(!fs.existsSync(marker));
+  for(const policy of [{...f.policy,maxAge:1200000},{...f.policy,fenceKey:''},
+    {...f.policy,id:w.random()},{...f.policy,mode:'shadow',fenceKey:''}]) {
+    await assert.rejects(host.attach({...opts,policy},true));
+    assert.equal(f.nas.raw(),f.raw.nas);
+    assert.ok(!fs.existsSync(marker));
+  }
+  await assert.rejects(host.attach({...opts,stopped:()=>false},true));
+  assert.ok(!fs.existsSync(marker));
+  assert.equal((await host.attach(opts,true)).owns,false);
+  assert.ok((await host.renew(f.nas)).owns);
+  await new Promise(r=>server.close(r));
+  await assert.rejects(host.attach(opts));
+});
+
 test('远端地址默认要求 TLS，明文模式拒绝非回环监听',async t=>{
   const f=pair({url:await loopback()});
   t.after(f.clear);
@@ -237,7 +262,17 @@ test('真实签名的接管与旧主只读重新加入，旧主未停写时禁�
   assert.ok((await check(()=>digest)).eligible);
   const options={...f.imac,job:'sw-fail-1-abcd',digest,snapshotAt:then,verify:()=>true};
   await assert.rejects(host.takeover({...options,verify:()=>false}));
-  assert.equal((await host.takeover(options)).owns,true);
+  await assert.rejects(host.resumeTakeover(options)); // 此时不能借“续办”发起首次接管
+  assert.equal((await host.probe(f.nas)).result.epoch,1);
+  await host.call(f.imac,'takeover',{job:options.job,digest,snapshotAt:then}); // 第三方提交成功，宿主机未落盘
+  assert.equal(f.imac.state().epoch,1);
+  assert.equal(f.imac.status().owns,false);
+  await assert.rejects(host.resumeTakeover({...options,stopped:()=>false}));
+  await assert.rejects(host.resumeTakeover({...options,job:'sw-fail-1-other'}));
+  await assert.rejects(host.resumeTakeover({...options,verify:()=>false}));
+  assert.equal((await host.resumeTakeover(options)).owns,true);
+  await assert.rejects(host.resumeTakeover(options));
+  assert.equal((await host.probe(f.imac)).result.epoch,2);
   await assert.rejects(host.renew(f.nas));
   role(f.nas,'active');
   await assert.rejects(host.rejoin(f.nas));

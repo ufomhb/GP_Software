@@ -44,7 +44,7 @@ async function json(req,limit) {
   const chunks=[];for await (const c of req) chunks.push(c);
   return JSON.parse(Buffer.concat(chunks).toString());
 }
-function summary(data,slot,completed) {
+function summary(data,slot,completed,automation) {
   const bounded=(v,max=10000)=>Number.isInteger(v) && v>=0 && v<=max ? v : 0;
   const flags=o=>Object.fromEntries(['touch','keyboard','landscape','portrait','background','swipe','modal','paper'].map(k=>[k,o?.[k]===true]));
   const actions=['watch','detail','fund','paper','rotate','resume'].map(k=>[k,['pass','fail'].includes(data.manual?.[k])?data.manual[k]:'pending']);
@@ -57,26 +57,33 @@ function summary(data,slot,completed) {
   const match=data.browser===(slot==='iphone'?'iPhone Safari':'Android Chrome');
   const errors=Number.isInteger(data.errors) && data.errors>=0 ? Math.min(data.errors,10000) : 1;
   const manualDone=actions.every(([,result])=>result!=='pending');
-  const evidence=match && Object.values(observed).every(Boolean) && manualDone && data.declared===true && completed;
+  const evidence=!automation && match && Object.values(observed).every(Boolean) && manualDone && data.declared===true && completed;
   return {version,slot,at:new Date().toISOString(),environment:match?data.browser:'未匹配指定浏览器',
-    realDevice:evidence?'操作人确认，待复核':'尚未确认',completed,checks,errors,observed,
+    realDevice:automation?'浏览器模拟，禁止计入真机验收':evidence?'操作人确认，待复核':'尚未确认',
+    automation,completed,checks,errors,observed,
     manual:Object.fromEntries(actions),readyForReview:evidence && !errors && checks.every(v=>v.ok && v.width>0 && v.overflow<=1)
       && actions.every(([,result])=>result==='pass')};
 }
 
 async function createDemo() {
-  const app=await startApp({mode:'sqlite',env:{GP_SWITCH_DISABLE:'1',GP_IMAC_DISABLE:'1',
-    GP_PAPER_INDUSTRY_DISABLE:'1',GP_PAPER_HOURS_DISABLE:'0'}});
+  const invite=secret();
+  const app=await startApp({mode:'sqlite',env:{ALLOW_REGISTER:'1',INVITE_CODE:invite,GP_SWITCH_DISABLE:'1',GP_IMAC_DISABLE:'1',
+    GP_PAPER_INDUSTRY_DISABLE:'1',GP_PAPER_HOURS_DISABLE:'0',GP_ROLE_FILE:'',GP_HOST_STATUS_FILE:'',
+    GP_INSTANCE:'',GP_WRITER_DIR:'',GP_WRITER_HOME:'',GP_REQUIRE_WRITER:'',GP_REQUIRE_WITNESS:''}});
   try {
-    const admin=await bootstrapAdmin(app,'phoneqa',secret());
+    await bootstrapAdmin(app,'ownerqa',secret());
+    const user=app.client();
+    const created=await user.post('/api/auth/register',{username:'phoneqa',password:secret(),invite});
+    if (created.status!==200 || (await user.get('/api/admin/strategy')).status!==403)
+      throw new Error('无法建立普通测试账号');
     const watchlist=['1.600519','0.000001','1.600036','0.300750','1.600000','0.002594',
       '1.601318','1.600900','0.000858','0.000333','1.601398','1.600309']
       .map((secid,i)=>({secid,code:secid.slice(2),name:'演示样本'+(i+1)}));
     const funds=['510300','510500','159915'].map((code,i)=>({code,name:'演示基金'+(i+1)}));
     const holdings=Object.fromEntries(funds.map(({code},i)=>[code,{shares:100*(i+1),cost:3,addedAt:Date.now()-75*86400000}]));
-    const r=await admin.post('/api/portfolio',{watchlist,funds,holdings});
+    const r=await user.post('/api/portfolio',{watchlist,funds,holdings});
     if (r.status!==200 || r.body?.conflict) throw new Error('无法初始化隔离数据');
-    return {app,cookie:admin.cookie};
+    return {app,cookie:user.cookie};
   } catch (e) {await app.stop();throw e;}
 }
 
@@ -99,12 +106,12 @@ export async function deviceSession({host='127.0.0.1',minutes=30,onReport=()=>{}
     if (req.method==='GET' && p==='/device-pair.js') return send(res,200,fs.readFileSync(path.join(here,'device-pair.js')),'text/javascript');
     if (req.method==='POST' && req.headers.origin!==origin) return deny();
     if (p==='/pair' && req.method==='POST') {
-      const {token}=await json(req,160);
+      const {token,automated}=await json(req,160);
       const slot=tokens.get(token);
       if (!slot) return deny();
       tokens.delete(token);
       const session=secret();
-      clients.set(session,{slot,requests:0});
+      clients.set(session,{slot,requests:0,automation:automated!==false});
       return send(res,200,JSON.stringify({slot}),'application/json',{
         'Set-Cookie':'gp_mobile_qa='+session+'; HttpOnly; Path=/; SameSite=Strict; Max-Age='+Math.floor((expires-Date.now())/1000)});
     }
@@ -115,7 +122,8 @@ export async function deviceSession({host='127.0.0.1',minutes=30,onReport=()=>{}
       return send(res,200,fs.readFileSync(path.join(here,'device-check.js')),'text/javascript; charset=utf-8');
     if (req.method==='POST' && p==='/__qa/report') {
       const data=await json(req,8000);
-      const report=summary(data,client.slot,data.completed===true);
+      client.automation ||= data.automated!==false;
+      const report=summary(data,client.slot,data.completed===true,client.automation);
       onReport(report);
       if (report.completed) clients.delete(id);
       return send(res,200,JSON.stringify({ok:true,ready:report.readyForReview}),'application/json');

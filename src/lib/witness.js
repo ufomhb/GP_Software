@@ -41,10 +41,11 @@ function verifyPolicy(p, state) {
   return p;
 }
 function channel(p) {
-  return { cluster:p.cluster, witness:p.id, mode:p.mode };
+  return { cluster:p.cluster, witness:p.id, mode:p.mode, pin:pin(p) };
 }
 function sameChannel(message,p) {
-  check(message.cluster===p.cluster && message.witness===p.id && message.mode===p.mode, '仲裁签名不属于当前集群或模式');
+  check(message.cluster===p.cluster && message.witness===p.id && message.mode===p.mode && message.pin===pin(p),
+    '仲裁签名不属于当前集群、模式或策略');
 }
 function pin(p) {
   return sha(JSON.stringify([p.id,p.cluster,p.key,p.mode,p.url,p.fenceKey,p.maxAge]));
@@ -114,11 +115,17 @@ async function exchange(p,body,transport=fetch) {
 }
 
 // 应用只读查询。每次启动用新随机数核对仲裁器当前代次；此查询不会续租或签发写许可。
-async function confirm(p,s,transport) {
+async function preflight(p,s,transport) {
+  verifyPolicy(p,s);
   const query={node:'check',op:'check',nonce:random()};
   const token=await exchange(p,{query},transport);
   const r=freshReply(token,p,query);
-  check(r.granted===false && same(r,s) && !r.fenced && r.until>Date.now()+GUARD,'仲裁器当前代次与本机不符');
+  check(r.granted===false && same(r,s) && !r.fenced,'仲裁器当前代次与本机不符或持有方已隔离');
+  return r;
+}
+async function confirm(p,s,transport) {
+  const r=await preflight(p,s,transport);
+  check(r.until>Date.now()+GUARD,'仲裁租约失效或即将到期');
   return r;
 }
 async function send(p,s,key,op,details,transport) {
@@ -129,4 +136,4 @@ async function send(p,s,key,op,details,transport) {
   return {token,result};
 }
 module.exports={ TTL,SKEW,GUARD,TIMEOUT,MAX_AGE,sha,validHash,random,tuple,same,checkTuple,origin,
-  verifyPolicy,channel,sameChannel,pin,marker,policyFor,request,freshReply,lease,localStatus,confirm,send,exchange };
+  verifyPolicy,channel,sameChannel,pin,marker,policyFor,request,freshReply,lease,localStatus,preflight,confirm,send,exchange };

@@ -162,7 +162,12 @@ function openWitness(dir,clock=Date.now) {
     const signed={kind:'gp-witness-result-v1',...w.channel(policy),...w.tuple(s),
       at:now,until:s.until,node:m.node,op:m.op,nonce:m.nonce,granted:outcome==='leased',
       fenced:s.fenced,eligible:eligible(s,now)};
-    if (m.op==='probe') { signed.snapshot=s.snapshot; signed.since=s.since; }
+    if (m.op==='probe') {
+      signed.snapshot=s.snapshot;
+      signed.since=s.since;
+      // 仅给已确认的新持有方返回上次接管的快照登记时刻，用于丢失应答后核对同一任务。
+      if (m.node===s.holder && s.acceptedSnapshotAt) signed.acceptedSnapshotAt=s.acceptedSnapshotAt;
+    }
     return seal(signed,key);
   }
   function handle({msg,query}) {

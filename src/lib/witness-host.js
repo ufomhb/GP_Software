@@ -18,6 +18,17 @@ function context({dir=a.root(),data,instance}) {
   return {s,p,key};
 }
 
+// 写入强制标记前先向第三节点发只读随机挑战，验证根证书、策略指纹和实时代次。
+// 预检不是授权。首次签发仍要求持有方单独续租，严禁拿预检回包作写入凭证。
+async function attach(options, apply=false) {
+  const {instance,policy,dir=a.root(),transport}=options;
+  const s=a.inspect(path.join(dir,'state'),instance);
+  const remote=await w.preflight(policy,s,transport);
+  if (!apply) return {ok:true,mode:policy.mode,holder:remote.holder,epoch:remote.epoch,
+    attestedAt:remote.at,policyHash:w.pin(policy),auto:!!policy.fenceKey};
+  return a.transact({...options,expected:s},'attach');
+}
+
 async function call(options,op,details={}) {
   const {s,p,key}=context(options);
   const {result,token}=await w.send(p,s,key,op,details,options.transport);
@@ -54,6 +65,21 @@ async function takeover(options) {
   a.check(options.verify?.(digest)===true,'接管前快照校验失败');
   const {token,query}=await call(options,'takeover',{job,digest,snapshotAt});
   return a.transact({...options,token,query},'takeover');
+}
+// 新任期已在第三方提交、但本机在持久化前断电或失去回应。此操作不能发起新接管、
+// 不能替换已安装的库，也不改变 role。须在停写的原备机上核验同一份冻结数据。
+async function resumeTakeover(options) {
+  const {result:r,state:s,policy:p}=await probe(options);
+  const role=JSON.parse(fs.readFileSync(path.join(options.data,'switch','role.json'),'utf8'));
+  a.check(role.role==='standby' && role.instance===s.instance && options.stopped?.()===true,
+    '续办接管前须确认应用及隧道均已停止，且本机处于待命状态');
+  const now=Date.now();
+  a.check(p.mode==='enforce' && p.fenceKey && !r.fenced && s.holder!==s.instance &&
+    r.holder===s.instance && r.epoch===s.epoch+1 && r.job===options.job && r.digest===options.digest &&
+    Number.isSafeInteger(r.acceptedSnapshotAt) && r.acceptedSnapshotAt<=now && now-r.acceptedSnapshotAt<=p.maxAge,
+  '未找到本机已获批准且快照仍有效的原接管任务');
+  return takeover({...options,snapshotAt:r.acceptedSnapshotAt,
+    verify:d=>options.verify?.(d)===true && options.stopped?.()===true});
 }
 async function rejoin(options) {
   const {token,query}=await call(options,'probe');
@@ -100,4 +126,4 @@ async function maintain(options,{role,snapshot,hash,now=Date.now()}) {
   return {...base,eligible:true,snapshotAt:r.snapshot.at,digest:r.snapshot.digest};
 }
 
-module.exports={context,call,probe,renew,accept,takeover,rejoin,localSnapshot,maintain};
+module.exports={context,attach,call,probe,renew,accept,takeover,resumeTakeover,rejoin,localSnapshot,maintain};

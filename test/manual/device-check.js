@@ -8,7 +8,7 @@
   const browser=/iPhone/.test(ua)&&/Version\/.*Safari/.test(ua)&&!/CriOS|FxiOS|EdgiOS/.test(ua)
     ? 'iPhone Safari' : /Android/.test(ua)&&/Chrome\//.test(ua)&&!/EdgA|SamsungBrowser|; wv/.test(ua)
     ? 'Android Chrome' : '其他';
-  const state={browser,checks:[],errors:0,events:{},manual:{}};
+  const state={browser,automated:navigator.webdriver===true,checks:[],errors:0,events:{},manual:{}};
   const events=state.events;
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const views='dashboard china global us commodities sectors funds strategy data fundwatch stockwatch paper'.split(' ');
@@ -51,6 +51,11 @@
   const ui=sel=>shadow.querySelector(sel);
   const toggle=ui('#toggle'),panel=ui('aside'),result=ui('#status');
   const expected=slot==='iphone'?'iPhone Safari':'Android Chrome';
+  if (state.automated) {
+    ui('h2').textContent='浏览器模拟预检';
+    ui('#real').disabled=true;
+    ui('#real').closest('label').textContent='本次为自动化预检，不计入真机验收。';
+  }
   let manual=false;
   function display() {
     ui('#stats').textContent=expected+' · 通过 '+state.checks.filter(v=>v.ok).length+'/12 组布局 · 脚本异常 '+state.errors+' 次';
@@ -65,11 +70,18 @@
   }
   function size() {
     if(!manual)return;
-    if (matchMedia('(orientation: landscape)').matches && innerWidth>540) events.landscape=true;
-    if (matchMedia('(orientation: portrait)').matches) events.portrait=true;
+    // Safari 屏幕转向时，视口和媒体查询的更新可能不同步。排除键盘收起、输入时的伪横屏。
+    if (!document.activeElement?.matches('input,textarea,[contenteditable]')) {
+      if (innerWidth>540 && innerWidth>innerHeight && matchMedia('(orientation: landscape)').matches)
+        events.landscape=true;
+      if (innerWidth<innerHeight && matchMedia('(orientation: portrait)').matches) events.portrait=true;
+    }
     display();
   }
-  addEventListener('resize',size);
+  const resample=()=>{size();requestAnimationFrame(size);setTimeout(size,240);};
+  addEventListener('resize',resample);
+  addEventListener('orientationchange',resample);
+  window.visualViewport?.addEventListener('resize',resample);
   addEventListener('error',e=>{if(e instanceof ErrorEvent)state.errors++;});
   addEventListener('unhandledrejection',()=>state.errors++);
   document.addEventListener('visibilitychange',()=>{
@@ -83,12 +95,16 @@
   document.addEventListener('touchstart',e=>{
     if(!manual || !e.isTrusted || e.target===shell || e.touches.length!==1)return;
     events.touch=true;
-    startTouch=e.touches[0].clientX;
+    startTouch=[e.touches[0].clientX,e.touches[0].clientY];
     if (e.target.closest('#view-paper')) events.paper=true;
   },{passive:true,capture:true});
+  document.addEventListener('touchcancel',()=>{startTouch=null;},{passive:true,capture:true});
   document.addEventListener('touchend',e=>{
-    if(manual && e.isTrusted && startTouch!==null && e.changedTouches.length &&
-      Math.abs(e.changedTouches[0].clientX-startTouch)>64) events.swipe=true;
+    if(manual && e.isTrusted && startTouch!==null && !e.touches.length && e.changedTouches.length) {
+      const dx=Math.abs(e.changedTouches[0].clientX-startTouch[0]);
+      const dy=Math.abs(e.changedTouches[0].clientY-startTouch[1]);
+      if (dx>64 && dx>2.5*dy) events.swipe=true;
+    }
     startTouch=null;
   },{passive:true,capture:true});
   const observer=new MutationObserver(()=>{
@@ -98,7 +114,7 @@
   if(root)observer.observe(root,{childList:true,subtree:true});
   async function report(completed=false) {
     const response=await fetch('/__qa/report',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({...state,declared:ui('#real').checked,completed})});
+      body:JSON.stringify({...state,declared:ui('#real')?.checked===true && !state.automated,completed})});
     if (!response.ok)throw new Error();
     return response.json();
   }

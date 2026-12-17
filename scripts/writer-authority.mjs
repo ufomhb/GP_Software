@@ -56,12 +56,15 @@ try {
         result.witness.eligible=remote.eligible;
       } catch { result.witness.reachable=false; }
     }
-  } else if (op==='attach') {
+  } else if (op==='attach' || op==='preflight') {
     const policy=JSON.parse(fs.readFileSync(a,'utf8'));
-    if (policy.mode==='enforce' && b!=='--confirm-stopped') throw new Error('请先停止应用和隧道并确认');
-    result=authority.transact({data,instance,policy,stopped},'attach');
+    if (op==='attach' && policy.mode==='enforce' && b!=='--confirm-stopped') throw new Error('请先停止应用和隧道并确认');
+    result=await host.attach({data,instance,policy,stopped},op==='attach');
   } else if (op==='renew') {
     result=await host.renew({data,instance});
+  } else if (op==='resume-takeover') {
+    if (c!=='--confirm-stopped') throw new Error('续办需指定原始接管任务、快照摘要并确认已停写');
+    result=await host.resumeTakeover({data,instance,job:a,digest:b,stopped,verify:hash=>checkedDigest()===hash});
   } else if (op==='rejoin') {
     result=await host.rejoin({data,instance,stopped});
   } else if (op==='digest') {

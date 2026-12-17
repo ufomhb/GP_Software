@@ -149,6 +149,7 @@ function transact(options, op) {
     const witness=require('./witness');
     if (op==='attach') {
       const policy=witness.verifyPolicy(options.policy,s);
+      if (options.expected) check(witness.same(options.expected,s),'预检后主机代次已变化，停止接入');
       check(!s.witness || s.witness.mode==='shadow' || witness.pin(s.witness)===witness.pin(policy),
         '不可覆盖已强制执行的仲裁绑定');
       if (policy.mode==='enforce') {
