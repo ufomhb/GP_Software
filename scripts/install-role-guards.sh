@@ -185,7 +185,7 @@ done
 mkdir -p "$GP_DIR/scripts" || fail "mkdir-scripts"
 # 仅更新守卫也必须能验证原有的主机授权。私钥不随安装包分发。
 mkdir -p "$GP_DIR/src/lib" || fail "mkdir-lib"
-for f in writer-authority.js switch-decision.js; do
+for f in writer-authority.js witness.js witness-host.js switch-decision.js; do
   dest="$GP_DIR/src/lib/$f"
   cat "$SRC_DIR/../src/lib/$f" > "$dest.tmp" || fail "copy-$f"
   "$NODE_BIN" --check < "$dest.tmp" || fail "syntax-$f"

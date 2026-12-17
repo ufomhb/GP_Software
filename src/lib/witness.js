@@ -1,0 +1,132 @@
+'use strict';
+
+// 协议和本机只读校验。数据库、仲裁私钥和独立断电证明私钥不在应用进程中。
+// 每个授权绑定集群、仲裁器、工作模式、持有方、代次、交接任务和数据库摘要。
+const crypto = require('node:crypto');
+const path = require('node:path');
+const fs = require('node:fs');
+const { check, parseKey, publicPart, seal, unseal, cluster } = require('./writer-authority');
+
+const TTL = 180000, SKEW = 5000, GUARD = 20000, TIMEOUT = 5000;
+const MAX_AGE = 3600000;
+const sha = data => crypto.createHash('sha256').update(data).digest('hex');
+const validHash = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+const random = () => crypto.randomBytes(32).toString('hex');
+const tuple = s => ({holder:s.holder,epoch:s.epoch,job:s.job,digest:s.digest});
+function same(a,b) {
+  return a.epoch===b.epoch && a.holder===b.holder && a.job===b.job && a.digest===b.digest;
+}
+function checkTuple(s) {
+  check(['nas','imac'].includes(s.holder) && Number.isSafeInteger(s.epoch) && s.epoch>=1
+    && (s.epoch===1 ? s.digest==='' && s.job==='' : validHash(s.digest) && /^sw-[a-z0-9-]{1,55}$/.test(s.job)),
+  '仲裁代次或摘要不正确');
+}
+function origin(value) {
+  const url = new URL(value);
+  const local = ['127.0.0.1','[::1]'].includes(url.hostname);
+  check((url.protocol==='https:' || local && url.protocol==='http:') && !url.username && !url.password
+    && url.pathname==='/' && !url.search && !url.hash && !url.origin.includes('%'), '仲裁地址必须是 HTTPS 或回环 HTTP 根地址');
+  return url.origin;
+}
+function verifyPolicy(p, state) {
+  check(p?.kind==='gp-witness-policy-v1' && p.cluster===cluster(state.keys) && validHash(p.id)
+    && ['enforce','shadow'].includes(p.mode) && p.url===origin(p.url)
+    && !Object.values(state.keys).includes(p.key), '仲裁配置或主机身份不符');
+  parseKey(p.key);
+  if (p.fenceKey) {
+    parseKey(p.fenceKey);
+    check(![p.key,...Object.values(state.keys)].includes(p.fenceKey), '隔离设备须独立持钥');
+  }
+  check(Number.isInteger(p.maxAge) && p.maxAge>0 && p.maxAge<=MAX_AGE,'仲裁快照期限无效');
+  return p;
+}
+function channel(p) {
+  return { cluster:p.cluster, witness:p.id, mode:p.mode };
+}
+function sameChannel(message,p) {
+  check(message.cluster===p.cluster && message.witness===p.id && message.mode===p.mode, '仲裁签名不属于当前集群或模式');
+}
+function pin(p) {
+  return sha(JSON.stringify([p.id,p.cluster,p.key,p.mode,p.url,p.fenceKey,p.maxAge]));
+}
+function marker(data) {
+  return path.join(data,'switch','witness-required');
+}
+function policyFor(s, data) {
+  const file=marker(data);
+  const required = fs.existsSync(file) || process.env.GP_REQUIRE_WITNESS==='1';
+  const p=s.witness;
+  if (p) verifyPolicy(p,s);
+  if (required || p?.mode==='enforce') {
+    check(p?.mode==='enforce' && fs.readFileSync(file,'utf8').trim()===s.instance+'/'+pin(p),
+      '强制仲裁配置或本地绑定丢失，禁止回退');
+  }
+  return p;
+}
+function request(p, s, key, op, details={}, at=Date.now(), nonce=random()) {
+  check(publicPart(key)===s.keys[s.instance], '宿主机签名密钥不符');
+  return seal({kind:'gp-witness-request-v1', ...channel(p), node:s.instance, ...tuple(s), at, nonce, op, details},key);
+}
+function checkReply(token, p, now) {
+  const r=unseal(token,()=>p.key);
+  sameChannel(r,p);
+  checkTuple(r);
+  check(r.kind==='gp-witness-result-v1' && validHash(r.nonce) && ['nas','imac','check','fencer'].includes(r.node)
+    && Number.isSafeInteger(r.at) && Number.isSafeInteger(r.until) && r.until<=r.at+TTL
+    && Number.isSafeInteger(now) && r.at<=now+SKEW, '仲裁时间或响应无效');
+  return r;
+}
+function freshReply(token,p,requestBody,now=Date.now()) {
+  const r=checkReply(token,p,now);
+  check(r.nonce===requestBody.nonce && r.node===requestBody.node && r.op===requestBody.op
+    && now-r.at<=TIMEOUT+SKEW,'仲裁响应过期或请求不符');
+  return r;
+}
+function lease(token,p,s,now=Date.now()) {
+  const r=checkReply(token,p,now);
+  check(r.granted===true && !r.fenced && r.node===s.instance && s.holder===s.instance && same(r,s)
+    && ['renew','handoff','takeover'].includes(r.op) && r.until===r.at+TTL
+    && now < r.until-GUARD,'仲裁许可已过期、被撤销或不属于本机');
+  return r;
+}
+function localStatus(s,data,states,now=Date.now()) {
+  const p=policyFor(s,data);
+  if (!p) return null;
+  const meta={mode:p.mode,id:p.id,auto:Boolean(p.fenceKey && p.mode==='enforce'),leased:false};
+  try {
+    const token=fs.readFileSync(path.join(states,'witness.lease'),'utf8');
+    const r=lease(token,p,s,now);
+    return {...meta,leased:true,issued:r.at,deadline:r.until-GUARD};
+  } catch { return meta; }
+}
+
+async function exchange(p,body,transport=fetch) {
+  const before=Date.now(), start=performance.now();
+  const res=await transport(origin(p.url)+'/v1/witness',{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+    redirect:'error',signal:AbortSignal.timeout(TIMEOUT)});
+  check(res.status===200 && Number(res.headers.get('content-length'))>0
+    && Number(res.headers.get('content-length'))<=8192, '独立仲裁服务未确认请求');
+  const token=await res.text();
+  const now=Date.now(), elapsed=performance.now()-start;
+  check(elapsed<=TIMEOUT && Math.abs(now-before-elapsed)<SKEW,'仲裁响应过慢或时钟跳变');
+  return token;
+}
+
+// 应用只读查询。每次启动用新随机数核对仲裁器当前代次；此查询不会续租或签发写许可。
+async function confirm(p,s,transport) {
+  const query={node:'check',op:'check',nonce:random()};
+  const token=await exchange(p,{query},transport);
+  const r=freshReply(token,p,query);
+  check(r.granted===false && same(r,s) && !r.fenced && r.until>Date.now()+GUARD,'仲裁器当前代次与本机不符');
+  return r;
+}
+async function send(p,s,key,op,details,transport) {
+  const nonce=random();
+  const msg=request(p,s,key,op,details,Date.now(),nonce);
+  const token=await exchange(p,{msg},transport);
+  const result=freshReply(token,p,{nonce,node:s.instance,op});
+  return {token,result};
+}
+module.exports={ TTL,SKEW,GUARD,TIMEOUT,MAX_AGE,sha,validHash,random,tuple,same,checkTuple,origin,
+  verifyPolicy,channel,sameChannel,pin,marker,policyFor,request,freshReply,lease,localStatus,confirm,send,exchange };

@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import authority from '../src/lib/writer-authority.js';
+import host from '../src/lib/witness-host.js';
+import witness from '../src/lib/witness.js';
 import { inspect, sha256 } from './recovery-check.mjs';
 
 const [op,instance,a,b,c] = process.argv.slice(2);
@@ -45,6 +47,23 @@ try {
       const recent=JSON.parse(fs.readFileSync(path.join(data,'switch','agent-state.json'),'utf8'));
       result.peerHealth=Date.now()-recent.at<180000 ? recent.peerLocalHealthy : null;
     } catch { /* 新注册的节点可能尚未探测 */ }
+    if (result.witness) {
+      try {
+        const {result:remote,state}=await host.probe({data,instance});
+        result.witness.reachable=true;
+        result.witness.match=witness.same(remote,state);
+        result.witness.fenced=remote.fenced;
+        result.witness.eligible=remote.eligible;
+      } catch { result.witness.reachable=false; }
+    }
+  } else if (op==='attach') {
+    const policy=JSON.parse(fs.readFileSync(a,'utf8'));
+    if (policy.mode==='enforce' && b!=='--confirm-stopped') throw new Error('请先停止应用和隧道并确认');
+    result=authority.transact({data,instance,policy,stopped},'attach');
+  } else if (op==='renew') {
+    result=await host.renew({data,instance});
+  } else if (op==='rejoin') {
+    result=await host.rejoin({data,instance,stopped});
   } else if (op==='digest') {
     result={digest:checkedDigest()};
   } else {
@@ -52,7 +71,7 @@ try {
     if (op==='enroll') Object.assign(opts,{holder:a,peerKey:b});
     if (op==='release') Object.assign(opts,{job:a,digest:b,epoch:Number(c),stopped});
     if (op==='accept') Object.assign(opts,{job:a,digest:b,receipt:c,verify:hash=>checkedDigest()===hash});
-    result=authority.transact(opts,op);
+    result=op==='accept' ? await host.accept(opts) : authority.transact(opts,op);
   }
   console.log(JSON.stringify(result));
 } catch (e) {

@@ -72,6 +72,8 @@ const SCRIPT_FILES = [
   'scripts/role-agent.mjs',
   'scripts/writer-authority.mjs',
   'src/lib/writer-authority.js',
+  'src/lib/witness.js',
+  'src/lib/witness-host.js',
   'src/lib/switch-decision.js',
   'scripts/standby-db.mjs',
   'scripts/recovery-check.mjs',

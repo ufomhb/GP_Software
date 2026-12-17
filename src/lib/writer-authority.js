@@ -23,6 +23,7 @@ function stateDir() {
 }
 function required(data) {
   return process.env.GP_REQUIRE_WRITER === '1' || Boolean(process.env.GP_WRITER_DIR)
+    || process.env.GP_REQUIRE_WITNESS==='1' || fs.existsSync(path.join(data,'switch','witness-required'))
     || fs.existsSync(path.join(data, 'switch', 'writer-required'));
 }
 function persist(file, content) {
@@ -78,8 +79,10 @@ function status(data, instance, dir=stateDir(), mandatory=required(data)) {
     const s = inspect(dir, instance);
     const pin = fs.readFileSync(path.join(data,'switch','writer-required'),'utf8').trim();
     check(pin === instance + '/' + s.cluster, '节点或集群标识不符');
+    const witness=require('./witness').localStatus(s,data,dir);
     return {required:true, valid:true, instance, cluster:s.cluster, holder:s.holder, epoch:s.epoch,
-      owns:s.holder===instance, job:s.job, digest:s.digest};
+      owns:s.holder===instance && (witness?.mode!=='enforce' || witness.leased), job:s.job, digest:s.digest,
+      ...(witness ? {witness} : {})};
   } catch {
     return {required:true,valid:false,owns:false};
   }
@@ -91,6 +94,10 @@ function assertPair(source, target, from) {
     && source.cluster === target.cluster && /^[a-f0-9]{64}$/.test(source.cluster)
     && Number.isSafeInteger(source.epoch) && source.epoch === target.epoch
     && source.digest === target.digest && source.job === target.job, '两端写入许可、代次或角色不一致，已停止切换');
+  if ([source,target].some(node=>node.witness?.mode==='enforce')) {
+    check(source.witness?.mode==='enforce' && target.witness?.mode==='enforce' && source.witness.leased
+      && source.witness.id===target.witness.id, '主备仲裁绑定不同或缺少有效授权');
+  }
   return source.epoch;
 }
 function validateTransfer(t) {
@@ -138,7 +145,50 @@ function transact(options, op) {
     }
     const s = inspect(states,instance);
     check(s.keys[instance]===pub && status(data,instance,states,true).valid, '主机密钥或集群标识不符');
+    const witness=require('./witness');
+    if (op==='attach') {
+      const policy=witness.verifyPolicy(options.policy,s);
+      check(!s.witness || s.witness.mode==='shadow' || witness.pin(s.witness)===witness.pin(policy),
+        '不可覆盖已强制执行的仲裁绑定');
+      if (policy.mode==='enforce') {
+        check(role.role==='standby' && options.stopped?.()===true,'强制接入前须确认应用、隧道均已停止并降为备机');
+        persist(witness.marker(data),instance+'/'+witness.pin(policy)+'\n');
+      }
+      write({...s,witness:policy});
+      return status(data,instance,states,true);
+    }
+    const policy=witness.policyFor(s,data);
+    function installLease(next, token, opName) {
+      const lease=witness.lease(token,policy,next);
+      check(lease.op===opName,'仲裁许可类型不符');
+      if (opName==='renew') {
+        const prev=witness.localStatus(s,data,states);
+        check(!prev.leased || lease.at>=prev.issued,'拒绝旧的续租响应');
+      }
+      persist(path.join(states,'witness.lease'),token);
+    }
+    if (op==='renew') {
+      check(policy && s.holder===instance,'当前主机不可续租');
+      installLease(s,options.token,'renew');
+      return status(data,instance,states,true);
+    }
     check(role.role==='standby','交接要求两端均处于备机状态');
+    if (op==='takeover' || op==='rejoin') {
+      check(policy?.mode==='enforce','必须启用独立仲裁');
+      const result=witness.freshReply(options.token,policy,options.query);
+      const next={...s,...witness.tuple(result)};
+      if (op==='rejoin') {
+        check(result.node===instance && result.op==='probe' && result.holder===peer && result.epoch>s.epoch
+          && options.stopped?.()===true,'重新加入需确认本机停写以及新主代次');
+      } else {
+        check(policy.fenceKey && s.holder===peer && result.holder===instance && result.epoch===s.epoch+1
+          && result.job===options.job && result.digest===options.digest
+          && options.verify?.(result.digest)===true, '接管快照、任务或代次不符');
+        installLease(next,options.token,'takeover');
+      }
+      write(next);
+      return status(data,instance,states,true);
+    }
     if (op === 'release') {
       const t = {kind:'gp-transfer-v1',cluster:s.cluster,source:instance,target:peer,
         epoch:options.epoch+1, job:options.job, digest:options.digest};
@@ -157,8 +207,11 @@ function transact(options, op) {
     check(t.cluster===s.cluster && t.target===instance && t.source===peer && t.job===options.job
       && t.digest===options.digest && t.epoch===s.epoch+1 && s.holder===peer, '交接凭证不匹配或已使用');
     check(options.verify?.(t.digest)===true, '交接库与冻结快照不符');
-    write({...s,holder:instance,epoch:t.epoch,job:t.job,digest:t.digest});
+    const next={...s,holder:instance,epoch:t.epoch,job:t.job,digest:t.digest};
+    if (policy?.mode==='enforce') installLease(next,options.token,'handoff');
+    write(next);
     return status(data,instance,states,true);
   } finally { fs.rmdirSync(lock); }
 }
-module.exports = { required, stateDir, status, assertPair, transact };
+module.exports = { required, root, stateDir, status, assertPair, transact, inspect,
+  check, other, persist, publicPart, parseKey, cluster, seal, unseal, validateTransfer };
