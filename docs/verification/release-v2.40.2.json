@@ -1,0 +1,350 @@
+{
+  "release": "2.40.2",
+  "performedLocal": "2026-12-18",
+  "timeZone": "Asia/Hong_Kong",
+  "codeRevision": "639a34b",
+  "packageSha256": "99b60c75ffbd08d403cf3e9c43ea0cd428e3ce49dacfe5ba211a502d99b5a6bb",
+  "verifiedFilesPerHost": 122,
+  "servers": {
+    "nas": {
+      "previous": "2.35.0",
+      "role": "active",
+      "guard": true,
+      "receiver": "imac",
+      "files": 74,
+      "backupManifestSha256": "ce6fb765b554ff70d1989cb5b446410a9e10cdcea2a7fec4858d5ba3c5fb9708",
+      "preflightDbRestores": 11
+    },
+    "imac": {
+      "previous": "2.29.0",
+      "role": "standby",
+      "guard": true,
+      "cold": true,
+      "healthWhenRunning": 200,
+      "writeTest": 503,
+      "dbUnchanged": true,
+      "stopMs": 215,
+      "exitStatus": 0,
+      "imageDigest": "sha256:372a35c695eca16be37d462c6893f578e1d18a77dbc81ef824e6a571d9871492",
+      "files": 88,
+      "backupManifestSha256": "3e064325f2e5984c4113a8ecd082c2d6773d77e8cbc8894741357512f16bd40b",
+      "preflightDbRestores": 10
+    }
+  },
+  "observedLocalServiceIntervalsMs": [
+    {
+      "version": "2.40.0",
+      "startUTC": "2026-12-17T16:57:32.796Z",
+      "endUTC": "2026-12-17T16:57:36.499Z",
+      "ms": 3703
+    },
+    {
+      "version": "2.40.1",
+      "startUTC": "2026-12-17T17:07:28.647Z",
+      "endUTC": "2026-12-17T17:07:29.478Z",
+      "ms": 831
+    },
+    {
+      "version": "2.40.2",
+      "startUTC": "2026-12-17T17:24:50.102Z",
+      "endUTC": "2026-12-17T17:24:51.138Z",
+      "ms": 1036
+    }
+  ],
+  "publicFiles": [
+    {
+      "file": "css/mobile.css",
+      "bytes": 22431,
+      "identical": true
+    },
+    {
+      "file": "js/app.js",
+      "bytes": 701869,
+      "identical": true
+    },
+    {
+      "file": "js/mobile.js",
+      "bytes": 19691,
+      "identical": true
+    },
+    {
+      "file": "css/admin.css",
+      "bytes": 49788,
+      "identical": true
+    },
+    {
+      "file": "js/admin.js",
+      "bytes": 223657,
+      "identical": true
+    },
+    {
+      "file": "login.html",
+      "bytes": 11960,
+      "identical": true
+    }
+  ],
+  "publicProbe": {
+    "ok": true,
+    "instance": "nas",
+    "version": "2.40.2",
+    "role": "active",
+    "switched": false,
+    "conflicts": []
+  },
+  "owningInstance": "nas",
+  "epoch": 1,
+  "maxSnapshotAgeSec": 1800,
+  "firstRestore": {
+    "name": "gp-20261217T165746Z.sqlite",
+    "sha256": "9697131c8e1a8805ec32df04facb62ce4067cfd164c1bb33fbaa5039bbf1c656",
+    "fullFileMatch": true,
+    "supplementFiles": 98
+  },
+  "confirmedSnapshot": {
+    "name": "gp-20261217T172501Z.sqlite",
+    "sha256": "c8f87c186d1a4e4f242fff4431cddff6475bab050a6ab8832ac02890ec022adf",
+    "bytes": 1744896,
+    "integrity": "ok",
+    "rollbackVerified": true,
+    "identicalOnBoth": true
+  },
+  "migration": {
+    "from": 7,
+    "to": 8,
+    "originalTablesEqual": 13,
+    "configVerified": true,
+    "paper": {
+      "accounts": 5,
+      "positions": 30,
+      "pending": 1,
+      "automatic": 0,
+      "alerts": 1,
+      "histories": 2,
+      "embedded": true,
+      "batches": 0,
+      "pendingBatches": 0
+    },
+    "orderHistory": 125,
+    "tradeHistory": 183,
+    "counts": [
+      {
+        "table": "users",
+        "v7": 5,
+        "v8": 5,
+        "after": 5,
+        "missingOriginalRows": 0
+      },
+      {
+        "table": "sessions",
+        "v7": 10,
+        "v8": 10,
+        "after": 10,
+        "missingOriginalRows": 0
+      },
+      {
+        "table": "portfolio_funds",
+        "v7": 34,
+        "v8": 34,
+        "after": 34,
+        "missingOriginalRows": 0
+      },
+      {
+        "table": "portfolio_holdings",
+        "v7": 14,
+        "v8": 14,
+        "after": 14,
+        "missingOriginalRows": 0
+      },
+      {
+        "table": "watchlist",
+        "v7": 67,
+        "v8": 67,
+        "after": 67,
+        "missingOriginalRows": 0
+      },
+      {
+        "table": "push_config",
+        "v7": 1,
+        "v8": 1,
+        "after": 1,
+        "missingOriginalRows": 0
+      },
+      {
+        "table": "stats_daily",
+        "v7": 92,
+        "v8": 92,
+        "after": 93,
+        "missingOriginalRows": 0
+      },
+      {
+        "table": "stats_views",
+        "v7": 552,
+        "v8": 552,
+        "after": 564,
+        "missingOriginalRows": 0
+      },
+      {
+        "table": "stats_ips",
+        "v7": 263,
+        "v8": 263,
+        "after": 264,
+        "missingOriginalRows": 0
+      },
+      {
+        "table": "login_events",
+        "v7": 163,
+        "v8": 163,
+        "after": 163,
+        "regeneratedIds": 163,
+        "changedLoginContent": 0
+      },
+      {
+        "table": "strategy_records",
+        "v7": 150,
+        "v8": 150,
+        "after": 150,
+        "missingOriginalRows": 0
+      },
+      {
+        "table": "strategy_meta",
+        "v7": 1,
+        "v8": 1,
+        "after": 1,
+        "missingOriginalRows": 0
+      },
+      {
+        "table": "user_extras",
+        "v7": 12,
+        "v8": 12,
+        "after": 14,
+        "missingOriginalRows": 0
+      }
+    ],
+    "addedUserKeys": [
+      "paper_watch_history_v1",
+      "paper_watch_history_v1"
+    ]
+  },
+  "handoverDryRun": {
+    "dry": true,
+    "result": "success",
+    "ms": 8015,
+    "steps": [
+      {
+        "id": "preflight",
+        "status": "done"
+      },
+      {
+        "id": "code",
+        "status": "done"
+      },
+      {
+        "id": "snapshot",
+        "status": "done"
+      },
+      {
+        "id": "stop-active",
+        "status": "done"
+      },
+      {
+        "id": "install-db",
+        "status": "done"
+      },
+      {
+        "id": "verify-db",
+        "status": "done"
+      },
+      {
+        "id": "promote",
+        "status": "done"
+      },
+      {
+        "id": "public",
+        "status": "done"
+      },
+      {
+        "id": "guards",
+        "status": "done"
+      },
+      {
+        "id": "finish",
+        "status": "done"
+      }
+    ]
+  },
+  "tests": {
+    "node": {
+      "passed": 750,
+      "failed": 0,
+      "skipped": 0,
+      "durationMs": 104193.2148
+    },
+    "selfchecks": {
+      "P0": 39,
+      "store": 24
+    },
+    "mobile": {
+      "tool": "Playwright Chromium",
+      "physicalDevice": false,
+      "viewports": [
+        "320x700",
+        "360x740",
+        "390x844",
+        "430x932",
+        "768x1024",
+        "844x390",
+        "1440x900"
+      ],
+      "views": [
+        "dashboard",
+        "china",
+        "global",
+        "us",
+        "commodities",
+        "sectors",
+        "funds",
+        "strategy",
+        "data",
+        "fundwatch",
+        "stockwatch",
+        "paper"
+      ],
+      "numPageViewportPairs": 84,
+      "maxPageOverflow": 0,
+      "adminCoverageWidths": [
+        320,
+        390,
+        768,
+        1024,
+        1440
+      ],
+      "scrollRestore": [
+        1976,
+        1976
+      ],
+      "rows390x844": 9
+    }
+  },
+  "quant": {
+    "model": "q5",
+    "previousEngine": "q4",
+    "validation": "models-v2.40.0.json",
+    "source": "isolated-copy",
+    "liveModelReplaced": false,
+    "holdingsSample": {
+      "windowDays": 120,
+      "fullDates": 1,
+      "trainingRows": 8,
+      "insufficient": true,
+      "usable": false,
+      "unpairedDatesExcluded": 119,
+      "independentPairedObservations": 134,
+      "observationDays": 19,
+      "classes": {
+        "up": 70,
+        "flat": 6,
+        "down": 58
+      }
+    }
+  }
+}
