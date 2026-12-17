@@ -295,7 +295,7 @@ function showLogin(message = '', ok = false) {
   $('#quantToggle').disabled = true;
   $('#quantQuick').hidden = true;
   $('#quantQuickState').textContent = '';
-  for (const id of ['quantScope', 'quantStatus', 'quantRows', 'quantTrades', 'quantDays', 'quantCards', 'quantWarning', 'quantBudget', 'quantRisk', 'quantLastTune', 'quantVersion', 'quantRuns', 'quantSources']) {
+  for (const id of ['quantScope', 'quantStatus', 'quantRows', 'quantTrades', 'quantDays', 'quantCards', 'quantWarning', 'quantBudget', 'quantRisk', 'quantLastTune', 'quantTuneNote', 'quantVersion', 'quantRuns', 'quantSources']) {
     $('#' + id).textContent = '';
   }
   $('#quantRules').reset();
@@ -2781,7 +2781,7 @@ function renderStrategyQuant(q) {
   const m = cfg.metrics || {};
   const cmp = cfg.compare || null;
   const live = cfg.live || null;
-  const kv = (label, value) => `<div class="admin-kv"><span>${label}</span><b>${value}</b></div>`;
+  const kv = (label, value) => `<div class="admin-kv${String(value).replace(/<[^>]*>/g,'').length>20?' st-long':''}"><span>${label}</span><b>${value}</b></div>`;
   const rows = [];
   rows.push(kv('上涨 AUC', `${stNumText2(m.auc)} <span class="muted small">（门槛 ≥ ${cfg.gate ? cfg.gate.minAuc : 0.55}）</span>`));
   rows.push(kv('Brier / 校准误差', `${stNumText2(m.brier)} / ${stPctText2(m.ece)}`));
@@ -2829,7 +2829,7 @@ function renderStrategyQuant(q) {
   }
   const windows = m.windows || [];
   const detail = !windows.length ? '' : `<h3 class="st-window-title">样本外验证 · 概率误差越小越好</h3>
-    <table class="admin-table st-table st-windows"><thead><tr><th>验证区间</th><th>预测数</th><th>涨 / 跌 AUC</th><th>准确率</th><th>三分类 Brier<br>频率 / 15 因子 / 新版</th></tr></thead>
+    <table class="admin-table st-table st-windows"><thead><tr><th>验证区间</th><th>预测数</th><th>涨 / 跌 AUC</th><th>准确率</th><th>三分类 Brier · <br>频率 / 15 因子 / 新版</th></tr></thead>
     <tbody>${windows.map(w => `<tr>
       <td>${esc(w.from)} 至 ${esc(w.to)}<div class="t-sub">训练结果已知至 ${esc(w.knownBy || w.trainEnd || '--')}</div></td>
       <td>${n(w.n)}</td><td>${stNumText2(w.auc)} / ${stNumText2(w.downAuc)}</td>
@@ -3199,6 +3199,16 @@ function quantWarning(msg) {
   $('#quantWarning').textContent = msg || '';
 }
 
+function updateTuneScope() {
+  const tune=$('#quantAutoTune');
+  const strict=$('#quantHistoryOnly');
+  $('#quantTuneScope').hidden=!tune.checked;
+  strict.disabled=tune.disabled || !tune.checked;
+  $('#quantTuneNote').textContent=strict.checked
+    ? '历史不足时保留原参数。可单独使用当前自选手动回测。'
+    : '优先使用历史自选。历史不足时将用当前名单回测并可能自动应用参数，结果可能有选股偏差。';
+}
+
 function renderQuant(d) {
   if (!Array.isArray(d?.items) || !d.rules || !d.today) throw new Error('策略状态返回异常，请刷新核实');
   const reset = !quantData || quantData.version !== d.version || quantData.username !== d.username;
@@ -3217,7 +3227,7 @@ function renderQuant(d) {
     d.lastAt ? '最近扫描 ' + fmtDateTime(d.lastAt) + ' · 已评分 ' + d.scored + ' 只' : '暂无扫描记录'].filter(Boolean).join('  /  ');
   $('#quantRisk').textContent = d.risk ? '全户回撤 ' + quantMoney(d.risk.current) + '% · 历史最大 ' + quantMoney(d.risk.max)
     + '% · 高点净值 ' + Number(d.risk.peak).toFixed(4) + ' · 起算 ' + fmtDateTime(d.risk.since) : '全户回撤将在启用后首次完整估值时起算。';
-  $('#quantLastTune').textContent = d.lastTune ? '上次自动优化 ' + fmtClock(d.lastTune.at) + ' · ' + d.lastTune.reason
+  $('#quantLastTune').textContent = d.lastTune ? '上次自动优化 ' + fmtDateTime(d.lastTune.at) + (d.lastTune.mode==='history'?' · 历史自选':d.lastTune.mode==='current'?' · 固定当前自选':'') + ' · ' + d.lastTune.reason
     + '（原买入 / 卖出 / 止盈 ' + [d.lastTune.previous.buyScore, d.lastTune.previous.sellScore, d.lastTune.previous.takeProfit].join(' / ') + '%）' : '';
   $('#quantObserve').disabled = d.enabled || !d.writable;
   if (reset) $('#quantObserve').checked = !!d.observeOnly;
@@ -3239,7 +3249,9 @@ function renderQuant(d) {
   if (reset) {
     $('#quantResetRisk').checked = false;
     $('#quantAutoTune').checked = d.autoTune === true;
+    $('#quantHistoryOnly').checked = d.tuneHistoryOnly === true;
   }
+  updateTuneScope();
   quantWarning([!d.writable && '请到活动主机管理策略。', d.error, d.risk?.haltedAt && '回撤已于 ' + fmtDateTime(d.risk.haltedAt) + ' 触线，自动停买。',
     d.incomplete && '持仓估值不完整或除权待入账，已停买。', d.today.halted && '日亏触线，暂停开仓。', !d.eligible && '请先添加支持的沪深股票。'].filter(Boolean).join(' '));
   renderCards($('#quantCards'), [
@@ -3290,11 +3302,14 @@ function bindQuant() {
   $('#quantPauseQuick').onclick = () => {
     if (quantData?.enabled && !quantChanging) $('#quantToggle').click();
   };
+  $('#quantAutoTune').onchange = updateTuneScope;
+  $('#quantHistoryOnly').onchange = updateTuneScope;
   $('#quantObserve').onchange = () => {
     $('#quantRebase').hidden = !quantData?.risk?.haltedAt || $('#quantObserve').checked;
     if ($('#quantObserve').checked) $('#quantResetRisk').checked = false;
     $('#quantAutoTune').disabled=$('#quantObserve').checked;
     if ($('#quantObserve').checked) $('#quantAutoTune').checked=false;
+    updateTuneScope();
     $('#quantToggle').textContent=$('#quantObserve').checked?'启动观察':'启动模拟交易';
   };
   $('#quantRestore').onclick=()=>{
@@ -3317,9 +3332,10 @@ function bindQuant() {
       if (body.rules.sellScore >= body.rules.buyScore) return quantWarning('卖出分数必须低于买入分数。');
       body.observeOnly = $('#quantObserve').checked;
       body.autoTune = !body.observeOnly && $('#quantAutoTune').checked;
+      if (body.autoTune) body.tuneHistoryOnly = $('#quantHistoryOnly').checked;
       body.resetRisk = !body.observeOnly && !$('#quantRebase').hidden && $('#quantResetRisk').checked;
       if (!window.confirm(body.observeOnly ? '启动本人策略观察？只记录信号，不会买卖或应用调参。' : '启动「' + quantData.username + '」的模拟盘自动交易？\n会使用现有现金，也可能卖出自选中的已有持仓。以后新增的自选股也会参与。关闭页面后仍自动运行，可能产生亏损。'
-        + (body.autoTune ? '\n将每周自动应用通过验证的参数。' : '') + (body.resetRisk ? '\n将重设回撤基准并解除回撤停买。' : ''))) return;
+        + (body.autoTune ? '\n将每周自动应用通过验证的参数。'+(body.tuneHistoryOnly?'历史自选不足时跳过。':'历史自选不足时使用当前名单。') : '') + (body.resetRisk ? '\n将重设回撤基准并解除回撤停买。' : ''))) return;
       body.confirm = true;
       body.version = quantData.version;
     }

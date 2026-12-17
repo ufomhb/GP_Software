@@ -136,10 +136,14 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
           || JSON.stringify(events) !== JSON.stringify(corporateOf())) throw error(409, '本金、费用或模拟规则变化，请重新回测');
         let applied = false;
         if (scheduled && state?.enabled && state.autoTune && state.lastAttempt === end) {
-          const allowed = !state.observeOnly && !state.lastScan?.incomplete && report.tuning.accepted && !state.risk?.haltedAt && !Q.daily(state, end).halted
+          const coverage=report.coverage;
+          const historyBlocked=state.tuneHistoryOnly && !(plan && coverage?.mode==='history'
+            && coverage.covered===days && coverage.missing===0);
+          const allowed = !historyBlocked && !state.observeOnly && !state.lastScan?.incomplete && report.tuning.accepted && !state.risk?.haltedAt && !Q.daily(state, end).halted
             && latest(at, holidaysOf()) === end && L.shanghaiDateKey(at) === end;
           const lastTune = { at, applied: allowed, end, previous: rules, selected: report.tuning.selected,
-            reason: allowed ? '已通过多窗口验证并更新' : report.tuning.reasons.join('，') || '风险停买或已过更新时段' };
+            mode:plan?'history':'current',
+            reason: historyBlocked ? '历史自选未完整覆盖 250 个交易日，保留原参数' : allowed ? '已通过多窗口验证并更新' : report.tuning.reasons.join('，') || '风险停买或已过更新时段' };
           account.adminAuto = { ...state, lastTune };
           if (allowed) {
             account.adminAuto.rules = Q.settings(report.tuning.selected);
@@ -202,12 +206,18 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
         if (!state?.enabled || !state.autoTune || state.lastAttempt === day || jobs.has(u.id) || !watch(u).length) continue;
         // 先持久化当周检查点，重启后不会重复消耗同一段验证数据。
         account.adminAuto = { ...state, lastAttempt: day };
-        save(u, account, { touch: false });
-        // 完整覆盖时优先历史名单。档案不足时沿用原有当前名单设置，报告明确标示口径。
+        // 原有策略在历史不足时沿用当前名单。勾选完整历史时绝不降级。
         const rows = timeline(u);
         let first = day;
         for (let i=0;i<250;i++) first = A.prevTradingDay(first,holidays);
         const mode = rows[0]?.date <= first ? 'history' : 'current';
+        if (state.tuneHistoryOnly && mode!=='history') {
+          account.adminAuto.lastTune={at:now,end:day,previous:state.rules,selected:state.rules,mode:'history',
+            reason:'历史自选未完整覆盖 250 个交易日，保留原参数',applied:false};
+          save(u,account,{touch:false});
+          continue;
+        }
+        save(u,account,{touch:false});
         start(u, { days:250, optimize:true, rules:state.rules, mode }, true);
       } catch (err) { console.error('自动调参未启动', err.message); }
     }

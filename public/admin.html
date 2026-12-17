@@ -8,8 +8,8 @@
   <meta name="robots" content="noindex,nofollow">
   <title>寰球智投 · 后台管理</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1320'/%3E%3Cpath d='M14 42 26 26l9 10 15-18' stroke='%2338bdf8' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/css/app.css?v=2.38.0">
-  <link rel="stylesheet" href="/css/admin.css?v=2.38.0">
+  <link rel="stylesheet" href="/css/app.css?v=2.39.0">
+  <link rel="stylesheet" href="/css/admin.css?v=2.39.0">
 </head>
 <body class="admin-body">
   <!-- 登录 -->
@@ -742,6 +742,10 @@
           <label class="quant-setting"><input type="checkbox" id="quantObserve">只观察信号，不写入模拟成交或自动调参</label>
           <p class="admin-note" id="quantBudget"></p>
           <label class="quant-setting"><input type="checkbox" id="quantAutoTune">每周自动优化并应用通过验证的买入分、卖出分和止盈幅度</label>
+          <div id="quantTuneScope" hidden>
+            <label class="quant-setting"><input type="checkbox" id="quantHistoryOnly">只在历史自选完整覆盖 250 个交易日时自动更新参数</label>
+            <p class="admin-note" id="quantTuneNote"></p>
+          </div>
           <label class="quant-setting" id="quantRebase" hidden><input type="checkbox" id="quantResetRisk">重新启动时以首次完整估值重设回撤基准，解除回撤停买</label>
           <p class="admin-note" id="quantLastTune"></p>
           <details class="quant-notes"><summary>策略版本与最近扫描</summary>
@@ -776,7 +780,7 @@
           </div>
           <p id="quantHistoryHint" class="quant-scope"></p>
           <p class="admin-note">从空仓开始，前一日收盘信号在次日开盘模拟成交。计入费税、滑点及登记分红送转。移出自选后保留仓位，仅继续估值。等额基准固定持有期初名单。</p>
-          <p class="admin-note">手动回测不改账户。三段滚动选参，末段占 30%。同一候选须在末段和至少一个早期窗口均跑赢原参数且回撤未增加。60 日仅供探索。每周优化优先用完整的 250 日历史自选，积累不足时沿用当前自选。历史表现不能保证未来收益。</p>
+          <p class="admin-note">手动回测不改账户。三段滚动选参，末段占 30%。同一候选须在末段和至少一个早期窗口均跑赢原参数且回撤未增加。60 日仅供探索。每周优化按上方设置决定是否接受当前自选。历史表现不能保证未来收益。</p>
           <div class="admin-filter"><select id="quantArchive" aria-label="选择报告"><option value="">最近任务</option></select>
             <button type="button" id="quantCancel" class="admin-btn" hidden>取消等待或取数</button></div>
           <p id="quantLabStatus" role="status" class="quant-scope"></p>
@@ -979,8 +983,8 @@
       <div class="admin-modal-body" id="clBody"></div>
     </div>
   </div>
-  <script src="/js/admin-research.js?v=2.38.0"></script>
-  <script src="/js/admin.js?v=2.38.0"></script>
+  <script src="/js/admin-research.js?v=2.39.0"></script>
+  <script src="/js/admin.js?v=2.39.0"></script>
   <dialog id="opsDialog" aria-labelledby="opsTitle">
     <form method="dialog"><div class="admin-card-head"><h2 id="opsTitle"></h2><button class="admin-btn" value="cancel">关闭</button></div></form>
     <div id="opsContent"></div>

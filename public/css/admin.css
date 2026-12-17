@@ -577,7 +577,7 @@
 /* =========================================================
    持仓策略（2026-11-17）：今日建议 / 命中率 / 调参 / 历史明细
    ========================================================= */
-.st-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); margin-bottom: 14px; }
+.st-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); margin-bottom: 14px; }
 #sec-strategy .admin-card { margin-bottom: 14px; }
 
 .st-tag { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap; }
@@ -839,7 +839,10 @@ body.admin-modal-open { overflow: hidden; }
   .admin-card-head .muted, .admin-kv b, .admin-source-row .sr-sub { overflow-wrap: anywhere; }
   .admin-actions .admin-btn, .admin-source-row select, .st-quant-grid :is(input[type=number],select) { min-height: 42px; }
   #stQuantBody .admin-kv { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap: 8px; padding-block: 9px; font-size: 13px; }
-  #stQuantBody .admin-kv b { white-space: normal; text-align: right; }
+  #stQuantBody .admin-kv b { white-space: normal; text-align: right; word-break: normal; font-variant-numeric: tabular-nums; }
+  #stQuantBody .admin-kv.st-long { grid-template-columns: minmax(0,1fr); gap: 5px; }
+  #stQuantBody .admin-kv.st-long b { text-align: left; }
+  #sec-strategy #stQuantBody .st-windows td:last-child { grid-column: 1 / -1; }
   .st-kpi { flex-wrap: wrap; }
   .st-kpi-sub, .st-kpi-label { font-size: 13px; }
   .admin-table-wrap { max-width: 100%; overscroll-behavior-inline: contain; }
@@ -891,7 +894,7 @@ body.admin-modal-open { overflow: hidden; }
 #quantChart svg { display: block; width: 100%; max-height: 340px; }
 #quantChart text { fill: var(--text-2); font: 13px var(--num); }
 #quantCursor { width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; }
-#sec-quant #quantCompare, #sec-quant #quantTuning .admin-table-wrap { max-height: none; }
+#sec-quant #quantCompare, #sec-quant #quantTuning .admin-table-wrap, #sec-quant #quantWindows .admin-table-wrap { max-height: none; }
 #quantReadout { text-align: center; font-variant-numeric: tabular-nums; }
 #quantReadout, #quantTuning p, #quantUse { margin: 12px 0; }
 #quantTuning { border-left: 2px solid var(--accent); padding-left: 12px; }

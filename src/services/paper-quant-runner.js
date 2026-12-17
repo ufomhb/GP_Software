@@ -60,7 +60,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     return {
       enabled: state.enabled === true, username: user.username, version: state.version || '',
       rules: { ...Q.DEFAULTS, ...state.rules }, changedAt: state.changedAt || null,
-      risk: state.risk || null, incomplete: !!last?.incomplete, autoTune: !!state.autoTune,
+      risk: state.risk || null, incomplete: !!last?.incomplete, autoTune: !!state.autoTune, tuneHistoryOnly:state.tuneHistoryOnly===true,
       lastTune: state.lastTune || null, observeOnly:!!state.observeOnly, scans:state.scans || [],
       versions:state.versions || [],
       writable: writable(), session, items, eligible: items.filter(i => Q.isStock(i.secid)).length,
@@ -81,6 +81,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       const state = account.adminAuto || {};
       if (!writable()) throw fail(503, '本机非活动实例，不能变更策略');
       if (body.enabled) {
+        if (body.tuneHistoryOnly!==undefined && typeof body.tuneHistoryOnly!=='boolean') throw fail(400,'请确认自动调参使用的自选范围');
         if (body.confirm !== true) throw fail(400, '请确认使用现有模拟盘及自选持仓');
         if (state.enabled || body.version !== (state.version || '')) throw fail(409, '策略状态已改变，请刷新后重试');
         if (!watchOf(user).some(w => Q.isStock(w.secid))) throw fail(400, '请先添加支持的沪深自选股票');
@@ -92,6 +93,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       if (body.enabled) {
         account.adminAuto.observeOnly = body.observeOnly===true;
         account.adminAuto.autoTune = body.autoTune === true && !account.adminAuto.observeOnly;
+        if (body.tuneHistoryOnly!==undefined) account.adminAuto.tuneHistoryOnly = body.tuneHistoryOnly;
         account.adminAuto.versions = [...(state.versions || []),{ at:clock(), version:account.adminAuto.version, rules,
           source:account.adminAuto.observeOnly?'观察':'启动' }].slice(-20);
       }

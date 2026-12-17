@@ -6,7 +6,11 @@ window.mountPaperResearch = function (ui) {
   const url = '/api/admin/paper/quant/backtest';
   let timer, seq = 0, report = null, pending = false, previous = '';
   let available = null;
-  const pct = x => x == null ? '—' : Number(x).toFixed(2) + '%';
+  const pct = x => {
+    if (x == null || !Number.isFinite(Number(x))) return '—';
+    const v=Number(x);
+    return v.toFixed(v && Math.abs(v)<0.005 ? 4 : 2)+'%';
+  };
   const fields = () => [...$('#quantRules').elements];
   const rules = () => Object.fromEntries(fields().map(f => [f.name, f.valueAsNumber]));
   const label = r => '买入 ≥ ' + r.buyScore + ' · 卖出 ≤ ' + r.sellScore + ' · 止盈 ' + r.takeProfit + '%';
@@ -133,7 +137,7 @@ window.mountPaperResearch = function (ui) {
       info.className='quant-scope';
       const against = check.search ? '原参数' : '期初等额持有';
       info.textContent = !check.windows.length ? check.reason : '滚动验证 · '+check.wins+'/'+check.windows.length+' 段达标，相对'+against
-        +'平均改善 '+Number(check.meanExcess).toFixed(2)+' 个百分点。'
+        +'平均超额 '+Number(check.meanExcess).toFixed(2)+' 个百分点。'
         +(check.search && check.support != null ? '同一候选胜出 '+check.support+' 段。' : '')+(check.reason || '各窗口独立空仓起步。');
       windowBox.append(info);
       if (check.windows.length) {

@@ -264,3 +264,15 @@ test('总仓位及行业仓位约束使用买入后权益，行业不明时不�
   assert.match(check({industryPct:45}),/核对行业/);
   assert.throws(()=>Q.settings({...Q.DEFAULTS,exposurePct:0}),/参数/);
 });
+
+test('管理员可要求每周自动优化只用完整历史，暂停和旧客户端重启不丢失选择',async()=>{
+  const e=environment();
+  let paused=await e.runner.change(user,{enabled:false});
+  const enable=(body={})=>e.runner.change(user,{enabled:true,rules:Q.DEFAULTS,version:paused.version,confirm:true,autoTune:true,...body});
+  await assert.rejects(enable({tuneHistoryOnly:'false'}),/自选范围/);
+  assert.equal((await enable({tuneHistoryOnly:true})).tuneHistoryOnly,true);
+  paused=await e.runner.change(user,{enabled:false});
+  assert.equal((await enable()).tuneHistoryOnly,true);
+  paused=await e.runner.change(user,{enabled:false});
+  assert.equal((await enable({tuneHistoryOnly:false})).tuneHistoryOnly,false);
+});

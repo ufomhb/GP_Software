@@ -143,11 +143,12 @@ function runner() {
     portfolio: () => ({ watchlist: env.list }), accountOf: () => structuredClone(env.account),
     save: (u, a) => { env.account = a; }, lock: fn => Promise.resolve().then(fn), config: () => cfg,
     holidaysOf: () => [], corporateOf: () => [], limitRatio: () => .1, writable: () => true,
+    timeline: () => env.timeline || [],
     historyFor: async () => ({ candles: [1] }), loadReport: () => env.report, saveReport: (id, r) => { env.report = r; },
     clock: () => env.now, calculate: async () => {
       env.attempts++;
       env.interrupt?.();
-      return { tuning: { accepted: env.accept, reasons: env.accept ? [] : ['未达标'], selected: { ...rules, buyScore: 63 } } };
+      return { coverage:env.coverage, tuning: { accepted: env.accept, reasons: env.accept ? [] : ['未达标'], selected: { ...rules, buyScore: 63 } } };
     } });
   return env;
 }
@@ -371,4 +372,23 @@ test('历史模式不依赖当前自选，存档后重算时检测旧快照变�
   assert.equal(worker.status(user).changed,true);
   user.role='user';
   assert.throws(()=>worker.status(user),/管理员/);
+});
+
+test('每周调参可要求完整历史，拒绝当前名单回退，落地前再次检查覆盖，兼容旧设置',async()=>{
+  for (const scenario of ['empty','missing','current','complete','legacy']) {
+    const e=runner();
+    e.account.adminAuto.tuneHistoryOnly=scenario!=='legacy';
+    if (!['empty','legacy'].includes(scenario)) {
+      e.timeline=[{date:'2024-10-10',at:Date.parse('2024-10-10T03:30:00Z'),items:e.list}];
+    }
+    e.coverage={mode:scenario==='current'?'current':'history',covered:scenario==='missing'?249:250,missing:scenario==='missing'?1:0};
+    e.worker.tick();
+    await e.worker.idle();
+    e.worker.tick();
+    await e.worker.idle();
+    assert.equal(e.attempts,scenario==='empty'?0:1,scenario);
+    assert.equal(e.account.adminAuto.lastTune.mode,scenario==='legacy'?'current':'history',scenario);
+    assert.equal(e.account.adminAuto.lastTune.applied,['complete','legacy'].includes(scenario),scenario);
+    if (!e.account.adminAuto.lastTune.applied) assert.match(e.account.adminAuto.lastTune.reason,/250/);
+  }
 });

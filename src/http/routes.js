@@ -556,7 +556,7 @@ async function handleAdmin(req, res, url) {
   }
   if (p === '/api/admin/paper/quant' && req.method === 'POST') {
     const body = req.body || {};
-    if (Object.keys(body).some(k => !['enabled', 'confirm', 'version', 'rules', 'autoTune', 'resetRisk', 'observeOnly'].includes(k))) {
+    if (Object.keys(body).some(k => !['enabled', 'confirm', 'version', 'rules', 'autoTune', 'tuneHistoryOnly', 'resetRisk', 'observeOnly'].includes(k))) {
       throw Object.assign(new Error('仅可配置本人策略，不接受标的、交易指令或其他账户'), { status: 400 });
     }
     const result = await paperQuant.change(actor, body);
