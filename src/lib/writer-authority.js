@@ -160,6 +160,14 @@ function transact(options, op) {
       return status(data,instance,states,true);
     }
     const policy=witness.policyFor(s,data);
+    // 仅允许在宿主机解除指定的观察绑定。绝不清除强制标记、改变代次或回放旧 writer.json。
+    if (op==='detach-shadow') {
+      check(policy?.mode==='shadow' && witness.pin(policy)===options.policyHash
+        && role.role===(s.holder===instance?'active':'standby'),'观察绑定或角色已变化，拒绝解除');
+      const {witness:previous,...next}=s;
+      write(next);
+      return status(data,instance,states,true);
+    }
     function installLease(next, token, opName) {
       const lease=witness.lease(token,policy,next);
       check(lease.op===opName,'仲裁许可类型不符');

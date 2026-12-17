@@ -329,8 +329,7 @@
               <button type="button" class="admin-btn" id="swInstall">安装/修复两侧守卫</button>
             </div>
             <p class="admin-note" id="swNote">
-              active 侧承接公网流量、standby 侧待命；隧道守卫 / 看门狗守卫 / 容错代理负责在故障时自动或半自动地把角色切回来，
-              所以两侧都必须装齐，否则故障后只能人工点「一键切换」。
+              主机承接公网流量，备机只读待命。两端守卫负责探测和本机自愈。NAS 同机观察容器不授权自动接管，计划交接前请先完成预检。
             </p>
           </article>
           <article class="admin-card">
@@ -364,7 +363,7 @@
             <div>
               <div class="sw-cfg" id="swCfgForm">
                 <label class="admin-row">
-                  <span><b>容错模式</b><small>off 关闭 / advise 只观察告警 / auto 自动切角色</small></span>
+                  <span><b>容错模式</b><small>off 关闭 / advise 只观察告警 / auto 按保护条件自愈或接管</small></span>
                   <select id="swCfgMode">
                     <option value="off">关闭 off</option>
                     <option value="advise" selected>观察 advise</option>

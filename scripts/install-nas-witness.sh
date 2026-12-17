@@ -69,5 +69,20 @@ ID=$("$D" create --name "$NAME" --restart="$RESTART" --label "io.gp.witness.shad
   -v "$BASE/state:/state:rw" -v "$BASE/tls:/tls:ro" "$IMAGE" "$4" "$5" "$GATE")
 printf '{"pin":"%s","id":"%s","image":"%s"}\n' "$PIN" "$ID" "$IMAGE" > "$BASE/control.json"
 "$D" start "$ID" >/dev/null
-"$D" exec "$ID" /node --no-warnings /scripts/witness.mjs health /state
+# running 的时刻可能早于 Node 监听。等待服务的签名应答，失败保留现场。
+"$NODE" --no-warnings --input-type=module - "$BASE" "$ROOT" <<'NODE'
+import {createRequire} from 'node:module';
+import {setTimeout as wait} from 'node:timers/promises';
+const [base,root]=process.argv.slice(2);
+const require=createRequire(root+'/scripts/witness.mjs');
+const w=require(root+'/src/lib/witness');
+const policy=require(base+'/policy.json');
+for (let i=0;i<8;i++) {
+  await wait(250+i*100);
+  const query={node:'check',op:'check',nonce:w.random(),id:policy.id};
+  const token=await w.exchange(policy,{query}).catch(()=>null);
+  if (token && w.freshReply(token,policy,query).granted===false) process.exit(0);
+}
+throw Error('未确认容器启动，请核对镜像、网络与证书');
+NODE
 echo "NAS 观察容器已启动。两台主机尚需分别执行预检和接入。"

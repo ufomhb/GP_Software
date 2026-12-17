@@ -54,6 +54,7 @@ function view(p,s,r,now) {
     const role=['active','standby'].includes(entry.role)?entry.role:'unknown';
     agents[node]={at,online:now-at<w.TTL && at<=now+w.SKEW,role,
       aligned:entry.match===true && entry.epoch===s.epoch && role===(s.holder===node?'active':'standby'),
+      offset:Number.isSafeInteger(entry.offset)?entry.offset:null,
       epoch:timestamp(entry.epoch),copyAt:timestamp(entry.copyAt),
       identical:typeof entry.identical==='boolean'?entry.identical:null};
   }
@@ -72,7 +73,7 @@ function create({data,states=a.stateDir(),instance=process.env.GP_INSTANCE,run=d
     return {p,s,canInspect:!!(p.nasDocker && host && instance==='nas'),
       stable:role.instance===instance && role.role===(s.holder===instance?'active':'standby')};
   }
-  async function inspect(p) {
+  async function inspect(p,s) {
     const file=path.join(base,'control.json');
     const st=fs.lstatSync(file);
     a.check(st.isFile() && st.size<4096 && (!host || process.platform!=='linux' || (st.uid===process.getuid() && !(st.mode&0o022))));
@@ -80,6 +81,7 @@ function create({data,states=a.stateDir(),instance=process.env.GP_INSTANCE,run=d
     a.check(w.validHash(record.id) && record.pin===w.pin(p));
     const output=await run(['container','inspect',record.id]);
     const container=checkContainer(JSON.parse(output)[0],record,p,base===home+'-rehearsal');
+    container.revision=w.sha(JSON.stringify([container.revision,w.tuple(s)]));
     return {container,id:record.id};
   }
   async function status() {
@@ -87,7 +89,7 @@ function create({data,states=a.stateDir(),instance=process.env.GP_INSTANCE,run=d
     if (!config) return {configured:false,at:Date.now()};
     const {p,s,canInspect,stable}=config;
     const [info,result]=await Promise.all([
-      canInspect ? inspect(p).catch(()=>null):null,w.observe(p,s,transport).catch(()=>null)
+      canInspect ? inspect(p,s).catch(()=>null):null,w.observe(p,s,transport).catch(()=>null)
     ]);
     const now=Date.now();
     const container=info?.container || null;
@@ -106,7 +108,7 @@ function create({data,states=a.stateDir(),instance=process.env.GP_INSTANCE,run=d
     try {
       const {p,s,canInspect,stable}=binding() || {};
       if (!stable || !canInspect) throw fail('主备角色或绑定已变化，请重新核对');
-      const current=await inspect(p);
+      const current=await inspect(p,s);
       if (revision!==current.container.revision || !current.container.actions.includes(op))
         throw fail('容器状态已变化，请刷新后操作');
       const args=op==='start' ? [op] : [op,'--time','12'];
@@ -123,7 +125,7 @@ function create({data,states=a.stateDir(),instance=process.env.GP_INSTANCE,run=d
         }
         if (!ready) throw fail('容器启动后未通过签名或代次核验，请检查状态',503);
       }
-      const after=await inspect(p);
+      const after=await inspect(p,s);
       if (after.container.status!==(op==='stop'?'exited':'running') || after.container.revision===revision)
         throw fail('容器状态未确认，请刷新核对',503);
       return {ok:true,action:op,status:after.container.status};

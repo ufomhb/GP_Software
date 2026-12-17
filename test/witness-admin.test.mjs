@@ -71,6 +71,7 @@ function snap(f,at) {
   fs.mkdirSync(folder,{recursive:true});
   const file=path.join(folder,'gp-'+new Date(at).toISOString().replace(/[:-]/g,'').replace('.000Z','Z')+'.sqlite');
   fs.writeFileSync(file,Buffer.alloc(1024));
+  fs.utimesSync(file,new Date(at),new Date(at));
   return file;
 }
 
@@ -182,7 +183,7 @@ test('面板互斥与状态复核，拒绝重复操作、过时代次、待命�
 test('容器已 running 时仍等待新签名，错误代次不能充当就绪回执',async t=>{
   const f=fixture(t), d=simulated(f);
   let attempts=0;
-  const revision=admin.checkContainer(d.info,d.registration,f.policy).revision;
+  const revision=(await admin.create({...f.ctl,run:d.run}).status()).container.revision;
   const service=admin.create({...f.ctl,run:d.run,transport:async(...args)=>{
     if (!attempts++) throw Error('listening later');
     return f.transport(...args);
@@ -228,3 +229,20 @@ test('主备切换停用或部署中时不运行仲裁管理命令',async t=>{
   const busy=createSwitchover({rootDir:f.home,env:{},deployToNas:{snapshot:()=>({job:{status:'running'}})}});
   await assert.rejects(busy.witnessControl('start',w.random()),e=>e.status===409);
 });
+
+
+test('解除观察须核对当前策略指纹，不改变写入代次，不得绕过强制绑定',t=>{
+  const f=fixture(t),op='detach-shadow';
+  const before=f.nas.state();
+  assert.throws(()=>authority.transact({...f.nas,policyHash:w.random()},op));
+  const policyHash=w.pin(f.policy);
+  const r=authority.transact({...f.nas,policyHash},op);
+  assert.ok(r.owns && !r.witness);
+  assert.ok(w.same(before,f.nas.state()));
+  assert.throws(()=>authority.transact({...f.nas,policyHash},op));
+  const strict=pair();
+  t.after(()=>strict.clear());
+  assert.throws(()=>authority.transact({...strict.imac,policyHash:w.pin(strict.policy)},op));
+  assert.equal(strict.imac.status().witness.mode,'enforce');
+});
+

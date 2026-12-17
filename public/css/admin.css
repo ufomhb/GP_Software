@@ -1053,3 +1053,7 @@ body.admin-modal-open { overflow: hidden; }
   .wa-role { font-size:12px; }
 }
 
+
+
+.wa-drift { color:var(--gold); }
+@media(max-width:365px) { .wa-nodes section div { overflow-wrap:anywhere; } }

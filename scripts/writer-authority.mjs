@@ -60,6 +60,9 @@ try {
     const policy=JSON.parse(fs.readFileSync(a,'utf8'));
     if (op==='attach' && policy.mode==='enforce' && b!=='--confirm-stopped') throw new Error('请先停止应用和隧道并确认');
     result=await host.attach({data,instance,policy,stopped},op==='attach');
+  } else if (op==='detach-shadow') {
+    if (b!=='--confirm-detach-shadow' || !witness.validHash(a)) throw new Error('请核对观察策略指纹并明确确认解除观察绑定');
+    result=authority.transact({data,instance,policyHash:a},'detach-shadow');
   } else if (op==='renew') {
     result=await host.renew({data,instance});
   } else if (op==='resume-takeover') {

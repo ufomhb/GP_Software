@@ -88,7 +88,7 @@ function agentReport(s,m,now) {
   if (!s.policy.nasDocker || m.op!=='probe' || !m.details.agent) return;
   const {role,copy}=m.details.agent;
   check(['active','standby'].includes(role),'守卫角色无效');
-  const entry={at:now,role,epoch:m.epoch,match:w.same(m,s)};
+  const entry={at:now,offset:now-m.at,role,epoch:m.epoch,match:w.same(m,s)};
   if (copy) {
     check(role==='standby' && w.validHash(copy.digest) && Number.isSafeInteger(copy.at)
       && copy.at>0 && copy.at<=now+SKEW,'备机副本信息无效');
@@ -103,7 +103,7 @@ function telemetry(s) {
     const info=s.agents?.[node];
     if (!info) continue;
     const {at,role,epoch,match,copy}=info;
-    agents[node]={at,role,epoch,match:match && epoch===s.epoch};
+    agents[node]={at,role,epoch,offset:info.offset,match:match && epoch===s.epoch};
     if (copy) {
       agents[node].copyAt=copy.at;
       agents[node].identical=s.snapshot?.at===copy.at ? copy.digest===s.snapshot.digest : null;

@@ -13058,7 +13058,7 @@ const switchover = createSwitchover({ rootDir: __dirname, version: VERSION, depl
 /* ---------------------------------------------------------
    /api/health 扩展（v2.20.0）
    ---------------------------------------------------------
-   容错接管的唯一外部仲裁依据是公网 /api/health 里的 instance / switchAt：
+   公网 /api/health 的 instance / switchAt 仅用于探测，不授予任何写入许可。
    每侧都从公网读出「现在是谁在服务、它什么时候变成 active」，不需要读对方文件。
    这里读本地 data/switch/role.json（守卫/代理写的），5 秒缓存；
    文件缺失或损坏一律降级成空值，绝不能因为健康检查抛错。

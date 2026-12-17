@@ -9,23 +9,25 @@ window.mountWitness = function ({$,api,apiPost,esc,toast,dateTime,age,active,sup
   const phases={created:'已创建',running:'运行中',exited:'已停止',restarting:'重启中',paused:'已暂停',dead:'异常'};
   const labels={healthy:'通过',starting:'启动检查中',unhealthy:'未通过'};
   const node=k=>k==='nas'?'NAS':k==='imac'?'iMac':'—';
-  let timer, seq=0, current=null, pending=false;
+  let timer, countdown, seq=0, current=null, pending=false;
   const field=(label,value,kind='')=>`<div class="admin-kv"><span>${esc(label)}</span><b class="${kind}">${esc(value)}</b></div>`;
   const badge=(text,kind='admin')=>`<span class="admin-badge ${kind}">${esc(text)}</span>`;
   const stat=(label,text,sub)=>`<div><span>${esc(label)}</span><b>${esc(text)}</b><small>${esc(sub)}</small></div>`;
   const time=t=>t?dateTime(t):'—';
   const ageOf=t=>t?age(Math.max(0,(current.at-t)/1000)):'未收到';
-  const clock=t=>t?new Date(t).toLocaleTimeString('zh-CN',{hour12:false}):'—';
+  const clock=t=>t?new Date(t).toLocaleTimeString('zh-CN',{hour12:false,timeZone:'Asia/Hong_Kong'}):'—';
 
   function machines(c) {
     return ['nas','imac'].map(id=>{
       const a=c.agents?.[id] || {};
       const aligned=a.online && a.aligned;
+      const offset=Number.isFinite(a.offset)?(a.offset/1000).toFixed(2)+' 秒':'—';
       const health=!c.reachable?'无法查询':!a.at?'待上报':!a.online?'心跳超时':!aligned?'身份不符':'在线';
       const role=a.role==='active'?'主机':a.role==='standby'?'备机':'待确认';
       return `<section><div class="wa-node"><b>${node(id)}</b>${badge(health,aligned?'ok':a.at?'fail':'user')}</div>
         <div class="wa-role">${role}${a.epoch?' · 第 '+esc(a.epoch)+' 代':''}</div>
-        <div>守卫心跳　${esc(ageOf(a.at))}</div></section>`;
+        <div>守卫心跳　${esc(ageOf(a.at))}</div>
+        <div class="${Math.abs(a.offset)>=3000?'wa-drift':''}">请求时差　${esc(offset)}</div></section>`;
     }).join('');
   }
   function backups(c) {
@@ -77,6 +79,8 @@ window.mountWitness = function ({$,api,apiPost,esc,toast,dateTime,age,active,sup
     const notices=[];
     if (!healthy) notices.push(!c.reachable?'本次未收到有效签名，请检查服务、证书和两端时间。':'本机与仲裁记录不一致或已隔离，请暂停交接。');
     if (c.reachable && (!remaining || strict && remaining<=20)) notices.push(strict?'租约已进入停写保护期或尚未签发。':'观察租约尚未生效或已到期，请核对主机守卫。');
+    if (Object.values(c.agents || {}).some(a=>a.online && Math.abs(a.offset)>=3000))
+      notices.push('守卫请求时差接近 5 秒限制，可能影响验签。请核对两端校时和网络。');
     if (data.certUntil && data.certUntil-data.at<30*86400000) notices.push('证书即将到期或已失效，请安排更新。');
     body.innerHTML=`<article class="admin-card wa-hero">
       <div class="wa-heading"><h3>${local?'NAS · Docker':'外部仲裁器'}</h3>${badge(status,healthy?'ok':'fail')}</div>
@@ -90,10 +94,12 @@ window.mountWitness = function ({$,api,apiPost,esc,toast,dateTime,age,active,sup
     ${local ? `<article class="admin-card">
       <div class="wa-heading"><h3>守卫心跳</h3><span>每分钟上报</span></div>
       <div class="wa-nodes">${machines(c)}</div>
+      <p class="admin-note">请求时差为仲裁器收件时间减去守卫签名时间，包含网络耗时。连续 3 分钟没有上报时显示超时。</p>
     </article>
     <div class="wa-detail"><article class="admin-card">${backups(c)}</article>${commands(data)}</div>` : ''}`;
   }
   function stop() {
+    clearInterval(countdown);
     clearTimeout(timer);
     seq++;
     current=null;
@@ -104,12 +110,29 @@ window.mountWitness = function ({$,api,apiPost,esc,toast,dateTime,age,active,sup
   async function load() {
     if (pending || !active() || document.hidden) return;
     clearTimeout(timer);
+    clearInterval(countdown);
     const mine=++seq;
     refresh.disabled=true;
     if (!current) stamp.textContent='正在核验…';
     try {
       const result=await api(url,24000);
-      if (mine===seq && active()) render(result);
+      if (mine===seq && active()) {
+        render(result);
+        const remaining=result.check?.until-result.at;
+        const tag=body.querySelector('.wa-stats > div:last-child b');
+        if (remaining>0 && tag) {
+          const start=performance.now();
+          countdown=setInterval(()=>{
+            if (seq!==mine || !active()) { clearInterval(countdown); return; }
+            const seconds=Math.ceil((remaining-performance.now()+start)/1000);
+            tag.textContent=seconds>0?seconds+' 秒':'已过期';
+            if (seconds<=0 || (result.mode==='enforce' && seconds<=20 && remaining>20000)) {
+              clearInterval(countdown);
+              load();
+            }
+          },1000);
+        }
+      }
     } catch(e) {
       if (mine!==seq || !active()) return;
       current=null;
@@ -129,6 +152,7 @@ window.mountWitness = function ({$,api,apiPost,esc,toast,dateTime,age,active,sup
     if (!window.confirm('确认'+names[op]+' NAS 仲裁观察容器？\n'+impact+'\n不会切换主备，也不会开启自动接管。')) return;
     const mine=++seq;
     pending=true;
+    clearInterval(countdown);
     clearTimeout(timer);
     refresh.disabled=true;
     body.querySelectorAll('button').forEach(b=>{ b.disabled=true; });

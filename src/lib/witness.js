@@ -139,7 +139,7 @@ function lease(token,p,s,now=Date.now()) {
 function localStatus(s,data,states,now=Date.now()) {
   const p=policyFor(s,data);
   if (!p) return null;
-  const meta={mode:p.mode,id:p.id,auto:Boolean(p.fenceKey && p.mode==='enforce'),leased:false};
+  const meta={mode:p.mode,id:p.id,...(p.nasDocker?{placement:'nas-docker'}:{}),auto:Boolean(p.fenceKey && p.mode==='enforce'),leased:false};
   try {
     const token=fs.readFileSync(path.join(states,'witness.lease'),'utf8');
     const r=lease(token,p,s,now);

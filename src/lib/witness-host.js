@@ -29,8 +29,8 @@ async function attach(options, apply=false) {
   return a.transact({...options,expected:s},'attach');
 }
 
-async function call(options,op,details={}) {
-  const {s,p,key}=context(options);
+async function call(options,op,details={},local=context(options)) {
+  const {s,p,key}=local;
   const {result,token}=await w.send(p,s,key,op,details,options.transport);
   const query={op,node:s.instance,nonce:result.nonce};
   return {result,token,query,policy:p,state:s};
@@ -104,7 +104,8 @@ function localSnapshot(data,instance,now=Date.now()) {
 // 只有被隔离且报备过相同快照的主机才有资格进入备机后续的恢复检查。
 async function maintain(options,{role,snapshot,hash,now=Date.now()}) {
   const {instance,data}=options;
-  const {p:policy}=context(options);
+  const local=context(options);
+  const {p:policy}=local;
   let details;
   if (policy.nasDocker && ['active','standby'].includes(role)) {
     const agent={role};
@@ -113,7 +114,7 @@ async function maintain(options,{role,snapshot,hash,now=Date.now()}) {
     }
     details={agent};
   }
-  const {result:r,state:s,policy:p}=await call(options,'probe',details);
+  const {result:r,state:s,policy:p}=await call(options,'probe',details,local);
   const base={mode:p.mode,reachable:true,at:r.at,holder:r.holder,epoch:r.epoch,
     until:r.until,fenced:r.fenced,match:w.same(r,s),eligible:false};
   if (!base.match) return {...base,reason:'epoch-mismatch'};
