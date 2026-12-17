@@ -250,9 +250,11 @@ test('DOM：模拟交易分组展示本人策略，启动需确认，暂停不�
     assert.equal(posts[0].autoTune, false);
     assert.equal(input.disabled, true);
     assert.match(button.textContent, /暂停/);
+    assert.equal(ui.d.querySelector('#quantQuick').hidden, false);
     ui.window.confirm = () => false;
-    button.click();
+    ui.d.querySelector('#quantPauseQuick').click();
     await ui.tick();
+    assert.equal(ui.d.querySelector('#quantQuick').hidden, true);
     assert.deepEqual(posts[1], { enabled: false });
     assert.equal(input.disabled, false);
     assert.deepEqual(ui.errors, []);

@@ -86,6 +86,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         if (!watchOf(user).some(w => Q.isStock(w.secid))) throw fail(400, '请先添加支持的沪深自选股票');
       }
       const rules = body.enabled ? Q.settings(body.rules) : state.rules || Q.DEFAULTS;
+      if (body.resetRisk && body.observeOnly) throw fail(400, '观察模式不能重设回撤基准');
       if (body.resetRisk && (!body.enabled || body.resetRisk !== true || !state.risk?.haltedAt)) throw fail(400, '仅可在回撤停买后重新启动时重设基准');
       account.adminAuto = { ...state, enabled: body.enabled, rules, version: randomUUID(), changedAt: clock() };
       if (body.enabled) {

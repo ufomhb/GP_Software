@@ -914,3 +914,22 @@ body.admin-modal-open { overflow: hidden; }
   #quantArchive {width:100%;}
   #sec-quant .quant-links a {min-height:44px;}
 }
+
+#quantQuick { display: none; }
+@media (max-width: 860px) {
+  #sec-quant:has(#quantQuick:not([hidden])) { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  #quantQuick:not([hidden]) {
+    display: flex;
+    position: fixed;
+    z-index: 50;
+    inset: auto 0 0;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    background: var(--panel);
+    border-top: 1px solid var(--line-strong);
+    padding: 8px 14px calc(8px + env(safe-area-inset-bottom));
+    font-size: 13px;
+  }
+  #quantPauseQuick { flex: none; }
+}

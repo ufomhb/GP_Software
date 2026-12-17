@@ -165,10 +165,12 @@ test('并发扫描只提交一次，报价途中暂停、降权、重置、换�
 test('回撤停买不能通过普通启停解除，必须停机后显式确认，周调参默认关闭', async () => {
   const e = environment();
   e.account.adminAuto.risk = { haltedAt: now };
-  const start = async resetRisk => {
+  const start = async (resetRisk, observeOnly = false) => {
     const paused = await e.runner.change(user, { enabled: false });
-    return e.runner.change(user, { enabled: true, rules: Q.DEFAULTS, version: paused.version, confirm: true, resetRisk });
+    return e.runner.change(user, { enabled: true, rules: Q.DEFAULTS, version: paused.version, confirm: true, resetRisk, observeOnly });
   };
+  await assert.rejects(start(true, true), /观察模式不能重设/);
+  assert.equal((await start(false, true)).risk.haltedAt, now);
   const resumed = await start(false);
   assert.equal(resumed.risk.haltedAt, now);
   assert.equal(resumed.autoTune, false);

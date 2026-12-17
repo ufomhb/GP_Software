@@ -140,3 +140,36 @@ test('交易报价校验覆盖无时间、未来、前日、超时、午休和�
     assert.equal(A.executableQuote({...q,...overrides},now,[]),false);
   }
 });
+
+test('自选首批只取报价，超过 60 只仍完整返回，后台可查看报价质量',async t=>{
+  const app=await startApp({env});
+  t.after(()=>app.stop());
+  const c=await bootstrapAdmin(app);
+  const ids=Array.from({length:66},(_,i)=>'1.'+(600300+i));
+  const r=await c.get('/api/watchlist?phase=quotes&secids='+ids.join(','));
+  assert.equal(r.status,200);
+  assert.deepEqual(r.body.items.map(x=>x.quote.secid).sort(),ids);
+  assert.ok(r.body.items.every(x=>!('advice' in x)));
+  const stats=(await c.get('/api/admin/tasks')).body.quality;
+  assert.ok(stats.some(x=>x.received>0 && x.requested===x.received && x.undated===0));
+});
+
+test('后台监控跳过重入，连续故障和恢复各记一次，超时可见',async t=>{
+  const {createMonitor}=await import('../src/services/task-monitor.js');
+  let time=1, finish;
+  const m=createMonitor({mock:'测试任务'},()=>time);
+  const pending=m.run('mock',()=>new Promise(resolve=>{ finish=resolve; }));
+  await m.run('mock',()=>assert.fail('不应重入'));
+  time+=160000;
+  assert.equal(m.status().tasks[0].late,true);
+  assert.equal(m.status().tasks[0].skips,1);
+  t.mock.method(console,'error',()=>{});
+  finish({ok:false});
+  await pending;
+  await m.run('mock',async()=>({ok:false}));
+  assert.equal(m.status().events.length,1);
+  assert.equal(m.status().tasks[0].failures,2);
+  await m.run('mock',async()=>({ok:true}));
+  assert.equal(m.status().tasks[0].failures,0);
+  assert.equal(m.status().events[0].message,'已恢复');
+});

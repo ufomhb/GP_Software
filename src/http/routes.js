@@ -1482,7 +1482,8 @@ async function handleApi(req, res, url) {
       }
     }
     // 持仓：条目级合并（按 updatedAt 取新、墓碑删旧），不再是「整份覆盖」
-    const stampMissing = Number.isFinite(baseRev) && baseRev > 0;
+    // 陈旧快照中缺少条目时间的持仓不能被重新标记为刚刚修改。
+    const stampMissing = Number.isFinite(baseRev) && baseRev > 0 && baseRev === curRev;
     const holdings = has('holdings')
       ? dataStore.mergePortfolioHoldings(current.holdings || {}, cleaned.holdings, { stampMissing })
       : (current.holdings || {});

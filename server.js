@@ -8895,6 +8895,7 @@ function makeGroupId(existing = []) {
 
 function mutatePortfolioGroup({ user, action = 'create', id = '', name = '', ip } = {}) {
   if (!user) throw Object.assign(new Error('未登录'), { status: 401 });
+  const previousRev = portfolioRevOf(user);
   const before = loadPortfolio(user);
   const extras = (before.portfolios || []).filter((g) => !g.isDefault).map((g) => ({
     id: g.id,
@@ -8951,7 +8952,7 @@ function mutatePortfolioGroup({ user, action = 'create', id = '', name = '', ip 
     rev,
     source: 'web',
   });
-  return { ok: true, rev, portfolios: publicPortfolioList(user, after) };
+  return { ok: true, previousRev, rev, portfolios: publicPortfolioList(user, after) };
 }
 
 /**

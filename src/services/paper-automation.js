@@ -673,7 +673,7 @@ function matchOrder({ account, order, quote, ctx = {} } = {}) {
     };
   }
   if (ctx.quoteBlocked || !(price > 0) || priceMode !== 'live') {
-    return { order: { ...o, lastCheck: { at: now, price: price || null, reason: '停牌 / 未开盘，取不到实时成交价' } }, account, blocked: 'noPrice' };
+    return { order: { ...o, lastCheck: { at: now, price: price || null, reason: '缺少本交易时段的有效实时报价，暂不成交' } }, account, blocked: 'noPrice' };
   }
   if (o.type === 'limit') {
     const lp = num(o.limitPrice);

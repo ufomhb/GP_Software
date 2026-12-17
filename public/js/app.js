@@ -9312,6 +9312,7 @@ function switchPortfolio(id) {
 
 async function portfolioGroupAction(action, { id = '', name = '' } = {}) {
   try {
+    if (portfolioMeta().pending && !(await syncPushWatchlist())) throw new Error('请先同步本机持仓');
     const res = await apiPost('/api/portfolio/groups', { action, id, name }, 20000);
     const list = normalizePortfolioGroups(res && res.portfolios);
     state.portfolios = list;
@@ -9324,10 +9325,9 @@ async function portfolioGroupAction(action, { id = '', name = '' } = {}) {
       settleActivePortfolio(state.activePortfolioId);
     }
     const m = portfolioMeta();
-    m.rev = Number(res && res.rev) || Date.now();
-    m.base = listBase(payload);
+    // 组合操作的返回值不含自选。其它设备已更新自选时，保留原修订号以便下次同步检查冲突。
+    if (m.rev === res.previousRev) m.rev = res.rev;
     m.savedAt = Date.now();
-    m.pending = false;
     m.serverLabel = portfolioServerLabel();
     savePortfolioMeta();
     renderFundSyncState();
@@ -9668,14 +9668,13 @@ function adoptPortfolioFromServer(data, { mode = 'server' } = {}) {
     groups = serverGroups.map((sg) => {
       const lg = localById.get(sg.id);
       if (!lg) return sg;
-      const merged = {};
-      for (const [code, h] of Object.entries(sg.holdings || {})) merged[code] = { ...h, updatedAt: rev };
+      const merged = { ...sg.holdings };
+      // 服务端公开快照没有逐项修改时间。只重放本机实际编辑过的条目，由服务端比较条目时间。
       for (const [code, h] of Object.entries(lg.holdings || {})) {
-        const cur = merged[code];
-        if (!cur || (Number(h && h.updatedAt) || 0) >= (Number(cur.updatedAt) || 0)) merged[code] = h;
+        if (h.updatedAt > 0) merged[code] = h;
       }
       // 墓碑要保留到上推完成之后（渲染层会自动忽略 shares<=0）
-      return { ...sg, holdings: normalizePortfolioHoldings(merged, { keepTombstones: true }) };
+      return { ...sg, holdings: publicGroupHoldings(merged, { keepTombstones: true }) };
     });
     for (const lg of state.portfolios || []) {
       if (!lg.isDefault && !groups.some((g) => g.id === lg.id)) groups.push(lg);
@@ -10742,8 +10741,23 @@ let pushSyncTimer = null;
 let pushSyncRetry = 0;
 
 // 自选股票 + 自选基金 + 持仓统一同步到服务端（按账号隔离存储，换设备可恢复）。
-async function syncPushWatchlist() {
+let portfolioPush = null;
+let portfolioEdits = 0;
+function syncPushWatchlist() {
+  clearTimeout(pushSyncTimer);
+  if (!portfolioPush) portfolioPush = sendPortfolio().finally(() => { portfolioPush = null; });
+  return portfolioPush;
+}
+
+async function sendPortfolio() {
+  const edit = portfolioEdits;
   const meta = portfolioMeta();
+  // 公开快照不含条目修改时间。避免把仅浏览过的持仓重新盖上当前时间写回。
+  const patch = raw => {
+    const rows = publicGroupHoldings(raw, { keepTombstones: true });
+    if (!meta.base || meta.rev <= 1) return rows;
+    return Object.fromEntries(Object.entries(rows).filter(([,h]) => h.updatedAt > 0));
+  };
   if (!state.portfolios || !state.portfolios.length) settleActivePortfolio('default');
   const groups = normalizePortfolioGroups(state.portfolios);
   const main = groups.find((g) => g.isDefault) || groups[0];
@@ -10751,12 +10765,12 @@ async function syncPushWatchlist() {
     watchlist: state.watchlist.map((w) => ({ secid: w.secid, code: w.code, name: w.name })),
     funds: state.fundWatchlist.map((f) => ({ code: f.code, name: f.name, type: f.type })),
     // v2.10.0：holdings = 主持仓（服务端 push/审计仍按主持仓），portfolios = 额外组合
-    holdings: publicGroupHoldings(main && main.holdings, { keepTombstones: true }),
+    holdings: patch(main && main.holdings),
     portfolios: groups
       .filter((g) => !g.isDefault)
-      .map((g) => ({ id: g.id, name: g.name, holdings: publicGroupHoldings(g.holdings, { keepTombstones: true }) })),
+      .map((g) => ({ id: g.id, name: g.name, holdings: patch(g.holdings) })),
     source: 'web',
-    ...(meta.rev ? { baseRev: meta.rev } : {}),
+    baseRev: meta.rev || 1,
   };
   try {
     const res = await apiPost('/api/portfolio', payload, 20000);
@@ -10774,7 +10788,7 @@ async function syncPushWatchlist() {
       savePortfolioMeta();
       if (pushSyncRetry < 1) {
         pushSyncRetry += 1;
-        const ok = await syncPushWatchlist();
+        const ok = await sendPortfolio();
         pushSyncRetry = 0;
         if (ok) return true;
       }
@@ -10783,6 +10797,12 @@ async function syncPushWatchlist() {
     }
     const m = portfolioMeta();
     m.rev = Number(res && res.rev) || Date.now();
+    m.base = listBase(payload);
+    if (portfolioEdits !== edit) {
+      clearTimeout(pushSyncTimer);
+      savePortfolioMeta();
+      return sendPortfolio();
+    }
     m.savedAt = Date.now();
     m.pending = false;
     m.serverLabel = portfolioServerLabel();
@@ -10824,6 +10844,10 @@ async function syncPushWatchlist() {
 }
 
 function schedulePushSync() {
+  portfolioEdits++;
+  portfolioMeta().pending = true;
+  savePortfolioMeta();
+  writePortfolioPending(null);
   clearTimeout(pushSyncTimer);
   pushSyncTimer = setTimeout(() => { syncPushWatchlist(); }, 800);
 }
@@ -13824,6 +13848,7 @@ if (!globalThis.__GP_NO_AUTOBOOT__) {
 // 仅供测试直接调用的渲染函数；生产页面用不到这些导出（ESM 导出不影响浏览器加载）
 export {
   state, esc, safeUrl, cleanName,
+  syncPushWatchlist, portfolioGroupAction, reconcilePortfolioOnBoot,
   renderNewsList, renderRankTable, renderRanks,
   renderHero, renderIndexGrid, renderSectorPanel, renderPulse, renderWatchTable,
   dataStamp, lastTradeDateText,

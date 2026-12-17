@@ -293,6 +293,8 @@ function showLogin(message = '', ok = false) {
   quantData = null;
   quantSeq++;
   $('#quantToggle').disabled = true;
+  $('#quantQuick').hidden = true;
+  $('#quantQuickState').textContent = '';
   for (const id of ['quantScope', 'quantStatus', 'quantRows', 'quantTrades', 'quantDays', 'quantCards', 'quantWarning', 'quantBudget', 'quantRisk', 'quantLastTune', 'quantVersion', 'quantRuns', 'quantSources']) {
     $('#' + id).textContent = '';
   }
@@ -3151,6 +3153,8 @@ function renderQuant(d) {
   button.disabled = !d.writable || (!d.enabled && !d.eligible);
   $('#quantState').textContent = !d.enabled ? '未启用' : !d.writable ? '本机不执行' : d.observeOnly ? '只观察' : d.today.halted || d.risk?.haltedAt || d.incomplete ? '仅卖出' : d.session.open ? '已启用' : '休市待机';
   $('#quantState').classList.toggle('on', d.enabled && d.writable);
+  $('#quantQuick').hidden = !d.enabled || !d.writable;
+  $('#quantQuickState').textContent = $('#quantState').textContent + ' · 已评分 ' + d.scored + '/' + d.eligible;
   $('#quantScope').textContent = d.username + ' 的模拟盘 · 仅管理本账号自选中的沪深 A 股，包含已有和手动买入的持仓。不会触发跟单或实盘委托。';
   $('#quantStatus').textContent = [d.session.label, d.session.next && '下次开盘 ' + d.session.next,
     '自选 ' + d.items.length + ' 只，支持 ' + d.eligible + ' 只',
@@ -3159,9 +3163,9 @@ function renderQuant(d) {
     + '% · 高点净值 ' + Number(d.risk.peak).toFixed(4) + ' · 起算 ' + fmtDateTime(d.risk.since) : '全户回撤将在启用后首次完整估值时起算。';
   $('#quantLastTune').textContent = d.lastTune ? '上次自动优化 ' + fmtClock(d.lastTune.at) + ' · ' + d.lastTune.reason
     + '（原买入 / 卖出 / 止盈 ' + [d.lastTune.previous.buyScore, d.lastTune.previous.sellScore, d.lastTune.previous.takeProfit].join(' / ') + '%）' : '';
-  $('#quantRebase').hidden = d.enabled || !d.risk?.haltedAt;
   $('#quantObserve').disabled = d.enabled || !d.writable;
   if (reset) $('#quantObserve').checked = !!d.observeOnly;
+  $('#quantRebase').hidden = d.enabled || !d.risk?.haltedAt || $('#quantObserve').checked;
   $('#quantAutoTune').disabled = d.enabled || !d.writable || $('#quantObserve').checked;
   const sources={manual:'手动',batch:'批量',quant:'自选量化',grid:'网格',condition:'条件',follow:'跟单',dca:'定投'};
   $('#quantSources').innerHTML=quantTable(['来源','成交笔数','成交额','费用','卖出实现盈亏'],(d.attribution || []).map(r=>[
@@ -3227,7 +3231,12 @@ function bindQuant() {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && !$('#adminApp').hidden && state.section === 'quant') loadQuant();
   });
+  $('#quantPauseQuick').onclick = () => {
+    if (quantData?.enabled && !quantChanging) $('#quantToggle').click();
+  };
   $('#quantObserve').onchange = () => {
+    $('#quantRebase').hidden = !quantData?.risk?.haltedAt || $('#quantObserve').checked;
+    if ($('#quantObserve').checked) $('#quantResetRisk').checked = false;
     $('#quantAutoTune').disabled=$('#quantObserve').checked;
     if ($('#quantObserve').checked) $('#quantAutoTune').checked=false;
     $('#quantToggle').textContent=$('#quantObserve').checked?'启动观察':'启动模拟交易';
@@ -3252,7 +3261,7 @@ function bindQuant() {
       if (body.rules.sellScore >= body.rules.buyScore) return quantWarning('卖出分数必须低于买入分数。');
       body.observeOnly = $('#quantObserve').checked;
       body.autoTune = !body.observeOnly && $('#quantAutoTune').checked;
-      body.resetRisk = !$('#quantRebase').hidden && $('#quantResetRisk').checked;
+      body.resetRisk = !body.observeOnly && !$('#quantRebase').hidden && $('#quantResetRisk').checked;
       if (!window.confirm(body.observeOnly ? '启动本人策略观察？只记录信号，不会买卖或应用调参。' : '启动「' + quantData.username + '」的模拟盘自动交易？\n会使用现有现金，也可能卖出自选中的已有持仓。以后新增的自选股也会参与。关闭页面后仍自动运行，可能产生亏损。'
         + (body.autoTune ? '\n将每周自动应用通过验证的参数。' : '') + (body.resetRisk ? '\n将重设回撤基准并解除回撤停买。' : ''))) return;
       body.confirm = true;
@@ -3260,6 +3269,7 @@ function bindQuant() {
     }
     const seq = ++quantSeq;
     quantChanging = true;
+    $('#quantPauseQuick').disabled = true;
     $('#quantToggle').disabled = true;
     try {
       const d = await apiPost(quantPath, body);
@@ -3269,7 +3279,7 @@ function bindQuant() {
         $('#quantToggle').disabled = false;
         quantWarning('变更未确认，请刷新核实。' + err.message);
       }
-    } finally { quantChanging = false; }
+    } finally { quantChanging = false; $('#quantPauseQuick').disabled = false; }
   });
 }
 
