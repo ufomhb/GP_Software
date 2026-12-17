@@ -46,7 +46,9 @@ const {
 const dataStore = require('./lib/store');
 // 模拟交易账本（v2.11.0）：费用/整手/已实现累计/增量资金/逐日盈亏的纯逻辑
 const paperLedger = require('./src/services/paper-ledger');
+const paperSweep = require('./src/services/paper-sweep');
 const { createQuantRunner } = require('./src/services/paper-quant-runner');
+const { createResearch } = require('./src/services/paper-research');
 const { auditEquity } = require('./src/services/paper-insights');
 // 模拟盘自动化（v2.12.0）：委托/条件单/网格/定投/分红除权/周期收益/复盘
 const paperAuto = require('./src/services/paper-automation');
@@ -11039,7 +11041,8 @@ function paperWriteGuard() {
 }
 
 /** 单账户扫一轮：分红入账 → 委托到期 → 撮合 → 条件单 → 网格 → 定投 → 权益快照 */
-async function paperSweepAccount(user, { now = Date.now(), force = false } = {}) {
+const paperQuotes = ids => fetchQuoteList(ids, 'stock');
+async function paperSweepAccount(user, { now = Date.now(), force = false, getQuotes = paperSweep.quoteBatch(paperQuotes) } = {}) {
   if (!user) return { changed: false, trades: 0 };
   // v2.24.0：备用实例不撮合（避免切换窗口里两台机器重复成交）；状态由 tick 缓存，不阻塞
   if (paperStandbyCache.standby) return { changed: false, trades: 0, skipped: 'standby', side: paperStandbyCache.side };
@@ -11049,7 +11052,8 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
   const work = paperWorkState(snapshot);
   const today = shanghaiToday();
   const corporateEvents = loadCorporateEvents();
-  const corporateDue = corporateEvents.some((ev) => ev && ev.exDate <= today && snapshot.positions[ev.secid]);
+  const corporateDue = corporateEvents.some((ev) => ev && ev.exDate <= today && snapshot.positions[ev.secid]
+    && !snapshot.corporate?.[ev.id + ':' + ev.secid]);
   // v2.12.0：即使没有挂单 / 条件单 / 计划，也要给有过交易的账户记一笔「今天的日终权益」，
   // 否则排行榜的今日 / 本周 / 本月 / 今年收益率与回撤永远只有一天数据。
   const hasHistory0 = (snapshot.trades || []).length
@@ -11059,28 +11063,13 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
   // 昨天的收盘价），而收盘后的更新又被 needEquity=false 提前 return 掉，导致整条权益曲线
   // 比真实收盘晚一天——「今日收益率」会把一整个交易日的涨幅算到休市日上（如 +14.3%）。
   // v2.16.0：周末（以及非工作日）不再写快照，避免周五收盘值被复制成周六 / 周日的一格。
-  const afterClose = paperAuto.isWorkday(today) && now >= Date.parse(`${today}T15:00:00+08:00`);
+  const afterClose = paperAuto.isTradingDay(today, loadPaperHolidays()) && now >= Date.parse(`${today}T15:00:00+08:00`);
   const needEquity = hasHistory0 && afterClose && !(snapshot.equity && snapshot.equity[today]);
   if (!work.any && !corporateDue && !needEquity) {
     paperSweepAt.set(user.id, now);
     return { changed: false, trades: 0 };
   }
-  // 收集要行情的标的：持仓（算权益 / 网格）优先，其次委托、条件单、计划
-  const secids = [];
-  const seen = new Set();
-  const push = (s) => {
-    if (!s || seen.has(s) || secids.length >= 40) return;
-    seen.add(s);
-    secids.push(s);
-  };
-  Object.keys(snapshot.positions || {}).forEach(push);
-  (snapshot.orders || []).forEach((o) => { if (o.status === 'pending' || o.status === 'partial') push(o.secid); });
-  (snapshot.conditions || []).forEach((c) => { if (c.status === 'active') push(c.secid); });
-  (snapshot.plans || []).forEach((p) => { if (p.status === 'active') push(p.secid); });
-  let quotes = [];
-  if (secids.length) {
-    try { quotes = await fetchQuoteList(secids, 'stock'); } catch { quotes = []; }
-  }
+  const quotes = await getQuotes(paperSweep.symbolsOf(snapshot));
   const qmap = new Map((quotes || []).map((q) => [q.secid, q]));
   paperSweepAt.set(user.id, now);
   const cfg = loadPaperConfig();
@@ -11091,6 +11080,9 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
     : paperAuto.tradingSessionInfo(paperSessionNow(), loadPaperHolidays()).open;
 
   return withPaperLock(() => {
+    if (paperStandbyCache.standby || readLocalRole()?.role === 'standby' || today !== shanghaiToday()) {
+      return { changed: false, skipped: 'role-or-date', trades: 0 };
+    }
     let account = getPaperAccount(user);
     const trades = [];
     let changed = false;
@@ -11273,7 +11265,8 @@ async function paperSweepAccount(user, { now = Date.now(), force = false } = {})
       const todayKey = today;
       const existing = (account.equity || {})[todayKey];
       // v2.15.5：只在收盘后写当日快照（盘中写入会把「昨天的收盘价」当成今天的日终值）
-      const need = afterClose && (existing === undefined || Math.abs(Number(existing) - totals.total) > 0.01);
+      const complete = totals.positions.every(p => !p.shares || (qmap.get(p.secid)?.price > 0 && !qmap.get(p.secid)?.stale));
+      const need = afterClose && complete && (existing === undefined || Math.abs(Number(existing) - totals.total) > 0.01);
       if (need) {
         account.equity = paperAuto.recordEquity(account, todayKey, totals.total).equity;
         changed = true;
@@ -11335,6 +11328,9 @@ async function notifyPaperEvents(user, account, { trades = [], expired = 0 } = {
   }
 }
 
+let sweepOffset = 0;
+let sweepStatus = null;
+let seedingEquity = false;
 /** 主进程 60 秒 tick 调它：遍历所有有模拟账户的用户，撮合挂单 / 条件单 / 网格 / 定投 */
 async function paperSweepTick() {
   if (paperTicking) return;
@@ -11342,23 +11338,26 @@ async function paperSweepTick() {
   try {
     // v2.24.0：刷新「本机是不是 standby」的缓存（写操作只读这份缓存，不在请求路径上探测）
     await refreshPaperStandby().catch(() => {});
-    const owners = dataStore.listUserExtraOwners('paper').slice(0, 60);
-    if (!owners.length) return;
+    if (paperStandbyCache.standby || readLocalRole()?.role === 'standby') {
+      sweepStatus = { standby: true, at: Date.now() };
+      return;
+    }
+    const owners = dataStore.listUserExtraOwners('paper');
     const users = loadUsers().users || [];
     const byId = new Map(users.map((u) => [String(u.id), u]));
-    for (const id of owners) {
-      const user = byId.get(String(id));
-      if (!user) continue;
-      try {
-        await paperSweepAccount(user);
-      } catch {
-        // 单个账户失败不影响其它账户
-      }
+    sweepStatus = { at: Date.now(), running: true };
+    await paperSweep.runOwners({ owners, byId, offset: sweepOffset++, fetch: paperQuotes, sweep: paperSweepAccount, stats: sweepStatus });
+    sweepStatus.running = false;
+    sweepStatus.ms = Date.now() - sweepStatus.at;
+    // 历史日线可能很慢，不阻塞下一轮撮合。
+    if (!seedingEquity) {
+      seedingEquity = true;
+      paperEquityBackfill(byId, owners).catch(err => console.error('权益补齐失败', err.message))
+        .finally(() => { seedingEquity = false; });
     }
-    // 权益快照历史补齐（v2.12.0）：排行榜的今日/本周/本月/今年收益率与回撤依赖日终快照，
-    // 老账户此前没有这份数据。每分钟最多补 2 个账户，用已有的逐日盈亏重建把历史写进来，
-    // 避免一次性拉几百个标的的日线把上游打爆。
-    await paperEquityBackfill(byId).catch(() => {});
+  } catch (err) {
+    sweepStatus = { at: Date.now(), error: true };
+    console.error('模拟盘撮合失败', err.message);
   } finally {
     paperTicking = false;
   }
@@ -11416,14 +11415,17 @@ async function paperSeedEquityFor(user) {
   }
 }
 
-async function paperEquityBackfill(byId) {
-  const owners = dataStore.listUserExtraOwners('paper').slice(0, 60);
-  let seeded = 0;
-  for (const id of owners) {
-    if (seeded >= PAPER_EQUITY_SEED_PER_TICK) break;
+let seedOffset = 0;
+async function paperEquityBackfill(byId, owners) {
+  let seeded = 0, attempted = 0;
+  for (const id of paperSweep.rotate(owners, seedOffset)) {
+    if (attempted >= PAPER_EQUITY_SEED_PER_TICK || paperStandbyCache.standby) break;
+    seedOffset = (seedOffset + 1) % owners.length;
     const user = byId.get(String(id));
     if (!user) continue;
+    const before = paperSeedTried.get(String(id));
     if (await paperSeedEquityFor(user)) seeded += 1;
+    if (before !== paperSeedTried.get(String(id))) attempted++;
   }
   return seeded;
 }
@@ -11465,7 +11467,7 @@ async function rebuildPaperEquity(user, { days = 800 } = {}) {
 
 /** 重建所有（有模拟成交的）账户的日终权益；管理端「重算排行榜」与增量资金后调用 */
 async function rebuildAllPaperEquity({ onlyTraded = true } = {}) {
-  const owners = dataStore.listUserExtraOwners('paper').slice(0, 60);
+  const owners = dataStore.listUserExtraOwners('paper');
   const users = loadUsers().users || [];
   const byId = new Map(users.map((u) => [String(u.id), u]));
   let rebuilt = 0;
@@ -12438,6 +12440,7 @@ async function getPaperAdminOverview() {
   const corporateEvents = loadCorporateEvents();
   return {
     ok: true,
+    sweep: sweepStatus,
     config,
     users: rows,
     totals: {
@@ -12648,7 +12651,7 @@ async function injectPaperCapital(payload = {}) {
   // 让本周 / 本月 / 今年与最大回撤按「新本金」重新计算（不阻塞接口响应）
   if (!result.duplicate && affected.length) {
     (async () => {
-      for (const u of affected.slice(0, 60)) {
+      for (const u of affected) {
         try {
           await rebuildPaperEquity(u);
         } catch { /* 单个账户失败不影响其它账户 */ }
@@ -13046,10 +13049,10 @@ const fundAnalytics = require('./src/services/fund-analytics').createFundAnalyti
   STOCK_FUND_TYPES,
 });
 
-const paperQuant = createQuantRunner({
+const paperQuantDeps = {
   users: () => loadUsers().users || [], isAdmin: isAdminUser, portfolio: loadPortfolio,
   accountOf: getPaperAccount, save: savePaperAccount, lock: withPaperLock,
-  quotesFor: ids => fetchQuoteList(ids, 'stock'), historyFor: id => getKline(id, 101, 120),
+  quotesFor: paperQuotes, historyFor: (id, days = 120) => getKline(id, 101, days),
   config: loadPaperConfig, holidaysOf: loadPaperHolidays, corporateOf: loadCorporateEvents,
   limitRatio: paperLimitRatio, slippage: paperSlippageBpsOf,
   writable: () => {
@@ -13060,9 +13063,16 @@ const paperQuant = createQuantRunner({
     return !process.env.GP_ROLE_FILE && !fs.existsSync(path.join(__dirname, 'data', 'switch', 'role.json'))
       && (side === 'dev' || side === 'unknown');
   },
+};
+const paperQuant = createQuantRunner(paperQuantDeps);
+const paperResearch = createResearch({
+  ...paperQuantDeps,
+  loadReport: id => dataStore.loadUserExtra(id, 'paper_research', null),
+  saveReport: (id, report) => dataStore.saveUserExtra(id, 'paper_research', report),
 });
 
 const httpRoutes = createHttpRoutes({
+  paperResearch,
   paperQuant,
   ALLOW_REGISTER,
   FUND_SORT_MAP,
@@ -14098,6 +14108,7 @@ server.listen(PORT, HOST, () => {
     // 模拟盘自动撮合（v2.12.0）：挂单 / 条件单 / 网格 / 定投 / 分红除权
     paperSweepTick().catch(() => {});
     paperQuant.tick().catch(err => console.error('自选量化任务异常', err.message));
+    try { paperResearch.tick(); } catch (err) { console.error('自动调参调度异常', err.message); }
     // v2.33.0：盘中预热作战中心（30 秒节流），事件流不再依赖「有人开页面」
     battleWarmTick();
   }, 60000);

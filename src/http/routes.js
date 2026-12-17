@@ -53,6 +53,7 @@ function createHttpRoutes(deps) {
     getPaper,
     getPaperAdminOverview,
     paperQuant,
+    paperResearch,
     getPaperPnl,
     getPaperConfig,
     getUiConfig,
@@ -512,14 +513,20 @@ async function handleAdmin(req, res, url) {
   if (p === '/api/admin/paper/quant' && req.method === 'GET') {
     return paperQuant.status(actor);
   }
+  if (p === '/api/admin/paper/quant/backtest' && req.method === 'GET') {
+    return paperResearch.status(actor);
+  }
+  if (p === '/api/admin/paper/quant/backtest' && req.method === 'POST') {
+    return paperResearch.start(actor, req.body);
+  }
   if (p === '/api/admin/paper/quant' && req.method === 'POST') {
     const body = req.body || {};
-    if (Object.keys(body).some(k => !['enabled', 'confirm', 'version', 'rules'].includes(k))) {
+    if (Object.keys(body).some(k => !['enabled', 'confirm', 'version', 'rules', 'autoTune', 'resetRisk'].includes(k))) {
       throw Object.assign(new Error('仅可配置本人策略，不接受标的、交易指令或其他账户'), { status: 400 });
     }
     const result = await paperQuant.change(actor, body);
     recordLoginEvent(req, { user: actor, ok: true, action: 'paper',
-      reason: result.enabled ? '启动本人模拟盘自选量化 ' + JSON.stringify(result.rules) : '暂停本人模拟盘自选量化' });
+      reason: result.enabled ? '启动本人模拟盘自选量化 ' + JSON.stringify({ ...result.rules, autoTune: result.autoTune, resetRisk: !!body.resetRisk }) : '暂停本人模拟盘自选量化' });
     return result;
   }
   if (p === '/api/admin/paper/config' && req.method === 'POST') {

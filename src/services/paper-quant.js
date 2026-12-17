@@ -3,21 +3,22 @@
 // 只负责单次模拟决策。行情由调用方获取，结果与原模拟盘账户一起提交。
 const L = require('./paper-ledger');
 const A = require('./paper-automation');
+const Risk = require('./paper-risk');
 const { stockAdvice } = require('../../lib/engine');
 
 const DEFAULTS = Object.freeze({
   buyScore: 75, sellScore: 40, stopLoss: 5, takeProfit: 12,
-  budgetPct: 5, maxBuys: 3, lossPct: 2,
+  budgetPct: 5, maxBuys: 3, lossPct: 2, drawdownPct: 10,
 });
 const RANGES = {
   buyScore: [50, 100], sellScore: [0, 60], stopLoss: [1, 30], takeProfit: [1, 100],
-  budgetPct: [1, 20], maxBuys: [1, 10], lossPct: [1, 10],
+  budgetPct: [1, 20], maxBuys: [1, 10], lossPct: [1, 10], drawdownPct: [1, 50],
 };
 
 function settings(input) {
   const cfg = {};
   for (const [key, [min, max]] of Object.entries(RANGES)) {
-    const v = input?.[key];
+    const v = key === 'drawdownPct' && input?.[key] === undefined ? DEFAULTS[key] : input?.[key];
     if (!Number.isInteger(v) || v < min || v > max) {
       throw Object.assign(new Error('策略参数须为范围内的整数（' + key + '）'), { status: 400 });
     }
@@ -74,6 +75,14 @@ function daily(state, day) {
   return state?.daily?.day === day ? { ...state.daily } : { day, buys: 0, sells: 0, realized: 0, fees: 0, halted: false, traded: [] };
 }
 
+function signalOf(held, change, score, rules) {
+  if (held && change <= -rules.stopLoss) return '触发止损';
+  if (held && change >= rules.takeProfit) return '触发止盈';
+  if (held && score <= rules.sellScore) return '评分走弱';
+  if (!held && score >= rules.buyScore) return '评分达到买入线';
+  return '';
+}
+
 function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limitRatio, slippage, corporate = [] }) {
   const state = account.adminAuto;
   if (!state?.enabled || !session(now, holidays).open) return { account, trades: [], rows: [] };
@@ -81,6 +90,11 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
   const day = L.shanghaiDateKey(now);
   const previous = A.prevTradingDay(day, holidays);
   const today = daily(state, day);
+  const validPrice = q => q?.priceMode === 'live' && !q.stale && Number.isFinite(q.price) && q.price > 0
+    && q.quoteDate === day && Number.isFinite(q.quoteAt) && q.quoteAt <= now && now - q.quoteAt <= 90000
+    && session(q.quoteAt, holidays).open;
+  const mark = (acc, prev) => Risk.mark(acc, quotes, now, rules.drawdownPct, prev, validPrice);
+  let risk = mark(account, state.risk);
   const principal = account.initial + (account.capital?.injected || 0);
   const budget = principal * rules.budgetPct / 100;
   const traded = new Set(today.traded);
@@ -112,11 +126,8 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
     if (row.reason) continue;
     const change = held && pos.cost > 0 ? (q.price / pos.cost - 1) * 100 : null;
     if (held && change == null) { row.reason = '持仓成本缺失'; continue; }
-    if (held && change <= -rules.stopLoss) row.reason = '触发止损';
-    else if (held && change >= rules.takeProfit) row.reason = '触发止盈';
-    else if (held && row.score <= rules.sellScore) row.reason = '评分走弱';
-    else if (!held && row.score >= rules.buyScore) row.reason = '评分达到买入线';
-    else { row.action = 'hold'; row.reason = held ? '继续持有' : '未达买入线'; continue; }
+    row.reason = signalOf(held, change, row.score, rules);
+    if (!row.reason) { row.action = 'hold'; row.reason = held ? '继续持有' : '未达买入线'; continue; }
     candidates.push({ row, q, side: held ? 'sell' : 'buy' });
   }
 
@@ -127,6 +138,8 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
   for (const { row, q, side } of candidates) {
     const id = row.secid;
     const buy = side === 'buy';
+    if (buy && !risk) { row.reason = '全户估值不完整，暂停买入'; continue; }
+    if (buy && risk.haltedAt) { row.reason = '全户回撤触线，暂停买入'; continue; }
     if (buy && today.halted) { row.reason = '自动卖出日亏损触线，暂停买入'; continue; }
     if (buy && today.buys >= rules.maxBuys) { row.reason = '今日开仓次数已满'; continue; }
     const ratio = limitRatio(q);
@@ -157,6 +170,7 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
     });
     if (fill.error) { row.reason = fill.error.message; continue; }
     account = fill.account;
+    if (risk) risk = mark(account, risk);
     const trade = fill.trade;
     const order = A.orderFromTrade(trade, { source: 'quant', at: now });
     // 补记工具按 orderId 对账，必须能识别这笔已入账的委托。
@@ -183,7 +197,10 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
     days.push({ day, buys: today.buys, sells: today.sells, fees: today.fees, realized: today.realized, halted: today.halted });
     account.adminAuto = { ...state, realized, daily: today, days, count: (state.count || 0) + trades.length };
   }
-  return { account, rows, trades };
+  const riskChanged = risk && (!state.risk || risk.equity !== state.risk.equity
+    || risk.injected !== state.risk.injected || risk.haltedAt !== state.risk.haltedAt);
+  if (riskChanged) account = { ...account, adminAuto: { ...account.adminAuto, risk } };
+  return { account, rows, trades, riskChanged: Boolean(riskChanged), incomplete: !risk };
 }
 
-module.exports = { DEFAULTS, settings, isStock, session, daily, evaluate, scoreOf, quoteIssue };
+module.exports = { DEFAULTS, settings, isStock, session, daily, evaluate, scoreOf, quoteIssue, signalOf };

@@ -49,7 +49,9 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const floating = held.some(i => i.floating == null) ? null : L.round2(held.reduce((n, i) => n + i.floating, 0));
     return {
       enabled: state.enabled === true, username: user.username, version: state.version || '',
-      rules: state.rules || Q.DEFAULTS, changedAt: state.changedAt || null,
+      rules: { ...Q.DEFAULTS, ...state.rules }, changedAt: state.changedAt || null,
+      risk: state.risk || null, incomplete: !!last?.incomplete, autoTune: !!state.autoTune,
+      lastTune: state.lastTune || null,
       writable: writable(), session, items, eligible: items.filter(i => Q.isStock(i.secid)).length,
       lastAt: last?.at || null, error: last?.error || '', scored: items.filter(i => Number.isFinite(i.score)).length,
       principal: L.round2(account.initial + account.capital.injected),
@@ -72,7 +74,10 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         if (!watchOf(user).some(w => Q.isStock(w.secid))) throw fail(400, '请先添加支持的沪深自选股票');
       }
       const rules = body.enabled ? Q.settings(body.rules) : state.rules || Q.DEFAULTS;
+      if (body.resetRisk && (!body.enabled || body.resetRisk !== true || !state.risk?.haltedAt)) throw fail(400, '仅可在回撤停买后重新启动时重设基准');
       account.adminAuto = { ...state, enabled: body.enabled, rules, version: randomUUID(), changedAt: clock() };
+      if (body.enabled) account.adminAuto.autoTune = body.autoTune === true;
+      if (body.resetRisk) delete account.adminAuto.risk;
       save(user, account, { touch: false });
       reports.delete(user.id);
       return status(user);
@@ -137,8 +142,9 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       const result = Q.evaluate({ account, watch: watchOf(current), quotes, histories,
         now, holidays, cfg: config(), corporate: corporateOf(), limitRatio, slippage });
       // 只提交本人的原模拟盘，不调用跟单分发，不产生其他账号的交易。
-      if (result.trades.length) save(current, result.account);
-      reports.set(user.id, { at: now, version, rows: result.rows, error: missing ? '部分行情请求失败，缺报标的未交易' : '' });
+      if (result.trades.length || result.riskChanged) save(current, result.account, { touch: !!result.trades.length });
+      reports.set(user.id, { at: now, version, rows: result.rows, incomplete: result.incomplete,
+        error: missing ? '部分行情请求失败，缺报标的未交易' : '' });
     });
   }
 
@@ -158,7 +164,8 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         const stocks = [...new Set(watchOf(user).map(w => w.secid).filter(Q.isStock))];
         stocks.sort((a, b) => (account.positions[b]?.shares || 0) - (account.positions[a]?.shares || 0));
         stocks.forEach(id => ids.add(id));
-        jobs.push({ user, version: account.adminAuto.version, stocks });
+        const held = Object.keys(account.positions).filter(id => account.positions[id].shares > 0);
+        jobs.push({ user, version: account.adminAuto.version, stocks: [...new Set([...held, ...stocks])] });
       }
       if (!jobs.length) return;
       // 行情慢时，优先让已有日线的标的正常扫描。其余标的下一轮继续。
