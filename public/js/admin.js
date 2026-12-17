@@ -285,7 +285,7 @@ function showLogin(message = '', ok = false) {
   quantData = null;
   quantSeq++;
   $('#quantToggle').disabled = true;
-  for (const id of ['quantScope', 'quantStatus', 'quantRows', 'quantTrades', 'quantCards', 'quantWarning', 'quantBudget']) {
+  for (const id of ['quantScope', 'quantStatus', 'quantRows', 'quantTrades', 'quantDays', 'quantCards', 'quantWarning', 'quantBudget']) {
     $('#' + id).textContent = '';
   }
   $('#quantRules').reset();
@@ -368,6 +368,12 @@ function switchSection(section) {
   if (section !== 'switch') clearTimeout(state.switchTimer);
   // 菜单高亮按「分组」算，段高亮按子页算
   $$('#adminNav button').forEach((btn) => btn.classList.toggle('is-active', btn.dataset.sec === (group || section)));
+  const nav = $('#adminNav');
+  const active = $('.is-active', nav);
+  if (active && nav.scrollWidth > nav.clientWidth) {
+    const left = active.getBoundingClientRect().left - nav.getBoundingClientRect().left;
+    if (left < 0 || left + active.offsetWidth > nav.clientWidth) nav.scrollLeft += left - (nav.clientWidth - active.offsetWidth) / 2;
+  }
   $$('.admin-section').forEach((sec) => sec.classList.toggle('is-active', sec.id === `sec-${section}`));
   renderTabs(section);
   const titles = {
@@ -3157,6 +3163,9 @@ function renderQuant(d) {
     esc(fmtClock(t.ts)), esc(t.name || t.code) + '<small>' + esc(t.code) + '</small>', t.side === 'sell' ? '卖出' : '买入',
     esc(t.shares), quantMoney(t.price), quantMoney(t.fee), quantPnl(t.realized), esc(t.note),
   ]), '暂无自动成交。成交后可在这里核对交易原因、费用和已实现盈亏。');
+  $('#quantDays').innerHTML = quantTable(['交易日', '买入笔数', '卖出笔数', '费用合计', '卖出已实现盈亏', '日亏停买'], (d.days || []).map(r => [
+    esc(r.day), n(r.buys), n(r.sells), quantMoney(r.fees), quantPnl(r.realized), r.halted ? '已触发' : '未触发',
+  ]), '还没有自动成交日记录');
 }
 
 async function loadQuant() {
@@ -3171,6 +3180,9 @@ async function loadQuant() {
 }
 
 function bindQuant() {
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !$('#adminApp').hidden && state.section === 'quant') loadQuant();
+  });
   $('#quantFilter').addEventListener('change', quantRows);
   $('#quantRules').addEventListener('input', quantBudget);
   $('#quantRules').addEventListener('submit', e => e.preventDefault());

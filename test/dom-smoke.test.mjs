@@ -272,6 +272,22 @@ test('DOM：自选股 6 个操作按钮图标与动作一一对应（v2.14.0 加
   assert.equal(btns[5].getAttribute('title'), '移出自选');
 });
 
+test('DOM：自选缺报不丢行，手机可读评分，刷新失败保留提示', () => {
+  const before = { watchlist: app.state.watchlist, watchData: app.state.watchData };
+  try {
+    const rows = [{ secid: '1.600001', name: '样本甲', code: '600001' }, { secid: '1.600002', name: '样本乙', code: '600002' }];
+    app.state.watchlist = rows;
+    app.state.watchData = { stale: true, items: [{ quote: { ...rows[1], price: 10, priceMode: 'prevClose' },
+      advice: { score: 65, rating: { tone: 'up', label: '偏强' }, position: { text: '三成' } } }] };
+    app.renderWatchTable();
+    const list = document.querySelector('#watchTable');
+    assert.match(list.textContent, /刷新失败.*1 只缺报.*1 只按昨收.*已评分 1\/2/);
+    assert.equal(list.querySelectorAll('tbody tr').length, 2);
+    assert.match(list.querySelector('tbody tr').textContent, /样本甲.*缺报/s);
+    assert.match(list.querySelector('.watch-mobile-score').textContent, /65 分/);
+  } finally { Object.assign(app.state, before); app.renderWatchTable(); }
+});
+
 test('DOM：长按拖拽能识别行、给出行反馈且松手后不留残影', async () => {
   const box = document.createElement('div');
   box.innerHTML = '<div class="watch-card-row" data-drag-secid="1.600519"><span class="wi-name">贵州茅台</span></div>'

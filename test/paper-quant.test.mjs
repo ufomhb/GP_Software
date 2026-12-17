@@ -1,0 +1,220 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Q from '../src/services/paper-quant.js';
+import L from '../src/services/paper-ledger.js';
+import { createQuantRunner } from '../src/services/paper-quant-runner.js';
+import { quoteTimestamp, emNormalizeQuote } from '../lib/marketdata.js';
+import { startApp, bootstrapAdmin } from './helpers/app.mjs';
+
+const day = '2026-12-17';
+const now = Date.parse(day + 'T10:00:00+08:00');
+const id = '1.600001';
+const id2 = '0.000001';
+const watch = [{ secid: id, name: '模拟甲', code: '600001' }];
+const user = { id: 'admin1', username: 'admin1', role: 'admin' };
+const cfg = { fees: L.normalizeFees({}), trading: {} };
+const common = { limitRatio: () => 0.1, slippage: () => 0 };
+function quote(secid = id, extra = {}) {
+  return { secid, name: '模拟甲', code: secid.slice(2), priceMode: 'live', price: 10, pct: 2.04,
+    quoteAt: now, quoteDate: day, volume: 3000, amount: 3000000, open: 9.9, high: 10, low: 9.8, prevClose: 9.8, ...extra };
+}
+function history() {
+  return { source: 'sohu', candles: Array.from({ length: 80 }, (_, i) => {
+    const c = 9.8 - (79 - i) / 50;
+    return { d: L.shanghaiDateKey(now - (80 - i) * 86400000), c, o: c, h: c, l: c, v: 1000 };
+  }) };
+}
+function makeAccount() {
+  return { ...L.normalizeAccount(null, { globalInitial: 100000 }), orders: [], conditions: [], plans: [],
+    adminAuto: { enabled: true, rules: { ...Q.DEFAULTS, buyScore: 55 }, version: 'v' } };
+}
+function run(opts = {}) {
+  return Q.evaluate({ account: makeAccount(), watch, quotes: new Map([[id, quote()]]),
+    histories: new Map([[id, history()]]), now, holidays: [], cfg, ...common, ...opts });
+}
+
+test('只解析上游完整时间，只有日期、无效日期、缺失时间不可供自动交易', () => {
+  for (const stamp of ['20261217100000', '2026-12-17 10:00:00', now / 1000]) assert.equal(quoteTimestamp(stamp), now);
+  for (const bad of [day, '20260231100000', '', null, '10:00:00']) assert.equal(quoteTimestamp(bad), null);
+  assert.equal(emNormalizeQuote({ f124: now / 1000 }).quoteAt, now);
+});
+
+test('自动开仓沿用模拟盘费率、整手、冻结、委托对账与每日防重，卖出按净值记盈亏', () => {
+  const a = makeAccount();
+  a.cash = 10000;
+  a.orders = [{ id: 'pending1', secid: id2, status: 'pending', side: 'buy', shares: 800, limitPrice: 10 }];
+  const r = run({ account: a });
+  assert.equal(r.trades.length, 1, JSON.stringify(r.rows));
+  const t = r.trades[0];
+  assert.equal(t.shares, 100);
+  assert.equal(t.source, 'quant');
+  const order = r.account.orders.find(o => o.source === 'quant');
+  assert.equal(t.orderId, order.id);
+  assert.equal(order.status, 'filled');
+  assert.equal(order.clientOrderId, t.clientOrderId);
+  assert.equal(r.account.cash, 8995);
+  assert.equal(r.account.positions[id].cost, 10.05);
+  assert.equal(r.account.adminAuto.daily.buys, 1);
+  assert.equal(run({ account: r.account }).trades.length, 0);
+  const later = now + 86400000;
+  const h = history();
+  h.candles.push({ d: day, o: 10, c: 10.5, h: 10.6, l: 9.9, v: 3500 });
+  const q = quote(id, { price: 11.4, high: 11.4, prevClose: 10.5, quoteAt: later, quoteDate: '2026-12-18' });
+  const sale = run({ account: r.account, now: later, quotes: new Map([[id, q]]), histories: new Map([[id, h]]) });
+  assert.equal(sale.trades[0].side, 'sell');
+  assert.match(sale.trades[0].note, /止盈/);
+  assert.equal(sale.trades[0].realized, 129.43);
+  assert.equal(sale.account.adminAuto.realized, 129.43);
+  assert.equal(sale.account.cash, 10129.43);
+  assert.equal(sale.account.adminAuto.daily.buys, 0);
+  assert.equal(sale.account.adminAuto.daily.sells, 1);
+  assert.deepEqual(sale.account.adminAuto.days.map(d => [d.day, d.fees, d.realized]), [[day, 5, 0], ['2026-12-18', 5.57, 129.43]]);
+});
+
+test('闭市、竞价、过期、缺量、涨停、日线缺失、昨收回退和无关标的都不交易', () => {
+  for (const time of ['09:20', '11:40', '14:58', '15:05']) {
+    assert.equal(run({ now: Date.parse(day + 'T' + time + ':00+08:00') }).trades.length, 0);
+  }
+  assert.equal(run({ holidays: [day] }).trades.length, 0);
+  for (const extra of [{ priceMode: 'prevClose' }, { quoteAt: null }, { quoteAt: now - 90001 }, { stale: true },
+    { quoteAt: now + 1 }, { volume: 0 }, { amount: null }, { name: '*ST模拟' }, { price: 10.78, high: 10.78 }]) {
+    assert.equal(run({ quotes: new Map([[id, quote(id, extra)]]) }).trades.length, 0, JSON.stringify(extra));
+  }
+  for (const bad of ['1.000001', '0.399001', '1.510300', '0.159915', '105.AAPL', '0.600001', '1.110011']) {
+    assert.equal(Q.isStock(bad), false, bad);
+  }
+  assert.equal(run({ watch: [] }).trades.length, 0);
+  assert.equal(run({ histories: new Map() }).trades.length, 0);
+  assert.equal(run({ histories: new Map([[id, { ...history(), stale: true }]]) }).trades.length, 0);
+  const a = makeAccount();
+  a.adminAuto.enabled = false;
+  assert.equal(run({ account: a }).trades.length, 0);
+});
+
+test('已有手动成交、条件单、挂单、网格及 T+1 均阻断冲突交易', () => {
+  for (const key of ['conditions', 'orders', 'plans', 'trades']) {
+    const a = makeAccount();
+    a[key].push({ secid: id, ts: now - 1000, status: key === 'orders' ? 'partial' : 'active' });
+    assert.equal(run({ account: a }).trades.length, 0, key);
+  }
+  const a = makeAccount();
+  a.positions[id] = { shares: 100, cost: 12, lockedDate: day, lockedShares: 100 };
+  assert.match(run({ account: a }).rows[0].reason, /T\+1/);
+  assert.equal(run({ account: a, corporate: [{ id: 'ex', secid: id, exDate: day }] }).trades.length, 0);
+});
+
+test('卖出优先，日内自动卖出净亏损触线后不再买，开仓次数和单股预算有效', () => {
+  const a = makeAccount();
+  a.positions[id] = { shares: 2000, cost: 12 };
+  const two = { account: a, watch: [{ secid: id2 }, ...watch], quotes: new Map([[id, quote()], [id2, quote(id2)]]),
+    histories: new Map([[id, history()], [id2, history()]]) };
+  const result = run(two);
+  assert.deepEqual(result.trades.map(t => t.side), ['sell']);
+  assert.equal(result.account.adminAuto.daily.halted, true);
+  assert.match(result.rows[0].reason, /暂停买入/);
+  assert.equal(run({ ...two, account: result.account }).trades.length, 0);
+  const b = makeAccount();
+  b.adminAuto.rules.maxBuys = 1;
+  const limited = run({ ...two, account: b });
+  assert.equal(limited.trades.length, 1);
+  assert.equal(limited.trades[0].shares, 400);
+  assert.equal(limited.account.adminAuto.daily.buys, 1);
+});
+
+function environment() {
+  const env = { now, active: true, user: { ...user }, watch, account: makeAccount(), saves: 0, calls: 0 };
+  env.runner = createQuantRunner({
+    users: () => [env.user], isAdmin: u => u.role === 'admin', portfolio: () => ({ watchlist: env.watch }),
+    accountOf: () => structuredClone(env.account), save: (u, a) => { env.account = a; env.saves++; },
+    lock: fn => Promise.resolve().then(fn), quotesFor: async ids => {
+      env.calls++;
+      if (env.onQuote) await env.onQuote();
+      return ids.map(s => quote(s));
+    },
+    historyFor: async () => history(), config: () => cfg, holidaysOf: () => [], corporateOf: () => [],
+    ...common, writable: () => env.active, clock: () => env.now,
+  });
+  return env;
+}
+
+test('并发扫描只提交一次，报价途中暂停、降权、重置、换主机、移除自选、跨休市均失效', async () => {
+  const e = environment();
+  await Promise.all([e.runner.tick(), e.runner.tick()]);
+  assert.equal(e.saves, 1);
+  assert.equal(e.calls, 1);
+  assert.equal(e.runner.status(user).trades.length, 1);
+  assert.equal(e.runner.status(user).floating, -5);
+  for (const action of ['pause', 'demote', 'reset', 'standby', 'remove', 'close']) {
+    const s = environment();
+    s.onQuote = async () => {
+      if (action === 'pause') await s.runner.change(user, { enabled: false });
+      if (action === 'demote') s.user.role = 'user';
+      if (action === 'reset') delete s.account.adminAuto;
+      if (action === 'standby') s.active = false;
+      if (action === 'remove') s.watch = [];
+      if (action === 'close') s.now += 2 * 3600000;
+    };
+    await s.runner.tick();
+    assert.equal(s.account.trades.length, 0, action);
+  }
+  e.active = false;
+  await e.runner.tick();
+  assert.equal(e.calls, 1);
+});
+
+test('超过 60 只仍轮流获取日线，不按终端评分上限截断', async () => {
+  const e = environment();
+  e.watch = Array.from({ length: 65 }, (_, i) => ({ secid: '1.' + (600001 + i) }));
+  for (let i = 0; i < 4; i++) await e.runner.tick();
+  const d = e.runner.status(user);
+  assert.equal(d.eligible, 65);
+  assert.equal(d.scored, 65);
+  assert.ok(d.items[64].score > 0);
+  assert.equal(d.trades.length, 3);
+  assert.equal(d.days.length, 1);
+  assert.equal(d.days[0].buys, 3);
+});
+
+for (const mode of ['json', 'sqlite']) {
+  test('管理员原模拟盘启停、账户隔离、降权停机与重置（' + mode + '）', async t => {
+    const app = await startApp({ mode, env: { ALLOW_REGISTER: '1' } });
+    t.after(() => app.stop());
+    const admin = await bootstrapAdmin(app);
+    const path = '/api/admin/paper/quant';
+    const other = app.client();
+    assert.equal((await other.get(path)).status, 401);
+    const r = await other.post('/api/auth/register', { username: 'other', password: 'testpass123' });
+    const otherId = r.body.user.id;
+    assert.equal((await other.get(path)).status, 403);
+    assert.equal((await other.post(path, { enabled: true })).status, 403);
+    assert.equal((await admin.get(path)).body.enabled, false);
+    const start = { enabled: true, version: '', confirm: true, rules: Q.DEFAULTS };
+    assert.equal((await admin.post(path, start)).status, 400);
+    await admin.post('/api/portfolio', { watchlist: watch });
+    assert.equal((await admin.post(path, { ...start, id: otherId })).status, 400);
+    assert.equal((await admin.post(path, { ...start, confirm: false })).status, 400);
+    assert.equal((await admin.post(path, { ...start, rules: { ...Q.DEFAULTS, budgetPct: 90 } })).status, 400);
+    const orig = (await admin.get('/api/paper')).body;
+    const enabled = await admin.post(path, start);
+    assert.equal(enabled.status, 200, enabled.text);
+    assert.equal(enabled.body.available, orig.availableCash);
+    assert.equal((await admin.post(path, start)).status, 409);
+    assert.equal((await admin.get(path)).body.enabled, true);
+    const role = role => admin.post('/api/admin/users/role', { id: otherId, role });
+    await role('admin');
+    assert.equal((await other.get(path)).body.enabled, false);
+    assert.equal((await other.get(path)).body.items.length, 0);
+    await other.post('/api/portfolio', { watchlist: watch });
+    assert.equal((await other.post(path, start)).status, 200);
+    await role('user');
+    assert.equal((await other.get(path)).status, 403);
+    await role('admin');
+    assert.equal((await other.get(path)).body.enabled, false);
+    assert.equal((await admin.post(path, { enabled: false })).body.enabled, false);
+    assert.equal((await admin.post(path, start)).status, 409);
+    const latest = (await admin.get(path)).body;
+    assert.equal((await admin.post(path, { ...start, version: latest.version })).status, 200);
+    assert.equal((await admin.post('/api/paper/reset', {})).status, 200);
+    assert.equal((await admin.get(path)).body.enabled, false);
+  });
+}

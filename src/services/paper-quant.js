@@ -71,7 +71,7 @@ function activeConflict(account, id) {
 }
 
 function daily(state, day) {
-  return state?.daily?.day === day ? { ...state.daily } : { day, buys: 0, sells: 0, realized: 0, halted: false, traded: [] };
+  return state?.daily?.day === day ? { ...state.daily } : { day, buys: 0, sells: 0, realized: 0, fees: 0, halted: false, traded: [] };
 }
 
 function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limitRatio, slippage, corporate = [] }) {
@@ -160,7 +160,7 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
     const trade = fill.trade;
     const order = A.orderFromTrade(trade, { source: 'quant', at: now });
     // 补记工具按 orderId 对账，必须能识别这笔已入账的委托。
-    order.id = 'oq-' + trade.id;
+    order.id = 'oq-' + day + '-' + id;
     order.clientOrderId = trade.clientOrderId;
     trade.orderId = order.id;
     account.orders = A.pushOrder(account.orders, order);
@@ -168,6 +168,7 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
     row.action = side;
     row.shares = shares;
     today.traded = [...today.traded, id];
+    today.fees = L.round2((today.fees || 0) + trade.fee);
     if (buy) today.buys++;
     else {
       today.sells++;
@@ -176,7 +177,12 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
       if (today.realized <= -principal * rules.lossPct / 100) today.halted = true;
     }
   }
-  if (trades.length) account.adminAuto = { ...state, realized, daily: today, count: (state.count || 0) + trades.length };
+  if (trades.length) {
+    // 原模拟盘逐笔记录有截断上限，另外按成交日存汇总，避免截断后少算。
+    const days = (state.days || []).filter(d => d.day !== day).slice(-249);
+    days.push({ day, buys: today.buys, sells: today.sells, fees: today.fees, realized: today.realized, halted: today.halted });
+    account.adminAuto = { ...state, realized, daily: today, days, count: (state.count || 0) + trades.length };
+  }
   return { account, rows, trades };
 }
 

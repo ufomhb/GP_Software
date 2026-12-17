@@ -199,6 +199,54 @@ test('DOM：点菜单切到分组默认子页，点 tab 切子页，重进分组
   }
 });
 
+test('DOM：模拟交易分组展示本人策略，启动需确认，暂停不需要二次确认，刷新保留草稿', async () => {
+  const ui = mountAdmin();
+  try {
+    const rules = { buyScore: 75, sellScore: 40, budgetPct: 5, maxBuys: 3, lossPct: 2, takeProfit: 12, stopLoss: 5 };
+    const data = { username: 'admin', enabled: false, rules, writable: true, eligible: 1, version: '',
+      principal: 100000, available: 12345, session: { open: false, label: '休市' }, today: { buys: 0, sells: 1, realized: -20 },
+      count: 1, realized: -20, trades: [{ side: 'sell', realized: -20, name: '样本', note: '止损' }],
+      items: [{ secid: '1.600001', name: '样本<img src=x>', reason: '已交易', action: 'skip', held: 0 }] };
+    const posts = [];
+    ui.window.fetch = async (url, { body } = {}) => {
+      if (url !== '/api/admin/paper/quant') return new Promise(() => {});
+      if (body) {
+        const cmd = JSON.parse(body);
+        posts.push(cmd);
+        Object.assign(data, { enabled: cmd.enabled, rules: cmd.rules || data.rules, version: String(posts.length) });
+      }
+      return { ok: true, json: async () => structuredClone(data) };
+    };
+    ui.nav('paper');
+    assert.equal(ui.tabs(), 'paper*,quant');
+    ui.tab('quant');
+    await ui.tick();
+    const button = ui.d.querySelector('#quantToggle');
+    const input = ui.d.querySelector('#quantRules [name="buyScore"]');
+    assert.match(ui.d.querySelector('#quantTrades').textContent, /-20\.00/);
+    assert.equal(ui.d.querySelector('#quantRows img'), null);
+    input.value = '80';
+    ui.d.querySelector('#adminRefresh').click();
+    await ui.tick();
+    assert.equal(input.value, '80');
+    ui.window.confirm = () => false;
+    button.click();
+    assert.equal(posts.length, 0);
+    ui.window.confirm = () => true;
+    button.click();
+    await ui.tick();
+    assert.equal(posts[0].rules.buyScore, 80);
+    assert.equal(input.disabled, true);
+    assert.match(button.textContent, /暂停/);
+    ui.window.confirm = () => false;
+    button.click();
+    await ui.tick();
+    assert.deepEqual(posts[1], { enabled: false });
+    assert.equal(input.disabled, false);
+    assert.deepEqual(ui.errors, []);
+  } finally { ui.window.close(); }
+});
+
 test('DOM：更新履历渲染成一览表，点「详细」在弹窗里展开全文', async () => {
   const ui = mountAdmin();
   try {

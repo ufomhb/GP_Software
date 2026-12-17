@@ -54,7 +54,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       lastAt: last?.at || null, error: last?.error || '', scored: items.filter(i => Number.isFinite(i.score)).length,
       principal: L.round2(account.initial + account.capital.injected),
       available: L.round2(Math.max(0, account.cash - frozen.cash)), floating, held: held.length,
-      today, realized: state.realized || 0, count: state.count || 0,
+      today, realized: state.realized || 0, count: state.count || 0, days: [...(state.days || [])].reverse(),
       trades: account.trades.filter(t => t.source === 'quant').slice(-100).reverse(),
     };
   }
