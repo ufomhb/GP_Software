@@ -100,7 +100,7 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
           || JSON.stringify(events) !== JSON.stringify(corporateOf())) throw error(409, '本金、费用或模拟规则变化，请重新回测');
         let applied = false;
         if (scheduled && state?.enabled && state.autoTune && state.lastAttempt === end) {
-          const allowed = report.tuning.accepted && !state.risk?.haltedAt && !state.daily?.halted
+          const allowed = report.tuning.accepted && !state.risk?.haltedAt && !Q.daily(state, end).halted
             && latest(at, holidaysOf()) === end && L.shanghaiDateKey(at) === end;
           const lastTune = { at, applied: allowed, end, previous: rules, selected: report.tuning.selected,
             reason: allowed ? '已通过独立验证并更新' : report.tuning.reasons.join('，') || '风险停买或已过更新时段' };

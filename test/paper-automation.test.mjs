@@ -133,20 +133,22 @@ test('委托：收盘后下的单顺延到下一个交易日 15:00', () => {
   assert.equal(L.shanghaiDateKey(order.expiresAt), '2026-11-25');
 });
 
-test('委托：非法数据被丢弃，未结最多 30 笔、历史保留 60 条', () => {
+test('委托：非法数据被丢弃，已有未结全部保留且不被历史挤掉，已结保留 60 条', () => {
   assert.equal(A.sanitizeOrder({ secid: 'bad', shares: 100 }), null);
   assert.equal(A.sanitizeOrder({ secid: '1.600519', shares: 0 }), null);
   const many = [];
   for (let i = 0; i < 40; i += 1) {
     many.push({ id: `o${i}`, secid: '1.600519', side: 'buy', type: 'limit', limitPrice: 10, shares: 100, status: 'pending', createdAt: i });
   }
-  for (let i = 0; i < 80; i += 1) {
+  for (let i = 0; i < 405; i += 1) {
     many.push({ id: `f${i}`, secid: '1.600519', side: 'buy', type: 'market', shares: 100, status: 'filled', createdAt: i });
   }
   const list = A.sanitizeOrders(many);
   const activeList = list.filter((o) => o.status === 'pending');
   const doneList = list.filter((o) => o.status !== 'pending');
-  assert.equal(activeList.length, 30);
+  assert.equal(activeList.length, 40);
+  assert.equal(activeList[0].id, 'o0');
+  assert.equal(A.PAPER_ORDER_ACTIVE_MAX, 30);
   assert.equal(doneList.length, 60);
 });
 

@@ -151,8 +151,11 @@ function runner() {
 }
 
 test('每周只处理一次，显式开启且验证通过后才改参数，停买、暂停、名单改变均不能应用', async () => {
-  for (const scenario of ['pass', 'reject', 'off', 'pause', 'changed', 'halted', 'manual']) {
+  for (const scenario of ['pass', 'reject', 'off', 'pause', 'changed', 'halted', 'manual', 'today', 'yesterday']) {
     const e = runner();
+    if (scenario === 'today' || scenario === 'yesterday') {
+      e.account.adminAuto.daily = { day: scenario === 'today' ? end : A.prevTradingDay(end), halted: true };
+    }
     if (scenario === 'off') e.account.adminAuto.autoTune = false;
     if (scenario === 'reject') e.accept = false;
     if (scenario === 'pause') e.interrupt = () => { e.account.adminAuto.enabled = false; e.account.adminAuto.version = 'new'; };
@@ -163,7 +166,7 @@ test('每周只处理一次，显式开启且验证通过后才改参数，停�
     await e.worker.idle();
     if (scenario !== 'manual') { e.worker.tick(); await e.worker.idle(); }
     assert.equal(e.attempts, scenario === 'off' ? 0 : 1, scenario);
-    assert.equal(e.account.adminAuto.rules.buyScore, scenario === 'pass' ? 63 : 55, scenario);
+    assert.equal(e.account.adminAuto.rules.buyScore, ['pass', 'yesterday'].includes(scenario) ? 63 : 55, scenario);
     assert.equal(e.account.trades.length, 0);
   }
 });

@@ -458,16 +458,11 @@ function sanitizeOrder(raw) {
 
 /** 保留「未结委托 + 最近 60 条已结」，未结数量超上限时拒绝新单（由调用方给出提示） */
 function sanitizeOrders(raw) {
-  const list = (Array.isArray(raw) ? raw : []).map(sanitizeOrder).filter(Boolean).slice(-400);
+  const list = (Array.isArray(raw) ? raw : []).map(sanitizeOrder).filter(Boolean);
   const active = list.filter((o) => o.status === 'pending' || o.status === 'partial');
   const settled = list.filter((o) => !(o.status === 'pending' || o.status === 'partial'));
-  // v2.24.0：数据漂移导致未结超过上限时，丢弃最老的并留一条告警（正常路径下单前已限制，不会走到这里）
-  if (active.length > PAPER_ORDER_ACTIVE_MAX) {
-    const dropped = active.slice(0, active.length - PAPER_ORDER_ACTIVE_MAX);
-    // eslint-disable-next-line no-console
-    console.warn(`[paper] 未结委托超上限：${active.length} > ${PAPER_ORDER_ACTIVE_MAX}，丢弃最老 ${dropped.length} 笔（${dropped.map((o) => o.id).join(', ')}）`);
-  }
-  return [...settled.slice(-PAPER_ORDER_HISTORY_KEEP), ...active.slice(-PAPER_ORDER_ACTIVE_MAX)];
+  // 新单配额由下单入口校验。读取、撮合或裁剪历史时必须保留所有未结委托和相应冻结。
+  return [...settled.slice(-PAPER_ORDER_HISTORY_KEEP), ...active];
 }
 
 function activeOrderCount(orders) {
@@ -898,7 +893,8 @@ function sanitizeCondition(raw) {
 }
 
 function sanitizeConditions(raw) {
-  return (Array.isArray(raw) ? raw : []).map(sanitizeCondition).filter(Boolean).slice(-PAPER_CONDITION_MAX * 2);
+  return (Array.isArray(raw) ? raw : []).map(sanitizeCondition).filter(Boolean)
+    .filter((c, i, list) => c.status === 'active' || i >= list.length - PAPER_CONDITION_MAX * 2);
 }
 
 function conditionLabel(cond) {
@@ -1037,7 +1033,8 @@ function sanitizePlan(raw) {
 }
 
 function sanitizePlans(raw) {
-  return (Array.isArray(raw) ? raw : []).map(sanitizePlan).filter(Boolean).slice(-PAPER_PLAN_MAX * 2);
+  return (Array.isArray(raw) ? raw : []).map(sanitizePlan).filter(Boolean)
+    .filter((p, i, list) => p.status === 'active' || i >= list.length - PAPER_PLAN_MAX * 2);
 }
 
 /** 网格价位：把 [lower, upper] 等分成 grids 段，返回 grids+1 个价位 */
