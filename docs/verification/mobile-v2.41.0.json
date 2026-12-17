@@ -141,15 +141,20 @@
   "kit": {
     "mobile": {
       "name": "gp-mobile-v2.41.0.zip",
-      "size": 1424671,
-      "sha256": "e80b697b6eff16d3ca0fc5d1235156180a148d4ed29b82bd19f474385af3cc31",
-      "count": 100
+      "size": 1427019,
+      "sha256": "a016047a31c3c8e5a51f3f2e321ac129082a8e2a9905b23de99194077f58782f",
+      "count": 101
     },
     "witness": {
       "name": "gp-witness-v2.41.0.zip",
-      "size": 24310,
-      "sha256": "cc8023c28fb45fb3bd65377857ec156b84ac4fb7c3ef6ff31833acecdfa3afc1",
+      "size": 24305,
+      "sha256": "c4efc52cbce94a08ca22478a461894780f93f0d44a3d7c97038736c80d799778",
       "count": 10
+    },
+    "release": {
+      "name": "gp-release-v2.41.0.tar.gz",
+      "sha256": "995c0116dc545b354f8c5c19d6e46a3eb6881fdcf51c4019de694086b94e3d87",
+      "manifestFiles": 131
     }
   },
   "offlineKitCheck": [

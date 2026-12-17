@@ -123,6 +123,7 @@ export async function deviceSession({host='127.0.0.1',minutes=30,onReport=()=>{}
       return send(res,200,fs.readFileSync(path.join(here,'device-check.js')),'text/javascript; charset=utf-8');
     if (req.method==='POST' && p==='/__qa/report') {
       const data=await json(req,8000);
+      if (clients.get(id)!==client || closed || Date.now()>=expires) return deny();
       client.automation ||= data.automated!==false;
       const report=summary(data,client.slot,data.completed===true,client.automation);
       onReport(report);
@@ -195,9 +196,26 @@ export function pairingImage(link) {
   return qr.status===0 ? '<img width="280" src="data:image/png;base64,'+qr.stdout.toString('base64')+'">' : '';
 }
 
+async function chooseHost() {
+  const {createInterface}=await import('node:readline/promises');
+  const list=Object.entries(os.networkInterfaces()).flatMap(([adapter,items])=>
+    items.filter(n=>!n.internal && n.family==='IPv4' && privateIP(n.address)).map(n=>({adapter,address:n.address})));
+  console.log('寰球智投 · 手机验收\n只使用临时演示账户。按 Ctrl+C 取消或结束。');
+  console.log('0   仅限本机，可配合 Android USB 端口转发');
+  list.forEach((v,i)=>console.log(i+1,' ',v.adapter,v.address));
+  console.log('两台手机扫码时，请仅选择自己管理且信任的同一局域网。不要选择公共网络、虚拟机或 VPN 网卡。');
+  const input=createInterface({input:process.stdin,output:process.stdout});
+  try {
+    const choice=(await input.question('请选择连接编号，直接回车只允许本机访问  ')).trim();
+    if (!choice || choice==='0') return '127.0.0.1';
+    if (!/^[1-9][0-9]*$/.test(choice) || Number(choice)>list.length) throw new Error('连接编号无效');
+    return list[Number(choice)-1].address;
+  } finally { input.close(); }
+}
+
 async function main(args) {
   const arg=prefix=>args.find(v=>v.startsWith(prefix))?.slice(prefix.length);
-  const host=arg('--trusted-lan=') || '127.0.0.1';
+  const host=args.includes('--choose') ? await chooseHost() : arg('--trusted-lan=') || '127.0.0.1';
   const minutes=Number(arg('--minutes=') || '30');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'gp-phone-check-'));
   const entry=path.join(dir,'open.html');
@@ -232,7 +250,9 @@ async function main(args) {
     (host==='127.0.0.1'?'<p>当前仅限本机。请先设置本机端口 '+new URL(session.origin).port+
       ' 的 USB 转发，iPhone 建议使用受信任的同一局域网模式。</p>':'<p>手机和电脑需连接同一受信任的局域网。</p>')+
     parts.join('')+'<p>手机端将依次检查 12 个板块，再按提示核对 6 组操作。提交后在本机查看结果。</p></html>',{mode:0o600});
-  console.log('请在本机打开',entry,'端口',new URL(session.origin).port,'有效期至',new Date(session.expires).toLocaleString());
+  console.log('请在本机浏览器中打开以下文件，将两张二维码分别交给对应手机。');
+  console.log(pathToFileURL(entry).href);
+  console.log('文件',entry,'端口',new URL(session.origin).port,'有效期至',new Date(session.expires).toLocaleString());
 }
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url)
   main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1;});
