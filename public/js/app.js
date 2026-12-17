@@ -13735,7 +13735,7 @@ function openPageDirectory() {
 
 function bindMobileTabs() {
   phoneUI=mobileShell({state,phone:paperPhone,navigate,saveSettings,renderWatchTable,openStock,closeOverlay,
-    mountOverlay,toast,esc,openPaperBuyFromWatch,removeWatch,exportAll});
+    openPaperBuyFromWatch,removeWatch,exportAll});
   $('#pageDirectory')?.addEventListener('click', openPageDirectory);
   const top = $('#jumpToTop');
   if (top) {

@@ -9,7 +9,7 @@
 .watch-rank[aria-pressed=true], .watch-rank[aria-pressed=true] span { color:var(--accent); opacity:1; }
 
 @media (max-width:780px), ((orientation:landscape) and (max-height:520px) and (max-width:1000px)) {
-  html { --phone-top:calc(90px + env(safe-area-inset-top)); scroll-padding-top:var(--phone-top); -webkit-text-size-adjust:100%; }
+  html { scroll-behavior:auto; --phone-top:calc(90px + env(safe-area-inset-top)); scroll-padding-top:var(--phone-top); -webkit-text-size-adjust:100%; }
   .topbar {
     position:sticky; top:0; z-index:115; grid-template-columns:34px minmax(0,1fr) 42px auto;
     grid-template-areas:"brand directory find actions" "rail rail rail rail"; gap:0;

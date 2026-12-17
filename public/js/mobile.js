@@ -1,4 +1,7 @@
 // 手机导航和自选交互。行情排序只改变可见行，手动调序才会改变账号的自选列表。
+import { esc } from './util.js?v=2.40.0';
+import { mountOverlay } from './overlay.js?v=2.40.0';
+import { toast } from './dom.js?v=2.40.0';
 const titles = {
   dashboard:'寰球智投', china:'A股行情', global:'全球市场', us:'美股', commodities:'期货金银',
   sectors:'板块资金', funds:'基金行情', data:'数据中心', strategy:'智能策略',
@@ -71,12 +74,12 @@ export function stockStepper(stock) {
     '<span>'+(index+1)+' / '+list.length+'</span>'+
     '<button type="button" data-step="1" '+(index===list.length-1?'disabled':'')+'>下一只 ›</button></div>';
 }
-export function bindStockStepper(overlay,stock,open) {
+export function bindStockStepper(overlay,stock,openNextStock) {
   const stepper=overlay.querySelector('.stock-stepper');
   function go(delta) {
     const i=stock.browse.indexOf(stock.secid);
     const next=stock.browse[i+delta];
-    if (i>=0 && next && overlay.isConnected) open(next,'','',{browse:stock.browse,replace:true});
+    if (i>=0 && next && overlay.isConnected) openNextStock(next,'','',{browse:stock.browse,replace:true});
   }
   if (stepper) {
     stepper.addEventListener('click',e=>{
@@ -99,8 +102,8 @@ function reveal(link) {
 }
 
 export function mobileShell(ctx) {
-  const {state,phone,navigate,saveSettings,renderWatchTable,openStock,closeOverlay,
-    mountOverlay,toast,esc,openPaperBuyFromWatch,removeWatch,exportAll}=ctx;
+  const {state,phone,navigate,saveSettings,renderWatchTable:refreshList,openStock,closeOverlay:dismiss,
+    openPaperBuyFromWatch,removeWatch,exportAll}=ctx;
   const header=$('.topbar'),rail=$('#marketRail'),scope=$('#watchScope');
   const positions=new Map();
   let current,visible=[],restore,restoreFrame;
@@ -136,7 +139,7 @@ export function mobileShell(ctx) {
   function leave(to) {
     if (to!==state.view) positions.set(state.view,Math.max(0,window.scrollY));
     restore=to!==state.view ? positions.get(to)||0 : 0;
-    window.scrollTo(0,0);
+    window.scrollTo({top:0,left:0,behavior:'instant'});
   }
   function sync(view) {
     if (current===view) return;
@@ -158,7 +161,10 @@ export function mobileShell(ctx) {
     cancelAnimationFrame(restoreFrame);
     if (phone?.matches && restore) {
       const target=restore;
-      restoreFrame=requestAnimationFrame(()=>{if(current===view && !window.scrollY)window.scrollTo(0,target);});
+      const showAt=()=>window.scrollTo({top:target,left:0,behavior:'instant'});
+      // 再次进入已缓存的长页面时，在刷新持仓的滚动锁记录位置前就完成还原。
+      showAt();
+      restoreFrame=requestAnimationFrame(()=>{if(current===view && !window.scrollY)showAt();});
     }
     restore=0;
   }
@@ -258,7 +264,7 @@ export function mobileShell(ctx) {
     scope.value=group;
     $('#view-stockwatch').classList.remove('is-filtering');
     $('#watchFind').setAttribute('aria-expanded','false');
-    renderWatchTable();
+    refreshList();
   }
   function groupEditor(id='',secid='') {
     const all=groups(), existing=all.find(g=>g.id===id);
@@ -282,7 +288,7 @@ export function mobileShell(ctx) {
       state.settings.watchGroups=next;
       saveSettings();
       fillGroups(choice);
-      closeOverlay();
+      dismiss();
       resetFilter(choice);
     }
     $('#groupDelete').onclick=()=>{
@@ -312,7 +318,7 @@ export function mobileShell(ctx) {
       const btn=e.target.closest('[data-pick]');
       if(!btn)return;
       e.stopPropagation();
-      closeOverlay();
+      dismiss();
       const key=btn.dataset.pick;
       if (key==='buy') openPaperBuyFromWatch(secid);
       if (key==='chart' || key==='alert') openStock(secid,item.code,item.name,{alert:key==='alert'});
@@ -346,7 +352,7 @@ export function mobileShell(ctx) {
     const show=$('#view-stockwatch').classList.toggle('is-filtering');
     e.currentTarget.setAttribute('aria-expanded',String(show));
     if(show)$('#watchQuery').focus();
-    else { $('#watchQuery').value='';renderWatchTable(); }
+    else { $('#watchQuery').value='';refreshList(); }
   });
   $('#watchPlus').addEventListener('click',()=>{search();$('#searchInput').select();});
   $('#watchArrange').addEventListener('click',()=>$('#watchSortBtn').click());
@@ -355,7 +361,7 @@ export function mobileShell(ctx) {
     const sort=e.target.closest('[data-watch-rank]');
     if (!sort || state.watchSortMode) return;
     state.watchOrder=nextOrder(state.watchOrder,sort.dataset.watchRank);
-    renderWatchTable();
+    refreshList();
     const table=$('#watchTable .table-scroll');
     if (table) table.scrollTop=0;
     $('#watchTable [data-watch-rank="'+sort.dataset.watchRank+'"]')?.focus({preventScroll:true});
