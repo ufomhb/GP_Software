@@ -73,7 +73,7 @@
   #fundSubnav button, #fundSubnav a { flex:none; }
   .view .panel-head h3 { font-size:15px; }
   .view:not(#view-paper) .table :is(td,th) { font-size:13px; font-variant-numeric:tabular-nums; }
-  .view:not(#view-paper) .table td { height:46px; }
+  .view:not(#view-paper) .table td { padding-block:10px; }
   .view:not(#view-paper) .table .t-name { font-size:14px; }
   .view:not(#view-paper) .table .t-code { font-size:11px; }
   .view:not(#view-paper) .table-scroll { overscroll-behavior-inline:contain; }
@@ -213,4 +213,49 @@
 }
 @media(prefers-reduced-motion:reduce) {
   #marketRail,.view .seg,.table-scroll { scroll-behavior:auto; }
+}
+
+/* 与应用的浅色主题保持一致，尤其是下拉框、分组和图表标注。 */
+html[data-theme="light"] {
+  --text-2:#42546b; --bg-2:#f0f4fa; --panel-2:#f0f5fb;
+}
+html[data-theme="light"] :is(.battle-index,.battle-date-badge,.battle-metric-row,.battle-dim,#longhuDate,
+  .modal-advice,.phone-group-editor :is(input,select),.view .input-wrap,.modal-stock select,.modal-stock input,
+  .search-pop,.view .seg,.view #fundSubnav,.fund-portfolio-tabs) {
+  background:#f4f7fb; color:var(--text); color-scheme:light;
+}
+html[data-theme="light"] :is(.search-item,.search-item .s-name,.search-item .s-code,
+  .search-pop,.fund-portfolio-tab.is-active,.battle-score,.battle-date-badge,
+  .fund-portfolio-tab.is-active b,.modal-stock .kv b,.view .data-stamp,.view .badge:not([class*="tone-"])) { color:#20374f; }
+html[data-theme="light"] .view :is(.input-wrap input,select,input[type="search"],input[type="date"]) { background:#fff; color:#20374f; color-scheme:light; }
+html[data-theme="light"] .search-item.is-active { background:#dfedfb; }
+html[data-theme="light"] .phone-stock-links button:last-child { color:white; }
+@media(max-width:780px), ((orientation:landscape) and (max-height:520px) and (max-width:1000px)) {
+  #longhuTable.longhu-table, #longhuTable.longhu-table :is(thead,tbody) { display:block; width:100%; }
+  #longhuTable.longhu-table tr:has(> :nth-child(9)) { display:grid; grid-template-columns:minmax(0,1fr) 24% 30%; align-items:center; border-bottom:1px solid var(--line); }
+  #longhuTable.longhu-table :is(td,th) { width:auto; height:auto; padding:8px 4px; line-height:1.4; border:0; }
+  #longhuTable.longhu-table th:nth-child(9) { display:none; }
+  #longhuTable.longhu-table :is(td,th):is(:nth-child(3),:nth-child(5)) { white-space:nowrap; font-size:13px; text-align:right; }
+  #longhuTable.longhu-table td:nth-child(9) { grid-column:1/-1; font-size:12px; padding:0 4px 10px; color:var(--text-2); }
+  #longhuTable td:nth-child(9) .t-sub { display:inline; font-size:12px; }
+  #view-fundwatch .panel-head #fundWatchCount ~ span { display:none; }
+  #view-fundwatch [id="fundWatchTable"] .table-scroll { padding-bottom:4px; }
+  #view-fundwatch [id="fundWatchTable"] button, #view-fundwatch .table-tools :is(select,button) { min-height:40px; }
+  .fund-portfolio-tabs :is(.fund-portfolio-tab,.fund-portfolio-actions button) { min-height:42px; font-size:13px; }
+  #view-strategy :is(.bi-name,.bi-pct,.battle-date-badge em) { font-size:12px; }
+  .modal-stock .modal-price-row .badge { font-size:12px; }
+  .view .panel-head :is(.text-link,.btn), .modal-stock .modal-actions button { min-height:40px; }
+  .view button:active,.phone-stock-links button:active,.phone-action-grid button:active { filter:brightness(1.2); }
+  html[data-font="xl"] #watchTable .watch-stock-table:not(.is-sorting) .t-name { font-size:16px; }
+  html[data-font="xl"] :is(.phone-watch-tools button,#marketRail button,.view .seg button) { font-size:15px; }
+  html[data-font="xl"] .mobile-tabs .mtab span { font-size:13px; }
+}
+@media(max-width:370px) {
+  .modal-stock .modal-kline-tools .seg { flex:1 1 100%; }
+  #longhuTable.longhu-table :is(td,th):is(:nth-child(3),:nth-child(5)) { font-size:12px; }
+}
+@media(orientation:landscape) and (max-height:520px) and (max-width:1000px) {
+  .ticker { display:none; }
+  .is-searching #searchBox .search-pop { max-height:calc(100dvh - 54px); }
+  .topbar.is-searching { position:sticky; }
 }

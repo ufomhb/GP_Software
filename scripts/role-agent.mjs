@@ -1319,7 +1319,7 @@ async function cmdTick() {
     state.lastLocalHealthy = localHealthy;
     // v2.33.0：对端局域网健康（null=没配/没探），后台状态页据此解释「为什么不接管」
     state.peerLocalHealthy = peerLocalHealthy;
-    state.writer = writer;
+    state.writer = {required:writer.required,valid:writer.valid,owns:writer.owns,epoch:writer.epoch};
     state.snapshot = snapshots.best
       ? { name: snapshots.best.name, kind: snapshots.best.kind, mtime: snapshots.best.mtime, ageSec: snapshots.best.ageSec, size: snapshots.best.size }
       : null;

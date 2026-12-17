@@ -147,6 +147,8 @@ function transact(options, op) {
       check(retry || (s.holder===instance && s.epoch===options.epoch),'无权转移写入许可');
       check(options.stopped?.()===true,'源端应用或隧道停机未确认');
       if (!retry) write({...s,holder:peer,epoch:t.epoch,job:t.job,digest:t.digest});
+      // 两次检查之间有人重启时，不向目标交付可用签名。停止后可原任务重试。
+      check(options.stopped()===true,'撤销旧许可后进程状态发生变化，保留停写状态');
       return {receipt:seal(t,key)};
     }
     check(op==='accept','未知交接命令');

@@ -50,12 +50,14 @@ test('同一前推折比较 q4 与 q5，不读取验证日之后才公布的结�
   const run=(s,adaptive)=>walkForward(s,{folds:4,k:3,fitFold:r=>ensemble.train(r,{adaptive}),predictFold:ensemble.predict}).predictions;
   const a=run(rows,true),before=run(rows,false);
   const damaged=run(rows.map(r=>r.nextDate>=day(25)?{...r,y:(r.y+1)%3}:r),true);
-  assert.ok(a.every(r=>r.knownBy<r.date && r.adjusted));
+  assert.ok(a.every(r=>r.knownBy<r.date));
+  // 第一折只有 24 个场外样本，不能拿场内参数填充。后续样本充足再启用。
+  assert.ok(a.every(r=>r.adjusted===(r.date>=day(50) || r.code!=='2')));
   assert.deepEqual(a.map(r=>r.q4),before.map(r=>r.p));
   const first=s=>s.filter(r=>r.date<day(50)).map(r=>r.p);
   assert.deepEqual(first(a),first(damaged));
   const diag=ensemble.diagnostics(a);
-  assert.equal(diag.adjusted,a.length);
+  assert.equal(diag.adjusted,a.length-25);
   assert.equal(diag.accuracyInterval.days,75);
   assert.ok(diag.paired.q4.low<=diag.paired.q4.high);
   const model=ensemble.train(rows);

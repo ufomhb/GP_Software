@@ -66,6 +66,17 @@ test('先停写再交接，丢失 SSH 回包后重复签发同一凭证，旧凭
   assert.throws(()=>authority.transact({...nas,holder:'nas',peerKey:imac.key},'enroll'));
 });
 
+test('交接中途源端意外重启时保留停写，确认停机后仅能续办原任务',t=>{
+  const {nas,imac}=pair(t);
+  role(nas,'standby');
+  let checks=0;
+  assert.throws(()=>release(nas,{stopped:()=>++checks===1}),/进程状态/);
+  assert.equal(nas.status().owns||imac.status().owns,false);
+  assert.throws(()=>release(nas,{digest:'9'.repeat(64)}));
+  accept(imac,release(nas));
+  assert.equal(authority.assertPair(imac.status(),nas.status(),'imac'),2);
+});
+
 test('两端同时看不见公网和局域网，不利用旧角色、快照或公网回包夺取写入许可',t=>{
   const {nas,imac}=pair(t);
   const params={now:Date.now(),writer:imac.status(),role:{instance:'imac',role:'standby'},
