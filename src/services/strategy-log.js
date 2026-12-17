@@ -32,6 +32,7 @@
  */
 const { buildFactors } = require('../../lib/quant/factors');
 const quantService = require('./strategy-quant');
+const { closingEstimates, historicalEstimates, verifiedHistory } = require('./strategy-estimates');
 
 const DEFAULT_BANDS = {
   addBand: 0.3,   // 加仓：次日涨 ≥ 0.3% 算对，跌 ≤ -0.3% 算错
@@ -387,6 +388,7 @@ function createStrategyLog(deps) {
     const items = [...cls.add, ...cls.cut, ...cls.hold];
     const marketSnapshot = marketSnapshotOf(market);
     const recordItems = items.map((it) => mapRecordItem(it, effectiveBands));
+    const captured = closingEstimates(port, date || dateKeyOf(), Date.now());
     const forecasts = (port.heldRows || port.rows || []).filter(r=>r.held && r.quant)
       .map(r=>({code:String(r.code),quant:mapQuant(r.quant)})).filter(f=>f.quant);
     // v2.33.0：这一天的决策是否真的建立在 15:00 冻结估值上（没有估值条目时为 null）。
@@ -422,6 +424,7 @@ function createStrategyLog(deps) {
       eligible: (port.heldRows || port.rows || []).filter(r => r.held && !r.pctStale && r.price > 0
         && (r.decisionKind ?? r.pctKind) !== 'stale' && (r.decisionPct === undefined ? r.pct : r.decisionPct) != null).length,
       ...(forecasts.length ? { forecasts } : {}),
+      ...(captured.length ? { closingEstimates: captured } : {}),
       // v2.33.0：true=全部基于 15:00 冻结估值；false=有盘中实时估值参与；null=没有估值类条目
       decisionFrozen,
       pending: cls.pending.map((r) => ({
@@ -808,20 +811,20 @@ function createStrategyLog(deps) {
      ------------------------------------------------- */
   let historyCache = null; // { at, key, history }
 
-  async function buildHistory({ days = 130, refresh = false } = {}) {
+  async function buildHistory({ days = 130, refresh = false, validationOnly = false } = {}) {
     const windowDays = Math.max(30, Math.min(180, Math.trunc(Number(days) || 130)));
     const bad = (m) => Object.assign(new Error(m), { status: 400 });
-    if (typeof getFundPnlSeries !== 'function' || typeof estimateFundHistPctBatch !== 'function') {
+    if (typeof getFundPnlSeries !== 'function') {
       throw Object.assign(new Error('回测依赖未就绪'), { status: 503 });
     }
-    const port = await collectPortfolio().catch((err) => {
+    const port = deps.currentHoldings ? { heldRows: deps.currentHoldings() } : await collectPortfolio().catch((err) => {
       throw bad(`读不到持仓：${(err && err.message) || '请先在基金页同步自选基金与持仓'}`);
     });
     const held = (port && (port.heldRows || (port.rows || []).filter((r) => r.held))) || [];
     if (!held.length) throw bad('还没有录入持仓：先在「自选基金」表格点「仓」填份额，再回测');
 
     const codes = held.map((r) => String(r.code)).filter(Boolean);
-    const cacheKey = JSON.stringify([windowDays, dateKeyOf(), held.map((r) => [r.code, r.shares, r.cost, r.type])]);
+    const cacheKey = JSON.stringify([windowDays, dateKeyOf(), validationOnly, held.map((r) => [r.code, r.shares, r.cost, r.type])]);
     if (!refresh && historyCache && historyCache.key === cacheKey && Date.now() - historyCache.at < 10 * 60 * 1000) {
       return historyCache.history;
     }
@@ -866,12 +869,6 @@ function createStrategyLog(deps) {
     const plan = planBackfillDates(calendar, { days: windowDays, until });
     if (!plan.length) throw bad('没有可回测的交易日');
 
-    // 逐日「15:00 估值」：重仓穿透 / 目标 ETF 穿透，与实盘同一公式
-    const estMap = await estimateFundHistPctBatch({
-      funds: held.map((r) => ({ code: String(r.code), name: r.name || '' })),
-      dates: plan,
-    });
-
     // ETF 真实日线（技术评分要用真实高低价）。判定与实盘一致：按代码前缀，
     // 不按名称（「XX ETF 联接 C」名称里有 ETF，但它是场外基金，走估值而不是场内价）。
     const etfSet = new Set();
@@ -881,13 +878,20 @@ function createStrategyLog(deps) {
       const byType = String(r.type) === 'etf' && typeof fundSecid === 'function' && Boolean(fundSecid(code));
       if (byCode || byType) etfSet.add(code);
     }
+    const funds = held.filter(r => !etfSet.has(String(r.code))).map(r => ({ code: String(r.code), name: r.name || '' }));
+    const { values: estMap, quality, excludedDates, estimatedDates } = await historicalEstimates({
+      funds, dates: plan, records: funds.length ? readStore().records : [], frozen: frozenEstimateOn,
+      reconstruct: validationOnly ? null : estimateFundHistPctBatch,
+    });
     const etfCandles = new Map();
     if (typeof getKline === 'function') {
       for (const code of etfSet) {
         const secid = typeof fundSecid === 'function' ? fundSecid(code) : null;
         if (!secid) continue;
         try {
-          const k = await getKline(secid, 101, Math.min(400, rawDays));
+          const captured = items.find(it => String(it.code) === code)?.candles;
+          const k = Array.isArray(captured) ? { candles: captured } : await getKline(secid, 101, Math.min(400, rawDays));
+          if (k?.stale) continue;
           const candles = ((k && k.candles) || [])
             .map((c) => ({
               d: String(c.d || '').slice(0, 10),
@@ -914,6 +918,7 @@ function createStrategyLog(deps) {
       for (const [key, secid] of [['sh', '1.000001'], ['sz', '0.399001'], ['cyb', '0.399006']]) {
         try {
           const k = await getKline(secid, 101, Math.min(400, rawDays));
+          if (k?.stale) continue;
           const m = new Map();
           const cs = ((k && k.candles) || []).map((c) => ({ d: String(c.d || '').slice(0, 10), c: Number(c.c) }))
             .filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.d) && c.c > 0);
@@ -1010,6 +1015,7 @@ function createStrategyLog(deps) {
     const factorsByDate = new Map();
     const shBars = indexBars.get('sh') || null;
     for (const date of plan) {
+      if (validationOnly && excludedDates.has(date)) continue;
       const rows = [];
       const kinds = new Set();
       const factorMap = new Map();
@@ -1147,7 +1153,7 @@ function createStrategyLog(deps) {
       codes,
       missing: codes.filter((code) => !navByCode.get(code)?.size || (etfSet.has(code) && !etfCandles.get(code)?.length)),
       skipped,
-      estimateKinds,
+      estimateKinds, quality, excludedDates, estimatedDates,
       // v2.23.0：逐日因子快照，量化数据集从这里构造（日期 → 代码 → 因子）
       factorsByDate,
       at: Date.now(),
@@ -1187,6 +1193,8 @@ function createStrategyLog(deps) {
         market: history.markets ? history.markets.get(date) || null : null,
       });
       if (!record.items.length && !record.observe.length && !record.eligible) { empty += 1; continue; }
+      record.reconstructed = history.estimatedDates?.has(date) || false;
+      record.excludedFromValidation = history.excludedDates?.has(date) || false;
       record.estimateKinds = (history.estimateKinds && history.estimateKinds.get(date)) || [];
       records.push(evaluateBackfillRecord(record, { navByCode: history.navByCode, bands: effectiveBands }));
     }
@@ -1224,9 +1232,14 @@ function createStrategyLog(deps) {
     try {
       const store = readStore();
       const windowDays = Math.max(60, Math.min(180, Math.trunc(Number(days) || store.quant.days || 120)));
-      const history = await buildHistory({ days: windowDays, refresh: refresh !== false });
+      const history = verifiedHistory(await buildHistory({ days: windowDays, refresh: refresh !== false, validationOnly: true }));
       if (history.missing.length) return { ok: false, reason: '有 ' + history.missing.length + ' 只持仓缺少历史数据，已暂停训练，请稍后重试' };
       const result = await quantService.trainInWorker({ history, bands: store.bands, config:{ days:windowDays } });
+
+      result.sample = { ...result.sample, quality: history.quality };
+      if (history.quality.excludedDays && !result.usable) {
+        result.reason = '缺少当日留存估值，排除 ' + history.quality.excludedDays + ' 天。' + (result.reason || '');
+      }
 
       // 与「纯规则」同区间对比：命中率 / 覆盖率 / 目标函数（方向性命中率 × √覆盖率）
       let compare = null;
@@ -1369,7 +1382,7 @@ function createStrategyLog(deps) {
     const writable = history.dates.filter((d) => !existing.has(d));
     if (!writable.length) {
       return {
-        ok: true, records: 0, skipped: history.skipped, empty: 0,
+        ok: true, records: 0, skipped: history.skipped, empty: 0, quality: history.quality,
         from: history.from, to: history.to, missing: history.missing,
         reason: 'nothing-to-do', tune: null,
       };
@@ -1397,9 +1410,10 @@ function createStrategyLog(deps) {
       empty: skippedEmpty,
       missing: history.missing,
       codes: history.codes.length,
+      quality: history.quality,
     };
     saveMeta(after);
-    // 回测样本立刻参与自动调参（用户要求），结果与调参历史都可回滚
+    // 只用有当日留存的样本分段验证，事后推算的日期不会进入调参。
     const tune = after.autoTune.enabled ? await runAutoTuneV2({ force: true, history }).catch(() => null) : null;
     return {
       ok: true,
@@ -1409,6 +1423,7 @@ function createStrategyLog(deps) {
       from: history.from,
       to: history.to,
       missing: history.missing,
+      quality: history.quality,
       tune,
     };
   }
@@ -1477,7 +1492,10 @@ function createStrategyLog(deps) {
    */
   async function tuneSearch({ days = 130, refresh = false, history: supplied = null } = {}) {
     lastSearch = null;
-    const history = supplied || await buildHistory({ days, refresh });
+    const history = verifiedHistory(supplied || await buildHistory({ days, refresh, validationOnly: true }));
+    if (history.dates.length < 4 && history.quality?.excludedDays) {
+      throw Object.assign(new Error('缺少当日留存估值，已排除 ' + history.quality.excludedDays + ' 天，剩余日期不足以调参'), { status: 422 });
+    }
     if (history.missing?.length) throw Object.assign(new Error('持仓历史数据不完整，暂停调参'), { status: 422 });
     const store = readStore();
     const cfg = store.autoTune;
@@ -1549,6 +1567,7 @@ function createStrategyLog(deps) {
         from: history.from,
         to: history.to,
         records: baseReplay.records.length,
+        quality: history.quality,
         codes: history.codes.length,
       },
       rules: store.rules,
@@ -1572,7 +1591,7 @@ function createStrategyLog(deps) {
       minDelta,
       foldRatio,
     };
-    lastSearch = { at: Date.now(), payload, bands: store.bands, cfg };
+    lastSearch = { at: Date.now(), payload, bands: store.bands, cfg, holdingKey: history.holdingKey };
     return payload;
   }
 
@@ -1584,6 +1603,9 @@ function createStrategyLog(deps) {
       return { ok: false, reason: 'not-recommended', message: '只接受最近一次体检推荐的那一档参数' };
     }
     const store = readStore();
+    if (lastSearch.holdingKey && deps.currentHoldings && quantService.holdingKey(deps.currentHoldings()) !== lastSearch.holdingKey) {
+      return { ok: false, reason: 'holdings-changed', message: '持仓已变化，请重新运行参数体检' };
+    }
     if (Date.now() - lastSearch.at > 30 * 60 * 1000
       || JSON.stringify([store.rules, store.bands, store.autoTune]) !== JSON.stringify([lastSearch.payload.rules, lastSearch.bands, lastSearch.cfg])) {
       return { ok: false, reason: 'expired', message: '参数已变化或结果过期，请重新运行参数体检' };
@@ -1628,11 +1650,15 @@ function createStrategyLog(deps) {
     let search = null;
     try {
       search = await tuneSearch({ days: history?.days || 130, history });
-    } catch {
+    } catch (err) {
       // 没有样本外验证结果时，禁止回退到仅凭历史命中率自动改参。
-      return { tuned: false, reason: 'history-unavailable' };
+      return { tuned: false, reason: 'history-unavailable', message: err?.status === 422 ? err.message : '可验证历史不足，本次保留原参数' };
     }
     const latest = readStore();
+    if (lastSearch?.payload !== search || (lastSearch.holdingKey && deps.currentHoldings
+      && quantService.holdingKey(deps.currentHoldings()) !== lastSearch.holdingKey)) {
+      return { tuned: false, reason: 'holdings-changed' };
+    }
     if (JSON.stringify([latest.rules, latest.bands, latest.autoTune]) !== JSON.stringify([store.rules, store.bands, cfg])) {
       return { tuned: false, reason: 'settings-changed' };
     }
@@ -1958,7 +1984,7 @@ function createStrategyLog(deps) {
   function snapshot({ limit = 60, source = 'all', ...extra } = {}) {
     const store = readStore();
     const today = dateKeyOf();
-    // v2.9.0：自动调参样本 = 实盘 + 回测（合计）；页面同时给实盘 / 回测两个分项
+    // 合计只用于展示，自动调参另取可验证的历史分段比较。
     const stats = buildStats(store, { source: 'all' });
     const statsLive = buildStats(store, { source: 'live' });
     const statsBackfill = buildStats(store, { source: 'backfill' });
@@ -1983,6 +2009,8 @@ function createStrategyLog(deps) {
         decisionFrozen: r.decisionFrozen === true ? true : (r.decisionFrozen === false ? false : null),
         revisedFrom: r.revisedFrom || '',
         estimateKinds: r.estimateKinds || null,
+        reconstructed: r.reconstructed,
+        excludedFromValidation: r.excludedFromValidation,
         bands: r.bands || null,
         createdAt: r.createdAt,
         market: r.market || null,
@@ -2070,6 +2098,17 @@ function createStrategyLog(deps) {
     // 15:00 后仍短时拉取估值以便冻结，但不覆盖已发送的建议。空闲时跳过整组行情请求。
     const needFreeze = clock >= 15 * 60 && clock <= 15 * 60 + 5;
     const port = pendingEval || needRecord || needFreeze ? await collectPortfolio().catch(() => null) : null;
+    if (needFreeze && port && existing?.source === 'push') {
+      const closing = closingEstimates(port, today, Date.now());
+      if (closing.length) {
+        const saved = readStore().records.find(r => r.date === today && r.source === 'push');
+        if (saved) {
+          const byCode = new Map((saved.closingEstimates || []).map(x => [x.code, x]));
+          for (const row of closing) if (!byCode.has(row.code)) byCode.set(row.code, row);
+          if (byCode.size > (saved.closingEstimates || []).length) persistRecord({ ...saved, closingEstimates: [...byCode.values()] });
+        }
+      }
+    }
     const series = pendingEval ? await navSeriesForPending(store.records, today).catch(() => null) : null;
     const evaluatedRecords = pendingEval && (port || series)
       ? evaluateRecords(store.records, port, today, store.bands, series) : [];

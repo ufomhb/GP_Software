@@ -4254,7 +4254,7 @@ function persistFundEstimateStore() {
 function frozenFundEstimateOn(date, code) {
   const day = fundEstimateStore()[String(date)];
   const hit = day && day[String(code)];
-  return hit && Number.isFinite(Number(hit.pct)) ? hit : null;
+  return hit && hit.pct != null && String(hit.pct).trim() && Number.isFinite(Number(hit.pct)) ? hit : null;
 }
 
 function frozenFundEstimate(code, today) {
@@ -4264,8 +4264,9 @@ function frozenFundEstimate(code, today) {
 function freezeFundEstimate(code, today, live) {
   const all = fundEstimateStore();
   const day = all[today] || (all[today] = {});
-  if (day[String(code)]) return day[String(code)];
-  day[String(code)] = { pct: live.pct, at: live.at || '', nav: live.nav ?? null, kind: live.kind || 'official' };
+  const existing = frozenFundEstimateOn(today, code);
+  if (existing) return existing;
+  day[String(code)] = { pct: live.pct, capturedAt: Date.now(), at: live.at || '', nav: live.nav ?? null, kind: live.kind || 'official' };
   persistFundEstimateStore();
   return day[String(code)];
 }
@@ -7567,8 +7568,11 @@ const strategyLog = createStrategyLog({
   currentHoldings: () => {
     const primary=loadUsers().users.find(u=>u.primary);
     if (!primary) return [];
-    const map=loadPortfolio(primary).holdings || {};
-    return Object.entries(map).map(([code,h])=>({code,shares:h?.shares,cost:h?.cost}));
+    const portfolio = loadPortfolio(primary);
+    const names = new Map((portfolio.funds || []).map(f => [String(f.code), f.name]));
+    return Object.entries(portfolio.holdings || {}).filter(([, h]) => Number(h?.shares) > 0)
+      .map(([code, h]) => ({ code, name: names.get(code) || '', held: true, shares: h.shares, cost: h.cost,
+        type: isEtfLike(code, '') ? 'etf' : 'open' }));
   },
   classifyPortfolio: pushService.classifyPortfolio,
   normalizeStrategyRules: pushService.normalizeStrategyRules,
@@ -12821,12 +12825,14 @@ async function getFundPnlSeries(codes, days = 400, options = {}) {
           if (!secid) return null;
           const kline = await getKline(secid, 101, Math.min(900, span + 40));
           if (options.strategy && kline?.stale) return null;
-          const candles = (kline && kline.candles) || [];
+          const candles = (kline?.candles || []).filter(c =>
+            !options.strategy || isFinalEtfBar(String(c.d).slice(0, 10), kline.updatedAt));
+          // 训练标签和技术指标使用同一次请求的已收盘日线。公开的盈亏接口仍只给价格。
           const points = candles
             .map((c) => ({ d: String(c.d).slice(0, 10), c: num(c.c) }))
-            .filter((x) => !options.strategy || isFinalEtfBar(x.d, kline.updatedAt))
             .filter((x) => Number.isFinite(x.c) && x.c > 0);
-          return points.length ? { code, type, name: (kline && kline.name) || '', points } : null;
+          return points.length ? { code, type, name: kline?.name || '', points,
+            ...(options.strategy ? { candles } : {}) } : null;
         }
         const pages = Math.min(48, Math.max(2, Math.ceil((span + 20) / 20)));
         const navRows = await fetchFundNav(code, pages);

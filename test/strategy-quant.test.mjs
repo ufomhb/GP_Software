@@ -187,6 +187,10 @@ function quantDeps() {
       items: (codes || []).map((code) => ({ code, type: 'open', points: navPoints.slice() })),
       missing: [],
     }),
+    getFrozenEstimate: (code, date) => {
+      const idx = cal.indexOf(date);
+      return idx > 0 && code === '110022' ? { pct: pctOf(idx - 1), kind: 'holdings' } : null;
+    },
     estimateFundHistPctBatch: async ({ dates }) => new Map([
       ['110022', new Map((dates || []).map((d) => {
         const idx = cal.indexOf(d);
@@ -423,7 +427,10 @@ test('组合份额发生变化时，模型接口和实时决策同时退回规�
   const deps=quantDeps();
   const row=heldRow({code:'110022',shares:1200,navDate:deps.cal.at(-2)});
   let current=[row];
-  const {log,state}=makeHarness({deps:{...deps,currentHoldings:()=>current},today:deps.cal.at(-1)});
+  const {log,state}=makeHarness({deps:{...deps,currentHoldings:()=>current,getFundPnlSeries:async codes=>{
+    current=[{...row,shares:Number(row.shares)+2}];
+    return deps.getFundPnlSeries(codes);
+  }},today:deps.cal.at(-1)});
   state.port=makePort([row]);
   const model={version:require('../lib/quant/factors').QUANT_MODEL_VERSION,holdingKey:quant.holdingKey([row]),universe:['110022']};
   state.meta.quant={model,enabled:true,usable:true,trainedAt:123};
@@ -437,4 +444,119 @@ test('组合份额发生变化时，模型接口和实时决策同时退回规�
   assert.equal(res.ok,false);
   assert.match(res.reason,/持仓已变化/);
   assert.equal(state.meta.quant.trainedAt,123);
+});
+
+test('当日估值保留零值，挡住跨日补录、过期数据和事后重建值', async () => {
+  const { closingEstimates, historicalEstimates } = require('../src/services/strategy-estimates');
+  const dates = Array.from({ length: 8 }, (_, i) => '2026-08-0' + (i + 1));
+  const close = d => Date.parse(d + 'T15:00:03+08:00');
+  const frozen = date => ({
+    [dates[0]]: { pct: 0, kind: 'official' },
+    [dates[1]]: { pct: 7, capturedAt: close(dates[2]) },
+    [dates[2]]: { pct: -1, at: dates[1] + ' 14:59' },
+    [dates[3]]: { pct: ' ' },
+    [dates[4]]: { pct: null },
+    [dates[5]]: { pct: -100 },
+    [dates[6]]: { pct: false },
+    [dates[7]]: { pct: 1, kind: 'nav' },
+  })[date];
+  const saved = closingEstimates({ rows: [
+    { code: 'A', held: true, decisionKind: 'official', decisionPct: 0, estimateFrozen: true },
+    { code: 'B', held: true, decisionKind: 'holdings', decisionPct: 2, estimateFrozen: false },
+    { code: 'C', held: true, decisionKind: 'holdings', decisionPct: 3, estimateFrozen: true, pctStale: true },
+  ] }, dates[3], close(dates[3]));
+  assert.equal(saved.length, 1);
+  const items = [{ code: 'A', pctKind: 'holdings', estimateFrozen: true, pct: 1.7 }];
+  const records = [
+    { source: 'backfill', date: dates[1], items, createdAt: close(dates[1]) },
+    { source: 'manual', date: dates[2], items, createdAt: close(dates[4]) },
+    { source: 'push', date: dates[3], closingEstimates: saved },
+    { source: 'auto', date: dates[4], items, createdAt: close(dates[4]) },
+  ];
+  const result = await historicalEstimates({ funds: [{ code: 'A' }], dates, frozen, records,
+    reconstruct: async ({ dates: gaps }) => {
+      assert.deepEqual(gaps, [dates[1], dates[2], ...dates.slice(5)]);
+      return new Map([['A', new Map(dates.map(d => [d, { pct: -3 }]))]]);
+    } });
+  assert.equal(result.quality.observed, 3);
+  assert.equal(result.quality.excludedDays, 5);
+  assert.equal(result.quality.reconstructed, 5);
+  assert.deepEqual([...result.values.get('A').values()].map(v => v.pct), [0, 0, 1.7, -3, -3, -3, -3, -3]);
+});
+
+test('推算仅供回放，训练和两种调参入口均拒绝使用，真值不被历史回放污染', async () => {
+  const deps = quantDeps();
+  let attempts = 0;
+  const { log, state } = makeHarness({ today: deps.today, autoTune: { enabled: true }, deps: {
+    ...deps, getFrozenEstimate: () => null,
+    estimateFundHistPctBatch: async args => { attempts++; return deps.estimateFundHistPctBatch(args); },
+  } });
+  state.port = makePort([heldRow({ code: '110022' })]);
+  const backfill = await log.backfillNow({ days: 60 });
+  assert.ok(backfill.records > 30);
+  assert.equal(backfill.quality.usableDays, 0);
+  assert.equal(backfill.tune.tuned, false);
+  assert.match(backfill.tune.message, /排除/);
+  assert.ok(log.snapshot({ source: 'backfill' }).records.every(r => r.excludedFromValidation && r.reconstructed));
+  await assert.rejects(log.tuneSearch({ days: 60 }), /留存估值/);
+  const training = await log.trainQuantNow({ days: 60, refresh: false });
+  assert.equal(training.ok, true);
+  assert.equal(training.usable, false);
+  assert.equal(training.sample.rows, 0);
+  assert.equal(training.sample.quality.usableDays, 0);
+  assert.equal(state.meta.quant.model, null);
+  assert.match(training.reason, /留存估值/);
+  assert.equal(attempts, 1);
+});
+
+test('混合基金按日验证，保留被排除日的次日标签，ETF 因子和价格使用同一份日线', async () => {
+  const deps = quantDeps();
+  let repeated = 0;
+  const gap = deps.cal.at(-10);
+  const { log, state } = makeHarness({ today: deps.today, deps: {
+    ...deps,
+    isEtfLike: c => c === '510300',
+    fundSecid: c => c === '510300' ? '1.510300' : null,
+    getFundPnlSeries: async codes => {
+      const result = await deps.getFundPnlSeries(codes);
+      const etf = result.items.find(it => it.code === '510300');
+      etf.candles = etf.points.map(({ d, c }) => ({ d, o: c, h: c, l: c, c, v: 800 }));
+      return result;
+    },
+    getKline: async secid => {
+      if (secid === '1.510300') repeated++;
+      return deps.getKline(secid);
+    },
+    getFrozenEstimate: (code, date) => date === gap ? null : deps.getFrozenEstimate(code, date),
+  } });
+  state.port = makePort([heldRow({ code: '110022' }), heldRow({ code: '510300', type: 'etf' })]);
+  const history = await log.buildHistory({ days: 60 });
+  assert.equal(history.quality.excludedDays, 1);
+  assert.equal(history.quality.reconstructed, 1);
+  assert.equal(repeated, 0);
+  const usable = require('../src/services/strategy-estimates').verifiedHistory(history);
+  assert.equal(usable.dates.includes(gap), false);
+  const ds = quantService.buildDataset(usable);
+  assert.equal(ds.samples.some(s => s.date === gap), false);
+  assert.equal(ds.samples.filter(s => s.nextDate === gap).length, 2);
+  const search = await log.tuneSearch({ history });
+  assert.equal(search.sample.quality.usableDays, 59);
+  const training = await log.trainQuantNow({ days: 60 });
+  assert.equal(training.sample.rows, ds.samples.length);
+  assert.equal(training.sample.quality.reconstructed, 0);
+  assert.equal(training.sample.quality.excludedDays, 1);
+  assert.equal(repeated, 0);
+});
+
+test('参数体检后持仓变化，手动采纳和自动调参同时失效', async () => {
+  const holding = heldRow({ code: 'A' });
+  let rows = [holding];
+  const { log, state } = makeHarness({ deps: { currentHoldings: () => rows } });
+  const history = { ...tuningFixture(), holdingKey: quantService.holdingKey(rows) };
+  const { best } = await log.tuneSearch({ history });
+  assert.ok(best);
+  rows = [{ ...holding, shares: 2000 }];
+  assert.equal(log.applyTuneCandidate(best).reason, 'holdings-changed');
+  assert.equal((await log.runAutoTuneV2({ force: true, history })).reason, 'holdings-changed');
+  assert.notEqual(state.meta.rules.addScore, best.to);
 });

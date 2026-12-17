@@ -2084,6 +2084,12 @@ function stBandVal(bands, key) {
 function stBasisLabel(rec) {
   if (!rec) return '';
   if (rec.source === 'push') return '已推送 · ' + (rec.sentAt ? fmtClock(rec.sentAt) : rec.slotTime);
+  if (rec.source === 'backfill') {
+    if (rec.reconstructed) return '事后推算 · 仅回放';
+    if (rec.excludedFromValidation) return '缺少留存 · 仅回放';
+    if (rec.excludedFromValidation === false) return '当日留存 · 回测';
+    return '历史回放 · 来源未核验';
+  }
   if (rec.decisionFrozen === false) return '盘中估值';
   if (rec.decisionFrozen === true) return '收盘冻结';
   let basis = rec.decisionBasis;
@@ -2563,6 +2569,13 @@ function renderStrategyHistory(data) {
   }).join('');
 }
 
+function stEstimateCoverage(quality) {
+  if (!quality?.openFunds) return '';
+  const estimated = quality.reconstructed ? ' · 事后推算 ' + n(quality.reconstructed) + ' 条' : '';
+  return ' · 场外当日留存 ' + n(quality.observed) + ' 条' + estimated
+    + ' · 因缺少留存排除 ' + n(quality.excludedDays) + ' 天 · 可验证 ' + n(quality.usableDays) + ' 天';
+}
+
 /** 近半年回测卡：上次结果 + 回测命中率 + 按动作表 */
 function renderStrategyBackfill(data) {
   const bf = data.backfill || null;
@@ -2570,13 +2583,13 @@ function renderStrategyBackfill(data) {
   const meta = $('#stBfMeta');
   if (meta) {
     meta.textContent = bf
-      ? `上次：${bf.from || '--'} → ${bf.to || '--'} · ${n(bf.records)} 天记录 · 覆盖 ${n(bf.days)} 个交易日`
+      ? `上次：${bf.from || '--'} → ${bf.to || '--'} · ${n(bf.records)} 天记录 · 请求 ${n(bf.days)} 个交易日` + stEstimateCoverage(bf.quality)
       : '还没有跑过回测';
   }
   const note = $('#stBfNote');
   if (note) {
-    note.innerHTML = '回测使用<b>当前持仓和可取得的披露明细</b>重建历史收盘估值。持仓变化、披露时差及盘中波动均可能造成偏差。'
-      + '结果仅用于比较规则，不能代表 14:30 推送的实际表现。次日优先用已公布涨幅，缺失时按相邻净值计算。';
+    note.innerHTML = '按<b>当前持仓</b>回放，优先采用当日留存的收盘估值。缺少留存时可按当前披露明细推算，存在前视偏差。'
+      + '<b>缺少留存的整天仅供查看，训练和调参会排除。</b>收盘回放与 14:30 推送时点不同，次日优先使用已公布涨幅。';
   }
   const ov = stTotals(st.overall || {});
   const box = $('#stBfStats');
@@ -2664,7 +2677,7 @@ function renderStrategyCheck(data) {
   const meta = $('#stCheckMeta');
   if (meta) {
     const s = data.sample || {};
-    meta.textContent = `${s.from || '--'} → ${s.to || '--'} · ${n(s.records)} 天记录 · ${n(s.codes)} 只 · 目标 = 方向性命中率 × √覆盖率`;
+    meta.textContent = `${s.from || '--'} → ${s.to || '--'} · ${n(s.records)} 天记录 · ${n(s.codes)} 只 · 目标 = 方向性命中率 × √覆盖率` + stEstimateCoverage(s.quality);
   }
   const baseObj = (v) => (v === null || v === undefined ? '--' : Number(v).toFixed(2));
   const windows = data.windows || [];
@@ -2769,7 +2782,8 @@ function renderStrategyQuant(q) {
   if (meta) {
     const s = cfg.sample || {};
     meta.innerHTML = `${stQuantStatusTag(cfg)}${cfg.trainedAt ? ` · 训练于 ${esc(fmtDateTime(cfg.trainedAt))}` : ''}`
-      + (s.rows ? ` · ${n(s.rows)} 行 / ${n(s.codes)} 只 / ${esc(s.from || '--')} → ${esc(s.to || '--')}` : '');
+      + (s.rows ? ` · ${n(s.rows)} 行 / ${n(s.codes)} 只 / ${esc(s.from || '--')} → ${esc(s.to || '--')}` : '')
+      + esc(stEstimateCoverage(s.quality));
   }
 
   const body = $('#stQuantBody');
@@ -3101,7 +3115,9 @@ async function stTuneRun() {
       const list = res.tune.changes.map((c) => `${c.field} ${c.from}→${c.to}`).join('，');
       toast(`已自动调参：${list}`, 'ok');
     } else {
-      toast(`本次没有调整：${res.reason || '样本不足或命中率达标'}`, 'info');
+      const reason = res.message || ({ 'holdings-changed': '持仓发生变化，请重新验证', 'settings-changed': '策略参数发生变化，请重新验证',
+        'no-improvement': '没有候选通过分段验证' })[res.reason];
+      toast('本次没有调整，' + (reason || '样本不足或暂时无法验证') + stEstimateCoverage(res.search?.sample?.quality), 'info');
     }
     await loadStrategy();
   } catch (err) {
