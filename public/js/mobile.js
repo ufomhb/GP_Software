@@ -210,10 +210,13 @@ export function mobileShell(ctx) {
     let frame=0;
     const observer=new ResizeObserver(entries=>{
       for(const {target} of entries) {
+        // 竖屏滚动后，右侧要为返回顶部留出空间，当前栏目仍应完整可见。
+        if (target===rail) { reveal(rail.querySelector('[aria-current]')); continue; }
         const box=target.closest('.table-scroll');
         if(box && tables.has(box)) edges(box);
       }
     });
+    observer.observe(rail);
     function scan() {
       frame=0;
       const found=new Set(phone?.matches?document.querySelectorAll('.view.is-active:not(#view-paper) .table-scroll'):[]);

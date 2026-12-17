@@ -50,7 +50,7 @@ import {
 } from './util.js?v=2.40.1';
 
 // DOM 小工具与 HTTP 封装（见 dom.js / api.js）
-import { mobileShell, sortWatchRows, watchSortLabel, stockStepper, bindStockStepper } from './mobile.js?v=2.40.1';
+import { mobileShell, sortWatchRows, watchSortLabel, stockStepper, bindStockStepper } from './mobile.js?v=2.40.1&rev=2';
 import { $, $$, toast, debounce } from './dom.js?v=2.40.1';
 import { redirectToLogin, api, apiPost } from './api.js?v=2.40.1';
 // 弹层挂载（见 overlay.js）：v2.29.0 起与视图模块共用，视图里也能开弹窗

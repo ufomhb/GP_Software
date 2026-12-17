@@ -259,3 +259,42 @@ html[data-theme="light"] .phone-stock-links button:last-child { color:white; }
   .is-searching #searchBox .search-pop { max-height:calc(100dvh - 54px); }
   .topbar.is-searching { position:sticky; }
 }
+
+/* 组合体检表格的固有宽度不该撑开外层指标。期货高低价在窄屏可换行。 */
+@media (max-width:900px) {
+  .fund-health-body, .health-cols { grid-template-columns:minmax(0,1fr); }
+  .fund-health-body > *, .health-cols > *, .health-kpi { min-width:0; }
+  .health-kpis { grid-template-columns:repeat(auto-fit,minmax(min(148px,100%),1fr)); }
+  .health-kpi > :is(small,span), .health-list li { white-space:normal; overflow-wrap:anywhere; }
+  #intlFutures, #domFutures { max-width:100%; min-width:0; overflow-x:auto; overscroll-behavior-inline:contain; }
+  :is(#intlFutures,#domFutures) .table :is(th,td) { padding:8px 4px; font-size:12px; }
+  :is(#intlFutures,#domFutures) .table .t-name { font-size:12px; }
+  :is(#intlFutures,#domFutures) .table .t-code { font-size:10px; }
+  :is(#intlFutures,#domFutures) .table td:first-child { white-space:normal; }
+  :is(#intlFutures,#domFutures) .table .t-dim { white-space:normal; width:27%; line-height:1.45; }
+}
+@media (max-width:480px) {
+  .health-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .health-kpi { padding:9px; }
+  #fundHealthBody .health-kpi:last-child:nth-child(odd) { grid-column:1/-1; flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 8px; }
+  .health-kpi > b { font-size:16px; overflow-wrap:anywhere; }
+}
+@media (max-width:350px) {
+  :is(#intlFutures,#domFutures) .table :is(th,td) { padding-inline:3px; }
+}
+
+@media (max-width:370px) {
+  #marketRail { margin-inline:-4px; }
+}
+/* 在竖屏深度滚动时为返回顶部留出导航位，避免挡住最右一列。 */
+@supports selector(.topbar:has(~ #jumpToTop.visible)) {
+  @media (max-width:780px) and (orientation:portrait) {
+    .topbar:has(~ #jumpToTop.visible) #marketRail { margin-right:36px; }
+    #jumpToTop.visible {
+      z-index:116; right:0; top:calc(46px + env(safe-area-inset-top)); bottom:auto;
+      width:42px; height:41px; padding:0; border:0; border-left:1px solid var(--line);
+      border-radius:0; background:var(--bg); box-shadow:none; color:var(--accent); font-size:22px;
+    }
+    .topbar.is-searching ~ #jumpToTop.visible { display:none; }
+  }
+}
