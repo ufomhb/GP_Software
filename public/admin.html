@@ -764,6 +764,9 @@
         <article class="admin-card" id="quantLab">
           <div class="admin-card-head"><h2>历史回测与自动调参</h2>
             <div class="admin-filter">
+              <select id="quantMode" aria-label="回测自选名单">
+                <option value="current">当前自选</option><option value="history">历史自选快照</option>
+              </select>
               <select id="quantPeriod" aria-label="回测区间">
                 <option value="60">60 个交易日</option><option value="120" selected>120 个交易日</option><option value="250">250 个交易日</option>
               </select>
@@ -771,8 +774,9 @@
               <button type="button" id="quantOptimize" class="admin-btn primary" disabled>回测并优化</button>
             </div>
           </div>
-          <p class="quant-scope">按当前自选和模拟本金空仓起步，用前日收盘信号在次日开盘模拟成交。计入费税、滑点及已登记分红送转，期末持仓按收盘估值。历史结果不能保证未来收益。</p>
-          <p class="admin-note">手动回测不改账户或运行参数。优化用前 70% 选参，后 30% 独立验证。60 日仅供探索，验证天数不足以自动采纳。</p>
+          <p id="quantHistoryHint" class="quant-scope"></p>
+          <p class="admin-note">从空仓开始，前一日收盘信号在次日开盘模拟成交。计入费税、滑点及登记分红送转。移出自选后保留仓位，仅继续估值。等额基准固定持有期初名单。</p>
+          <p class="admin-note">手动回测不改账户。优化分三段滚动选参，最后 30% 留给末段验证。60 日仅供探索。每周优化优先用完整的 250 日历史自选，积累不足时沿用当前自选。历史表现不能保证未来收益。</p>
           <div class="admin-filter"><select id="quantArchive" aria-label="选择报告"><option value="">最近任务</option></select>
             <button type="button" id="quantCancel" class="admin-btn" hidden>取消等待或取数</button></div>
           <p id="quantLabStatus" role="status" class="quant-scope"></p>
@@ -784,6 +788,8 @@
             <p id="quantReadout" class="quant-scope"></p>
             <div id="quantCompare" class="admin-table-wrap"></div>
             <p id="quantCoverage" class="admin-note"></p>
+            <section id="quantWindows" aria-label="多窗口验证"></section>
+            <details id="quantChanges" class="quant-notes" hidden><summary>历史自选变更</summary><div class="admin-table-wrap"></div></details>
             <div id="quantTuning"></div>
             <button id="quantUse" class="admin-btn" type="button" hidden>将通过验证的参数填入上方表单</button>
             <details class="quant-notes"><summary>查看回测成交明细</summary><div id="quantFills" class="admin-table-wrap"></div></details>

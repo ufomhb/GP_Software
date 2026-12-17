@@ -5,6 +5,7 @@ window.mountPaperResearch = function (ui) {
   const $ = ui.$;
   const url = '/api/admin/paper/quant/backtest';
   let timer, seq = 0, report = null, pending = false, previous = '';
+  let available = null;
   const pct = x => x == null ? '—' : Number(x).toFixed(2) + '%';
   const fields = () => [...$('#quantRules').elements];
   const rules = () => Object.fromEntries(fields().map(f => [f.name, f.valueAsNumber]));
@@ -18,17 +19,28 @@ window.mountPaperResearch = function (ui) {
   function clear() {
     stop();
     report = null;
+    available=null;
+    $('#quantMode').value='current';
+    $('#quantHistoryHint').textContent='';
+    $('#quantChanges').hidden=true;
+    $('#quantChanges div').replaceChildren();
     $('#quantArchive').innerHTML='<option value="">最近任务</option>';
     $('#quantCancel').hidden=true;
     previous = '';
     $('#quantReport').hidden = true;
-    for (const key of ['Metrics', 'Readout', 'Compare', 'Coverage', 'Tuning', 'Fills', 'Chart']) $('#quant' + key).replaceChildren();
+    for (const key of ['Metrics', 'Readout', 'Compare', 'Coverage', 'Windows', 'Tuning', 'Fills', 'Chart']) $('#quant' + key).replaceChildren();
     status('');
     buttons(true);
   }
   function buttons(busy) {
     const d = ui.data();
-    const blocked = busy || !d?.eligible || !d.writable;
+    const historical = $('#quantMode').value === 'history';
+    const blocked = busy || !d?.writable || (!historical && !d?.eligible);
+    $('#quantMode').disabled = busy;
+    $('#quantHistoryHint').textContent = (historical
+      ? '只按各信号日收盘时已保存的名单回放。首次留档前的日期不参与。'
+      : '使用今天的自选回放过去，存在选股偏差。')
+      + (available?.first ? ' 可用记录始于 '+available.first+'，共 '+available.count+' 个名单版本。' : ' 暂无可用的历史名单。');
     $('#quantRun').disabled = blocked;
     $('#quantOptimize').disabled = blocked;
     $('#quantPeriod').disabled = busy;
@@ -43,7 +55,8 @@ window.mountPaperResearch = function (ui) {
     const x = 62 + i * 710 / Math.max(1, report.curve.length - 1);
     $('#quantLine')?.setAttribute('transform', 'translate(' + x + ',0)');
     $('#quantReadout').textContent = p.day + '　方案 ' + pct(p.pct) + '　等额 ' + pct(p.equal)
-      + '　沪深 300 ' + pct(p.index) + '　收盘回撤 ' + pct(p.drawdown);
+      + '　沪深 300 ' + pct(p.index) + '　收盘回撤 ' + pct(p.drawdown)
+      + (p.members == null ? '' : '　自选 ' + p.members + ' 只');
   }
 
   function chart(curve) {
@@ -55,7 +68,7 @@ window.mountPaperResearch = function (ui) {
     const grid = [top, 0, bottom].map(v => '<path d="M62 ' + y(v) + 'H772" stroke="var(--line-strong)"/>'
       + '<text x="55" y="' + (y(v) + 4) + '" text-anchor="end">' + v + '%</text>').join('');
     const paths = keys.map((k, j) => {
-      const points = curve.map((p, i) => (62 + i * 710 / (curve.length - 1)).toFixed(1) + ',' + y(p[k]).toFixed(2)).join(' ');
+      const points = curve.map((p, i) => (62 + i * 710 / Math.max(1,curve.length - 1)).toFixed(1) + ',' + y(p[k]).toFixed(2)).join(' ');
       return '<polyline fill="none" stroke-width="' + (j ? 2 : 3) + '" stroke="' + ['#53cdff', '#f5c451', '#b8a4ff'][j]
         + '" points="' + points + '"/>';
     }).reverse().join('');
@@ -71,7 +84,7 @@ window.mountPaperResearch = function (ui) {
   function render(result) {
     const r = result.report;
     const s = r.strategy;
-    const key = [ui.data().username, result.at, result.changed, result.applied].join('/');
+    const key = [ui.data().username, result.runId, result.at, result.changed, result.applied].join('/');
     $('#quantReport').hidden = false;
     if (previous === key) return;
     previous = key;
@@ -90,6 +103,7 @@ window.mountPaperResearch = function (ui) {
       ['现金', '0.00%', '0.00%', '—', '—', '—'],
     ]);
     $('#quantCoverage').textContent = [
+      r.coverage?.mode === 'history' ? '历史自选覆盖 '+r.coverage.covered+'/'+r.coverage.requested+' 日，缺少早期快照 '+r.coverage.missing+' 日，空名单 '+r.coverage.emptyDays+' 日' : '固定使用当前自选，可能有选股偏差',
       '报告参数 ' + label(r.rules) + '，止损 ' + r.rules.stopLoss + '%，预算 ' + r.rules.budgetPct + '%，每日 ' + r.rules.maxBuys + ' 笔，日亏 / 回撤 ' + r.rules.lossPct + '% / ' + r.rules.drawdownPct + '%',
       '总仓位上限 '+(r.rules.exposurePct??100)+'%，单行业上限 '+(r.rules.industryPct??100)+'%',
       '本金 ' + ui.quantMoney(r.principal) + ' 元，盈亏 ' + ui.quantMoney(s.profit) + ' 元，双边成交额 / 本金 ' + pct(s.turnoverPct),
@@ -104,10 +118,37 @@ window.mountPaperResearch = function (ui) {
       ui.esc(t.signalDay), ui.esc(t.day), ui.esc(t.name) + '<small>' + ui.esc(t.secid.slice(2)) + '</small>', t.side === 'buy' ? '买入' : '卖出', Number(t.shares), ui.quantMoney(t.price),
       ui.quantMoney(t.fee), ui.quantPnl(t.realized), ui.esc(t.reason) + ' · ' + Number(t.score) + ' 分',
     ]), '该区间没有模拟成交');
+    const changes = r.coverage?.changes || [];
+    $('#quantChanges').hidden = !changes.length;
+    $('#quantChanges div').innerHTML = changes.length ? ui.quantTable(['信号日','首个成交日','来源快照','只数','纳入','移出'],changes.map(c=>[
+      ui.esc(c.signal),ui.esc(c.day),ui.esc(ui.fmtDateTime(c.savedAt)),Number(c.count),ui.esc(c.added.join('、') || '—'),ui.esc(c.removed.join('、') || '—')
+    ])) : '';
+    const check = r.validation;
+    const windowBox = $('#quantWindows');
+    windowBox.replaceChildren();
+    if (check) {
+      const info = document.createElement('p');
+      info.className='quant-scope';
+      const against = check.search ? '原参数' : '期初等额持有';
+      info.textContent = !check.windows.length ? check.reason : '滚动验证 · '+check.wins+'/'+check.windows.length+' 段达标，相对'+against
+        +'平均改善 '+Number(check.meanExcess).toFixed(2)+' 个百分点。'+(check.reason || '各窗口独立空仓起步。');
+      windowBox.append(info);
+      if (check.windows.length) {
+        const table=document.createElement('div');
+        table.className='admin-table-wrap';
+        table.innerHTML=ui.quantTable(['检验区间',check.search?'训练截至 / 候选参数':'回放参数',check.search?'候选':'方案',against,'沪深 300','超额','回撤','卖出','结果'],
+          check.windows.map(w=>[ui.esc(w.from+' 至 '+w.to),
+            (check.search?ui.esc(w.trainTo)+'<br>':'')+ui.esc(label(w.selected)),pct(w.candidate.pct),
+            pct(check.search?w.baseline.pct:w.hold.pct),pct(w.index),pct(w.excess),pct(w.candidate.mdd),
+            Number(w.candidate.sells),!w.adequate?'样本不足':w.passed?'达标':'未达标']));
+        windowBox.append(table);
+      }
+    }
     const opt = r.tuning;
     const panel = $('#quantTuning');
     panel.replaceChildren();
-    if (opt) {
+    if (opt && !opt.train) panel.textContent = '未选参。'+opt.reasons.join('。');
+    if (opt?.train) {
       const summary = document.createElement('p');
       summary.className = 'quant-scope';
       summary.textContent = '搜索 ' + opt.grid + ' 组，按训练期收益率减最大回撤排序。候选 ' + label(opt.selected);
@@ -137,6 +178,7 @@ window.mountPaperResearch = function (ui) {
       const selected=archive.value;
       const res = body ? await ui.apiPost(url, body) : await ui.api(url+(selected?'?run='+encodeURIComponent(selected):''));
       if (seq !== generation || !ui.active()) return;
+      available = res.available || available;
       $('#quantCancel').hidden = !['queued','loading'].includes(res.phase) || !!res.cancelled;
       archive.disabled=false;
       if (['queued', 'loading', 'computing'].includes(res.phase)) {
@@ -148,7 +190,7 @@ window.mountPaperResearch = function (ui) {
       }
       if (res.phase === 'done' || res.history?.length) {
         archive.innerHTML='<option value="">最近任务</option>'+(res.history || []).map(h=>
-          '<option value="'+ui.esc(h.id)+'">'+ui.esc(ui.fmtDateTime(h.at)+' · '+h.days+' 日 · '+pct(h.pct))+'</option>').join('');
+          '<option value="'+ui.esc(h.id)+'">'+ui.esc(ui.fmtDateTime(h.at)+' · '+(h.mode==='history'?'历史':'当前')+' · '+h.days+' 日 · '+pct(h.pct))+'</option>').join('');
         if (selected) archive.value=selected;
       }
       if (res.phase === 'done') {
@@ -156,8 +198,8 @@ window.mountPaperResearch = function (ui) {
         status((selected ? '归档报告' : res.scheduled ? '每周优化' : '最近回测') + ' · ' + res.report.strategy.from + ' 至 ' + res.report.strategy.to
           + ' · ' + res.report.days + ' 个交易日 · 生成于 ' + ui.fmtDateTime(res.at));
       } else {
-        if (!res.history?.length) clear();
-        else { previous=''; report=null; $('#quantReport').hidden=true; }
+        previous=''; report=null; $('#quantReport').hidden=true;
+        if (!res.history?.length) archive.innerHTML='<option value="">最近任务</option>';
         status(res.error || '选择周期后运行，结果仅保存到本管理员账号。');
       }
       buttons(false);
@@ -170,8 +212,10 @@ window.mountPaperResearch = function (ui) {
     if (!$('#quantRules').reportValidity()) return;
     const current = rules();
     if (current.buyScore <= current.sellScore) return status('卖出分数必须低于买入分数。');
-    load({ rules: current, days: Number($('#quantPeriod').value), optimize });
+    const mode = $('#quantMode').value;
+    load({ rules:current, days:Number($('#quantPeriod').value), optimize, ...(mode==='history'?{mode}:{}) });
   }
+  $('#quantMode').onchange = () => buttons(pending);
   $('#quantArchive').onchange = () => { stop(); load(); };
   $('#quantCancel').onclick = async () => {
     $('#quantCancel').hidden=true;

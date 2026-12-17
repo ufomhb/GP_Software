@@ -7929,8 +7929,36 @@ function loadPortfolio(user) {
   return dataStore.loadPortfolio(user);
 }
 
+const watchHistory = require('./src/services/watch-history');
+function loadWatchTimeline(user) {
+  const rows = dataStore.loadUserExtra(user.id, watchHistory.KEY, null);
+  if (Array.isArray(rows)) return rows;
+  const dir = portfolioHistoryDir(user.id);
+  const docs = listPortfolioSnapshots(user.id).map(rev => readJsonSafe(path.join(dir, rev + '.json'), null));
+  return watchHistory.fromSnapshots(user.id, docs, Date.now());
+}
+
 function savePortfolio(user, portfolio) {
-  dataStore.savePortfolio(user, portfolio);
+  let extra;
+  if (isAdminUser(user)) {
+    const rows = loadWatchTimeline(user);
+    const next = watchHistory.append(rows, portfolio.watchlist, Date.now());
+    if (next !== rows) extra = {key:watchHistory.KEY,value:next};
+  }
+  dataStore.savePortfolio(user, portfolio, {extra});
+}
+
+// 迁移旧版最多 20 份组合快照。当前自选从真实观察时点生效，不用今天的名单填补过去。
+function seedWatchHistory() {
+  if (!paperQuantDeps.writable()) return;
+  for (const user of (loadUsers().users || []).filter(isAdminUser)) {
+    const existing = dataStore.loadUserExtra(user.id, watchHistory.KEY, null);
+    const rows = existing || loadWatchTimeline(user);
+    const list = loadPortfolio(user).watchlist;
+    if (!rows.length && !list.length) continue;
+    const next = watchHistory.append(rows, list, Date.now());
+    if (existing !== next) dataStore.saveUserExtra(user.id, watchHistory.KEY, next);
+  }
 }
 
 // v2.10.7：旧版本（v2.10.0 之前）没有记录建仓日。老持仓与后台恢复的老记录
@@ -13130,7 +13158,7 @@ const paperQuantDeps = {
 };
 const paperQuant = createQuantRunner(paperQuantDeps);
 const paperResearch = createResearch({
-  ...paperQuantDeps,
+  ...paperQuantDeps, timeline: loadWatchTimeline,
   loadReport: id => dataStore.loadUserExtra(id, 'paper_research', null),
   saveReport: (id, report) => dataStore.saveUserExtra(id, 'paper_research', report),
 });
@@ -14165,6 +14193,7 @@ server.on('error', (err) => {
 });
 
 server.listen(PORT, HOST, () => {
+  try { seedWatchHistory(); } catch (err) { console.error('自选历史初始化失败', err.message); }
   const urls = accessUrls();
   const link = urls[0];
   const mobileUrls = urls.filter((u) => !u.includes('127.0.0.1'));

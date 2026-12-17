@@ -20,46 +20,80 @@ function barsOf(rows, end) {
   return [...byDay.values()].sort((a, b) => a.d.localeCompare(b.d));
 }
 
-function prepare({ stocks, index, end, days, cfg, principal, events = [] }) {
-  const indexBars = barsOf(index, end);
-  const raw = stocks.map(s => ({ ...s, bars: barsOf(s.bars, end) }));
+function prepare({ stocks, index, end, days, cfg, principal, events = [], snapshots = null, holidays = [] }) {
+  const off = new Set(holidays);
+  const daysOf = rows => barsOf(rows, end).filter(bar => A.isTradingDay(bar.d, off));
+  const indexBars = daysOf(index);
+  const raw = stocks.map(s => ({ ...s, bars: daysOf(s.bars) }));
   const universe = [...new Set(raw.flatMap(s => s.bars.map(b => b.d)))].sort();
   const indexMap = new Map(indexBars.map(b => [b.d, b]));
   const useIndex = indexBars.length >= days + 1 && indexBars.at(-1).d >= (universe.at(-1) || '')
     && universe.every(d => d < indexBars.at(-days - 1).d || indexMap.has(d));
   const calendar = (useIndex ? indexBars.map(b => b.d) : universe).slice(-days - 1);
   if (calendar.length < days + 1) throw new Error('历史交易日不足，请缩短回测周期或稍后重试');
+  const requestedFrom = calendar[1];
+  let membership = null;
+  if (snapshots) {
+    membership = require('./watch-history').membership(snapshots, calendar.slice(0,-1));
+    const first = membership.findIndex(Boolean);
+    if (first < 0) throw new Error('区间内没有可用的历史自选，请等待收盘快照或选择当前自选');
+    calendar.splice(0,first);
+    membership.splice(0,first);
+  }
   const dates = calendar.slice(1);
-  const omitted = [];
-  const series = [];
-  let gaps = 0;
-  for (const stock of raw) {
-    const { secid, name, bars, ratio } = stock;
-    const lookup = new Map(bars.map((b, i) => [b.d, i]));
-    if (!Q.isStock(secid) || !ratio || /^(N|C)|ST|退/i.test(name || '') || !name
-      || !lookup.has(calendar[0]) || lookup.get(calendar[0]) < 60) {
-      omitted.push({ secid, name, reason: stock.error || '首日历史不足或标的不适用' });
-      continue;
+  const changes = [];
+  if (membership) {
+    for (let i=0;i<dates.length;i++) {
+      const current = membership[i];
+      if (current === membership[i-1]) continue;
+      const prev = membership[i-1]?.byId || new Map();
+      changes.push({ signal:calendar[i], day:dates[i], savedAt:current.at, count:current.byId.size,
+        added:[...current.byId.keys()].filter(id=>!prev.has(id)),
+        removed:[...prev.keys()].filter(id=>!current.byId.has(id)) });
     }
+  }
+  const omitted = [], series = [];
+  let gaps = 0, expected = 0, observed = 0;
+  for (const stock of raw) {
+    const { secid, bars } = stock;
+    const lookup = new Map(bars.map((b, i) => [b.d, i]));
+    const first = membership ? membership.find(m=>m.byId.has(secid))?.byId.get(secid) : stock;
+    if (!first) continue;
+    let valid = 0;
     const samples = dates.map((d, t) => {
-      const i = lookup.get(calendar[t]);
       const bar = bars[lookup.get(d)];
-      if (i == null || !bar || !(bar.v > 0) || !(bars[i].v > 0)) {
+      const item = membership ? membership[t].byId.get(secid) : stock;
+      // 移出自选后不强平。仍按当日收盘价估值，再次加入后恢复信号。
+      if (!item) return {bar,score:null,active:false};
+      expected++;
+      const i = lookup.get(calendar[t]);
+      if (!Q.isStock(secid) || !item.ratio || !item.name || /^(N|C)|ST|退/i.test(item.name)
+        || i == null || i < 60 || !bar || !(bar.v > 0) || !(bars[i].v > 0)) {
         gaps++;
-        return { bar, score: null };
+        return {bar,score:null,active:true};
       }
       const last = bars[i];
       const pct = (last.c / bars[i - 1].c - 1) * 100;
-      const score = stockAdvice({ name, code: secid.slice(2), pct, price: last.c }, bars.slice(Math.max(0, i - 119), i + 1)).score;
+      const score = stockAdvice({ name:item.name, code:secid.slice(2), pct, price:last.c },
+        bars.slice(Math.max(0, i - 119), i + 1)).score;
       const turnover = last.a > 0 ? last.a * (stock.source === 'sohu' ? 10000 : 1)
         : last.c * last.v * (stock.source === 'sina' ? 1 : 100);
-      return { bar, signalDay: last.d, prev: last.c, turnover, score };
+      observed++; valid++;
+      return {bar,active:true,signalDay:last.d,prev:last.c,turnover,score,name:item.name,ratio:item.ratio};
     });
-    series.push({ secid, name, ratio, industry:stock.industry, samples });
+    if (!valid) {
+      omitted.push({secid,name:first.name,reason:stock.error || '有效期内历史不足、停牌或标的不适用'});
+      continue;
+    }
+    series.push({secid,name:first.name,industry:stock.industry,source:stock.source,samples});
   }
-  if (!series.length) throw new Error('没有满足起始日历史要求的自选股票，需至少 60 个预热交易日和完整回测区间');
-  if (gaps === series.length * days) throw new Error('所有交易日均缺少可用行情，无法回测');
-  return { dates, series, indexMap, useIndex, omitted, gaps, cfg, principal, events };
+  if (!series.length) throw new Error('没有满足历史要求的自选股票，需至少 60 个预热交易日和有效期内的行情');
+  const coverage = { mode:snapshots?'history':'current',requested:days,requestedFrom,
+    covered:dates.length,missing:days-dates.length,changes,expected,observed,signalFrom:calendar[0],
+    emptyDays:membership?.filter(m=>!m.byId.size).length || 0,
+    universe:series.length+omitted.length };
+  const sizes = membership ? membership.map(m=>m.byId.size) : dates.map(()=>series.length + omitted.length);
+  return {dates,series,indexMap,useIndex,omitted,gaps,cfg,principal,events,coverage,sizes};
 }
 
 function simulate(data, rules, start, end, { hold = false, details = false } = {}) {
@@ -97,13 +131,14 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
     intents.sort((a, b) => a.held !== b.held ? (a.held ? -1 : 1)
       : a.held ? a.sample.score - b.sample.score : b.sample.score - a.sample.score);
     for (const { stock, sample, held, reason } of intents) {
-      const { secid, name, ratio } = stock;
+      const { secid } = stock;
+      const { name, ratio } = sample;
       const side = held ? 'sell' : 'buy';
       if (!held && !hold && (stop || missing || risk?.haltedAt || buys >= rules.maxBuys)) { blocked++; continue; }
       const q = { secid, code: secid.slice(2), name, priceMode: 'live', price: sample.bar.o, prevClose: sample.prev, amount: sample.turnover };
       const guard = A.tradeGuard({ quote: q, side, ctx: { limitRatio: ratio, tick: L.tickSizeOf(secid) } });
       if (guard.blocked || guard.queued || q.price > guard.limitUp || q.price < guard.limitDown) { blocked++; continue; }
-      const budget = Math.min(account.cash, principal * (hold ? 1 / series.length : rules.budgetPct / 100));
+      const budget = Math.min(account.cash, principal * (hold ? 1 / Math.max(1, data.sizes[start]) : rules.budgetPct / 100));
       const sellable = L.availableShares(account, secid, day);
       const amount = held ? q.price * sellable : budget;
       const bps = cfg.trading.slippageScale && q.amount > 0
@@ -162,9 +197,8 @@ function candidates(base) {
 }
 
 const objective = s => s.pct - s.mdd;
-function optimize(data, rules, end) {
-  const split = Math.floor(end * 0.7);
-  const grid = candidates(rules);
+// 只在每段验证开始前选一次参数。各段从相同本金空仓启动，验证区间互不重叠。
+function choose(data, rules, grid, split) {
   const train = simulate(data, rules, 0, split);
   let best = train, selected = rules;
   for (const candidate of grid.slice(1)) {
@@ -174,17 +208,55 @@ function optimize(data, rules, end) {
       selected = candidate;
     }
   }
-  // 只检验在训练段选出的一个组合，禁止按验证段成绩重新排序。
-  const validation = simulate(data, rules, split, end);
-  const tested = simulate(data, selected, split, end);
+  return { train, best, selected };
+}
+
+function rolling(data, rules, search) {
+  const n = data.dates.length;
+  const grid = search ? candidates(rules) : [];
+  const windows = [];
+  const split = Math.floor(n * 0.7);
+  const width = Math.floor(n/6);
+  if (n < 30) return { windows:[], completed:0, wins:0, meanExcess:null, passed:false,
+    reason:'可用历史不足 30 个交易日，只展示区间回放' };
+  let last;
+  for (const [start,end] of [[split-2*width,split-width],[split-width,split],[split,n]]) {
+    const selected = search ? choose(data,rules,grid,start) : {selected:rules};
+    const baseline = simulate(data,rules,start,end);
+    const candidate = selected.selected === rules ? baseline : simulate(data,selected.selected,start,end);
+    const hold = simulate(data,rules,start,end,{hold:true});
+    const reference = search ? baseline : hold;
+    const excess = L.round4(candidate.pct - reference.pct);
+    const from = data.dates[start], to = data.dates[end-1];
+    const index = data.useIndex ? L.round4((data.indexMap.get(to).c / data.indexMap.get(from).o - 1)*100) : null;
+    const adequate = end-start >= 10 && candidate.sells >= 2 && (!search || baseline.sells >= 2);
+    const passed = adequate && !candidate.haltedAt && excess > 0 && (!search || candidate.mdd <= baseline.mdd);
+    windows.push({from,to,days:end-start,trainFrom:data.dates[0],trainTo:data.dates[start-1],
+      selected:selected.selected,baseline,candidate,hold,index,excess,adequate,passed});
+    last = {...selected,validation:baseline,tested:candidate};
+  }
+  const completed = windows.filter(w=>w.adequate).length;
+  const wins = windows.filter(w=>w.passed).length;
+  const meanExcess = L.round4(windows.reduce((n,w)=>n+w.excess,0)/windows.length);
+  const passed = completed === 3 && wins >= 2 && meanExcess > 0 && !windows.some(w=>w.candidate.haltedAt);
+  return { windows,completed,wins,meanExcess,passed,search,
+    reason:passed?'':completed<3?'部分窗口不足 10 日或卖出少于 2 笔':'窗口改善不稳定或出现风险停买',
+    ...(search ? {last,grid:grid.length} : {}) };
+}
+
+function optimize(data, rules, check) {
+  if (!check.last) return { accepted:false,grid:0,selected:rules,reasons:[check.reason] };
+  const {selected,validation,tested} = check.last;
   const reasons = [];
   if (selected === rules) reasons.push('训练期没有更优组合');
-  if (end - split < 30 || tested.sells < 3 || validation.sells < 3) reasons.push('验证期不足 30 天或双方卖出少于 3 笔');
+  if (check.windows.at(-1).days < 30 || tested.sells < 3 || validation.sells < 3) reasons.push('验证期不足 30 天或双方卖出少于 3 笔');
   if (tested.haltedAt || tested.mdd > validation.mdd) reasons.push('验证回撤触线或高于原策略');
   if (tested.pct <= 0 || tested.pct - validation.pct < 0.5) reasons.push('验证收益未转正或改善不足 0.5 个百分点');
+  if (!check.passed) reasons.push(check.reason);
   if (rules.industryPct<100 && data.series.some(s=>!s.industry)) reasons.push('部分行业未确认');
+  if (data.coverage.missing) reasons.push('历史自选未覆盖全部请求日期');
   if (data.gaps || data.omitted.length || !data.useIndex || data.dates.at(-1) !== data.end) reasons.push('行情、交易日或名单覆盖不完整');
-  return { grid: grid.length, selected, train, best, validation, tested, reasons, accepted: !reasons.length };
+  return { grid:check.grid,...check.last,reasons,accepted:!reasons.length };
 }
 
 function run(input) {
@@ -204,16 +276,19 @@ function run(input) {
       indexRisk = observe(indexRisk, bar.o / indexOpen * 100, 0, 101, point.day);
       indexRisk = observe(indexRisk, bar.c / indexOpen * 100, 0, 101, point.day);
     }
-    return { ...point, equal: equal.curve[i].pct, index };
+    return { ...point, equal: equal.curve[i].pct, index, members:data.sizes[i] };
   });
   const fills = strategy.fills;
   delete strategy.curve; delete strategy.fills; delete equal.curve; delete equal.fills;
   const index = useIndex ? { pct: curve.at(-1).index, mdd: indexRisk.max } : null;
+  const check = rolling(data, rules, !!input.optimize);
+  const tuning = input.optimize ? optimize(data, rules, check) : null;
+  delete check.last;
   return { rules, days: n, principal: input.principal, fees: input.cfg.fees, strategy, equal, index,
     excess: L.round4(strategy.pct - equal.pct), excessIndex: index ? L.round4(strategy.pct - index.pct) : null,
-    universe: input.stocks.length, included: data.series.length, omitted, gaps, curve, fills,
+    universe:data.coverage.universe, coverage:data.coverage, validation:check, included: data.series.length, omitted, gaps, curve, fills,
     names: data.series.map(s => s.secid), staleEnd: dates.at(-1) !== input.end,
-    tuning: input.optimize ? optimize(data, rules, n) : null };
+    sources: data.series.map(({secid,source})=>({secid,source:source || ''})), tuning };
 }
 
 module.exports = { run, prepare, simulate, candidates };

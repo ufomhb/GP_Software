@@ -213,3 +213,93 @@ test('回测归档可按本人任务号读取，取消等待的任务不会写�
   assert.equal(e.account.adminAuto.rules.buyScore,rules.buyScore);
   assert.throws(()=>e.worker.status({id:'other'},first.runId),/管理员/);
 });
+
+import H from '../src/services/watch-history.js';
+const clockOf=(day,time='14:59:00')=>Date.parse(day+'T'+time+'+08:00');
+const security=i=>({secid:ids[i],name:'样本'+i,ratio:0.1});
+
+test('旧档案仅接纳本人有保存时间的记录，收盘后变动推至下一信号日，空名单不会丢',()=>{
+  const u={id:'me'};
+  const at=clockOf('2026-12-17');
+  const docs=[
+    {user:u,savedAt:at,watchlist:[security(0),security(0)]},
+    {user:{id:'other'},savedAt:at+2,watchlist:[security(1)]},
+    {user:u,savedAt:at+1000000,watchlist:[security(3)]},
+    {user:u,rev:at,watchlist:[security(4)]},
+  ];
+  const first=H.fromSnapshots('me',docs,at+5);
+  assert.equal(first.length,1);
+  assert.deepEqual(first[0].items,[{secid:ids[0],name:'样本0'}]);
+  const after=H.append(first,[],clockOf('2026-12-17','15:00:01'));
+  assert.deepEqual(after.map(r=>r.date),['2026-12-17','2026-12-18']);
+  const active=H.membership(after,['2026-12-16','2026-12-17','2026-12-18']);
+  assert.equal(active[0],null);
+  assert.ok(active[1].byId.has(ids[0]));
+  assert.equal(active[2].byId.size,0);
+  assert.equal(H.append(after,[],clockOf('2026-12-18')),after);
+});
+
+test('按信号时点切换名单，空名单不买卖，晚加入不提前买，移出后保留估值，覆盖不足禁止采纳',()=>{
+  const x=sample(), cal=x.index.slice(-121);
+  x.stocks.push({...x.stocks[0],...security(1)});
+  x.snapshots=[[10,[security(0)]],[41,[]],[67,[security(1)]]].map(([i,items])=>({
+    date:cal[i].d,at:clockOf(cal[i].d),items
+  }));
+  const r=BT.run(x);
+  assert.equal(r.days,110);
+  assert.equal(r.coverage.missing,10);
+  assert.equal(r.coverage.emptyDays,26);
+  assert.equal(r.coverage.expected,84);
+  assert.equal(r.coverage.observed,84);
+  assert.equal(r.equal.buys,1);
+  assert.ok(r.fills.some(f=>f.secid===ids[0]));
+  assert.ok(r.fills.some(f=>f.secid===ids[1]));
+  for(const f of r.fills) {
+    assert.ok(f.signalDay>=cal[10].d && f.signalDay<f.day);
+    assert.ok(f.secid===ids[0]?f.signalDay<cal[41].d:f.signalDay>=cal[67].d);
+  }
+  assert.equal(r.tuning.accepted,false);
+  assert.match(r.tuning.reasons.join(),/历史自选/);
+  assert.throws(()=>BT.run({...x,snapshots:[]}),/历史自选/);
+  const single=BT.run({...x,snapshots:[{date:cal.at(-2).d,at:clockOf(cal.at(-2).d),items:[security(0)]}]});
+  assert.equal(single.days,1);
+  assert.equal(single.tuning.accepted,false);
+  assert.equal(single.validation.windows.length,0);
+});
+
+test('三段验证不重叠，未来行情和新增成员不能改写首段已选参数和早期成交',()=>{
+  const input=sample();
+  const cal=input.index.slice(-121);
+  const snap={date:cal[0].d,at:clockOf(cal[0].d),items:[security(0)]};
+  input.snapshots=[snap];
+  const r=BT.run(input);
+  const w=r.validation.windows;
+  assert.equal(w.length,3);
+  assert.equal(w[2].from,r.tuning.validation.from);
+  for(let i=0;i<w.length;i++) {
+    assert.ok(w[i].trainTo<w[i].from);
+    if(i) assert.ok(w[i-1].to<w[i].from);
+  }
+  input.stocks.push({...input.stocks[0],...security(1)});
+  input.snapshots.push({date:cal[67].d,at:clockOf(cal[67].d),items:[security(1)]});
+  const changed=BT.run(input);
+  assert.deepEqual(changed.validation.windows[0],w[0]);
+  assert.deepEqual(changed.fills.filter(t=>t.day<=w[0].to),r.fills.filter(t=>t.day<=w[0].to));
+  assert.deepEqual(changed.equal,r.equal);
+});
+
+for(const mode of ['sqlite','json']) test(mode+' 自选历史从服务端写入，包括清空名单，不接纳客户端伪造的快照',async t=>{
+  const app=await startApp({mode});
+  t.after(()=>app.stop());
+  const c=await bootstrapAdmin(app);
+  const path='/api/admin/paper/quant/backtest';
+  await c.post('/api/portfolio',{watchlist:[security(0)]});
+  const status=(await c.get(path)).body;
+  assert.equal(status.available.count,1);
+  assert.equal(status.available.first,H.signalDate(Date.now()));
+  const body={days:120,optimize:true,rules,mode:'history'};
+  assert.equal((await c.post(path,{...body,snapshots:[{date:'2000-01-01',items:[security(0)]}]})).status,400);
+  assert.equal((await c.post(path,body)).status,400);
+  await c.post('/api/portfolio',{watchlist:[]});
+  assert.equal((await c.get(path)).body.available.count,1);
+});
