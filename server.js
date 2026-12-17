@@ -8,7 +8,7 @@ const { exec } = require('node:child_process');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 
-const VERSION = '2.40.1';
+const VERSION = '2.40.2';
 const PORT = Number((process.argv.find(a=>a.startsWith('--port='))||'').split('=')[1] || process.env.PORT || 8090);
 const HOST = (process.argv.find(a=>a.startsWith('--host='))||'').split('=')[1] || process.env.HOST || '0.0.0.0';
 const writerGate = require('./src/lib/writer-gate').gate({
@@ -4187,7 +4187,8 @@ async function estimateFundHistPctBatch({ funds = [], dates = [] } = {}) {
    否则净值出来后拿估值去比净值，两列永远一样，就失去了「估值准不准」的意义。
    --------------------------------------------------------- */
 const FUND_ESTIMATE_FILE = path.join(__dirname, 'data', 'fund-estimate-freeze.json');
-const FUND_ESTIMATE_KEEP_DAYS = 40;
+// 训练支持最多 180 个交易日，旧的 40 个日期键不够覆盖窗口。归档也可能包含周末。
+const FUND_ESTIMATE_KEEP_DAYS = 366;
 const CN_CLOSE_MINUTES = 15 * 60; // A 股 / 场外基金 15:00 截止
 
 let fundEstimateCache = null; // { 'YYYY-MM-DD': { [code]: { pct, at, nav } } }

@@ -2796,6 +2796,25 @@ function renderQuantSummary(cfg) {
     ${reason ? '<div class="st-quant-reason">'+esc(reason)+'</div>' : ''}</div>${cards}`;
 }
 
+function quantCoverageNote(cfg) {
+  const s=cfg.sample, c=s?.coverage;
+  if (!Array.isArray(c?.funds) || !c.funds.length) return '';
+  const q=s.quality || {}, lowest=c.funds[0];
+  const rows=c.funds.map(f=>`<div class="admin-kv st-long">
+    <span>${esc(f.code)} · 最近留存 ${esc(f.last || '暂无')}</span>
+    <b>留存 ${n(f.observed)} 天 · 可配对 ${n(f.paired)} 条${f.unknownNavDate?' · 无披露日期 '+n(f.unknownNavDate)+' 条':''}</b>
+  </div>`).join('');
+  return `<div class="quant-coverage">
+    <h3 class="st-window-title">样本检查 · 全组合可验证 ${n(q.usableDays)} / ${n(q.totalDays)} 天</h3>
+    <p>组合训练样本 ${n(s.rows)} 条，上涨 ${n(s.counts?.up)}、震荡 ${n(s.counts?.flat)}、下跌 ${n(s.counts?.down)}。
+      训练至少需要 ${n(cfg.gate?.minSamples)} 条，每类至少 ${n(cfg.gate?.minPerClass)} 条。</p>
+    ${q.excludedDays ? `<p>留存最少的场外基金为 <b>${esc(lowest.code)}</b>，共 ${n(lowest.observed)} 天。缺少当日估值的日期不参与训练和调参。</p>`:''}
+    <details id="stEstimateCoverage"><summary>逐只看估值留存 · ${n(c.funds.length)} 只场外基金</summary>
+    <p>逐只对照后续净值，共 ${n(c.days)} 个日期、${n(c.paired)} 条配对。上涨 ${n(c.counts?.up)}、震荡 ${n(c.counts?.flat)}、下跌 ${n(c.counts?.down)}。这里只检查资料是否齐全，配对数不能当成预测次数。</p>
+    <div class="admin-kv-list">${rows}</div></details>
+  </div>`;
+}
+
 function renderStrategyQuant(q) {
   const cfg = q || {};
   const en = $('#stQuantEnabled');
@@ -2932,7 +2951,7 @@ function renderStrategyQuant(q) {
   const metrics = m.predictions ? `<details class="quant-notes" id="stQuantMetrics">
       <summary>校准误差、权重与规则对照</summary><div class="admin-kv-list">${rows.join('')}</div>
     </details>` : '';
-  body.innerHTML = `${detail}${funds}${metrics}${actionDetail}`;
+  body.innerHTML = `${quantCoverageNote(cfg)}${detail}${funds}${metrics}${actionDetail}`;
   for (const el of body.querySelectorAll('details')) el.open = opened.has(el.id);
   labelValidationRows(body);
 }

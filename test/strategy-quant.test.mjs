@@ -545,6 +545,9 @@ test('混合基金按日验证，保留被排除日的次日标签，ETF 因子�
   assert.equal(training.sample.rows, ds.samples.length);
   assert.equal(training.sample.quality.reconstructed, 0);
   assert.equal(training.sample.quality.excludedDays, 1);
+  assert.equal(training.sample.coverage.funds.length,1);
+  assert.equal(training.sample.coverage.funds[0].observed,59);
+  assert.equal(training.sample.coverage.funds[0].code,'110022');
   assert.equal(repeated, 0);
 });
 

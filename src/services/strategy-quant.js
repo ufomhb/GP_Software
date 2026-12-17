@@ -81,13 +81,13 @@ function clampQuantConfig(raw) {
     trainedAt: incompatible ? 0 : Number(src.trainedAt) || 0,
     usable: src.usable === true && !incompatible,
     reason: incompatible ? '旧模型未按新口径验证，请重新训练' : String(src.reason || ''),
-    compare: src.compare && src.compare.method === 'walk-forward' ? src.compare : null,
-    sample: src.sample && typeof src.sample === 'object' ? src.sample : null,
+    compare: !incompatible && src.compare && src.compare.method === 'walk-forward' ? src.compare : null,
+    sample: !incompatible && src.sample && typeof src.sample === 'object' ? src.sample : null,
     metrics: !incompatible && src.metrics && typeof src.metrics === 'object' ? src.metrics : null,
-    factors: Array.isArray(src.factors) ? src.factors : [],
+    factors: !incompatible && Array.isArray(src.factors) ? src.factors : [],
     model: !incompatible && src.model && typeof src.model === 'object' ? src.model : null,
     history: Array.isArray(src.history) ? src.history.slice(-MAX_HISTORY) : [],
-    live: src.live && typeof src.live === 'object' ? src.live : null,
+    live: !incompatible && src.live && typeof src.live === 'object' ? src.live : null,
   };
 }
 
@@ -128,6 +128,36 @@ function firstReturn(series, date, dates = [...(series?.keys() || [])].sort()) {
     }
   }
   return null;
+}
+
+// 诊断缺口只统计当天留存与后续可查涨跌的配对。不能用这些零散行替代全组合验证日。
+// 保留完整净值索引。首个结果若尚未披露，不得跳到后一天找标签。
+function estimateCoverage(history, bands={}) {
+  if (!history.openObservations?.size) return null;
+  const { openObservations:observations, asOf:through }=history;
+  const counts={up:0,flat:0,down:0}, funds=[];
+  const dates=new Set();
+  for (const [code,byDate] of observations) {
+    const series=history.navByCode.get(code);
+    const index=[...(series?.keys() || [])].sort();
+    let observed=0,paired=0,last='',unknownNavDate=0;
+    for (const [date,item] of byDate) {
+      if (item?.observed!==true || (through && date>through)) continue;
+      observed++;
+      if (!item.navDate) unknownNavDate++;
+      if (date>last) last=date;
+      const next=firstReturn(series,date,index);
+      if (!next || (through && (next.knownDate || next.date)>through)) continue;
+      const label=classOfPct(next.pct,bands);
+      if (!label) continue;
+      counts[label]++;
+      paired++;
+      dates.add(date);
+    }
+    funds.push({code,observed,paired,last,unknownNavDate});
+  }
+  funds.sort((a,b)=>a.observed-b.observed || a.paired-b.paired || a.code.localeCompare(b.code));
+  return { funds, counts, days:dates.size, paired:counts.up+counts.flat+counts.down };
 }
 
 /**
@@ -470,6 +500,7 @@ module.exports = {
   CLASS_LABEL,
   clampQuantConfig,
   classOfPct,
+  estimateCoverage,
   buildDataset,
   trainQuant,
   trainInWorker,

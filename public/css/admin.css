@@ -968,3 +968,13 @@ body.admin-modal-open { overflow: hidden; }
   }
   #quantPauseQuick { flex: none; }
 }
+
+.quant-coverage {
+  margin:12px 0; padding:2px 12px 10px;
+  border:1px solid var(--line-strong); border-radius:10px;
+  font-size:13px; line-height:1.65; overflow-wrap:anywhere;
+}
+.quant-coverage p { margin:6px 0; }
+.quant-coverage details { margin-top:9px; }
+.quant-coverage summary { cursor:pointer; }
+.quant-coverage .admin-kv b { white-space:normal; }

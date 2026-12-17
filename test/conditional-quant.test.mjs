@@ -68,3 +68,33 @@ test('四组共 52 只 ETF，确认组与以往样本没有代码重叠',()=>{
   assert.equal(ids.length,52);
   assert.equal(new Set(ids).size,52);
 });
+
+test('逐只检查只统计当日留存的估值，不跨越未公布的首个标签，也不补齐组合日期', async()=>{
+  const {default:quant}=await import('../src/services/strategy-quant.js');
+  const history={dates:[day(2)],asOf:day(5),openObservations:new Map([
+    ['A',new Map([[day(0),{observed:true,navDate:day(0)}],[day(1),{observed:false}],
+      [day(2),{observed:true}],[day(4),{observed:true}],[day(6),{observed:true}]])],
+    ['B',new Map([[day(2),{observed:true}]])],
+  ]),navByCode:new Map([
+    ['A',new Map([[day(1),{pct:0}],[day(3),{pct:0.4,knownDate:day(7)}],[day(4),{pct:-1}],[day(5),{pct:-0.3}]])],
+    ['B',new Map([[day(4),{pct:0.3}]])],
+  ])};
+  const copy=structuredClone(history);
+  const result=quant.estimateCoverage(history);
+  assert.deepEqual(result.counts,{up:1,flat:1,down:1});
+  assert.equal(result.days,3);
+  assert.equal(result.paired,3);
+  assert.deepEqual(result.funds.map(f=>[f.code,f.observed,f.paired,f.unknownNavDate]),[['B',1,1,1],['A',3,2,2]]);
+  assert.deepEqual(history,copy);
+  assert.equal(quant.estimateCoverage({}),null);
+});
+test('旧模型保留自动训练选择，清除不兼容的比较与样本统计',async()=>{
+  const {default:quant}=await import('../src/services/strategy-quant.js');
+  const out=quant.clampQuantConfig({enabled:true,autoTrain:true,trainedAt:1,days:120,usable:true,
+    model:{version:'q2'},compare:{method:'walk-forward'},metrics:{},live:{},factors:[{}],sample:{rows:785}});
+  assert.equal(out.autoTrain,true);
+  assert.equal(out.trainedAt,0);
+  assert.equal(out.usable,false);
+  for(const k of ['metrics','model','sample','live','compare'])assert.equal(out[k],null);
+  assert.deepEqual(out.factors,[]);
+});

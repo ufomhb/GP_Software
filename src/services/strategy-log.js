@@ -1124,6 +1124,7 @@ function createStrategyLog(deps) {
       missing: codes.filter((code) => !navByCode.get(code)?.size || (etfSet.has(code) && !etfCandles.get(code)?.length)),
       skipped,
       estimateKinds, quality, excludedDates, estimatedDates,
+      ...(validationOnly ? {openObservations:estMap,asOf:today} : {}),
       // v2.23.0：逐日因子快照，量化数据集从这里构造（日期 → 代码 → 因子）
       factorsByDate,
       at: Date.now(),
@@ -1206,7 +1207,9 @@ function createStrategyLog(deps) {
       if (history.missing.length) return { ok: false, reason: '有 ' + history.missing.length + ' 只持仓缺少历史数据，已暂停训练，请稍后重试' };
       const result = await quantService.trainInWorker({ history, bands: store.bands, config:{ days:windowDays } });
 
-      result.sample = { ...result.sample, quality: history.quality };
+      // 仅向管理员解释哪只场外基金影响完整日期，不把各自的估值配对当成训练样本。
+      result.sample = { ...result.sample, quality: history.quality,
+        coverage: quantService.estimateCoverage(history,store.bands) };
       if (history.quality.excludedDays && !result.usable) {
         result.reason = '缺少当日留存估值，排除 ' + history.quality.excludedDays + ' 天。' + (result.reason || '');
       }

@@ -1,7 +1,7 @@
 // 手机导航和自选交互。行情排序只改变可见行，手动调序才会改变账号的自选列表。
-import { esc } from './util.js?v=2.40.1';
-import { mountOverlay } from './overlay.js?v=2.40.1';
-import { toast } from './dom.js?v=2.40.1';
+import { esc } from './util.js?v=2.40.2';
+import { mountOverlay } from './overlay.js?v=2.40.2';
+import { toast } from './dom.js?v=2.40.2';
 const titles = {
   dashboard:'寰球智投', china:'A股行情', global:'全球市场', us:'美股', commodities:'期货金银',
   sectors:'板块资金', funds:'基金行情', data:'数据中心', strategy:'智能策略',
