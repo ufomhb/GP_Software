@@ -2573,7 +2573,8 @@ function stEstimateCoverage(quality) {
   if (!quality?.openFunds) return '';
   const estimated = quality.reconstructed ? ' · 事后推算 ' + n(quality.reconstructed) + ' 条' : '';
   return ' · 场外当日留存 ' + n(quality.observed) + ' 条' + estimated
-    + ' · 因缺少留存排除 ' + n(quality.excludedDays) + ' 天 · 可验证 ' + n(quality.usableDays) + ' 天';
+    + ' · 因留存不足排除 ' + n(quality.excludedDays) + ' 天 · 可验证 ' + n(quality.usableDays) + ' 天'
+    + (quality.unknownNavDate ? ' · ' + n(quality.unknownNavDate) + ' 条旧估值缺少当时的净值披露日期' : '');
 }
 
 /** 近半年回测卡：上次结果 + 回测命中率 + 按动作表 */

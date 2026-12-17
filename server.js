@@ -14,6 +14,7 @@ const datacenter = require('./lib/datacenter');
 const { analyze, stockAdvice, marketAdvice, aggregateNews, shanghaiToday, nf, pctText } = require('./lib/engine');
 // 场外基金「当日估值」的重仓穿透公式（实盘与历史回测共用，v2.9.0 抽出）
 const { estimateFromProfile } = require('./src/services/fund-estimate');
+const { openDecisionBars } = require('./src/services/strategy-estimates');
 const {
   CAPABILITIES: SOURCE_CAPABILITIES,
   register: registerSource,
@@ -3403,7 +3404,7 @@ async function getFundWatch(codes, risk = 'balanced') {
       if (frozenFundEstimate(code, today)) return false;
       const info = infoMap.get(code);
       const gzToday =
-        info && Number(info.GSZ) > 0 && Number.isFinite(num(info.GSZZL))
+        info && Number(info.GSZ) > 0 && Number.isFinite(fundRate(info.GSZZL))
         && String(info.GZTIME || '').startsWith(today);
       return !gzToday;
     });
@@ -3417,13 +3418,13 @@ async function getFundWatch(codes, risk = 'balanced') {
       const est = estMap.get(code) || null;
       if (info) {
         const nav = num(info.NAV);
-        const navPct = num(info.NAVCHGRT);
+        const navPct = fundRate(info.NAVCHGRT);
         const navDate = String(info.PDATE || '');
         const r = resolveFundTodayPct({
           navDate,
           navPct,
           gsz: num(info.GSZ),
-          gszzl: num(info.GSZZL),
+          gszzl: fundRate(info.GSZZL),
           gzTime: info.GZTIME,
           est,
           today,
@@ -3487,7 +3488,7 @@ async function getFundWatch(codes, risk = 'balanced') {
         const latest = rows[0];
         if (!latest) return null;
         const navDate = String(latest.FSRQ || '');
-        const navPct = num(latest.JZZZL);
+        const navPct = fundRate(latest.JZZZL);
         const nav = num(latest.DWJZ);
         const pair = resolveFundPctPair({
           code,
@@ -3598,29 +3599,8 @@ async function getFundWatch(codes, risk = 'balanced') {
           : (Number.isFinite(Number(item.decisionPct)) ? Number(item.decisionPct) : null);
         if (basis === null) { item.advice = null; return; }
         const rows = await fetchFundNav(item.code, 4);
-        const history = rows
-          .slice()
-          .reverse()
-          .map((r) => {
-            const c = num(r.DWJZ);
-            return { d: r.FSRQ, o: c, h: c, l: c, c, v: 0, pct: num(r.JZZZL) };
-          })
-          .filter((x) => Number.isFinite(x.c) && String(x.d || '') !== today);
-        const lastBar = history[history.length - 1];
-        if (lastBar) {
-          const lastClose = lastBar.c;
-          const close = round(lastClose * (1 + basis / 100), 4);
-          history.push({
-            d: today,
-            o: lastClose,
-            h: Math.max(lastClose, close),
-            l: Math.min(lastClose, close),
-            c: close,
-            v: 0,
-            pct: basis,
-            est: true,
-          });
-        }
+        const history = openDecisionBars(rows.map(r => ({ d: r.FSRQ, c: r.DWJZ, pct: r.JZZZL })),
+          today, basis, item.navDate);
         if (history.length >= 20) {
           item.advice = stockAdvice(
             { name: item.name || item.code, price: item.price, pct: basis },
@@ -3671,17 +3651,17 @@ async function getFundDetail(code, type) {
         date: latest.FSRQ,
         nav: num(latest.DWJZ),
         navAcc: num(latest.LJJZ),
-        pct: num(latest.JZZZL),
+        pct: fundRate(latest.JZZZL),
         subscribe: latest.SGZT,
         redeem: latest.SHZT,
         estimate: info && num(info.GSZ) > 0 ? num(info.GSZ) : null,
-        estimatePct: info && num(info.GSZ) > 0 ? num(info.GSZZL) : null,
+        estimatePct: info && num(info.GSZ) > 0 ? fundRate(info.GSZZL) : null,
         estimateTime: info && num(info.GSZ) > 0 ? info.GZTIME : '',
       },
       history: rows
         .slice()
         .reverse()
-        .map((r) => ({ d: r.FSRQ, c: num(r.DWJZ), pct: num(r.JZZZL) }))
+        .map((r) => ({ d: r.FSRQ, c: num(r.DWJZ), pct: fundRate(r.JZZZL) }))
         .filter((x) => Number.isFinite(x.c)),
       updatedAt: Date.now(),
     };
@@ -4266,7 +4246,7 @@ function freezeFundEstimate(code, today, live) {
   const day = all[today] || (all[today] = {});
   const existing = frozenFundEstimateOn(today, code);
   if (existing) return existing;
-  day[String(code)] = { pct: live.pct, capturedAt: Date.now(), at: live.at || '', nav: live.nav ?? null, kind: live.kind || 'official' };
+  day[String(code)] = { pct: live.pct, capturedAt: Date.now(), navDate: live.navDate || '', at: live.at || '', nav: live.nav ?? null, kind: live.kind || 'official' };
   persistFundEstimateStore();
   return day[String(code)];
 }
@@ -4296,6 +4276,10 @@ function fundNavLagTradingDays(navDate, today) {
 }
 
 // 名称就能判定为「延迟披露」的品种复用既有 isQdiiFund()，避免两套判定标准互相打架。
+function fundRate(v) {
+  return (typeof v === 'number' || typeof v === 'string') && String(v).trim() ? num(v) : null;
+}
+
 function fundDayPctView({ navDate, navPct, today, name }) {
   const date = String(navDate || '');
   // 注意 Number(null) === 0：缺数据必须先显式判空，否则会被当成「0% 涨跌」显示出来。
@@ -4320,10 +4304,10 @@ function fundDayPctView({ navDate, navPct, today, name }) {
    导致今日净值公布后「当日估值」变成 --，两列无法对比——估值就失去意义了。 */
 function resolveFundPctPair({ code, info, today, pastClose, est }) {
   const gsz = num(info && info.GSZ);
-  const gszzl = num(info && info.GSZZL);
+  const gszzl = fundRate(info && info.GSZZL);
   const gzTime = String((info && info.GZTIME) || '');
   const navDate = String((info && info.PDATE) || '');
-  const navPct = num(info && info.NAVCHGRT);
+  const navPct = fundRate(info && info.NAVCHGRT);
   const navPctToday = navDate === today && navPct !== null ? navPct : null;
   const name = String((info && info.SHORTNAME) || (info && info.NAME) || '');
   const dayView = fundDayPctView({ navDate, navPct, today, name });
@@ -4360,7 +4344,7 @@ function resolveFundPctPair({ code, info, today, pastClose, est }) {
   }
   // 收盘后第一次拿到当日估值就固化为「当日估值终值」，之后无论净值怎么变都不动它。
   if (candidate && pastClose) {
-    const saved = freezeFundEstimate(code, today, candidate);
+    const saved = freezeFundEstimate(code, today, { ...candidate, navDate });
     return {
       ...base,
       estimatePct: Number(saved.pct),
@@ -4551,9 +4535,9 @@ async function getStockFundDetail(code) {
         date: info.PDATE,
         nav: num(info.NAV),
         accNav: num(info.ACCNAV),
-        dayPct: num(info.NAVCHGRT),
+        dayPct: fundRate(info.NAVCHGRT),
         estimate: num(info.GSZ) > 0 ? num(info.GSZ) : null,
-        estimatePct: num(info.GSZ) > 0 ? num(info.GSZZL) : null,
+        estimatePct: num(info.GSZ) > 0 ? fundRate(info.GSZZL) : null,
         estimateTime: info.GZTIME,
         marketPrice: num(info.NEWPRICE) > 0 ? num(info.NEWPRICE) : null,
         marketPct: num(info.CHANGERATIO),
@@ -4591,7 +4575,7 @@ async function getStockFundDetail(code) {
       history: history.slice().reverse().map((r) => ({
         d: r.FSRQ,
         c: num(r.DWJZ),
-        pct: num(r.JZZZL),
+        pct: fundRate(r.JZZZL),
       })).filter((x) => Number.isFinite(x.c)),
       holdingsHistory,
       updatedAt: Date.now(),
@@ -4840,7 +4824,7 @@ async function getFundCompare(codes) {
         fee: basic?.RATE || '',
         nav: num(info?.NAV),
         estimate: num(info?.GSZ) > 0 ? num(info.GSZ) : null,
-        day: num(info?.NAVCHGRT),
+        day: fundRate(info?.NAVCHGRT),
         week: period.week?.value ?? null,
         month: period.month?.value ?? null,
         month3: period.month3?.value ?? null,
@@ -7608,13 +7592,13 @@ const { isFinalEtfBar, predictLive: quantPredictLive } = require('./src/services
 const QUANT_BARS_TTL = 60 * 1000;
 const quantBarsCache = new Map();
 
-async function quantBarsOf(code, decisionPct) {
+async function quantBarsOf(code, decisionPct, navDate) {
   const key = String(code || '');
   if (!key) return [];
   const now = Date.now();
   const today = shanghaiToday();
   const hit = quantBarsCache.get(key);
-  if (hit && hit.today === today && hit.pct === decisionPct && now - hit.at < QUANT_BARS_TTL) return hit.bars;
+  if (hit && hit.today === today && hit.pct === decisionPct && hit.navDate === navDate && now - hit.at < QUANT_BARS_TTL) return hit.bars;
   let bars = [];
   try {
     if (isEtfLike(key, '')) {
@@ -7632,33 +7616,13 @@ async function quantBarsOf(code, decisionPct) {
     } else {
       const series = await getFundPnlSeries([key], 160, { index: false, strategy: true });
       const points = (series && series.items && series.items[0] && series.items[0].points) || [];
-      bars = points
-        .map((p) => ({ d: String(p.d || '').slice(0, 10), c: num(p.c), v: 0 }))
-        .filter((b) => /^\d{4}-\d{2}-\d{2}$/.test(b.d) && b.c > 0 && b.d < today)
-        .slice(-80)
-        .map((b) => ({ ...b, o: b.c, h: b.c, l: b.c }));
-      const last = bars[bars.length - 1];
-      const dp = decisionPct === null || decisionPct === undefined || decisionPct === ''
-        ? null
-        : (Number.isFinite(Number(decisionPct)) ? Number(decisionPct) : null);
-      if (last && dp !== null && last.d < today) {
-        const price = last.c * (1 + dp / 100);
-        bars.push({
-          d: today,
-          o: last.c,
-          h: Math.max(last.c, price),
-          l: Math.min(last.c, price),
-          c: price,
-          v: 0,
-          pct: dp,
-        });
-      }
+      bars = openDecisionBars(points, today, decisionPct, navDate);
     }
   } catch {
     bars = [];
   }
   if (bars.at(-1)?.d !== today) return [];
-  quantBarsCache.set(key, { at: now, bars, today, pct: decisionPct });
+  quantBarsCache.set(key, { at: now, bars, today, pct: decisionPct, navDate });
   return bars;
 }
 
@@ -7689,16 +7653,19 @@ async function quantEnrichRows(rows, {today=shanghaiToday()}={}) {
     const model = strategyLogRef ? strategyLogRef.getQuantModel(rows) : null;
     if (!model || !Array.isArray(rows) || !rows.length) return rows;
     const marketBars = await quantMarketBars();
-    const pctByCode = new Map();
+    const rowByCode = new Map();
     for (const r of rows) {
-      if (r && r.code !== undefined) pctByCode.set(String(r.code), r.decisionPct);
+      if (r && r.code !== undefined) rowByCode.set(String(r.code), r);
     }
     return await quantPredictLive({
       asOf:today,
       rows,
       model,
       marketBars,
-      barsOf: (code) => quantBarsOf(code, pctByCode.get(String(code))),
+      barsOf: code => {
+        const row = rowByCode.get(String(code));
+        return quantBarsOf(code, row?.decisionPct, row?.navDate);
+      },
     });
   } catch {
     return rows;
@@ -12839,7 +12806,7 @@ async function getFundPnlSeries(codes, days = 400, options = {}) {
         const points = navRows
           .slice()
           .reverse()
-          .map((r) => ({ d: String(r.FSRQ || ''), c: num(r.DWJZ), pct: r.JZZZL == null || r.JZZZL === '' ? null : num(r.JZZZL) }))
+          .map((r) => ({ d: String(r.FSRQ || ''), c: num(r.DWJZ), pct: fundRate(r.JZZZL) }))
           .filter((x) => Number.isFinite(x.c) && x.c > 0);
         return points.length ? { code, type, name: '', points } : null;
       });

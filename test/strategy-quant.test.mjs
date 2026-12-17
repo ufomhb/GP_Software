@@ -560,3 +560,32 @@ test('参数体检后持仓变化，手动采纳和自动调参同时失效', as
   assert.equal((await log.runAutoTuneV2({ force: true, history })).reason, 'holdings-changed');
   assert.notEqual(state.meta.rules.addScore, best.to);
 });
+
+test('披露延迟的净值不会提前进入因子和训练段，次日评价仍保留净值归属日', async () => {
+  const deps = quantDeps();
+  const { log, state } = makeHarness({ today: deps.today, deps: {
+    ...deps, getFrozenEstimate: (c, d) => ({
+      ...deps.getFrozenEstimate(c, d), navDate: deps.cal[deps.cal.indexOf(d) - 2],
+    }),
+  } });
+  state.port = makePort([heldRow({ code: '110022' })]);
+  const history = await log.buildHistory({ days: 60, validationOnly: true });
+  const day = deps.cal.at(-8);
+  const row = history.rowsByDate.get(day)[0];
+  assert.equal(row.navDate, deps.cal.at(-10));
+  assert.equal(history.quality.unknownNavDate, 0);
+  const sample = quantService.buildDataset(history).samples.find(s => s.date === day);
+  assert.equal(sample.returnDate, deps.cal.at(-7));
+  assert.equal(sample.nextDate, deps.cal.at(-5));
+  const record = log.evaluateBackfillRecord({ date: day, items: [{ code: '110022', action: 'add' }] }, history);
+  assert.equal(record.eval.items[0].evalDate, sample.returnDate);
+  assert.equal(record.eval.items[0].knownDate, sample.nextDate);
+  const { openDecisionBars } = require('../src/services/strategy-estimates');
+  const points = (await deps.getFundPnlSeries(['110022'])).items[0].points;
+  const bars = openDecisionBars(points, day, 0, row.navDate);
+  assert.equal(bars.at(-1).c, bars.at(-2).c);
+  const changed = points.map(p => p.d > row.navDate ? { ...p, c: 500 } : p);
+  assert.deepEqual(openDecisionBars(changed.reverse(), day, 0, row.navDate), bars);
+  assert.deepEqual(openDecisionBars(points.filter(p => p.d !== row.navDate), day, 0, row.navDate), []);
+  assert.equal(openDecisionBars([{ d: row.navDate, c: 1, pct: 0.7 }], day, -1, row.navDate)[0].pct, 0.7);
+});

@@ -198,3 +198,19 @@ test('官方盘中估值优先于穿透估算', () => {
   assert.equal(pair.estimatePct, 0.77);
   assert.equal(pair.estimateKind, 'official');
 });
+
+test('官方估值和最新净值的空涨幅不能冻结为零，明确的 0% 可参与判断', () => {
+  CLOCK = { weekday: 2, minutes: 15 * 60 + 1 };
+  for (const empty of [null, undefined, '', ' ', false, '---']) {
+    const api = build();
+    const info = { PDATE: TODAY, NAVCHGRT: empty, GSZ: 1.2, GSZZL: empty, GZTIME: TODAY + ' 15:00' };
+    const pair = api.resolveFundPctPair({ code: '000005', info, today: TODAY, pastClose: true, est: null });
+    assert.equal(pair.navPctToday, null);
+    assert.equal(pair.estimatePct, null);
+    const good = api.resolveFundPctPair({ code: '000005', info: { ...info, NAVCHGRT: 0, GSZZL: '0.00' },
+      today: TODAY, pastClose: true, est: null });
+    assert.equal(good.navPctToday, 0);
+    assert.equal(good.estimatePct, 0);
+    assert.equal(good.estimateFrozen, true);
+  }
+});

@@ -122,7 +122,10 @@ function firstReturn(series, date, dates = [...(series?.keys() || [])].sort()) {
     if (d <= date) continue;
     if (d > end) break;
     const pct = series.get(d)?.pct;
-    if (pct != null && pct !== '' && Number.isFinite(Number(pct))) return { date: d, pct: Number(pct) };
+    if (pct != null && pct !== '' && Number.isFinite(Number(pct))) {
+      const knownDate = series.get(d)?.knownDate;
+      return { date: d, pct: Number(pct), ...(knownDate && knownDate > d ? { knownDate } : {}) };
+    }
   }
   return null;
 }
@@ -156,7 +159,8 @@ function buildDataset(history, { bands = {} } = {}) {
       if (!cls) { out.skipped += 1; continue; }
       const x = FACTOR_KEYS.map((k) => (fac.values[k] === undefined ? null : fac.values[k]));
       out.samples.push({
-        date, code, x, y: CLASS_ORDER.indexOf(cls), cls, nextPct: next.pct, nextDate: next.date,
+        date, code, x, y: CLASS_ORDER.indexOf(cls), cls, nextPct: next.pct, nextDate: next.knownDate || next.date,
+        ...(next.knownDate ? { returnDate: next.date } : {}),
       });
       out.factorRows.push({ date, code, values: fac.values, ret: next.pct });
       out.counts[cls] += 1;

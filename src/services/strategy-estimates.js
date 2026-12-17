@@ -16,7 +16,9 @@ function estimateOf(raw, date) {
       || raw.capturedAt < start || raw.capturedAt >= start + 9 * 3600000) return null;
   }
   if (/^\d{4}-\d{2}-\d{2}/.test(raw.at) && !raw.at.startsWith(date)) return null;
-  return { pct: Number(pct), kind };
+  const navDate = String(raw.navDate || '').slice(0, 10);
+  if (navDate && (!/^\d{4}-\d{2}-\d{2}$/.test(navDate) || navDate > date)) return null;
+  return { pct: Number(pct), kind, ...(navDate ? { navDate } : {}) };
 }
 
 // 归档只追加已经冻结的收盘快照，不能改写推送出去的原始建议和估值。
@@ -27,7 +29,7 @@ function closingEstimates(port, date, capturedAt) {
     const pct = r.decisionPct === undefined ? r.pct : r.decisionPct;
     const kind = r.decisionKind ?? r.pctKind;
     if (!sources.has(kind)) continue;
-    const observed = estimateOf({ pct, kind, capturedAt }, date);
+    const observed = estimateOf({ pct, kind, capturedAt, navDate: r.navDate }, date);
     if (observed) rows.push({ code: String(r.code), ...observed, capturedAt });
   }
   return rows;
@@ -57,7 +59,9 @@ async function historicalEstimates({ funds, dates, records, frozen, reconstruct 
   }
   for (const [code, byDate] of values) {
     for (const date of dates) {
-      const obs = estimateOf(frozen(date, code), date) || live.get(date)?.get(code);
+      const archived = live.get(date)?.get(code);
+      const obs = estimateOf(frozen(date, code), date) || archived;
+      if (obs && !obs.navDate && archived?.navDate && obs.pct === archived.pct) obs.navDate = archived.navDate;
       if (obs) {
         byDate.set(date, { ...obs, observed: true });
         quality.observed++;
@@ -96,4 +100,43 @@ function verifiedHistory(history) {
   return { ...history, dates, factorsByDate, from: dates[0] || '', to: dates.at(-1) || '' };
 }
 
-module.exports = { closingEstimates, historicalEstimates, verifiedHistory };
+// 估值当时最新披露的净值可能只到 T-2。之后补入的 T-1 不得进入当时的特征。
+// 三个入口（实时评分、实时量化、历史回放）共用相同的 80 根净值和决策估值。
+function openDecisionBars(points, date, pct, through) {
+  const barMap = new Map();
+  for (const p of points) {
+    const d = String(p.d || '').slice(0, 10);
+    const c = Number(p.c);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d >= date || (through && d > through)
+      || !Number.isFinite(c) || c <= 0) continue;
+    const rate = p.pct != null && String(p.pct).trim() && Number.isFinite(Number(p.pct)) ? Number(p.pct) : null;
+    barMap.set(d, { d, o: c, h: c, l: c, c, v: 0, pct: rate });
+  }
+  const bars = [...barMap.values()].sort((a, b) => a.d.localeCompare(b.d)).slice(-80);
+  const last = bars.at(-1);
+  if (!last || (through && through < date && through !== last.d)) return [];
+  const estimate = estimateOf({ pct }, date);
+  if (estimate) {
+    const price = estimate.pct === 0 ? last.c : Math.round(last.c * (1 + estimate.pct / 100) * 10000) / 10000;
+    if (!(price > 0) || !Number.isFinite(price)) return [];
+    bars.push({ d: date, o: last.c, h: Math.max(last.c, price), l: Math.min(last.c, price),
+      c: price, v: 0, pct: estimate.pct, est: true });
+  }
+  return bars;
+}
+
+// 日期是净值归属日，knownDate 才是该标签最早可用于跨窗口验证的保守日期。
+// 当有当日留存证明净值还没公布时，等到后续首次确认。旧数据没有披露记录则不虚构时间。
+function markDisclosures(series, observations, today) {
+  const snapshots = [...observations].filter(([, v]) => v?.observed && v.navDate)
+    .sort(([a], [b]) => a.localeCompare(b));
+  if (!snapshots.length) return;
+  for (const [d, row] of series) {
+    const first = snapshots.findIndex(([day]) => day >= d);
+    if (first < 0 || snapshots[first][1].navDate >= d) continue;
+    const disclosed = snapshots.find(([, v], i) => i > first && v.navDate >= d);
+    row.knownDate = disclosed?.[0] || today;
+  }
+}
+
+module.exports = { closingEstimates, historicalEstimates, verifiedHistory, openDecisionBars, markDisclosures };

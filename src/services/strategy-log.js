@@ -32,7 +32,7 @@
  */
 const { buildFactors } = require('../../lib/quant/factors');
 const quantService = require('./strategy-quant');
-const { closingEstimates, historicalEstimates, verifiedHistory } = require('./strategy-estimates');
+const { closingEstimates, historicalEstimates, verifiedHistory, openDecisionBars, markDisclosures } = require('./strategy-estimates');
 
 const DEFAULT_BANDS = {
   addBand: 0.3,   // 加仓：次日涨 ≥ 0.3% 算对，跌 ≤ -0.3% 算错
@@ -785,7 +785,7 @@ function createStrategyLog(deps) {
         };
       }
       const verdict = judge(it.action, hit.pct, bands, it.holdBandUsed);
-      return { ...it, evalPct: hit.pct, evalDate: hit.date, verdict: verdict.verdict, note: verdict.note };
+      return { ...it, evalPct: hit.pct, evalDate: hit.date, ...(hit.knownDate ? { knownDate: hit.knownDate } : {}), verdict: verdict.verdict, note: verdict.note };
     });
     return {
       ...record,
@@ -883,6 +883,21 @@ function createStrategyLog(deps) {
       funds, dates: plan, records: funds.length ? readStore().records : [], frozen: frozenEstimateOn,
       reconstruct: validationOnly ? null : estimateFundHistPctBatch,
     });
+    const openPoints = new Map();
+    quality.unknownNavDate = 0;
+    for (const [code, observations] of estMap) {
+      const series = navByCode.get(code) || new Map();
+      markDisclosures(series, observations, today);
+      quality.unknownNavDate += [...observations.values()].filter(v => v.observed && !v.navDate).length;
+      const dates = datesByCode.get(code) || [];
+      openPoints.set(code, dates.map(d => ({ d, c: series.get(d).nav, pct: series.get(d).pct })));
+      for (const d of plan) {
+        const through = observations.get(d)?.navDate;
+        if (through && through < d && !series.has(through)) excludedDates.add(d);
+      }
+    }
+    quality.excludedDays = excludedDates.size;
+    quality.usableDays = plan.length - excludedDates.size;
     const etfCandles = new Map();
     if (typeof getKline === 'function') {
       for (const code of etfSet) {
@@ -964,40 +979,6 @@ function createStrategyLog(deps) {
     };
 
     // 单只基金某天的行情切片：净值序列（场外）或日线（ETF）
-    const prevOf = (code, date) => {
-      const ds = datesByCode.get(code) || [];
-      let lo = 0;
-      let hi = ds.length - 1;
-      let idx = -1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        if (ds[mid] < date) { idx = mid; lo = mid + 1; } else { hi = mid - 1; }
-      }
-      if (idx < 0) return null;
-      return { d: ds[idx], ...(navByCode.get(code) || new Map()).get(ds[idx]) };
-    };
-    const openHistoryOf = (code, date, estPct, price) => {
-      const ds = (datesByCode.get(code) || []).filter((d) => d < date).slice(-80);
-      const m = navByCode.get(code) || new Map();
-      const bars = ds.map((d) => {
-        const row = m.get(d);
-        return { d, o: row.nav, h: row.nav, l: row.nav, c: row.nav, v: 0, pct: row.pct };
-      });
-      const last = bars[bars.length - 1];
-      if (last && estPct !== null) {
-        bars.push({
-          d: date,
-          o: last.c,
-          h: Math.max(last.c, price),
-          l: Math.min(last.c, price),
-          c: price,
-          v: 0,
-          pct: estPct,
-          est: true,
-        });
-      }
-      return bars;
-    };
     const etfHistoryOf = (code, date) => {
       const candles = etfCandles.get(code) || [];
       const upTo = [];
@@ -1048,32 +1029,21 @@ function createStrategyLog(deps) {
             } catch { advice = null; }
           }
         } else {
-          const prev = prevOf(code, date);
+          const est = estMap.get(code)?.get(date);
+          barsForFactors = openDecisionBars(openPoints.get(code) || [], date, est?.pct, est?.navDate);
+          const decisionBar = barsForFactors.at(-1);
+          const prev = decisionBar?.est ? barsForFactors.at(-2) : decisionBar;
           if (!prev) { skipped += 1; continue; }
-          const est = estMap && estMap.get ? (estMap.get(code) || new Map()).get(date) : null;
-          // 注意 Number(null) === 0：缺估值必须显式判空，不能把 null 当成 0% 估值
-          const estPct = est && est.pct !== null && est.pct !== undefined && est.pct !== ''
-            && Number.isFinite(Number(est.pct))
-            ? Number(est.pct)
-            : null;
-          const estKind = est && est.kind ? String(est.kind) : '';
           navDate = prev.d;
           navPct = prev.pct;
-          if (estPct === null) {
-            price = prev.nav;
-            pct = null;
-            pctKind = 'stale';
-            barsForFactors = openHistoryOf(code, date, null, price);
-          } else {
-            price = round4(prev.nav * (1 + estPct / 100));
-            pct = estPct;
-            pctKind = estKind || 'holdings';
-            kinds.add(estKind || 'holdings');
-            // v2.23.0：因子的 bar 序列和评分共用同一份（含当日 15:00 估值那根）
-            barsForFactors = openHistoryOf(code, date, estPct, price);
+          price = decisionBar.c;
+          if (decisionBar.est) {
+            pct = decisionBar.pct;
+            pctKind = est.kind;
+            kinds.add(pctKind);
             if (typeof stockAdvice === 'function' && barsForFactors.length >= 20) {
               try {
-                advice = stockAdvice({ name: r.name || code, price, pct: estPct }, barsForFactors, { risk: 'balanced' });
+                advice = stockAdvice({ name: r.name || code, price, pct }, barsForFactors, { risk: 'balanced' });
               } catch { advice = null; }
             }
           }
@@ -1520,9 +1490,9 @@ function createStrategyLog(deps) {
       const from=dates[start], to=dates[stop-1];
       const evaluate=(records,train)=>{
         const part = train ? records.filter(r=>r.date<from
-          && (r.eval?.items||[]).every(it=>!it.evalDate || it.evalDate<from))
+          && (r.eval?.items||[]).every(it=>!it.evalDate || (it.knownDate || it.evalDate)<from))
           : records.filter(r=>r.date>=from && r.date<=to && (stop===dates.length
-            || (r.eval?.items || []).every(it=>!it.evalDate || it.evalDate<dates[stop])));
+            || (r.eval?.items || []).every(it=>!it.evalDate || (it.knownDate || it.evalDate)<dates[stop])));
         const stats=statsOfRecords(part);
         const days=part.filter(r=>r.eval?.items?.some(it=>it.rule!=='concentration'
           && ['add','cut'].includes(it.action) && ['right','wrong'].includes(it.verdict))).length;

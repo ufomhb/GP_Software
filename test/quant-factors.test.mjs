@@ -122,3 +122,10 @@ test('因子：定义表与特征顺序一致（改动必须同步模型版本�
     assert.ok(f.label && f.desc, `因子 ${f.key} 缺中文说明`);
   }
 });
+
+test('缺失高低开和非法价格不让波动率出现虚假的零价跳空', () => {
+  const { normalizeBars } = require(join(ROOT, 'lib/quant/factors.js'));
+  const d = '2026-12-15';
+  const bars = normalizeBars([{ d, c: 2, h: null, l: '', o: 0, pct: ' ' }, { d: '2026-12-16', c: Infinity }]);
+  assert.deepEqual(bars, [{ d, o: 2, h: 2, l: 2, c: 2, pct: null, v: 0 }]);
+});
