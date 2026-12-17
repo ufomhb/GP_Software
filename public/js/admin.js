@@ -4258,7 +4258,15 @@ async function loadTaskStatus() {
     $('#opsMeta').textContent=[data.role, data.store, 'v'+data.version, '回测任务 '+data.jobs, '异常 '+issues.length, fmtClock(data.at)].join(' · ');
     $('#opsTasks').innerHTML = data.tasks.filter(t=>!$('#opsErrors').checked || bad(t)).map(t=>{
       const label = t.failures ? '连续失败 '+t.failures+' 次' : t.late?'延迟':t.running?'运行中':t.success?'已检查':'待首次检查';
-      const detail=t.error || t.detail || (t.skips?'上轮未结束，跳过 '+t.skips+' 次':'');
+      let detail=t.error || t.detail || (t.skips?'上轮未结束，跳过 '+t.skips+' 次':'');
+      const scan=data.alertScan;
+      if (t.key==='alerts' && scan && !scan.standby && !scan.running && scan.maxQueueMs!=null) {
+        detail+=' · 账户排队 P95 '+n(scan.p95QueueMs)+' ms，最长 '+n(scan.maxQueueMs)+' ms';
+        if (scan.trendLoads || scan.deferred) {
+          detail+=' · 日线 '+n(scan.trendLoads)+' 只，缺失或过期 '+n(scan.trendUnavailable)
+            +' · 趋势规则最长等待 '+(scan.maxRuleWaitMs/1000).toFixed(1)+' 秒，轮转补查 '+n(scan.resumedRules)+' 条';
+        }
+      }
       return '<div class="ops-task'+(bad(t)?' warn':'')+'"><div><b>'+esc(t.label)+'</b><span>'+esc(label)+'</span></div>'
         +'<small>'+(t.success?'最近成功 '+esc(fmtClock(t.success)):'尚无成功记录')+(t.ms!=null?' · '+n(t.ms)+' ms':'')+'</small>'
         +'<p>'+esc(detail)+'</p></div>';

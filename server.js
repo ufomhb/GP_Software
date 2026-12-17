@@ -47,6 +47,8 @@ const dataStore = require('./lib/store');
 // 模拟交易账本（v2.11.0）：费用/整手/已实现累计/增量资金/逐日盈亏的纯逻辑
 const paperLedger = require('./src/services/paper-ledger');
 const paperSweep = require('./src/services/paper-sweep');
+const alertMetrics = require('./src/services/alert-latency');
+const alertLatency = alertMetrics.createLatency();
 const tasks = require('./src/services/task-monitor').createMonitor({
   sweep:'模拟盘撮合', quant:'自选量化扫描', research:'每周调参调度', alerts:'云端预警',
   push:'定时推送检查', equity:'历史权益回补', archive:'市场快照归档', strategy:'持仓策略评价',
@@ -9902,7 +9904,11 @@ async function evaluateUserAlerts(user, opts = {}) {
   if (opts.stats) {
     opts.stats.rules += active.length;
     opts.stats.deferred += trend.length - scheduled.size;
+    for (const rule of trend) if (!scheduled.has(rule)) opts.latency?.defer(user.id,rule);
   }
+  // 只预取当轮预算内的 K 线。四个账户共用四个取数槽，判定与推送仍按原先顺序。
+  const scheduledLines = new Map();
+  if (opts.getKline) for (const rule of scheduled) scheduledLines.set(rule,opts.getKline(rule.secid));
   let triggered = 0;
   let stockDirty = false;
   let paperDirty = false;
@@ -9954,8 +9960,9 @@ async function evaluateUserAlerts(user, opts = {}) {
     } else {
       if (alert.kind === 'volume' || isTrendAlert(alert.kind)) {
         if (!scheduled.has(alert)) continue;
+        opts.latency?.schedule(user.id,alert);
         try {
-          kline = await getKline(alert.secid, 101, 120);
+          kline = opts.getKline ? await scheduledLines.get(alert) : await getKline(alert.secid, 101, 120);
         } catch {
           kline = null;
         }
@@ -10057,25 +10064,31 @@ async function alertsTick() {
     for (const key of ['alerts', PAPER_ALERT_KEY, FUND_ALERT_KEY]) {
       for (const id of dataStore.listUserExtraOwners(key)) ownerSet.add(String(id));
     }
-    if (!ownerSet.size) { alertStatus=null; return; }
-    if (readLocalRole()?.role==='standby' || paperStandbyCache.standby) { alertStatus={standby:true}; return; }
+    for (const id of alertCursors.keys()) if (!ownerSet.has(id)) alertCursors.delete(id);
+    if (!ownerSet.size) { alertStatus=null; alertLatency.clear(); return; }
+    if (readLocalRole()?.role==='standby' || paperStandbyCache.standby) { alertStatus={standby:true}; alertLatency.clear(); return; }
     const owners = paperSweep.rotate([...ownerSet], alertOffset++);
     const byId = new Map((dataStore.loadUsers().users || []).map(u => [String(u.id),u]));
     const stats = alertStatus = { at:Date.now(), owners:owners.length, checked:0, failed:0, rules:0,
       deferred:0, sourceErrors:0, triggered:0, running:true };
     const getQuotes = paperSweep.quoteBatch(paperQuotes,stats);
+    const latency = alertLatency.start(stats);
+    const daily = alertMetrics.sharedKline(id=>getKline(id,101,120),stats);
     let index = 0;
     async function checkNext() {
       while (index < owners.length) {
         const user = byId.get(owners[index++]);
         if (!user) continue;
+        const done = latency.owner();
         try {
-          stats.triggered += await evaluateUserAlerts(user,{getQuotes,stats});
+          stats.triggered += await evaluateUserAlerts(user,{getQuotes,getKline:daily,stats,latency});
           stats.checked++;
         } catch { stats.failed++; }
+        finally { done(); }
       }
     }
     await Promise.all(Array.from({length:Math.min(4,owners.length)},checkNext));
+    latency.finish();
     stats.ms = Date.now() - stats.at;
     stats.running = false;
   } finally {
@@ -13165,6 +13178,7 @@ const httpRoutes = createHttpRoutes({
   paperQuant,
   taskStatus: () => ({ ...tasks.status(), role: readLocalRole()?.role || (paperStandbyCache.standby?'standby':'本机'),
     version:VERSION, store:STORE_MODE, jobs:paperResearch.jobs(), quality:[...quoteHealth.values()],
+    alertScan:alertStatus ? {...alertStatus} : null,
     push: loadPushConfig().lastResult?.at ? { at:loadPushConfig().lastResult.at, ok:!!loadPushConfig().lastResult.ok } : null }),
   grantsFor: id => dataStore.loadUserExtra(id,'admin_scopes',null),
   saveGrants: (id, scopes) => dataStore.saveUserExtra(id,'admin_scopes',scopes),
