@@ -2,12 +2,13 @@
   "version": "2.41.0",
   "date": "2026-12-18",
   "hardware": false,
-  "iPhonePhysical": "pending",
-  "androidPhysical": "pending",
+  "iPhonePhysical": "not-in-scope",
+  "androidPhysical": "not-in-scope",
   "productionTraffic": false,
   "engines": [
     {
       "engine": "chromium",
+      "deploymentTabLayouts": 10,
       "hardware": false,
       "passed": 84,
       "pageErrors": 0,
@@ -20,6 +21,7 @@
     },
     {
       "engine": "webkit",
+      "deploymentTabLayouts": 10,
       "hardware": false,
       "passed": 84,
       "pageErrors": 0,
@@ -141,25 +143,102 @@
   "kit": {
     "mobile": {
       "name": "gp-mobile-v2.41.0.zip",
-      "size": 1427019,
-      "sha256": "a016047a31c3c8e5a51f3f2e321ac129082a8e2a9905b23de99194077f58782f",
-      "count": 101
+      "size": 1441132,
+      "sha256": "64bb5b766fcaf287b136471da4a54144a65c3cc1ccc610d7cc72c46180ae654b",
+      "count": 103
     },
     "witness": {
       "name": "gp-witness-v2.41.0.zip",
-      "size": 24305,
-      "sha256": "c4efc52cbce94a08ca22478a461894780f93f0d44a3d7c97038736c80d799778",
-      "count": 10
+      "size": 36694,
+      "sha256": "e9bb5d07780f7fcf10f13ebd5d644f37cd76306651a95e205f37c236b184e548",
+      "count": 13
     },
     "release": {
       "name": "gp-release-v2.41.0.tar.gz",
-      "sha256": "995c0116dc545b354f8c5c19d6e46a3eb6881fdcf51c4019de694086b94e3d87",
-      "manifestFiles": 131
+      "sha256": "4e170aee8f68533507968d8c3345d5b50f0c734bd7afa69e14dd40baa23230cf",
+      "manifestFiles": 136
     }
   },
   "offlineKitCheck": [
     "verified file hashes",
     "passed three standalone mobile tests",
     "generated and discarded an isolated controller identity"
-  ]
+  ],
+  "verificationScope": "user-selected-browser-emulation",
+  "adminWitness": {
+    "isolatedUser": true,
+    "isolatedDatabase": true,
+    "readSignedStatusFromNAS": true,
+    "productionControlActions": 0,
+    "productionTrafficThroughDemoApp": false,
+    "ordinaryAdminControlsAbsent": true,
+    "signatureAndDigestChecked": true,
+    "viewports": [
+      [
+        320,
+        680
+      ],
+      [
+        360,
+        720
+      ],
+      [
+        375,
+        812
+      ],
+      [
+        390,
+        844
+      ],
+      [
+        412,
+        915
+      ],
+      [
+        768,
+        1024
+      ],
+      [
+        844,
+        390
+      ],
+      [
+        320,
+        680
+      ],
+      [
+        1024,
+        768
+      ],
+      [
+        1440,
+        900
+      ]
+    ],
+    "engines": [
+      "Chromium",
+      "WebKit"
+    ],
+    "clippedTabs": 0,
+    "horizontalOverflow": 0,
+    "pageErrors": 0,
+    "narrowTabMinHeight": 44,
+    "observedAt": "2026-12-18T04:24:28+08:00",
+    "rehearsal": {
+      "target": "isolated NAS observer with temporary host identities",
+      "superAdmin": true,
+      "chromium": [
+        "cancel stop",
+        "stop",
+        "start",
+        "login audit"
+      ],
+      "webkit": [
+        "cancel stop",
+        "restart",
+        "login audit"
+      ],
+      "pageErrors": 0
+    }
+  }
 }

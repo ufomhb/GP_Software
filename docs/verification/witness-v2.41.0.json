@@ -3,46 +3,46 @@
   "productionTraffic": false,
   "physicalPowerTest": false,
   "simulatedFence": true,
-  "elapsedMs": 214141,
+  "elapsedMs": 204537,
   "leaseMs": 180000,
   "guardMs": 20000,
   "epoch": 2,
   "events": [
     {
       "event": "locked-without-lease",
-      "ms": 5896
+      "ms": 1216
     },
     {
       "event": "single-writer-and-registered-snapshot",
-      "ms": 9843
+      "ms": 2476
     },
     {
       "event": "restart-isolated-from-witness-refused",
-      "ms": 11010
+      "ms": 2758
     },
     {
       "event": "fresh-challenge-after-restart",
-      "ms": 15659
+      "ms": 3734
     },
     {
       "event": "old-primary-stopped-on-expiry",
-      "ms": 170497
+      "ms": 162625
     },
     {
       "event": "expired-without-fencing-refused",
-      "ms": 209911
+      "ms": 202563
     },
     {
       "event": "independent-fence-and-hash-verified",
-      "ms": 210089
+      "ms": 202625
     },
     {
       "event": "new-writer-preserved-session-and-qdii",
-      "ms": 212572
+      "ms": 203986
     },
     {
       "event": "old-primary-rejoined-read-only",
-      "ms": 214141
+      "ms": 204537
     }
   ]
 }
