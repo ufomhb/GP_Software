@@ -7,7 +7,8 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as pause } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 import { startApp, bootstrapAdmin } from '../test/helpers/app.mjs';
 import A from '../src/services/paper-automation.js';
 
@@ -152,12 +153,41 @@ async function alertRounds(app,client) {
   return {rounds,complete:rounds.length===2};
 }
 
+async function browserRounds(app,client,size,mobileFirst) {
+  const watchlist=sample.slice(0,size).map(secid=>({secid,code:secid.slice(2),name:'抽测样本'}));
+  const seeded=await client.post('/api/portfolio',{watchlist});
+  if (seeded.status!==200 || seeded.body.conflict) throw new Error('创建临时自选失败');
+  const script=fileURLToPath(new URL('session-browser.py',import.meta.url));
+  return new Promise((resolve,reject)=>{
+    // 仅通过子进程 stdin 传递临时会话，避免出现在命令行或测试报告。
+    const child=spawn(process.env.PYTHON || 'python',['-B',script],{windowsHide:true,stdio:['pipe','pipe','inherit'],timeout:260000});
+    let output='';
+    child.stdout.on('data',bytes=>{output+=bytes;});
+    child.on('error',reject);
+    child.stdin.on('error',reject);
+    child.on('close',code=>{
+      if (code!==0) return reject(new Error('隔离浏览器抽测失败，请检查 Python Playwright 和 Chromium'));
+      try {
+        const result=JSON.parse(output);
+        result.rounds.forEach((row,i)=>{row.serverCache=i?'warm':'cold';});
+        resolve(result);
+      } catch (err) { reject(err); }
+    });
+    child.stdin.end(JSON.stringify({base:app.base,cookie:client.cookie,size,mobileFirst}));
+  });
+}
+
 export async function profile(args) {
   if (sample.length!==200 || new Set(sample).size!==200 || sample.some(id=>!(/^[01]\.\d{6}$/.test(id)))) {
     throw new Error('样本应包含 200 个不同的公开证券代码');
   }
   const info={version,startedAt:iso(),isolated:true,upstream:'live',node:process.version,
     sampleSha256:createHash('sha256').update(JSON.stringify(sample)).digest('hex')};
+  if (args.includes('--browser')) {
+    const size=args.includes('--quick') ? 20 : 200;
+    const browser=await withInstance((app,client)=>browserRounds(app,client,size,args.includes('--mobile-first')));
+    return {...info,browser,finishedAt:iso()};
+  }
   if (args.includes('--alerts')) {
     const alerts=await withInstance(alertRounds);
     return {...info,alerts,finishedAt:iso()};
