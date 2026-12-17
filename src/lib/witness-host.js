@@ -34,12 +34,18 @@ async function renew(options,snapshot) {
 }
 async function accept(options) {
   const s=a.inspect(path.join(options.dir || a.root(),'state'),options.instance);
-  if (w.policyFor(s,options.data)?.mode!=='enforce') return a.transact(options,'accept');
+  const policy=w.policyFor(s,options.data);
+  if (!policy) return a.transact(options,'accept');
   // 先验证源机的签名、交接参数与目标实际库，才可请求仲裁器推进代次。
   const t=a.unseal(options.receipt,()=>s.keys[a.other(s.instance)]);
   a.validateTransfer(t);
   a.check(t.target===s.instance && t.cluster===s.cluster && t.epoch===s.epoch+1 && t.source===s.holder
     && t.job===options.job && t.digest===options.digest && options.verify?.(t.digest)===true,'目标交接检查不通过');
+  if (policy.mode==='shadow') {
+    // 现有签名许可仍是唯一依据。观察器离线也允许原有流程继续。
+    try { await call(options,'handoff',{receipt:options.receipt}); } catch { /* 状态页将标出代次差异 */ }
+    return a.transact(options,'accept');
+  }
   const {token}=await call(options,'handoff',{receipt:options.receipt});
   return a.transact({...options,token},'accept');
 }

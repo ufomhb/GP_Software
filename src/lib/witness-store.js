@@ -77,7 +77,7 @@ function apply(s,m,now) {
   const p=s.policy;
   const {op,node,details}=m;
   if (op==='probe') return 'observed';
-  check(p.mode==='enforce' || op==='renew','观察模式禁止签发交接凭证');
+  check(p.mode==='enforce' || op==='renew' || op==='handoff','观察模式禁止隔离或接管');
   if (op==='renew') {
     check(w.same(s,m) && s.holder===node && !s.fenced,'拒绝续租，持有方或代次已变化');
     // 只接受当前持有方在本代次生成的快照，不能用从其他设备拉回的文件登记。

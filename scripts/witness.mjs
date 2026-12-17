@@ -66,10 +66,17 @@ export function fenceRequest(policy,signingKey,subject,evidence,now=Date.now()) 
 
 export async function run(args) {
   const [op,folder,...opts]=args;
-  if (!folder) throw new Error('用法：witness.mjs init|serve|status|isolate <独立目录> [参数]');
+  if (!folder) throw new Error('用法：witness.mjs init|serve|status|fencer-key|isolate <独立目录> [参数]');
   const dir=path.resolve(folder);
   const read=f=>fs.readFileSync(f,'utf8').trim();
-  if (op==='init') {
+  if (op==='fencer-key') {
+    // 在独立控制端生成，只将 fencer.pub 交给仲裁器。
+    fs.mkdirSync(dir,{mode:0o700,recursive:false});
+    const pair=crypto.generateKeyPairSync('ed25519');
+    authority.persist(path.join(dir,'fencer.pem'),pair.privateKey.export({type:'pkcs8',format:'pem'}));
+    authority.persist(path.join(dir,'fencer.pub'),authority.publicPart(pair.privateKey)+'\n');
+    console.log('已创建独立隔离签名密钥，仅分发 fencer.pub');
+  } else if (op==='init') {
     const [nas,imac,url,mode='shadow',fenceKey,maxAgeSeconds='3600']=opts;
     const policy=store.initialize({dir,nas:read(nas),imac:read(imac),url,mode,
       fenceKey:fenceKey && fenceKey!=='-' ? read(fenceKey) : '',maxAge:1000*Number(maxAgeSeconds)});

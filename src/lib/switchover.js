@@ -1364,6 +1364,9 @@ function createSwitchover(options = {}) {
     const side = sides[ctx.target];
     const digest=ctx.targetInstall.installed;
     const checked=await commandWriter(ctx.target,['digest']);
+    // 传输大快照时，已经停稳及降为 standby 的源端不再由角色守卫续租。
+    // 只续同一持有方与代次，已被隔离或已交接时仲裁器必须拒绝。
+    if (ctx.facts[ctx.src].writer?.witness?.mode==='enforce') await commandWriter(ctx.src,['renew']);
     if (checked.digest!==digest || await ensureOwner(ctx.src)!==ctx.epoch) throw new Error('交接前目标库或写入许可已变化');
     // SSH 超时不能证明远端未执行。自此禁止自动恢复旧库或启动旧主，保留两端供核对。
     ctx.transferStarted=true;

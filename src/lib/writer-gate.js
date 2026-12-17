@@ -9,7 +9,7 @@ const { onServiceStop } = require('./service-stop');
 // 授权、回拨时钟或复制数据目录均不能在启动时跳过仲裁器的实时答复。
 const witness = require('./witness');
 let bootstrap = null;
-function grantKey(g) { return JSON.stringify([g.cluster,g.instance,g.epoch,g.digest,g.job,g.witness?.id]); }
+function grantKey(g) { return JSON.stringify([g.cluster,g.instance,g.epoch,g.digest,g.job,strict(g) ? g.witness.id : null]); }
 function strict(g) { return g?.witness?.mode==='enforce'; }
 
 // 必须在加载业务模块之前运行。备机不打开 SQLite、不迁移、不刷新会话、不安排定时任务。
