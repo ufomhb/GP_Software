@@ -32,6 +32,7 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const decision = require('./switch-decision');
+const writer = require('./writer-authority');
 
 const APPS_PORT = 8090;
 const LOG_LIMIT = 300;               // 状态里保留的日志条数
@@ -69,6 +70,9 @@ async function inspectSwitchSource(file) {
 
 const SCRIPT_FILES = [
   'scripts/role-agent.mjs',
+  'scripts/writer-authority.mjs',
+  'src/lib/writer-authority.js',
+  'src/lib/switch-decision.js',
   'scripts/standby-db.mjs',
   'scripts/recovery-check.mjs',
   'scripts/tunnel-guard.sh',
@@ -220,6 +224,28 @@ function createSwitchover(options = {}) {
     },
   };
   for (const side of Object.values(sides)) side.dataDir = env[`GP_${side.name.toUpperCase()}_DATA`] || `${side.gpDir}/data`;
+
+  function peerUrl(name) {
+    const peer = sides[name==='nas'?'imac':'nas'].host;
+    if (!/^[a-zA-Z0-9.-]+$/.test(peer)) throw new Error('对端局域网主机名非法');
+    return 'http://'+peer+':'+APPS_PORT+'/api/health';
+  }
+  function sideConfig(cfg, name) {
+    return {...cfg,failover:{...cfg.failover,peerLocalUrl:peerUrl(name)}};
+  }
+  async function commandWriter(name,args) {
+    const side=sides[name];
+    if (!args.every(a=>/^[A-Za-z0-9._-]+$/.test(String(a)))) throw new Error('交接参数无效');
+    const res=await ssh(name,'cd '+side.gpDir+' && '+side.node+' scripts/writer-authority.mjs '
+      +[args[0],name,...args.slice(1)].join(' '),{timeoutMs:45000});
+    const obj=extractJsonObject(res.output);
+    if (!res.ok || !obj) throw new Error(side.label+' 写入许可核验失败，请核对两侧状态与交接任务');
+    return obj;
+  }
+  async function ensureOwner(name) {
+    const [owner,backup]=await Promise.all([commandWriter(name,['status']), commandWriter(name==='nas'?'imac':'nas',['status'])]);
+    return writer.assertPair(owner,backup,name);
+  }
 
   /** 当前（或最近一次）任务 */
   let job = null;
@@ -492,6 +518,7 @@ function createSwitchover(options = {}) {
     if (isMac) {
       return [
         'echo PF_OK',
+        `echo WRITER=$(cd ${g} && ${side.node} scripts/writer-authority.mjs status ${side.name} 2>/dev/null)`,
         `echo ROLE=$(cat ${d}/switch/role.json 2>/dev/null | tr -d '\\n\\r')`,
         `echo APP=$(/usr/local/bin/docker inspect -f '{{.State.Running}}' ${side.appUnit} 2>/dev/null || echo missing)`,
         // -a：备机容器本来就应该停着，用 -a 才能拿到「Exited (0) …」这种状态说明，
@@ -516,6 +543,7 @@ function createSwitchover(options = {}) {
     }
     return [
       'echo PF_OK',
+      `echo WRITER=$(cd ${g} && ${side.node} scripts/writer-authority.mjs status ${side.name} 2>/dev/null)`,
       `echo ROLE=$(cat ${d}/switch/role.json 2>/dev/null | tr -d '\\n\\r')`,
       `echo APP=$(systemctl is-active ${side.appUnit} 2>/dev/null)`,
       `echo APPD=$(systemctl show -p SubState --value ${side.appUnit} 2>/dev/null)`,
@@ -629,6 +657,7 @@ function createSwitchover(options = {}) {
       roleChangedAt: role.roleChangedAt,
       roleReason: role.reason,
       version: String(map.VER || '').trim(),
+      writer: extractJsonObject(map.WRITER||'') || null,
       app: {
         state: appRunning ? 'up' : (appStopped ? 'stopped' : 'unknown'),
         detail: [appDetail, String(map.IMG || '').trim()].filter(Boolean).join(' · '),
@@ -714,13 +743,24 @@ function createSwitchover(options = {}) {
   /* ---------------- 冲突检测 ---------------- */
 
   function conflictsOf({ sidesInfo, pub }) {
-    return decision.detectConflicts({
+    const extra=[];
+    if (sidesInfo.nas?.reachable && sidesInfo.imac?.reachable) {
+      try {
+        const active=sidesInfo.nas.role==='active'?'nas':'imac';
+        writer.assertPair(sidesInfo[active].writer,sidesInfo[active==='nas'?'imac':'nas'].writer,active);
+      } catch (e) { extra.push({level:'error',code:'WRITER',text:e.message}); }
+      for (const node of ['imac','nas']) {
+        const grant=sidesInfo[node].writer;
+        if (grant?.peerUrl!==peerUrl(node) || !grant?.fresh) extra.push({level:'warn', code:'PEER_'+node,text:sides[node].label+' 的局域网互检或快照时效检查未正确配置'});
+      }
+    }
+    return extra.concat(decision.detectConflicts({
       sides: sidesInfo,
       publicHealth: pub,
       localVersion,
       config: loadConfig(),
       now: Date.now(),
-    });
+    }));
   }
 
   /* ---------------- 部署引擎联动（代码对齐） ---------------- */
@@ -972,11 +1012,7 @@ function createSwitchover(options = {}) {
       + `--priority=${payload.priority}`;
     const res = await ssh(sideName, cmd, { timeoutMs: 30000 });
     if (!/ROLE_OK/.test(String(res.output || ''))) {
-      // 代理脚本没装（首次切换、还没部署新代码）：退回直接写 JSON
-      const fallback = await writeRemoteJson(sideName, `${side.dataDir}/switch/role.json`, payload);
-      if (!fallback.ok) throw new Error(`写 ${side.label} 角色文件失败：${tailLines(res.output, 2).join(' / ')}`);
-      pushLog('warn', `${side.label} 上的 role-agent 未安装，已直接写 role.json（下次切换前请安装守卫）`);
-      return payload;
+      throw new Error(side.label+' 未通过角色守卫，已停止切换');
     }
     infoCache[sideName] = { at: 0, data: null };
     return payload;
@@ -998,7 +1034,9 @@ function createSwitchover(options = {}) {
       const result = await ssh(sideName,command,{timeoutMs:240000});
       const hash = String(result.output || '').match(/^DB_VERIFIED ([a-f0-9]{64})$/m)?.[1];
       if (!hash) throw new Error(`${side.label} 原库备份或换库确认失败，请检查目标副本`);
-      return {backupName:'gp.sqlite.bak-switch-'+stamp, hash};
+      const installed=String(result.output || '').match(/^DB_INSTALLED ([a-f0-9]{64})$/m)?.[1];
+      if (!installed) throw new Error('目标端缺少安装后摘要，停止交接');
+      return {backupName:'gp.sqlite.bak-switch-'+stamp, hash, installed};
     } finally {
       await ssh(sideName,`rm -f ${remote}`,{timeoutMs:20000}).catch(()=>{});
     }
@@ -1007,7 +1045,7 @@ function createSwitchover(options = {}) {
   /** 目标侧：迁移 + 结构核对 + 健康 + 行数对比 */
   async function verifyTarget(sideName, expectedStable) {
     const side = sides[sideName];
-    const cmd = `cd ${side.gpDir} && ${side.node} scripts/migrate.mjs && ${side.node} scripts/check-schema.mjs && echo VERIFY_OK`;
+    const cmd = `cd ${side.gpDir} && ${side.node} scripts/check-schema.mjs && echo VERIFY_OK`;
     const res = await ssh(sideName, cmd, { timeoutMs: 240000 });
     const out = String(res.output || '');
     for (const line of tailLines(out, 8)) pushLog(/ok|一致|通过/i.test(line) ? 'info' : 'warn', line);
@@ -1095,7 +1133,7 @@ function createSwitchover(options = {}) {
     const side = sides[sideName];
     const installer = await uploadScripts(sideName);
     const cfg = loadConfig();
-    const cfgJson = JSON.stringify(cfg).replace(/'/g, ' ');
+    const cfgJson = JSON.stringify(sideConfig(cfg,sideName)).replace(/'/g, ' ');
     const cmd = `sh ${installer} --instance=${sideName} ${role ? `--role=${role}` : ''} `
       + `--gp-dir=${side.gpDir} --data-dir=${side.dataDir} --reload=${reload ? 1 : 0} `
       + `--enable-failover=${enableFailover ? 1 : 0} --public-url=${cfg.failover.publicUrl} `
@@ -1201,6 +1239,12 @@ function createSwitchover(options = {}) {
         || ctx.facts[ctx.target].tunnel.state !== 'stopped' || (pub.ok && pub.instance && pub.instance !== ctx.src)) {
       throw new Error('当前主备身份或公网入口与切换方向不符，请先核对两端角色和隧道');
     }
+    ctx.epoch=writer.assertPair(ctx.facts[ctx.src].writer,ctx.facts[ctx.target].writer,ctx.src);
+    for (const name of [ctx.src,ctx.target]) {
+      const grant=ctx.facts[name].writer;
+      if (grant.peerUrl!==peerUrl(name) || !grant.fresh) throw new Error(sides[name].label+' 的局域网互检或快照时效检查未正确配置');
+    }
+    pushLog('info','写入许可与局域网配置核对通过，当前持有方 '+ctx.src+' · 第 '+ctx.epoch+' 代');
     // 实切先核对规则是否随库，禁止旧源库在目标代码部署后才报错。
     if (!ctx.dryRun) ctx.srcSnapshot = await takeSnapshot(ctx.src, 'pre');
     ctx.details.preflight = `${sides[ctx.src].label} v${ctx.facts[ctx.src].version} → ${sides[ctx.target].label} v${ctx.facts[ctx.target].version}`;
@@ -1316,12 +1360,25 @@ function createSwitchover(options = {}) {
 
   async function stepPromote(ctx) {
     const side = sides[ctx.target];
-    pushLog('info', `${side.label}：写角色 active…`);
-    await writeRole(ctx.target, 'active', 'manual', `从 ${ctx.src} 切换过来`, '');
-    ctx.undo.push({
-      label: `把 ${side.label} 角色写回 standby`,
-      run: async () => { await writeRole(ctx.target, 'standby', 'manual', '切换回滚', ''); },
-    });
+    const digest=ctx.targetInstall.installed;
+    const checked=await commandWriter(ctx.target,['digest']);
+    if (checked.digest!==digest || await ensureOwner(ctx.src)!==ctx.epoch) throw new Error('交接前目标库或写入许可已变化');
+    // SSH 超时不能证明远端未执行。自此禁止自动恢复旧库或启动旧主，保留两端供核对。
+    ctx.transferStarted=true;
+    ctx.undo=[];
+    pushLog('info','交接写入许可，任务 '+job.id+'，源机停写确认后方可签发');
+    const result=await commandWriter(ctx.src,['release',job.id,digest,ctx.epoch]);
+    if (!result.receipt) throw new Error('未收到源端交接凭证');
+    await commandWriter(ctx.target,['accept',job.id,digest,result.receipt]);
+    if (await ensureOwner(ctx.target)!==ctx.epoch+1) throw new Error('写入许可交接未确认');
+    await writeRole(ctx.target,'active','manual','取得写入许可 '+job.id,job.id);
+    let ready=false;
+    for (let i=0;i<15;i++) {
+      await sleep(1000);
+      const h=await localHealth(ctx.target);
+      if (h.ok && h.instance===ctx.target && h.role==='active') {ready=true;break;}
+    }
+    if (!ready) throw new Error('新主应用尚未确认就绪');
     pushLog('info', `${side.label}：拉起隧道…`);
     const on = await startTunnel(ctx.target);
     if (!on) {
@@ -1629,6 +1686,7 @@ function createSwitchover(options = {}) {
       job.status = 'failed';
       job.error = (err && err.message) || String(err);
       if (ctx.dryRun) job.error = `预检失败（未改动线上）：${job.error}`;
+      if (ctx.transferStarted && !ctx.publicVerified) job.error='已开始写入许可交接，保留两端数据且未自动回滚。请按任务 '+job.id+' 核对两端授权与隧道。'+job.error;
       if (ctx.publicVerified) job.error = `目标已接管并通过公网验证，保留新写入。后续步骤失败，需核查守卫状态。${job.error}`;
       pushLog('error', `${ctx.dryRun ? '预检' : '切换'}失败：${job.error}`);
       appendJobLog({ at: Date.now(), kind: ctx.dryRun ? 'dry' : 'switch', ok: false, target: ctx.target, src: ctx.src, error: job.error });
@@ -1685,6 +1743,7 @@ function createSwitchover(options = {}) {
       else if (imac.role === 'active' && nas.role !== 'active') active = 'imac';
       else if (nas.role === 'active' && imac.role !== 'active') active = 'nas';
       if (!active) throw new Error('无法判定当前线上是哪一侧（公网不可用且两侧角色都不确定），请先手工确认再装守卫');
+      await ensureOwner(active);
       pushLog('info', `判定当前线上 = ${sides[active].label}（依据：${pub.ok ? '公网 /api/health' : '隧道/角色状态'}）`);
       const cfg = loadConfig();
       for (const name of ['imac', 'nas']) {
@@ -1787,6 +1846,7 @@ function createSwitchover(options = {}) {
       if (!t) throw httpError('收敛操作需要 target=nas|imac', 400);
       const other = t === 'nas' ? 'imac' : 'nas';
       const lines = [];
+      await ensureOwner(t);
       // 先把「另一侧」停干净，再确保目标侧角色与隧道
       await stopTunnel(other);
       await stopApp(other);
@@ -1809,6 +1869,7 @@ function createSwitchover(options = {}) {
       const pub = await probePublic({ force: true });
       if (!pub.ok || !pub.instance) throw new Error('公网不可用或没有 instance 字段，无法按公网重置角色');
       const other = pub.instance === 'nas' ? 'imac' : 'nas';
+      await ensureOwner(pub.instance);
       await writeRole(pub.instance, 'active', 'manual', '按公网重置角色', '');
       await writeRole(other, 'standby', 'manual', '按公网重置角色', '');
       infoCache = { imac: { at: 0, data: null }, nas: { at: 0, data: null } };
@@ -1846,7 +1907,7 @@ function createSwitchover(options = {}) {
     await Promise.all(['imac', 'nas'].map(async (name) => {
       const side = sides[name];
       try {
-        const res = await writeRemoteJson(name, `${side.dataDir}/switch/config.json`, cfg);
+        const res = await writeRemoteJson(name, `${side.dataDir}/switch/config.json`, sideConfig(cfg,name));
         applied[name] = { ok: res.ok, message: res.ok ? '已写入' : tailLines(res.output, 2).join(' / ') || '写入失败' };
       } catch (err) {
         applied[name] = { ok: false, message: (err && err.message) || String(err) };

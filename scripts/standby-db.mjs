@@ -203,4 +203,5 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   const backup=rollback?dbFile+'.bak-unconfirmed-'+stamp:original;
   const before=replaceStoppedCopy({source,expected,dbFile,backup,rollback});
   console.log('DB_VERIFIED '+before);
+  console.log('DB_INSTALLED '+sha256(dbFile));
 }

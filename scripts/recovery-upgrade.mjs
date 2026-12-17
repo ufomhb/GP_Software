@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -10,7 +11,26 @@ import store from '../lib/store.js';
 import state from '../lib/paper-state.js';
 import { inspect, recoveryCheck, sha256 } from './recovery-check.mjs';
 
-export function rehearseUpgrade(source, expected, stateDir, configHash) {
+// 除了行数，还比较每张旧表的每一列内容。只返回一致性结果，不输出任何用户数据。
+function tableHashes(db,names) {
+  const out={};
+  for(const name of names) {
+    if(!/^[a-z_]+$/.test(name)) throw new Error('异常表名');
+    const columns=db.prepare('PRAGMA table_info('+name+')').all();
+    const order=columns.map((_,i)=>i+1).join(',');
+    const stmt=db.prepare('SELECT * FROM '+name+' ORDER BY '+order);
+    stmt.setReadBigInts(true);
+    const hash=createHash('sha256');
+    for(const row of stmt.iterate()) {
+      hash.update(JSON.stringify(row,(_,v)=>typeof v==='bigint'?{integer:String(v)}:v)+'\n');
+    }
+    out[name]=hash.digest('hex');
+  }
+  return out;
+}
+
+// 如需保留升级副本只能输出到新文件，绝不原地覆盖运行中的数据库。
+export function rehearseUpgrade(source, expected, stateDir, configHash, output='') {
   const started=performance.now();
   const configFile=path.join(stateDir,'paper-config.json');
   if (![expected,configHash].every(d=>/^[a-f0-9]{64}$/.test(d))) throw new Error('请提供主机快照和规则的 SHA-256');
@@ -24,9 +44,10 @@ export function rehearseUpgrade(source, expected, stateDir, configHash) {
     fs.chmodSync(copy,0o600);
     if (sha256(copy)!==expected) throw new Error('复制时快照有变化');
     const db=new DatabaseSync(copy);
-    let summaries=0;
+    let summaries=0, contentVerified=false;
     try {
       db.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON');
+      const before=tableHashes(db,Object.keys(base.tables));
       const result=store.runMigrations(db);
       if (result.to!==store.SCHEMA_VERSION || result.warnings.length) throw new Error('结构升级预演失败');
       const drift=store.schemaDrift(db);
@@ -36,6 +57,8 @@ export function rehearseUpgrade(source, expected, stateDir, configHash) {
       const config=JSON.parse(db.prepare("SELECT value_json FROM paper_state WHERE key='config'").get().value_json);
       if (!isDeepStrictEqual(config,raw)) throw new Error('升级前后规则不一致');
       summaries=config.capitalBatches?.length || 0;
+      contentVerified=isDeepStrictEqual(before,tableHashes(db,Object.keys(base.tables)));
+      if (!contentVerified) throw new Error('升级前后业务表内容不一致');
       db.exec('PRAGMA journal_mode=DELETE');
     } finally { db.close(); }
     const next=inspect(copy);
@@ -46,7 +69,16 @@ export function rehearseUpgrade(source, expected, stateDir, configHash) {
       if (next.paper[key]!==base.paper[key]) throw new Error('模拟账户或预警数量不一致');
     }
     if (sha256(configFile)!==configHash || sha256(source)!==expected) throw new Error('预演期间输入发生变化');
-    return {ok:true,isolated:true,from:base.version,to:next.version,integrity:true,configVerified:true,
+    if (output) {
+      if (base.version!==7 || !next.paper.embedded) throw new Error('仅允许导出规则完整的 v7 升级副本');
+      fs.copyFileSync(copy,output,fs.constants.COPYFILE_EXCL);
+      fs.chmodSync(output,0o600);
+      const fd=fs.openSync(output,'r+');
+      try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      if (sha256(output)!==sha256(copy)) throw new Error('导出副本摘要不一致');
+    }
+    return {ok:true,isolated:true,from:base.version,to:next.version,integrity:true,configVerified:true,contentVerified,
+      ...(output ? {outputSha256:sha256(output)} : {}),
       summaries,journals:next.paper.batches,stableTables:Object.keys(base.tables).length,
       paperUnchanged:true,ms:Math.round(performance.now()-started)};
   } finally {

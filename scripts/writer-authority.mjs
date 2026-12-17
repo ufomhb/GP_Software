@@ -38,6 +38,13 @@ try {
   let result;
   if (op==='status') {
     result=authority.status(data,instance,authority.stateDir(),true);
+    try {
+      const cfg=JSON.parse(fs.readFileSync(path.join(data,'switch','config.json'),'utf8')).failover;
+      result.peerUrl=String(cfg.peerLocalUrl||'');
+      result.fresh=cfg.requireFreshData===true;
+      const recent=JSON.parse(fs.readFileSync(path.join(data,'switch','agent-state.json'),'utf8'));
+      result.peerHealth=Date.now()-recent.at<180000 ? recent.peerLocalHealthy : null;
+    } catch { /* 新注册的节点可能尚未探测 */ }
   } else if (op==='digest') {
     result={digest:checkedDigest()};
   } else {

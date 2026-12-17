@@ -1523,6 +1523,11 @@ function renderSwitchSides(data) {
       if (!snap.name) return '<span class="muted">无</span>';
       return `${esc(snap.name)}${snap.ageSec == null ? '' : `<br><small class="muted">${esc(swAgo(snap.ageSec))}</small>`}`;
     }],
+    ['写入许可', s => s.writer?.valid
+      ? '<b class="'+(s.writer.owns?'ok':'muted')+'">'+(s.writer.owns?'持有':'只读待命')+'</b> · 第 '+esc(s.writer.epoch)+' 代'
+      : '<b class="bad">未核实</b>'],
+    ['局域网互检', s => !s.writer?.peerUrl ? '未配置' : s.writer.peerHealth==null ? '等待探测'
+      : s.writer.peerHealth ? '<b class="ok">对端可达</b>' : s.role==='active' ? '对端未响应（冷备可停机）' : '<b class="bad">主机未响应</b>'],
     ['隧道守卫', (s) => swBoolBadge((s.guards || {}).tunnel)],
     ['看门狗守卫', (s) => swBoolBadge((s.guards || {}).watchdog)],
     ['容错代理', (s) => swBoolBadge((s.guards || {}).agent)],

@@ -51,7 +51,7 @@ function gate({data, version, host, port, activate, onLoss=()=>process.exit(78)}
     server.close(activate);
     server.closeAllConnections();
   },500);
-  server.listen(port,host);
+  server.listen(port,host,()=>console.log('备机健康检查端口 '+host+':'+port+'，业务已锁定'));
   return {waiting:true,allowed:()=>false};
 }
 module.exports={gate};
