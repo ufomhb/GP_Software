@@ -7559,8 +7559,7 @@ const strategyLog = createStrategyLog({
   },
   getQdiiNav: async code => {
     // 真实留存不读 6 小时盈亏缓存。涨跌只用正式披露值，不从拆分、分红前后价格倒推。
-    const rows = await fetchFundNav(code, 16);
-    return rows.slice().reverse().map(r => ({ d:String(r.FSRQ || ''), c:r.DWJZ, pct:r.JZZZL }));
+    return require('./src/services/qdii-nav').qdiiNav(code, 320, fetchFundJSON, fetchFundNav);
   },
   estimateFundHistPctBatch,
   getKline,

@@ -2986,6 +2986,71 @@ function renderStrategyFactors(q) {
   return undefined;
 }
 
+function renderStrategyQdii(q = {}) {
+  const root = $('#stQdiiBody');
+  if (!root) return;
+  const status = $('#stQdiiMeta');
+  status.textContent = q.running ? '采集中' : q.changed ? '持仓或阈值已变' : q.at ? fmtDateTime(q.at) : '等待首次验证';
+  const facts = (name, value) => '<div><dt>' + esc(name) + '</dt><dd>' + esc(value) + '</dd></div>';
+  const panel = (run, forward) => {
+    if (!run) return '';
+    const { history:h, actual:a, current:c } = run;
+    const target = forward ? '下一交易日预测' : '待披露净值估算';
+    const description = forward ? '预测决策日之后首个境内交易日的净值涨跌' : '估算上一交易日已收盘、尚未披露的净值涨跌';
+    const intervals = h.windows.filter(w => w.n).map(w =>
+      '<li>' + esc(w.from + ' 至 ' + w.to + ' · ' + w.n + ' 次') + '<br>命中 ' + stPctText2(w.accuracy) +
+      '，基准 ' + stPctText2(w.baseline) + ' · Brier ' + stNumText2(w.brier) + '</li>').join('');
+    const current = c ? '<div class="qdii-current"><span>' + esc(c.target || (c.date + ' 之后首个交易日')) +
+      '</span><b>' + stPctHtml(c.expected) + '</b><span>涨 ' + stPctText2(c.probs[2]) +
+      ' · 平 ' + stPctText2(c.probs[1]) + ' · 跌 ' + stPctText2(c.probs[0]) + '</span><small>' +
+      esc(fmtDateTime(c.at) + ' 留存 · 参考行情截至 ' + c.through) + '</small></div>' :
+      '<p class="qdii-empty">' + esc(run.note) + '</p>';
+    return '<section><h4>' + target + ' <span class="st-tag ' + (h.passed ? 'ok' : 'skip') + '">' +
+      (h.passed ? '通过历史对照' : '仅观察') + '</span></h4><p class="muted">' + description + '</p>' +
+      current + '<dl>' + facts('历史回放', h.n + ' 次') +
+      facts('命中率 / 频率基准', stPctText2(h.accuracy) + ' / ' + stPctText2(h.baseline)) +
+      facts('留存实测', a.n ? a.n + ' 次 · 命中 ' + stPctText2(a.accuracy) : '暂无已核对记录') +
+      facts('待核对 / 排除', a.open + ' / ' + a.excluded) +
+      (a.lastExcluded ? facts('最近排除原因', a.lastExcluded) : '') + '</dl>' +
+      '<details class="quant-notes"><summary>分段验证与误差</summary>' +
+      (h.reasons.length ? '<p>' + esc(h.reasons.join('，')) + '</p>' : '') + '<dl>' +
+      facts('Brier / 频率基准', stNumText2(h.brier) + ' / ' + stNumText2(h.baselineBrier)) +
+      (forward ? facts('平均绝对误差', stNumText2(h.mae) + ' 个百分点') :
+        facts('绝对误差 / 指数代理', stNumText2(h.mae) + ' / ' + stNumText2(h.proxyMae)) +
+        facts('指数代理命中率', stPctText2(h.proxyAccuracy))) +
+      facts('行情不齐 / 缺净值', h.skipped.quote + ' / ' + h.skipped.nav) +
+      facts('过早披露 / 训练起步', h.skipped.early + ' / ' + h.skipped.cold) +
+      (a.n ? facts('实测 Brier / 频率基准', stNumText2(a.brier) + ' / ' + stNumText2(a.baselineBrier)) : '') +
+      '</dl><ol>' + intervals + '</ol></details></section>';
+  };
+  const items = (q.items || []).map(item => {
+    const heading = '<h3>' + esc(item.name || item.code) + ' <small>' + esc(item.code) + '</small></h3>';
+    if (item.reason) return '<div class="qdii-item">' + heading + '<p>' + esc(item.reason) + '</p></div>';
+    const hint = [item.group, item.currency + (item.hedged ? ' · 对冲' : ''), '最新净值日 ' + (item.navDate || '未知')];
+    return '<div class="qdii-item">' + heading + '<p class="muted">' + esc(hint.join(' · ')) +
+      '</p><p class="muted">参考 ' + esc(item.markets.join('、')) +
+      '</p><div class="qdii-runs">' + panel(item.pendingNav,false) + panel(item.nextNav,true) + '</div></div>';
+  });
+  if (q.missing) items.push('<p>有 ' + esc(String(q.missing)) + ' 只场外基金资料缺失，暂无法完整识别。</p>');
+  if (q.limited) items.push('<p>本轮另有 ' + esc(String(q.limited)) + ' 只超过每轮 16 只的上限。</p>');
+  const empty = q.changed ? '请按当前持仓和涨跌阈值重新验证。' : q.at ? '当前未识别到场外 QDII 持仓。' : '运行验证后可查看主账号持有的场外 QDII。';
+  root.innerHTML = items.join('') || '<div class="admin-empty">' + empty + '</div>';
+}
+
+async function trainStrategyQdii() {
+  const button = $('#stQdiiTrain');
+  button.disabled = true;
+  button.textContent = '正在验证…';
+  try {
+    const data = await apiPost('/api/admin/strategy/qdii/train', { confirm:true }, 180000);
+    if (!data.ok) throw new Error(data.reason || '验证未完成');
+    renderStrategyQdii(data.qdii);
+    toast(data.qdii.partial ? '部分基金数据不齐，已标出缺口' : 'QDII 验证完成', data.qdii.partial ? 'warn' : 'ok');
+  } catch (err) {
+    toast('QDII 验证失败，' + err.message, 'err', 8000);
+  } finally { button.disabled = false; button.textContent = '验证 QDII'; }
+}
+
 async function stQuantTrain() {
   const btn = $('#stQuantTrain');
   if (!btn) return;
@@ -3076,6 +3141,7 @@ function renderStrategy(data) {
   renderStrategyBackfill(data);
   renderStrategyCheck(state.strategyCheck);
   renderStrategyQuant(data.quant);
+  renderStrategyQdii(data.qdii || {});
   renderStrategyFactors(data.quant);
   renderStrategyHistory(data);
 }
@@ -3255,6 +3321,7 @@ function bindStrategy() {
   const moreToggle = $('#stMoreToggle');
   if (moreToggle) moreToggle.addEventListener('click', stToggleMore);
   // v2.23.0 量化增强
+  $('#stQdiiTrain')?.addEventListener('click', trainStrategyQdii);
   const qTrain = $('#stQuantTrain');
   if (qTrain) qTrain.addEventListener('click', stQuantTrain);
   const qSave = $('#stQuantSave');

@@ -1,0 +1,282 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import q from '../lib/quant/qdii.js';
+import fit from '../lib/quant/qdii-fit.js';
+import service from '../src/services/strategy-qdii.js';
+import { createStrategyLog } from '../src/services/strategy-log.js';
+import { startApp, bootstrapAdmin } from './helpers/app.mjs';
+
+const bands = {addBand:0.3,cutBand:0.3};
+const profile = q.profileOf({code:'000041',name:'全球股票(QDII)人民币'});
+function fixture(n=252) {
+  const ds = [];
+  for (let t=Date.parse('2025-01-01');ds.length<n+3;t+=86400000)
+    if (new Date(t).getUTCDay()%6) ds.push(q.dayKey(t));
+  const today=ds[n];
+  const at=q.clock(today,'10:16');
+  const quotes={};
+  let seed=104;
+  const random=()=>((seed=Math.imul(seed,16807)>>>0)/2**32)-0.5;
+  const returns={};
+  for(const k of ['cn', ...profile.keys]) {
+    let close=200;
+    returns[k]=ds.map(()=>random()*(profile.fx.includes(k)?0.4:5));
+    quotes[k]={updatedAt:at-1000,candles:ds.map((d,i)=>({d,c:close*=1+returns[k][i]/100}))};
+  }
+  const full=ds.map((d,i)=>({d,c:1+i/1000,pct:0.55*returns.sp[i]+0.33*returns.nd[i]+0.11*returns.hk[i]+returns.cnh[i]+random()*0.1}));
+  return {series:{profile,points:full.slice(0,n-1),quotes,at,bands},ds,n,full,today};
+}
+function move(series,at,points) {
+  const v=structuredClone(series);
+  for(const data of Object.values(v.quotes)) data.updatedAt=at-2000;
+  return { ...v,at,points };
+}
+
+test('只识别场外 QDII，使用类别、跟踪指数和份额币种，不把联接基金认作场内',()=>{
+  const pick=(name,extra={})=>q.profileOf({code:'000012',name,...extra});
+  for(const name of ['全球精选','美元债','科技龙头','恒生科技港股通','海外精选']) assert.equal(pick(name),null);
+  assert.equal(pick('标普500(QDII)',{type:'etf'}),null);
+  assert.equal(pick('标普500(QDII)',{code:'513001'}),null);
+  assert.equal(pick('QDII 原油').keys.length,0);
+  assert.equal(pick('标普500ETF联接',{ftype:'指数型-海外股票'}).markets[0],'sp');
+  assert.equal(pick('日经225联接(QDII)').fx.includes('yen'),true);
+  assert.deepEqual(pick('美国成长(QDII)美元').fx,[]);
+  assert.deepEqual(pick('QDII 标普500人民币对冲').fx,[]);
+  assert.equal(pick('标普500人民币未对冲(QDII)').fx.includes('cnh'),true);
+  assert.equal(q.profileOf({code:'000012',name:'QDII全球'},{FCODE:'000013'}),null);
+  assert.deepEqual(profile.markets,['sp','nd','hk','jp','de']);
+});
+
+test('按上一个已收盘交易日截断，美股夏令和冬令时均不碰当日日线',()=>{
+  for(const d of ['2026-06-11','2026-12-17']) {
+    const before=q.clock(d,'08:59')+86400000, after=before+60000;
+    const row={updatedAt:before,candles:[{d,c:100}]};
+    const build=()=>q.prepareMarkets(profile,{sp:row},after).sp;
+    assert.ok(!build().has(d));
+    row.updatedAt=after;
+    assert.ok(build().has(d));
+    row.candles[0].availableAt=after+1000;
+    assert.ok(!build().has(d));
+    row.stale=true;
+    assert.equal(build(),undefined);
+  }
+});
+test('日历排除周末、无效日期、重复日期、未到期及陈旧快照',()=>{
+  const t=q.clock('2026-12-18');
+  const dates=['2026-12-18','2026-12-17','2026-12-17','2026-12-13','2026-11-31','2026-12-21'];
+  const data={updatedAt:t,candles:dates.map(d=>({d,c:3}))};
+  assert.deepEqual(q.calendarOf(data,t),['2026-12-18']);
+  assert.deepEqual(q.calendarOf({...data,stale:true},t),[]);
+  assert.deepEqual(q.calendarOf({...data,updatedAt:t+1},t),[]);
+});
+
+test('三段向前验证，估算与预测目标分离，未来市场、净值和晚到标签不能进入早期训练',()=>{
+  const {series,ds,n,today}=fixture();
+  const base=q.analyze({...series,includeRows:true});
+  assert.equal(base.ledger.length,2);
+  assert.equal(base.ledger[0].target,ds[n-1]);
+  assert.equal(base.ledger[1].target,'');
+  assert.equal(base.ledger[1].base,today);
+  assert.ok(base.summary.pendingNav.history.passed);
+  assert.ok(base.summary.pendingNav.history.accuracy>0.87);
+  for(const kind of ['pendingNav','nextNav']) {
+    const {history,scored,actual}=base.summary[kind];
+    assert.equal(history.windows.length,3);
+    assert.equal(history.windows.reduce((sum,v)=>sum+v.n,0),history.n);
+    assert.equal(actual.n,0);
+    for(const f of scored) {
+      assert.ok(ds.indexOf(f.trainedThrough)+5<=ds.indexOf(f.date));
+      assert.ok(f.probs.every(p=>p>0&&p<=1));
+      assert.ok(Math.abs(f.probs.reduce((a,b)=>a+b)-1)<2e-6);
+    }
+  }
+  const mod=structuredClone(series);
+  for(const key of profile.keys) mod.quotes[key].candles[n].c=1e6;
+  mod.points.push({d:ds[n+1],c:300,pct:15});
+  assert.deepEqual(q.analyze(mod).ledger,base.ledger);
+  // 把一个很早的净值标记为最近才披露。发布日期前的预测不能依赖这条净值涨跌。
+  mod.points[110].availableAt=q.clock(ds[212]);
+  const first=q.analyze({...mod,includeRows:true});
+  mod.points[110].pct=-29;
+  const second=q.analyze({...mod,includeRows:true});
+  for(const kind of ['pendingNav','nextNav']) {
+    const filter=v=>v.summary[kind].scored.filter(r=>r.date>ds[115] && r.date<ds[212]);
+    assert.deepEqual(filter(first),filter(second));
+  }
+});
+
+test('正式涨跌优先，不能用空值、错误日期、节假日断档或分红后价格推算',()=>{
+  const {series,ds,n}=fixture();
+  const target=ds[n-2],base=ds[n-3];
+  function label(v) {
+    const rows=[{d:base,c:29,pct:1},{d:target,c:0.1,pct:v}];
+    return q.labelFor(q.navData(rows,series.at),base,target,series.at);
+  }
+  for(const v of [null,undefined,false,' ','--','44','Infinity']) assert.equal(label(v),null);
+  assert.equal(label('0.00').y,0);
+  assert.equal(label('1.22').y,1.22);
+  const nav=q.navData(series.points,series.at);
+  assert.equal(q.labelFor(nav,ds[n-4],target,series.at),null);
+  assert.equal(fit.bucket(0.3,bands),2);
+  assert.equal(fit.bucket(-0.3,bands),0);
+  assert.equal(fit.bucket(-0.29,bands),1);
+});
+
+test('跨市缺收盘、外汇、净值过期、国内休市和越过留存时段均拒绝新预测',()=>{
+  const {series,n,today,full}=fixture(150);
+  for (const corrupt of [v=>v.quotes.jp.candles.splice(n-1,1),v=>delete v.quotes.cnh,v=>{v.quotes.cn.updatedAt-=3600000;},
+    v=>{v.quotes.cn.stale=true;},v=>v.points.splice(-5),v=>v.quotes.cn.candles.splice(n,1),
+    v=>{v.quotes.euro.candles[n-1].c=null;},v=>{v.quotes.sp.candles[n-1].availableAt=series.at+10;}]) {
+    const v=structuredClone(series); corrupt(v);
+    assert.equal(q.analyze(v).ledger.length,0);
+  }
+  for(const t of ['09:59','14:55','16:00']) assert.equal(q.analyze(move(series,q.clock(today,t),series.points)).ledger.length,0);
+  const disclosed=q.analyze({...series,points:full.slice(0,n)});
+  assert.deepEqual(disclosed.ledger.map(r=>r.kind),['nextNav']);
+  assert.equal(q.analyze(fixture(65).series).ledger.length,0);
+});
+
+
+test('每天每个目标仅留存第一份，披露后按原阈值核对，修订不能追改成绩',()=>{
+  const {series,n,full,ds,today}=fixture();
+  const first=q.analyze(series);
+  const altered=move(series,q.clock(today,'13:00'),series.points);
+  altered.quotes.sp.candles[n-1].c*=1.04;
+  const again=q.analyze({...altered,previous:first});
+  assert.deepEqual(again.ledger,first.ledger);
+  const sameDay=q.analyze({...altered,previous:first,bands:{addBand:2,cutBand:1}});
+  assert.deepEqual(sameDay.ledger,first.ledger);
+  assert.equal(sameDay.summary.pendingNav.current,null);
+  const evening=move(series,q.clock(today,'20:31'),full.slice(0,n));
+  const settled=q.analyze({...evening,previous:first});
+  assert.equal(settled.summary.pendingNav.actual.n,1);
+  assert.equal(settled.summary.nextNav.actual.n,0);
+  assert.equal(settled.ledger[0].y,full[n-1].pct);
+  assert.equal(settled.ledger[0].firstSeen,evening.at);
+  assert.equal(settled.ledger[0].label,fit.bucket(full[n-1].pct,bands));
+  const last=move(series,q.clock(ds[n+2],'20:31'),structuredClone(full));
+  last.points[n-1].pct+=2;
+  const after=q.analyze({...last,previous:settled});
+  assert.deepEqual(after.ledger[0],settled.ledger[0]);
+  assert.equal(after.ledger[1].target,ds[n+1]);
+  assert.equal(after.ledger[1].y,full[n+1].pct);
+  assert.equal(after.summary.nextNav.actual.n,1);
+  assert.equal(after.observations.seen[ds[n-1]].revised,true);
+  const late=move(series,last.at,full.filter(p=>p.d!==ds[n+1]));
+  assert.equal(q.analyze({...late,previous:first}).ledger[1].status,'excluded');
+  const early=move(series,last.at,structuredClone(full));
+  early.points[n-1].availableAt=series.at-1;
+  assert.equal(q.analyze({...early,previous:first}).ledger[0].status,'excluded');
+});
+
+function setup() {
+  const {series,full,today,n,ds}=fixture(190);
+  const held={code:profile.code,held:true,name:profile.name,type:'open',shares:2};
+  const state={meta:{quant:{enabled:true,autoTrain:true},rules:{quantWeight:0.5}},current:held,series,write:true};
+  const deps={
+    currentHoldings:()=>state.current ? [state.current]:[],
+    strategyStore:{loadMeta:()=>structuredClone(state.meta),saveMeta:m=>{state.meta=m;},loadRecords:()=>[]},
+    nowQdii:()=>state.series.at, canWrite:()=>state.write,
+    getQdiiBasic:async code=>({FCODE:code,SHORTNAME:profile.name,FTYPE:'QDII-混合'}),
+    getQdiiNav:async()=>state.series.points,
+    getKline:async secid=>state.series.quotes[Object.entries(q.MARKET).find(([,m])=>m[0]===secid)[0]],
+    defaultRules:{quantWeight:0.5},normalizeStrategyRules:r=>r||{},
+  };
+  return {state,deps,series,full,today,n,ds};
+}
+
+test('独立线程、重启与读写隔离，不给前端下发内部账本或持仓成本',async()=>{
+  const {state,deps,series}=setup();
+  const log=createStrategyLog(deps);
+  const [a,b]=await Promise.all([log.refreshQdii(),log.refreshQdii()]);
+  assert.ok(a.ok);
+  assert.equal(b.ok,false);
+  assert.equal(a.qdii.items.length,1);
+  assert.equal(a.qdii.analyticalOnly,true);
+  assert.equal(a.qdii.running,false);
+  assert.equal(JSON.stringify(a.qdii).includes('ledger'),false);
+  assert.ok(!('funds' in a.qdii));
+  const first=structuredClone(state.meta.qdii.funds[profile.code]);
+  assert.equal(first.ledger.length,2);
+  assert.equal(state.meta.rules.quantWeight,0.5);
+  assert.equal(state.meta.quant.enabled,true);
+  log.saveQuantConfig({enabled:false});
+  assert.deepEqual(state.meta.qdii.funds[profile.code],first);
+  const restored=createStrategyLog(deps);
+  assert.equal(restored.snapshot().qdii.items.length,1);
+  assert.equal(restored.getQuantModel([state.current]),null);
+  state.series.at+=86400000;
+  assert.equal(restored.snapshot().qdii.items[0].pendingNav.current,null);
+  state.current=null;
+  assert.equal(restored.snapshot().qdii.changed,true);
+  assert.equal(restored.snapshot().qdii.items.length,0);
+  assert.equal(series.points.length>0,true);
+});
+
+test('训练中持仓变化、失去写权限和净值源故障均不能篡改留存记录',async()=>{
+  const {state,deps,series}=setup();
+  const s=service.createQdiiService(deps,()=>bands);
+  assert.equal((await s.refresh()).ok,true);
+  const saved=structuredClone(state.meta.qdii.funds);
+  delete series.quotes.cnh;
+  const partial=await s.refresh();
+  assert.ok(partial.qdii.partial);
+  assert.match(partial.qdii.items[0].reason,/人民币/);
+  assert.deepEqual(state.meta.qdii.funds,saved);
+  for (const change of [()=>{state.write=false;},()=>{state.current=null;}]) {
+    state.write=true;
+    const altered=service.createQdiiService({...deps,getQdiiNav:async()=>{change();return series.points;}},()=>bands);
+    assert.equal((await altered.refresh()).ok,false);
+    assert.deepEqual(state.meta.qdii.funds,saved);
+  }
+});
+
+test('自动留存遵循双开关、分时段防重和最终写权限检查',async()=>{
+  const {state,deps,series,today}=setup();
+  let count=0;
+  const svc=service.createQdiiService({...deps,getQdiiNav:async()=>{count++;return series.points;}},()=>bands);
+  svc.tick({enabled:false,autoTrain:true});
+  svc.tick({enabled:true,autoTrain:false});
+  assert.equal(svc.state().running,false);
+  const quant={enabled:true,autoTrain:true};
+  svc.tick(quant);svc.tick(quant);
+  assert.equal(svc.state().running,true);
+  const ready=async()=>{for(let i=0;i<200 && svc.state().running;i++) await new Promise(r=>setTimeout(r,15));};
+  await ready();
+  assert.equal(count,1);
+  const first=state.meta.qdii.at;
+  state.series=move(series,q.clock(today,'10:48'),series.points);
+  svc.tick(quant);
+  assert.equal(svc.state().running,false);
+  state.series=move(series,q.clock(today,'13:31'),series.points);
+  svc.tick(quant);
+  state.meta.quant.enabled=false;
+  await ready();
+  assert.equal(count,2);
+  assert.equal(state.meta.qdii.at,first);
+  assert.equal(state.meta.quant.enabled,false);
+});
+
+for (const mode of ['json','sqlite']) test(mode + ' 持仓策略 API 限制到管理员并要求显式确认，保存配置仍保留 QDII',async t=>{
+  const app=await startApp({mode});
+  t.after(()=>app.stop());
+  const endpoint='/api/admin/strategy/qdii/train';
+  const admin=await bootstrapAdmin(app);
+  const anon=app.client();
+  assert.ok([401,403].includes((await anon.post(endpoint,{confirm:true})).status));
+  assert.equal((await admin.post(endpoint,{confirm:1})).status,400);
+  const r=await admin.post(endpoint,{confirm:true});
+  assert.equal(r.status,200);
+  assert.ok(r.body.ok && r.body.qdii.at>0);
+  assert.equal((await admin.post('/api/admin/strategy/quant/config',{enabled:false})).status,200);
+  const after=(await admin.get('/api/admin/strategy')).body.qdii;
+  assert.equal(after.at,r.body.qdii.at);
+  assert.equal(after.changed,false);
+  if (mode==='json') {
+    const file=join(app.work,'data','strategy-log.json');
+    assert.ok(existsSync(file));
+    assert.equal(JSON.parse(readFileSync(file)).qdii.at,after.at);
+  }
+});

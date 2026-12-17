@@ -144,7 +144,7 @@ function createQdiiService(deps, getBands) {
       const qdii = { version:VERSION, at, key, funds, items, missing, limited:available.length - selected.length,
         partial:Boolean(failed.length || missing || available.length > MAX_FUNDS) };
       strategyStore.saveMeta({ ...latest, qdii });
-      return { ok:true, qdii:state() };
+      return { ok:true, qdii:{ ...state(), running:false } };
     } finally { running = false; }
   }
 
