@@ -1906,7 +1906,8 @@ async function fetchEastmoneyKline(secid, klt = 101, limit = 200, fqt = 1) {
     'https://push2his.eastmoney.com/api/qt/stock/kline/get' +
     `?secid=${encodeURIComponent(secid)}&klt=${kltMap[klt] || 101}&fqt=${fq}` +
     '&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61' +
-    `&lmt=${Math.max(1, limit)}`;
+    // 东财部分海外指数及外汇在没有 end 时返回 rc=102，日期上界不代表日线已经收盘。
+    `&lmt=${Math.max(1, limit)}&end=20500101`;
   const json = klt===101 && limit<=250 && fq===0 ? await fetchJSON(url,3500,1) : await fetchJSON(url,20000);
   const rows = json?.data?.klines;
   if (!Array.isArray(rows) || !rows.length) throw new Error('未获取到 K 线数据');
