@@ -71,12 +71,15 @@ function main() {
     // readOnly：库不存在会直接抛错，不会顺手创建一个空库
     db = new DatabaseSync(DB_FILE, { readOnly: true });
 
+    db.exec('PRAGMA trusted_schema=OFF');
+    if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('外键校验失败');
     const versionRow = db.prepare('PRAGMA user_version').get() || {};
     const userVersion = Number(versionRow.user_version) || 0;
 
     const integrityRow = db.prepare('PRAGMA integrity_check').get() || {};
     const integrity = String(integrityRow.integrity_check || 'unknown');
 
+    if (integrity !== 'ok') throw new Error('数据库完整性检查失败');
     const tableRows = db.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
     ).all();

@@ -4,14 +4,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { inspect, sha256 } from './recovery-check.mjs';
 
 const require = createRequire(import.meta.url);
 const store = require('../lib/store.js');
-const { snapshotTime } = require('../src/lib/switch-decision.js');
+const decision = require('../src/lib/switch-decision.js');
+// 单独升级守卫时，旧业务包可能暂未包含 snapshotTime。两种受信任的快照名都表达 UTC。
+function snapshotTime(name, mtime) {
+  if (decision.snapshotTime) return decision.snapshotTime(name,mtime);
+  const compact = name.slice(3,-7).replace(/[TZ]/g,'');
+  const at = Date.parse(compact.replace(/^(....)(..)(..)(..)(..)(..)$/, '$1-$2-$3T$4:$5:$6Z'));
+  if (!Number.isFinite(at) || at > mtime+60000) return 0;
+  return Math.min(at,mtime);
+}
 
 function syncFile(file) {
-  const fd = fs.openSync(file, 'r');
+  const fd = fs.openSync(file, 'r+');
   try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }
 
@@ -132,4 +141,40 @@ export function prepareStandbyDatabase({ snapshot, dbFile, instance, failover, n
     close();
     throw err;
   }
+}
+
+// 手动切换从冻结的源侧独立快照恢复，先验证接收摘要，再校验和原子换库。
+// 只接受切换流水线固定的临时名，不从命令行接收任意数据库路径。
+export function replaceStoppedCopy({source, expected, dbFile, backup, rollback=false}) {
+  if (!fs.lstatSync(source).isFile() || source===dbFile || !/^[a-f0-9]{64}$/.test(expected)
+      || sha256(source)!==expected) throw new Error('切换来源文件或摘要不匹配');
+  const stage=fs.mkdtempSync(path.join(path.dirname(dbFile),'.manual-'));
+  const tmp=path.join(stage,'db.sqlite');
+  try {
+    fs.copyFileSync(source,tmp,fs.constants.COPYFILE_EXCL);
+    fs.chmodSync(tmp,0o600);
+    if (sha256(tmp)!==expected) throw new Error('切换副本摘要不匹配');
+    if (!rollback) migrateCopy(tmp);
+    syncFile(tmp);
+    if (!saveStopped(dbFile,backup)) throw new Error('目标原库缺失');
+    const before=sha256(backup);
+    fs.renameSync(tmp,dbFile);
+    return before;
+  } finally { fs.rmSync(stage,{recursive:true,force:true}); }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
+  const [verb,job,stamp,expected] = process.argv.slice(2);
+  if (!['install','rollback'].includes(verb) || !/^sw-[a-z0-9]+$/.test(job) || !/^\d{14}$/.test(stamp)) {
+    throw new Error('需由切换流水线指定任务参数');
+  }
+  const dbFile=store.DB_FILE;
+  const role=JSON.parse(fs.readFileSync(path.join(path.dirname(dbFile),'switch','role.json'),'utf8'));
+  if (role.role!=='standby') throw new Error('只允许在已停写的备机上换库');
+  const rollback=verb==='rollback';
+  const original=dbFile+'.bak-switch-'+stamp;
+  const source=rollback?original:'/tmp/gp-switch-'+job+'-install.sqlite';
+  const backup=rollback?dbFile+'.bak-unconfirmed-'+stamp:original;
+  const before=replaceStoppedCopy({source,expected,dbFile,backup,rollback});
+  console.log('DB_VERIFIED '+before);
 }

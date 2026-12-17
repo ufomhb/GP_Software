@@ -113,6 +113,11 @@ export async function startApp(opts = {}) {
     store.close();
   }
 
+  // 故障恢复演练只在本次新建的隔离目录启动前放置测试快照。
+  if (opts.beforeStart) {
+    try { await opts.beforeStart({work,dataDir}); }
+    catch (err) { rmSync(work,{recursive:true,force:true}); throw err; }
+  }
   /*
    * 端口冲突重试：多个测试文件并行时，pickFreePort 的「探测-释放-再占」之间
    * 仍可能被兄弟实例抢先。此时子进程会 EADDRINUSE 直接退出，而 /api/health
@@ -176,8 +181,17 @@ export async function startApp(opts = {}) {
       return c;
     },
     readData: (name) => readFileSync(join(dataDir, name), 'utf8'),
+    // 只允许中断本次调用在临时目录启动的子进程，模拟突然掉电后的 WAL 恢复。
+    async interrupt() {
+      if (child.exitCode !== null || child.signalCode) return;
+      await new Promise((resolve,reject)=>{
+        child.once('exit',resolve);
+        child.once('error',reject);
+        if (!child.kill('SIGKILL')) reject(new Error('无法中断隔离进程'));
+      });
+    },
     async stop() {
-      child.kill();
+      if (child.exitCode === null && !child.signalCode) child.kill();
       await new Promise((r) => setTimeout(r, 250));
       try { rmSync(work, { recursive: true, force: true }); } catch { /* 清理失败不影响测试结果 */ }
     },

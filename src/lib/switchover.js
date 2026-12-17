@@ -589,8 +589,12 @@ function createSwitchover(options = {}) {
     const appStopped = appState === 'stopped';
     const tunnelOn = /^(active|running)$/i.test(String(map.TUN || ''));
     const dbAt = asNum(map.DBMT) * 1000;
-    const snapAt = asNum(map.SNAPMT) * 1000;
-    const snap2At = asNum(map.SNAP2MT) * 1000;
+    const measured = (file,mtime) => {
+      const ts = asNum(mtime) * 1000;
+      return ts <= now+60000 ? decision.snapshotTime(path.basename(file || ''),ts) : 0;
+    };
+    const snapAt = measured(map.SNAP,map.SNAPMT);
+    const snap2At = measured(map.SNAP2,map.SNAP2MT);
     // 备机本地旧库的快照不代表主机已同步。
     const useSnap2 = side.name === 'nas' && role.role === 'standby' ? true : snap2At > snapAt;
     const data = {
@@ -808,6 +812,8 @@ function createSwitchover(options = {}) {
       'const fs=require("fs");',
       'const{DatabaseSync}=require("node:sqlite");',
       'const d=new DatabaseSync(process.argv[1],{readOnly:true});',
+      'd.exec("PRAGMA trusted_schema=OFF");',
+      'if(d.prepare("PRAGMA foreign_key_check").get())throw Error("foreign-key-check");',
       'const one=(s)=>{try{return d.prepare(s).get()}catch(e){return null}};',
       'const integrity=(one("PRAGMA integrity_check")||{}).integrity_check||"unknown";',
       'const user_version=(one("PRAGMA user_version")||{}).user_version||0;',
@@ -858,6 +864,9 @@ function createSwitchover(options = {}) {
     const size = fs.statSync(local).size;
     if (!size) throw new Error('拉回来的快照是 0 字节');
     const info = await verifyLocalDb(local);
+    if (!info.stable.users || STABLE_TABLES.some(k=>!Number.isInteger(info.stable[k]) || info.stable[k]<0)) {
+      throw new Error('源端快照缺少账号或关键表，已停止切换');
+    }
     pushLog('info', `${side.label} 快照校验通过：${(size / 1024 / 1024).toFixed(2)} MB · schema v${info.userVersion} · users=${info.stable.users ?? '?'}`);
     return { local, size, info, remote };
   }
@@ -866,8 +875,8 @@ function createSwitchover(options = {}) {
   async function stopApp(sideName) {
     const side = sides[sideName];
     const cmd = side.kind === 'darwin'
-      ? `/usr/local/bin/docker stop ${side.appUnit} >/dev/null 2>&1; echo STOP_DONE`
-      : `systemctl stop ${side.appUnit} >/dev/null 2>&1; echo STOP_DONE`;
+      ? `/usr/local/bin/docker stop ${side.appUnit} >/dev/null 2>&1 && /usr/local/bin/docker inspect -f '{{.State.Running}}' ${side.appUnit} | grep -qx false && echo STOP_DONE`
+      : `systemctl stop ${side.appUnit} >/dev/null 2>&1 && systemctl show -p ActiveState --value ${side.appUnit} | grep -qx inactive && echo STOP_DONE`;
     const res = await ssh(sideName, cmd, { timeoutMs: 90000 });
     return /STOP_DONE/.test(String(res.output || ''));
   }
@@ -893,7 +902,7 @@ function createSwitchover(options = {}) {
     const res = await ssh(sideName, cmd, { timeoutMs: 90000 });
     const out = String(res.output || '');
     if (side.kind === 'darwin') return /TUN_STOPPED/.test(out);
-    return !/^active$/m.test(out.trim());
+    return /^(inactive|failed)$/m.test(out.trim());
   }
 
   /** 起隧道（目标侧提升的最后一步；守卫会看 role 决定是否真的连） */
@@ -939,34 +948,26 @@ function createSwitchover(options = {}) {
     return payload;
   }
 
-  /** 把新库装到目标侧：停应用 → 备份旧库 → 换库 → 清 wal/shm → 起应用 */
+  // 只在目标侧确认停写和备份成功后换库。返回的摘要与原库一起用于失败回滚。
   async function installDb(sideName, localFile, stamp) {
     const side = sides[sideName];
     const remote = `/tmp/gp-switch-${job.id}-install.sqlite`;
-    const up = await scp(sideName, localFile, `${side.user}@${side.host}:${remote}`, {
-      onLine: (line) => { if (/%/.test(line)) pushLog('info', line); },
-    });
-    if (!up.ok) throw new Error(`上传快照到 ${side.label} 失败：${tailLines(up.output, 2).join(' / ')}`);
-
-    const stopped = await stopApp(sideName);
-    if (!stopped) pushLog('warn', `${side.label} 停应用未确认，继续装库（可能失败）`);
-
-    const backupName = `gp.sqlite.bak-switch-${stamp}`;
-    const cmd = [
-      `cd ${side.dataDir}`,
-      `if [ -f gp.sqlite ]; then cp gp.sqlite ${backupName} && echo DB_BACKED; else echo DB_NONE; fi`,
-      `cp ${remote} gp.sqlite && echo DB_COPIED`,
-      'rm -f gp.sqlite-wal gp.sqlite-shm',
-      `stat -c %s gp.sqlite 2>/dev/null || stat -f %z gp.sqlite 2>/dev/null`,
-    ].join('; ');
-    const res = await ssh(sideName, cmd, { timeoutMs: 120000 });
-    const out = String(res.output || '');
-    if (!/DB_COPIED/.test(out)) throw new Error(`${side.label} 装库失败：${tailLines(out, 3).join(' / ')}`);
-    await ssh(sideName, `rm -f ${remote}`, { timeoutMs: 20000 });
-
-    const started = await startApp(sideName);
-    if (!started) throw new Error(`${side.label} 装库后应用没起来`);
-    return { backupName: /DB_BACKED/.test(out) ? backupName : '' };
+    const { sha256 } = await import('../../scripts/recovery-check.mjs');
+    const digest = sha256(localFile);
+    try {
+      const up = await scp(sideName, localFile, `${side.user}@${side.host}:${remote}`, {
+        onLine: line => { if (/%/.test(line)) pushLog('info',line); },
+      });
+      if (!up.ok) throw new Error(`上传快照到 ${side.label} 失败`);
+      if (!(await stopApp(sideName))) throw new Error(`${side.label} 停止应用未确认，未换库`);
+      const command = `cd ${side.gpDir} && ${side.node} scripts/standby-db.mjs install ${job.id} ${stamp} ${digest}`;
+      const result = await ssh(sideName,command,{timeoutMs:240000});
+      const hash = String(result.output || '').match(/^DB_VERIFIED ([a-f0-9]{64})$/m)?.[1];
+      if (!hash) throw new Error(`${side.label} 原库备份或换库确认失败，请检查目标副本`);
+      return {backupName:'gp.sqlite.bak-switch-'+stamp, hash};
+    } finally {
+      await ssh(sideName,`rm -f ${remote}`,{timeoutMs:20000}).catch(()=>{});
+    }
   }
 
   /** 目标侧：迁移 + 结构核对 + 健康 + 行数对比 */
@@ -987,16 +988,13 @@ function createSwitchover(options = {}) {
     const counts = await ssh(sideName, `cd ${side.gpDir} && ${side.node} scripts/db-counts.mjs --db=${side.dataDir}/gp.sqlite`, { timeoutMs: 120000 });
     // 同样别整段 parse：Node 的 ExperimentalWarning 会跟着一起回来
     const parsedCounts = extractJsonObject(counts.output);
-    if (parsedCounts && parsedCounts.ok) targetStable = parsedCounts.stable || null;
-    if (!targetStable) {
-      pushLog('warn', '目标侧行数核对跳过（db-counts.mjs 不可用 / 输出不可解析），结构与健康已通过');
-      return { health, stable: null };
-    }
+    if (parsedCounts?.ok && parsedCounts.integrity === 'ok') targetStable = parsedCounts.stable || null;
+    if (!targetStable) throw new Error('目标侧完整性或关键表核对失败，停止提升角色');
     const diffs = [];
     for (const key of Object.keys(expectedStable || {})) {
       const want = Number(expectedStable[key]);
       const got = Number(targetStable[key]);
-      if (Number.isFinite(want) && Number.isFinite(got) && want !== got) diffs.push(`${key}: ${want}→${got}`);
+      if (!Number.isInteger(want) || !Number.isInteger(got) || got < 0 || want !== got) diffs.push(`${key}: ${want}→${got}`);
     }
     if (diffs.length) throw new Error(`${side.label} 数据库行数与源侧不一致：${diffs.join('，')}`);
     pushLog('info', `${side.label} 行数一致：${Object.keys(expectedStable || {}).map((k) => `${k}=${expectedStable[k]}`).join(' ')}`);
@@ -1189,6 +1187,11 @@ function createSwitchover(options = {}) {
   }
 
   async function stepSnapshot(ctx) {
+    const target=sides[ctx.target];
+    const utility=await ssh(ctx.target,`cd ${target.gpDir} && test -f scripts/standby-db.mjs && test -f scripts/recovery-check.mjs && test -f scripts/db-counts.mjs && ${target.node} --check scripts/standby-db.mjs && echo STANDBY_DB_READY`,{timeoutMs:20000});
+    if (!/STANDBY_DB_READY/.test(utility.output || '')) throw new Error('目标侧缺少安全换库脚本，请先对齐目标侧版本');
+    const live=await probeSide(ctx.target,{force:true});
+    if (!live.reachable || live.role!=='standby') throw new Error('目标侧备机角色未确认，源端继续服务');
     // 先在源侧运行中做一次快照：完整性预检，早失败早退出
     const pre = await takeSnapshot(ctx.src, 'pre');
     ctx.details.snapshot = `${(pre.size / 1024 / 1024).toFixed(2)} MB · schema v${pre.info.userVersion}`;
@@ -1198,29 +1201,28 @@ function createSwitchover(options = {}) {
   async function stepStopActive(ctx) {
     const side = sides[ctx.src];
     pushLog('info', `${side.label}：停隧道（${side.kind === 'darwin' ? 'launchctl bootout' : 'systemctl disable --now'}）…`);
-    const tunnelStopped = await stopTunnel(ctx.src);
-    if (!tunnelStopped) pushLog('warn', `${side.label} 隧道停止未确认，继续（公网核对会兜底）`);
+    ctx.undo.push({
+      label: `恢复 ${side.label} 隧道`,
+      run: async () => { if (!(await startTunnel(ctx.src))) throw new Error('源侧隧道恢复未确认'); },
+    });
+    if (!(await stopTunnel(ctx.src))) throw new Error(`${side.label} 隧道停止未确认，中止切换`);
     if (side.kind === 'darwin') {
       pushLog('info', `${side.label}：停看护任务 com.gp.watchdog（否则 60 秒内会把容器拉回来）…`);
       const wd = await ssh(ctx.src, 'launchctl bootout gui/$(id -u)/com.gp.watchdog >/dev/null 2>&1; launchctl print gui/$(id -u)/com.gp.watchdog >/dev/null 2>&1 && echo WD_ON || echo WD_OFF', { timeoutMs: 30000 });
-      if (!/WD_OFF/.test(String(wd.output || ''))) pushLog('warn', `${side.label} 看护任务可能还在跑`);
       ctx.undo.push({
         label: `恢复 ${side.label} 看护任务`,
         run: async () => { await ssh(ctx.src, 'launchctl bootstrap gui/$(id -u) $HOME/Library/LaunchAgents/com.gp.watchdog.plist >/dev/null 2>&1; true', { timeoutMs: 30000 }); },
       });
+      if (!/WD_OFF/.test(String(wd.output || ''))) throw new Error(`${side.label} 看护任务停止未确认`);
     }
-    ctx.undo.push({
-      label: `恢复 ${side.label} 隧道`,
-      run: async () => { await startTunnel(ctx.src); },
-    });
     pushLog('info', `${side.label}：停应用…`);
-    await stopApp(ctx.src);
-    const appInfo = await ssh(ctx.src, `curl -s --max-time 3 http://127.0.0.1:${APPS_PORT}/api/health >/dev/null 2>&1 && echo APP_ON || echo APP_OFF`, { timeoutMs: 20000 });
-    if (!/APP_OFF/.test(String(appInfo.output || ''))) pushLog('warn', `${side.label} 应用似乎还在响应（可能没停干净）`);
     ctx.undo.push({
       label: `恢复 ${side.label} 应用`,
-      run: async () => { await startApp(ctx.src); },
+      run: async () => { if (!(await startApp(ctx.src))) throw new Error('原应用恢复未确认'); },
     });
+    if (!(await stopApp(ctx.src))) throw new Error(`${side.label} 停止写入未确认，中止切换`);
+    const appInfo = await ssh(ctx.src, `curl -s --max-time 3 http://127.0.0.1:${APPS_PORT}/api/health >/dev/null 2>&1 && echo APP_ON || echo APP_OFF`, { timeoutMs: 20000 });
+    if (!/APP_OFF/.test(String(appInfo.output || ''))) throw new Error(`${side.label} 应用仍在响应，停止切换`);
     ctx.undo.push({
       label: `把 ${side.label} 角色写回 active`,
       run: async () => { await writeRole(ctx.src, 'active', 'manual', '切换回滚', ''); },
@@ -1242,9 +1244,9 @@ function createSwitchover(options = {}) {
       ctx.undo.push({
         label: `还原 ${side.label} 原数据库（${installed.backupName}）`,
         run: async () => {
-          await stopApp(ctx.target);
-          await ssh(ctx.target, `cd ${side.dataDir} && cp ${installed.backupName} gp.sqlite && rm -f gp.sqlite-wal gp.sqlite-shm && echo RESTORED`, { timeoutMs: 60000 });
-          await startApp(ctx.target);
+          if (!(await stopApp(ctx.target))) throw new Error('目标侧仍可能写入，保留两份数据库待核对');
+          const restored = await ssh(ctx.target,`cd ${side.gpDir} && ${side.node} scripts/standby-db.mjs rollback ${job.id} ${ctx.stamp} ${installed.hash}`,{timeoutMs:120000});
+          if (!/^DB_VERIFIED [a-f0-9]{64}$/m.test(restored.output || '')) throw new Error('目标侧原库恢复未确认');
         },
       });
     }
@@ -1256,6 +1258,7 @@ function createSwitchover(options = {}) {
         await writeRole(ctx.target, 'standby', 'manual', '切换回滚', '');
       },
     });
+    if (!(await startApp(ctx.target))) throw new Error(`${side.label} 装库后应用未能启动`);
     ctx.details.installDb = installed.backupName ? `旧库备份 ${installed.backupName}` : '目标侧原先没有库';
   }
 
@@ -1296,6 +1299,9 @@ function createSwitchover(options = {}) {
 
   async function stepPublic(ctx) {
     const pub = await verifyPublic(ctx.target, loadConfig().failover.verifyTimeoutSec);
+    // 入口已验证，目标可能开始接受新写入。此后守卫安装失败应告警，不再把业务库退回冻结时刻。
+    ctx.undo = [];
+    ctx.publicVerified = true;
     ctx.details.public = `instance=${pub.instance} · v${pub.version} · ${pub.latencyMs}ms`;
   }
 
@@ -1569,6 +1575,7 @@ function createSwitchover(options = {}) {
       job.status = 'failed';
       job.error = (err && err.message) || String(err);
       if (ctx.dryRun) job.error = `预检失败（未改动线上）：${job.error}`;
+      if (ctx.publicVerified) job.error = `目标已接管并通过公网验证，保留新写入。后续步骤失败，需核查守卫状态。${job.error}`;
       pushLog('error', `${ctx.dryRun ? '预检' : '切换'}失败：${job.error}`);
       appendJobLog({ at: Date.now(), kind: ctx.dryRun ? 'dry' : 'switch', ok: false, target: ctx.target, src: ctx.src, error: job.error });
       const failed = job.steps.find((s) => s.status === 'running');
