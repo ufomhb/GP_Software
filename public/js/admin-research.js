@@ -74,6 +74,7 @@ window.mountPaperResearch = function (ui) {
     if (previous === key) return;
     previous = key;
     report = { ...r, changed: result.changed, applied: result.applied };
+    $('#quantIndexLegend').hidden = !r.index;
     const metrics = [
       ['扣费收益率', pct(s.pct)], ['最大回撤', pct(s.mdd)],
       ['超额 · 对等额持有', pct(r.excess)], ['超额 · 对沪深 300', pct(r.excessIndex)],
@@ -93,11 +94,11 @@ window.mountPaperResearch = function (ui) {
       s.haltedAt && '回撤停买 ' + ui.fmtDateTime(s.haltedAt),
       !r.index && '指数缺报，使用样本交易日并集，指数对比留空',
       r.staleEnd && '最新完整交易日缺失，结束日已提前',
-      result.changed && '自选已改变，请重跑后再比较',
+      result.changed && '自选、本金、交易规则或最新交易日已改变，请重新回测',
       ...r.omitted.map(i => (i.name || i.secid) + ' ' + i.reason),
     ].filter(Boolean).join('。');
     $('#quantFills').innerHTML = ui.quantTable(['信号日', '成交日', '股票', '方向', '数量', '价格', '费用', '实现盈亏', '依据'], [...r.fills].reverse().map(t => [
-      ui.esc(t.signalDay), ui.esc(t.day), ui.esc(t.name), t.side === 'buy' ? '买入' : '卖出', Number(t.shares), ui.quantMoney(t.price),
+      ui.esc(t.signalDay), ui.esc(t.day), ui.esc(t.name) + '<small>' + ui.esc(t.secid.slice(2)) + '</small>', t.side === 'buy' ? '买入' : '卖出', Number(t.shares), ui.quantMoney(t.price),
       ui.quantMoney(t.fee), ui.quantPnl(t.realized), ui.esc(t.reason) + ' · ' + Number(t.score) + ' 分',
     ]), '该区间没有模拟成交');
     const opt = r.tuning;
@@ -114,7 +115,7 @@ window.mountPaperResearch = function (ui) {
           .map(([title, v]) => [title, ui.esc(v.from + ' 至 ' + v.to), pct(v.pct), pct(v.mdd), Number(v.sells)]));
       const note = document.createElement('p');
       note.className = 'quant-scope';
-      note.textContent = result.applied ? '已由每周任务应用。' : !opt.accepted ? '保留原参数。' + opt.reasons.join('。')
+      note.textContent = result.applied ? '已由每周任务应用。' : result.changed ? '报告已过期，请重新回测。' : !opt.accepted ? '保留原参数。' + opt.reasons.join('。')
         : '候选通过验证，尚未应用。请暂停后填入表单并核对，再启动模拟交易。';
       panel.append(summary, table, note);
     }
@@ -161,6 +162,9 @@ window.mountPaperResearch = function (ui) {
   $('#quantCursor').addEventListener('input', readPoint);
   $('#quantUse').addEventListener('click', () => {
     if (ui.data()?.enabled || !report?.tuning?.accepted || report.changed || report.applied) return;
+    if (fields().some(f => f.valueAsNumber !== report.rules[f.name])) {
+      return status('当前表单参数与回测所用参数不同，请先重新回测并优化。');
+    }
     for (const field of fields()) {
       if (['buyScore', 'sellScore', 'takeProfit'].includes(field.name)) field.value = report.tuning.selected[field.name];
     }

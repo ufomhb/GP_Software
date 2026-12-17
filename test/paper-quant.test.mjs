@@ -162,6 +162,20 @@ test('并发扫描只提交一次，报价途中暂停、降权、重置、换�
   assert.equal(e.calls, 1);
 });
 
+test('回撤停买不能通过普通启停解除，必须停机后显式确认，周调参默认关闭', async () => {
+  const e = environment();
+  e.account.adminAuto.risk = { haltedAt: now };
+  const start = async resetRisk => {
+    const paused = await e.runner.change(user, { enabled: false });
+    return e.runner.change(user, { enabled: true, rules: Q.DEFAULTS, version: paused.version, confirm: true, resetRisk });
+  };
+  const resumed = await start(false);
+  assert.equal(resumed.risk.haltedAt, now);
+  assert.equal(resumed.autoTune, false);
+  assert.equal((await start(true)).risk, null);
+  await assert.rejects(start(true), /回撤停买/);
+});
+
 test('超过 60 只仍轮流获取日线，不按终端评分上限截断', async () => {
   const e = environment();
   e.watch = Array.from({ length: 65 }, (_, i) => ({ secid: '1.' + (600001 + i) }));

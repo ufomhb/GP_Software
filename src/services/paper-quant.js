@@ -94,7 +94,18 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
     && q.quoteDate === day && Number.isFinite(q.quoteAt) && q.quoteAt <= now && now - q.quoteAt <= 90000
     && session(q.quoteAt, holidays).open;
   const mark = (acc, prev) => Risk.mark(acc, quotes, now, rules.drawdownPct, prev, validPrice);
-  let risk = mark(account, state.risk);
+  // 除权日先等撮合任务入账，避免用除权后价格和除权前股数计算虚假回撤。
+  const pendingEvents = new Set();
+  for (const e of corporate) {
+    if (e.exDate > day || account.corporate?.[e.id + ':' + e.secid]) continue;
+    if (e.exDate === day) pendingEvents.add(e.secid);
+    else if (account.positions[e.secid]?.shares > 0) {
+      const held = A.sharesHeldAt(account, e.secid, e.recordDate || A.prevTradingDay(e.exDate, holidays));
+      if (held.truncated || held.shares > 0) pendingEvents.add(e.secid);
+    }
+  }
+  const corporatePending = [...pendingEvents].some(id => account.positions[id]?.shares > 0);
+  let risk = corporatePending ? null : mark(account, state.risk);
   const principal = account.initial + (account.capital?.injected || 0);
   const budget = principal * rules.budgetPct / 100;
   const traded = new Set(today.traded);
@@ -120,7 +131,7 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
     row.score = scoreOf(q, history, day, previous);
     if (activeConflict(account, secid)) row.reason = '已有挂单、条件单或交易计划';
     else if (traded.has(secid)) row.reason = '当日已有成交，不重复操作';
-    else if (corporate.some(e => e.secid === secid && e.exDate <= day && !account.corporate?.[e.id + ':' + secid])) {
+    else if (pendingEvents.has(secid)) {
       row.reason = '等待分红除权核对';
     } else if (row.score == null) row.reason = history ? '日线不足、过期或昨收不符' : '日线加载中或暂缺';
     if (row.reason) continue;
@@ -198,7 +209,8 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
     account.adminAuto = { ...state, realized, daily: today, days, count: (state.count || 0) + trades.length };
   }
   const riskChanged = risk && (!state.risk || risk.equity !== state.risk.equity
-    || risk.injected !== state.risk.injected || risk.haltedAt !== state.risk.haltedAt);
+    || risk.injected !== state.risk.injected || risk.haltedAt !== state.risk.haltedAt
+    || risk.peak !== state.risk.peak || risk.max !== state.risk.max);
   if (riskChanged) account = { ...account, adminAuto: { ...account.adminAuto, risk } };
   return { account, rows, trades, riskChanged: Boolean(riskChanged), incomplete: !risk };
 }

@@ -24,11 +24,12 @@ function prepare({ stocks, index, end, days, cfg, principal, events = [] }) {
   const indexBars = barsOf(index, end);
   const raw = stocks.map(s => ({ ...s, bars: barsOf(s.bars, end) }));
   const universe = [...new Set(raw.flatMap(s => s.bars.map(b => b.d)))].sort();
-  const useIndex = indexBars.length >= days + 1 && indexBars.at(-1).d >= (universe.at(-1) || '');
+  const indexMap = new Map(indexBars.map(b => [b.d, b]));
+  const useIndex = indexBars.length >= days + 1 && indexBars.at(-1).d >= (universe.at(-1) || '')
+    && universe.every(d => d < indexBars.at(-days - 1).d || indexMap.has(d));
   const calendar = (useIndex ? indexBars.map(b => b.d) : universe).slice(-days - 1);
   if (calendar.length < days + 1) throw new Error('历史交易日不足，请缩短回测周期或稍后重试');
   const dates = calendar.slice(1);
-  const indexMap = new Map(indexBars.map(b => [b.d, b]));
   const omitted = [];
   const series = [];
   let gaps = 0;
@@ -89,8 +90,8 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
       if (reason) intents.push({ stock, sample, held, reason });
     }
     const markOpen = () => {
-      if (missing || hold) return;
-      risk = observe(risk, L.accountTotals(account, open).total, 0, rules.drawdownPct, at);
+      if (missing) return;
+      risk = observe(risk, L.accountTotals(account, open).total, 0, hold ? 101 : rules.drawdownPct, at);
     };
     markOpen();
     intents.sort((a, b) => a.held !== b.held ? (a.held ? -1 : 1)
@@ -196,7 +197,11 @@ function run(input) {
   let indexRisk = null;
   const curve = strategy.curve.map((point, i) => {
     const index = indexOpen ? L.round4((indexMap.get(point.day).c / indexOpen - 1) * 100) : null;
-    if (index != null) indexRisk = observe(indexRisk, 100 + index, 0, 101, point.day);
+    if (index != null) {
+      const bar = indexMap.get(point.day);
+      indexRisk = observe(indexRisk, bar.o / indexOpen * 100, 0, 101, point.day);
+      indexRisk = observe(indexRisk, bar.c / indexOpen * 100, 0, 101, point.day);
+    }
     return { ...point, equal: equal.curve[i].pct, index };
   });
   const fills = strategy.fills;

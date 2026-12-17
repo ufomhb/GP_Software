@@ -18,7 +18,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
   let running = false;
   let historyDay = '';
 
-  const watchOf = user => (portfolio(user).watchlist || []).slice(0, 200);
+  const watchOf = user => portfolio(user).watchlist || [];
   function currentAdmin(id) {
     const user = users().find(u => u.id === id);
     if (!user || !isAdmin(user)) throw fail(403, '仅管理员可用');

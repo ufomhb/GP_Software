@@ -1,7 +1,7 @@
 'use strict';
 
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const L = require('./paper-ledger');
 const Q = require('./paper-quant');
 const A = require('./paper-automation');
@@ -48,13 +48,19 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
       secid: s.secid, name: s.name, ratio: limitRatio({ code: s.secid.slice(2), name: s.name }),
     }])).values()];
   }
+  function basis(principal, cfg, events, end) {
+    return createHash('sha256').update(JSON.stringify([principal, cfg.fees, cfg.trading, events, end])).digest('hex');
+  }
   function status(actor) {
     const u = admin(actor.id);
     const job = jobs.get(u.id);
     if (job) return { ...job };
     const saved = loadReport(u.id);
     if (!saved) return { phase: 'idle' };
-    return { ...saved, changed: saved.signature !== JSON.stringify(watch(u)) };
+    const account = accountOf(u);
+    const principal = L.round2(account.initial + account.capital.injected);
+    return { ...saved, changed: saved.signature !== JSON.stringify(watch(u))
+      || saved.basis !== basis(principal, config(), corporateOf(), latest(clock(), holidaysOf())) };
   }
   async function execute(id, job, context) {
     const { stocks, version, rules, days, end, optimize, scheduled, signature, principal, cfg, events } = context;
@@ -112,7 +118,7 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
           }
           save(u, account, { touch: false });
         }
-        saveReport(id, { phase: 'done', at, scheduled, applied, signature, report });
+        saveReport(id, { phase: 'done', at, scheduled, applied, signature, basis: basis(principal, cfg, events, end), report });
       });
     } catch (err) {
       if (writable() && users().some(u => u.id === id && isAdmin(u))) {

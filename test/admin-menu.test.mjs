@@ -137,6 +137,7 @@ function mountAdmin() {
   window.addEventListener('error', (e) => errors.push(e.message));
   window.addEventListener('unhandledrejection', (e) => errors.push(String((e.reason && e.reason.message) || e.reason)));
   window.fetch = () => new Promise(() => {});
+  window.eval(readFileSync(join(ROOT, 'public', 'js', 'admin-research.js'), 'utf8'));
   window.eval(js);
   const d = window.document;
   return {
@@ -208,7 +209,13 @@ test('DOM：模拟交易分组展示本人策略，启动需确认，暂停不�
       count: 1, realized: -20, trades: [{ side: 'sell', realized: -20, name: '样本', note: '止损' }],
       items: [{ secid: '1.600001', name: '样本<img src=x>', reason: '已交易', action: 'skip', held: 0 }] };
     const posts = [];
+    const research = [];
+    ui.d.querySelector('#adminApp').hidden = false;
     ui.window.fetch = async (url, { body } = {}) => {
+      if (url === '/api/admin/paper/quant/backtest') {
+        if (body) research.push(JSON.parse(body));
+        return { ok: true, json: async () => ({ phase: 'idle' }) };
+      }
       if (url !== '/api/admin/paper/quant') return new Promise(() => {});
       if (body) {
         const cmd = JSON.parse(body);
@@ -229,6 +236,10 @@ test('DOM：模拟交易分组展示本人策略，启动需确认，暂停不�
     ui.d.querySelector('#adminRefresh').click();
     await ui.tick();
     assert.equal(input.value, '80');
+    ui.d.querySelector('#quantOptimize').click();
+    await ui.tick();
+    assert.deepEqual(research, [{ days: 120, optimize: true, rules: { ...rules, buyScore: 80, drawdownPct: 10 } }]);
+    assert.equal(posts.length, 0);
     ui.window.confirm = () => false;
     button.click();
     assert.equal(posts.length, 0);
@@ -236,6 +247,7 @@ test('DOM：模拟交易分组展示本人策略，启动需确认，暂停不�
     button.click();
     await ui.tick();
     assert.equal(posts[0].rules.buyScore, 80);
+    assert.equal(posts[0].autoTune, false);
     assert.equal(input.disabled, true);
     assert.match(button.textContent, /暂停/);
     ui.window.confirm = () => false;

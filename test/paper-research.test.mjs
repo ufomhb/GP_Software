@@ -113,6 +113,8 @@ test('独立工作线程回放，信号次日成交、扣费、指数及现金�
   assert.equal(x.index, null);
   assert.equal(x.excessIndex, null);
   assert.equal(x.tuning.accepted, false);
+  const partial = input.index.toSpliced(-9, 1);
+  assert.equal(BT.run({ ...input, index: partial, optimize: false }).index, null);
   assert.throws(() => BT.run({ ...input, stocks: [] }), /历史/);
 });
 
@@ -168,6 +170,11 @@ test('每周只处理一次，显式开启且验证通过后才改参数，停�
     assert.equal(e.attempts, scenario === 'off' ? 0 : 1, scenario);
     assert.equal(e.account.adminAuto.rules.buyScore, ['pass', 'yesterday'].includes(scenario) ? 63 : 55, scenario);
     assert.equal(e.account.trades.length, 0);
+    if (scenario === 'manual') {
+      assert.equal(e.worker.status(e.user).changed, false);
+      e.account.capital.injected += 100;
+      assert.equal(e.worker.status(e.user).changed, true);
+    }
   }
 });
 
