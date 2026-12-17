@@ -367,6 +367,7 @@ function createStrategyLog(deps) {
       confidence: String(raw.confidence || ''),
       vetoed: raw.vetoed === true,
       model: String(raw.model || ''),
+      trainedAt: Number(raw.trainedAt) || 0,
     };
   }
 
@@ -379,6 +380,8 @@ function createStrategyLog(deps) {
     const items = [...cls.add, ...cls.cut, ...cls.hold];
     const marketSnapshot = marketSnapshotOf(market);
     const recordItems = items.map((it) => mapRecordItem(it, effectiveBands));
+    const forecasts = (port.heldRows || port.rows || []).filter(r=>r.held && r.quant)
+      .map(r=>({code:String(r.code),quant:mapQuant(r.quant)})).filter(f=>f.quant);
     // v2.33.0：这一天的决策是否真的建立在 15:00 冻结估值上（没有估值条目时为 null）。
     // 14:35 自动记录如果拿到的是盘中实时估值，这里就是 false —— 统计时应单独看。
     const estimateItems = recordItems.filter((it) => Object.prototype.hasOwnProperty.call(it, 'estimateFrozen'));
@@ -409,6 +412,7 @@ function createStrategyLog(deps) {
         },
       },
       items: recordItems,
+      ...(forecasts.length ? { forecasts } : {}),
       // v2.33.0：true=全部基于 15:00 冻结估值；false=有盘中实时估值参与；null=没有估值类条目
       decisionFrozen,
       pending: cls.pending.map((r) => ({
@@ -517,9 +521,10 @@ function createStrategyLog(deps) {
       const windowEnd = evalWindowEnd(record.date);
       if (!windowEnd) continue;
       const tooLate = today > windowEnd;
-      const items = [];
+      const items = [], forecasts = [];
       let waiting = false;
-      for (const item of record.items || []) {
+      const actions = record.items || [];
+      for (const item of [...actions,...(record.forecasts || [])]) {
         const code = String(item.code);
         let navDate = '';
         let navPct = null;
@@ -536,6 +541,10 @@ function createStrategyLog(deps) {
           usable = Boolean(row) && row.pctKind === 'nav' && navDate > String(record.date)
             && navDate <= windowEnd && navDate <= today && row.pct != null && row.pct !== '' && Number.isFinite(Number(row.pct));
           navPct = usable ? Number(row.pct) : null;
+        }
+        if (!item.action && item.quant) {
+          forecasts.push({...item,evalPct:usable?Number(navPct):null,evalDate:usable?navDate:''});
+          continue;
         }
         if (usable) {
           const verdict = judge(item.action, navPct, record.bands || bands, item.holdBandUsed);
@@ -557,7 +566,7 @@ function createStrategyLog(deps) {
         evaluatedAt: Date.now(),
         windowEnd,
         basis: '次日已公布净值',
-        items,
+        items, ...(forecasts.length?{forecasts}:{}),
         summary: summarizeEval(items),
       };
       changed.push(record);
@@ -594,7 +603,7 @@ function createStrategyLog(deps) {
     for (const r of records) {
       if (r.eval) continue;
       if (String(r.date) >= today) continue;
-      for (const it of r.items || []) if (it && it.code) codes.add(String(it.code));
+      for (const it of [...(r.items||[]),...(r.forecasts||[])]) if (it && it.code) codes.add(String(it.code));
     }
     if (!codes.size) return null;
     const list = [...codes];
@@ -648,7 +657,7 @@ function createStrategyLog(deps) {
     try {
       const store = readStore();
       if (!store.quant || !store.quant.model) return null;
-      const live = quantService.liveCalibration(store.records, { bands: store.bands });
+      const live = quantService.liveCalibration(store.records, {bands:store.bands, trainedAt:store.quant.model.trainedAt});
       if (!live) return null;
       store.quant.live = live;
       saveMeta(store);
@@ -716,6 +725,8 @@ function createStrategyLog(deps) {
           pending: cls.pending.length, observe: (cls.observe || []).length,
         },
       },
+      // hard 模式隐藏的信号也计入决策覆盖率分母。
+      eligible: rows.filter(row=>row.held && row.decisionPct!=null && !row.pctStale).length,
       items: items.map((it) => mapRecordItem(it, effectiveBands)),
       pending: cls.pending.map((r) => ({
         code: r.code,
@@ -1150,7 +1161,7 @@ function createStrategyLog(deps) {
         bands: effectiveBands,
         market: history.markets ? history.markets.get(date) || null : null,
       });
-      if (!record.items.length && !record.observe.length) { empty += 1; continue; }
+      if (!record.items.length && !record.observe.length && !record.eligible) { empty += 1; continue; }
       record.estimateKinds = (history.estimateKinds && history.estimateKinds.get(date)) || [];
       records.push(evaluateBackfillRecord(record, { navByCode: history.navByCode, bands: effectiveBands }));
     }
@@ -1190,7 +1201,7 @@ function createStrategyLog(deps) {
       const windowDays = Math.max(60, Math.min(180, Math.trunc(Number(days) || store.quant.days || 120)));
       const history = await buildHistory({ days: windowDays, refresh: refresh !== false });
       if (history.missing.length) return { ok: false, reason: '有 ' + history.missing.length + ' 只持仓缺少历史数据，已暂停训练，请稍后重试' };
-      const result = quantService.trainQuant({ history, bands: store.bands, config: { ...store.quant, days: windowDays } });
+      const result = await quantService.trainInWorker({ history, bands: store.bands, config:{ days:windowDays } });
 
       // 与「纯规则」同区间对比：命中率 / 覆盖率 / 目标函数（方向性命中率 × √覆盖率）
       let compare = null;
@@ -1208,8 +1219,15 @@ function createStrategyLog(deps) {
 
       const latest = readStore();
       const prev = latest.quant;
-      if (JSON.stringify(latest.bands) !== JSON.stringify(store.bands)) {
-        return { ok: false, reason: '训练期间判定阈值发生变化，请重新训练' };
+      if (JSON.stringify([latest.bands,latest.rules,prev.days]) !== JSON.stringify([store.bands,store.rules,store.quant.days])) {
+        return { ok:false, reason:'训练期间策略参数或判定阈值发生变化，请重新训练' };
+      }
+      // 概率验证通过之后仍需证明对持仓动作有用，防止靠极少出手获得虚高命中率。
+      if (result.usable && (!Number.isFinite(compare?.objectiveDelta) || compare.objectiveDelta < 0)) {
+        result.usable = false;
+        result.reason = !Number.isFinite(compare?.objectiveDelta)
+          ? '同日加减仓对照样本不足，暂时保留规则策略'
+          : '量化增强后的方向命中率与覆盖率综合表现低于规则基线';
       }
       const ok = result.usable && Boolean(model);
       latest.quant = quantService.clampQuantConfig({
@@ -1221,7 +1239,8 @@ function createStrategyLog(deps) {
         sample: result.sample,
         metrics: result.metrics,
         factors: result.factors,
-        model: ok ? model : null,
+        model: ok ? {...model,trainedAt:result.trainedAt} : null,
+        live:null,
         compare,
         history: [
           ...(prev.history || []),
@@ -1352,14 +1371,17 @@ function createStrategyLog(deps) {
   // eslint-disable-next-line no-unused-vars
   const TUNE_FIELDS = ['addScore', 'cutScore', 'addDip', 'cutDip', 'cutMaxDip', 'maxActionsPerDay', 'baseRatio', 'marketWeight', 'addTrendConfirm'];
 
-  function statsOfRecords(records) {
+  function statsOfRecords(records, {excludeRisk=true}={}) {
     const items = [];
     for (const r of records || []) for (const it of (r && r.eval && r.eval.items) || []) items.push(it);
     // 「不变」只有对或中性，不是方向预测。把它当作命中会鼓励模型永远不调仓。
-    const actions = items.filter((it) => it.action === 'add' || it.action === 'cut');
+    const riskCount=items.filter(it=>it.rule==='concentration').length;
+    const actions = items.filter(it => (it.action==='add'||it.action==='cut') && (!excludeRisk || it.rule!=='concentration'));
     const stats = summarizeEval(actions);
-    const eligible = (records || []).reduce((sum, r) => sum + (r.items?.length ?? r.eval?.items?.length ?? 0) + (r.observe?.length || 0), 0);
-    return { ...stats, total: eligible, coverageRate: eligible ? stats.decided / eligible : null };
+    const total = (records || []).reduce((sum,r)=>sum+Math.max(r.eligible || 0,
+      (r.items?.length ?? r.eval?.items?.length ?? 0)+(r.observe?.length || 0)),0);
+    const eligible = Math.max(0,total-(excludeRisk?riskCount:0));
+    return { ...stats, total:eligible,riskCount,coverageRate:eligible?stats.decided/eligible:null };
   }
 
   function objectiveOf(stats, minSamples = 20) {
@@ -1367,16 +1389,6 @@ function createStrategyLog(deps) {
     const hit = Number.isFinite(stats.hitRate) ? stats.hitRate : 0;
     const cov = Number.isFinite(stats.coverageRate) ? stats.coverageRate : 0;
     return Math.round(hit * Math.sqrt(Math.max(0.01, cov)) * 10000) / 10000;
-  }
-
-  function splitRecords(records, foldRatio = 0.7) {
-    const rows = [...(records || [])].sort((a, b) => String(a.date).localeCompare(String(b.date)));
-    const ratio = Math.min(0.9, Math.max(0.5, Number(foldRatio) || 0.7));
-    const cut = Math.max(1, Math.floor(rows.length * ratio));
-    const validate = rows.slice(cut);
-    const train = rows.slice(0, cut).filter((r) => !validate.length ||
-      (r.eval?.items || []).every((it) => !it.evalDate || it.evalDate < validate[0].date));
-    return { train, validate };
   }
 
   /** 候选参数：每次只动一个字段，幅度有上限（避免一步跳太远） */
@@ -1425,36 +1437,52 @@ function createStrategyLog(deps) {
     const foldRatio = Math.min(0.9, Math.max(0.5, Number(cfg.foldRatio) || 0.7));
 
     const baseReplay = replay(history, store.rules, bands);
-    const baseSplit = splitRecords(baseReplay.records, foldRatio);
-    const baseTrain = statsOfRecords(baseSplit.train);
-    const baseValid = statsOfRecords(baseSplit.validate);
-    const baseTrainObj = objectiveOf(baseTrain, minSamples);
-    const baseValidObj = objectiveOf(baseValid, minSamples);
-
-    const candidates = [];
-    for (const mv of candidateMoves(store.rules)) {
-      const res = replay(history, { ...store.rules, [mv.field]: mv.to }, bands);
-      const split = splitRecords(res.records, foldRatio);
-      const t = statsOfRecords(split.train);
-      const v = statsOfRecords(split.validate);
-      candidates.push({
-        field: mv.field,
-        from: mv.from,
-        to: mv.to,
-        step: mv.step,
-        train: { ...t, objective: objectiveOf(t, minSamples) },
-        validate: { ...v, objective: objectiveOf(v, minSamples) },
-      });
+    const alternatives = candidateMoves(store.rules).map(move=>({
+      ...move, records:replay(history,{...store.rules,[move.field]:move.to},bands).records
+    }));
+    // 用同一组日历边界比较所有候选，缺信号不能挪动检验区间。
+    const dates=[...new Set(history.dates)].sort();
+    if (dates.length<4) throw Object.assign(new Error('回放日期不足'),{status:422});
+    const finalStart=Math.floor(dates.length*foldRatio);
+    const width=Math.max(1, Math.floor(finalStart/4));
+    const windows=[];
+    let candidates=[], baseTrain, baseValid;
+    for (const [start,stop] of [[finalStart-2*width,finalStart-width],[finalStart-width,finalStart],[finalStart,dates.length]]) {
+      if (start<1 || start>=stop) continue;
+      const from=dates[start], to=dates[stop-1];
+      const evaluate=(records,train)=>{
+        const part = train ? records.filter(r=>r.date<from
+          && (r.eval?.items||[]).every(it=>!it.evalDate || it.evalDate<from))
+          : records.filter(r=>r.date>=from && r.date<=to);
+        const stats=statsOfRecords(part);
+        const days=part.filter(r=>r.eval?.items?.some(it=>it.rule!=='concentration'
+          && ['add','cut'].includes(it.action) && ['right','wrong'].includes(it.verdict))).length;
+        const minRows=train || stop===dates.length ? minSamples : Math.ceil(minSamples/2);
+        return {...stats,days,objective:days<5?null:objectiveOf(stats,minRows)};
+      };
+      baseTrain=evaluate(baseReplay.records,true);
+      baseValid=evaluate(baseReplay.records,false);
+      candidates=alternatives.map(({records,...mv})=>({...mv,train:evaluate(records,true),validate:evaluate(records,false)}));
+      const rank=c=>c.train.objective ?? -1;
+      candidates.sort((a,b)=>rank(b)-rank(a));
+      // 只检验训练段唯一选出的候选。候选不达标时禁止试第二名。
+      const c=candidates[0];
+      const chosen=c && c.train.objective!=null && baseTrain.objective!=null && c.train.objective>baseTrain.objective;
+      const valid=chosen && c.validate.objective!=null && baseValid.objective!=null;
+      const delta=valid ? round4(c.validate.objective-baseValid.objective) : null;
+      const passed=!!(valid && delta>=minDelta && c.validate.hitRate>=baseValid.hitRate);
+      windows.push({from,to,trainEnd:dates[start-1],days:stop-start,
+        candidate:chosen?{field:c.field,to:c.to}:null,delta,passed,
+        baseline:baseValid.objective,objective:chosen?c.validate.objective:null,
+        decided:chosen?c.validate.decided:0,decidedDays:chosen?c.validate.days:0,
+        reason:!chosen?'训练段无改善':!valid?'可判定样本或日期不足':passed?'通过':
+          c.validate.hitRate<baseValid.hitRate?'方向命中率下降':'综合改善未达阈值'});
     }
-    const rank = (c) => (Number.isFinite(c.train.objective) ? c.train.objective : -1);
-    candidates.sort((a, b) => rank(b) - rank(a));
-    // 先在训练段唯一选定候选，再验证一次，不能用验证集遍历选参。
-    const candidate = candidates[0];
-    const best = candidate && Number.isFinite(candidate.train.objective)
-      && Number.isFinite(candidate.validate.objective)
-      && baseTrainObj !== null && baseValidObj !== null
-      && candidate.train.objective > baseTrainObj + 1e-9
-      && candidate.validate.objective >= baseValidObj + minDelta ? candidate : null;
+    const winner=candidates[0];
+    const final=windows.at(-1);
+    // 末段必须通过，且同一调整至少两段独立入选并通过。
+    const support=winner ? windows.filter(w=>w.passed && w.candidate?.field===winner.field && w.candidate.to===winner.to).length : 0;
+    const best=final?.passed && windows.length===3 && support>=2 ? winner : null;
     const brief = (c) => ({
       objective: c.objective,
       hitRate: c.hitRate,
@@ -1473,9 +1501,10 @@ function createStrategyLog(deps) {
         codes: history.codes.length,
       },
       rules: store.rules,
+      windows, support,
       baseline: {
-        train: brief({ ...baseTrain, objective: baseTrainObj }),
-        validate: brief({ ...baseValid, objective: baseValidObj }),
+        train: brief(baseTrain),
+        validate: brief(baseValid),
       },
       candidates: candidates.slice(0, 8).map((c) => ({
         field: c.field,
@@ -1578,7 +1607,7 @@ function createStrategyLog(deps) {
       }],
       before,
       after: { ...store.rules },
-      metrics: { baseline: search.baseline, best, sample: search.sample },
+      metrics: { baseline: search.baseline, best, sample: search.sample, windows:search.windows },
     };
     store.tunes = [...(store.tunes || []), tune].slice(-MAX_TUNES);
     saveMeta(store);
@@ -1639,7 +1668,15 @@ function createStrategyLog(deps) {
     }
 
     const overall = summarizeEval(items);
-    const directional = statsOfRecords(evaluated);
+    const directional = statsOfRecords(evaluated,{excludeRisk:false});
+    const predictive = statsOfRecords(evaluated);
+    const actionable = items.filter(it=>it.rule!=='concentration');
+    predictive.add=summarizeEval(actionable.filter(it=>it.action==='add'));
+    predictive.cut=summarizeEval(actionable.filter(it=>it.action==='cut'));
+    const ordered=evaluated.slice().sort((a,b)=>a.date.localeCompare(b.date));
+    predictive.recent=statsOfRecords(ordered.slice(-20));
+    predictive.previous=statsOfRecords(ordered.slice(-40,-20));
+    predictive.decidedDays=ordered.filter(r=>statsOfRecords([r]).decided>0).length;
     // v2.33.0：口径可信度——多少天的决策真的基于 15:00 冻结估值。
     // 14:35 自动记录若拿到盘中实时估值，会落在 unfrozen 里；这两组混在一起算命中率会失真。
     const frozenRecords = evaluated.filter((r) => r.decisionFrozen === true);
@@ -1660,7 +1697,7 @@ function createStrategyLog(deps) {
       days: evaluated.length,
       items: items.length,
       overall,
-      directional,
+      directional, predictive,
       byAction,
       byScore,
       byMarket,

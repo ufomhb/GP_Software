@@ -18,8 +18,29 @@
 
 const { FACTOR_DEFS, FACTOR_KEYS, QUANT_MODEL_VERSION, buildFactors } = require('../../lib/quant/factors');
 const {
-  trainSoftmax, predictOne, auc, brier, ece, accuracy, factorStats, walkForward,
+  auc, brier, ece, accuracy, factorStats, walkForward,
 } = require('../../lib/quant/model');
+
+const ensemble = require('../../lib/quant/ensemble');
+
+const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
+
+// 计算不阻塞行情、撮合和后台查询。只传获准的因子和标签，不传登录信息或账户配置。
+function trainInWorker({ history, bands, config }) {
+  const {days,dates,codes,factorsByDate,navByCode}=history;
+  return new Promise((resolve,reject)=>{
+    const worker=new Worker(__filename,{workerData:{strategyTraining:{
+      history:{days,dates,codes,factorsByDate,navByCode},bands,config:{days:config.days}
+    }}});
+    const timeout=setTimeout(()=>{
+      worker.terminate();
+      reject(new Error('模型训练超时，请缩短周期重试'));
+    },120000);
+    worker.once('error',reject);
+    worker.once('message',msg=>msg.error?reject(new Error(msg.error)):resolve(msg.result));
+    worker.once('exit',()=>{clearTimeout(timeout);reject(new Error('模型训练中断'));});
+  });
+}
 
 /** 量化配置默认值（存在 strategy_meta.quant 里；权重与门槛在 rules 里） */
 const DEFAULT_QUANT = {
@@ -164,7 +185,8 @@ function classMeans(samples) {
 
 /** 概率 → 对外预测对象（分数与既有技术评分同尺度 0~100，便于融合展示） */
 function predictionOf(probs, { classMean = { up: 0, flat: 0, down: 0 }, version = QUANT_MODEL_VERSION } = {}) {
-  if (!Array.isArray(probs) || probs.length < 3) return null;
+  if (!Array.isArray(probs) || probs.length !== 3 || probs.some(v=>!Number.isFinite(v)||v<0||v>1)
+    || Math.abs(probs.reduce((a,b)=>a+b,0)-1)>1e-3) return null;
   const pUp = round4(probs[0]);
   const pFlat = round4(probs[1]);
   const pDown = round4(probs[2]);
@@ -231,6 +253,7 @@ function trainQuant({ history, bands = {}, config = {} } = {}) {
     directionAccuracy: accVal,
     predictions: predictions.length,
     folds: wf.folds,
+    ...ensemble.diagnostics(predictions),
   };
 
   // 因子诊断：按日截面的 RankIC（正 = 因子越大次日越容易涨）
@@ -249,20 +272,20 @@ function trainQuant({ history, bands = {}, config = {} } = {}) {
     };
   });
 
-  const model = trainSoftmax({
-    X: ds.samples.map((s) => s.x),
-    y: ds.samples.map((s) => s.y),
-    opts: { k: 3 },
-  });
+  const model = ensemble.train(ds.samples);
   if (!model) return { ...base, reason: '模型训练失败（样本类别或特征异常），本次不启用量化' };
 
   const cm = classMeans(ds.samples);
   const enriched = { ...model, version: QUANT_MODEL_VERSION, classMean: cm, features: FACTOR_KEYS.slice() };
+  metrics.blend=model.blend;
   const gateFail = [];
-  if (!Number.isFinite(Number(metrics.auc)) || Number(metrics.auc) < QUANT_GATES.minAuc) {
+  if (!(metrics.skill>0)) gateFail.push('三分类概率误差未优于训练期频率基准');
+  if (metrics.multiBrier>metrics.reference.multiBrier) gateFail.push('三分类概率误差高于原 15 因子模型');
+  if (metrics.windows.length<2 || metrics.improved*2<=metrics.windows.length) gateFail.push('未在多数独立区间优于频率基准');
+  if (!Number.isFinite(metrics.auc) || metrics.auc < QUANT_GATES.minAuc) {
     gateFail.push(`样本外 AUC ${metrics.auc === null ? '--' : Number(metrics.auc).toFixed(3)} < ${QUANT_GATES.minAuc}`);
   }
-  if (Number.isFinite(Number(metrics.ece)) && Number(metrics.ece) > QUANT_GATES.maxEce) {
+  if (!Number.isFinite(metrics.ece) || metrics.ece > QUANT_GATES.maxEce) {
     gateFail.push(`校准误差 ${(Number(metrics.ece) * 100).toFixed(1)}% > ${(QUANT_GATES.maxEce * 100).toFixed(0)}%`);
   }
   if (metrics.days < QUANT_GATES.minDays) gateFail.push('样本外验证日期不足 ' + QUANT_GATES.minDays + ' 天');
@@ -284,7 +307,8 @@ function trainQuant({ history, bands = {}, config = {} } = {}) {
 
 function validateHistory(ds) {
   return walkForward(ds.samples, {
-    k: 3, folds: Math.min(6, Math.max(3, Math.floor(ds.dates.length / 40))),
+    k: 3, folds: Math.min(6, Math.max(4, Math.floor(ds.dates.length / 35))),
+    fitFold:ensemble.train,predictFold:ensemble.predict,
     foldContext: classMeans,
   });
 }
@@ -315,7 +339,7 @@ async function predictLive({ rows = [], barsOf, marketBars = null, model } = {})
   const out = [];
   for (const row of rows) {
     if (!row) { out.push(row); continue; }
-    if (!row.held) { out.push(row); continue; }
+    if (!row.held || row.pctStale || row.decisionKind === 'stale' || row.decisionPct === null) { out.push(row); continue; }
     let factors = null;
     try {
       // eslint-disable-next-line no-await-in-loop
@@ -326,38 +350,47 @@ async function predictLive({ rows = [], barsOf, marketBars = null, model } = {})
     }
     if (!factors || !factors.ready) { out.push(row); continue; }
     const x = FACTOR_KEYS.map((k) => (factors.values[k] === undefined ? null : factors.values[k]));
-    const pred = predictionOf(predictOne(model, x), {
+    const pred = predictionOf(ensemble.predict(model, x).p, {
       classMean: model.classMean || { up: 0, flat: 0, down: 0 },
       version: model.version || QUANT_MODEL_VERSION,
     });
+    if (pred && model.trainedAt) pred.trainedAt = model.trainedAt;
     out.push(pred ? { ...row, quant: pred } : row);
   }
   return out;
 }
 
 /** 实盘校准（次日评价后调用）：把已评价记录里的量化概率与实际结果对账 */
-function liveCalibration(records, { bands = {} } = {}) {
-  const probs = [];
-  const labels = [];
+function liveCalibration(records, { bands = {}, trainedAt } = {}) {
+  const probs = [],labels = [],down = [],downLabels = [],days=new Set();
+  let missing=0;
   for (const rec of records || []) {
     if (!rec || rec.backfill || rec.source === 'backfill') continue;
-    const items = (rec && rec.eval && Array.isArray(rec.eval.items)) ? rec.eval.items : [];
+    // 新记录覆盖所有预测，包含被否决和观察的标的。旧记录兼容以往只记录实际建议的口径。
+    const items = rec.eval?.forecasts ?? rec.eval?.items;
+    if (!Array.isArray(items)) continue;
     for (const it of items) {
-      if (!it || !it.quant || it.quant.pUp == null || it.quant.pUp === ''
-        || !Number.isFinite(Number(it.quant.pUp)) || it.quant.pUp < 0 || it.quant.pUp > 1) continue;
-      if (it.evalPct === null || it.evalPct === undefined || !Number.isFinite(Number(it.evalPct))) continue;
-      probs.push(Number(it.quant.pUp));
-      labels.push(classOfPct(it.evalPct, rec.bands || bands) === 'up' ? 1 : 0);
+      const q=it?.quant;
+      if (!q || (trainedAt && Number(q.trainedAt)!==trainedAt) || q.pUp==null || q.pUp===''
+        || !Number.isFinite(Number(q.pUp)) || q.pUp<0 || q.pUp>1) continue;
+      const cls=classOfPct(it.evalPct,rec.bands || bands);
+      if (!cls) {missing++;continue;}
+      days.add(rec.date);
+      probs.push(Number(q.pUp));
+      labels.push(Number(cls==='up'));
+      if (q.pDown!=null && q.pDown!=='' && Number.isFinite(Number(q.pDown)) && q.pDown>=0 && q.pDown<=1) {
+        down.push(Number(q.pDown));
+        downLabels.push(Number(cls==='down'));
+      }
     }
   }
   if (!probs.length) return null;
   const cal = ece(probs, labels, 5);
   return {
-    n: probs.length,
-    brier: brier(probs, labels),
-    ece: cal.ece,
-    calibration: cal.buckets,
-    updatedAt: Date.now(),
+    n:probs.length,days:days.size,missing,
+    auc:auc(probs,labels),brier:brier(probs, labels),ece:cal.ece,calibration:cal.buckets,
+    downAuc:auc(down,downLabels),downBrier:brier(down,downLabels),downEce:ece(down,downLabels,5).ece,
+    updatedAt:Date.now(),
   };
 }
 
@@ -367,6 +400,7 @@ function snapshotOf(raw) {
   const model = cfg.model
     ? {
       version: cfg.model.version || QUANT_MODEL_VERSION,
+      blend:cfg.model.blend, prior:cfg.model.prior, reference:cfg.model.reference,
       features: Array.isArray(cfg.model.features) ? cfg.model.features : FACTOR_KEYS.slice(),
       W: cfg.model.W || [],
       b: cfg.model.b || [],
@@ -408,9 +442,15 @@ module.exports = {
   classOfPct,
   buildDataset,
   trainQuant,
+  trainInWorker,
   predictForHistory,
   predictLive,
   predictionOf,
   liveCalibration,
   snapshotOf,
 };
+
+if (!isMainThread && workerData?.strategyTraining) {
+  try { parentPort.postMessage({result:trainQuant(workerData.strategyTraining)}); }
+  catch (err) { parentPort.postMessage({error:err.message}); }
+}
