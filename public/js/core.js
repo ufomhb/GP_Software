@@ -164,7 +164,7 @@ const state = {
     theme: 'dark',
     font: 'm',
     // v2.28.0：手机底部 4 个自选栏目（顺序即底部顺序；第 5 格固定「更多」）
-    mobileTabs: ['dashboard', 'china', 'funds', 'paper'],
+    mobileTabs: ['dashboard', 'stockwatch', 'china', 'paper'],
   },
   watchData: null,
   quotes: new Map(),
@@ -317,7 +317,7 @@ function loadScopedState() {
     theme: 'dark',
     font: 'm',
     // v2.28.0：手机底部 4 个自选栏目
-    mobileTabs: ['dashboard', 'china', 'funds', 'paper'],
+    mobileTabs: ['dashboard', 'stockwatch', 'china', 'paper'],
     ...loadJSON(SETTINGS_KEY, {}),
   };
 }

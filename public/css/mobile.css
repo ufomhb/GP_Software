@@ -1,0 +1,186 @@
+/* 压缩重复标题，为行情、导航及安全区保留空间。 */
+#marketRail, #mobileFind, #mobileFindClose, .phone-person, .phone-watch-tools, .stock-stepper,
+#watchTable button.phone-watch-actions { display:none; }
+.watch-rank { display:inline-flex; gap:2px; align-items:center; color:inherit; font:inherit; padding:0; }
+.watch-rank span { opacity:.52; font-size:12px; }
+.watch-rank[aria-pressed=true], .watch-rank[aria-pressed=true] span { color:var(--accent); opacity:1; }
+
+@media (max-width:780px), ((orientation:landscape) and (max-height:520px) and (max-width:1000px)) {
+  html { --phone-top:calc(90px + env(safe-area-inset-top)); scroll-padding-top:var(--phone-top); -webkit-text-size-adjust:100%; }
+  .topbar {
+    position:sticky; top:0; z-index:115; grid-template-columns:34px minmax(0,1fr) 42px auto;
+    grid-template-areas:"brand directory find actions" "rail rail rail rail"; gap:0;
+    padding:env(safe-area-inset-top) 8px 0; min-height:0; height:auto; background:var(--bg);
+  }
+  .topbar .brand { min-height:44px; justify-content:center; }
+  .topbar .brand-text, .topbar .search, .topbar #accountName, .topbar .account-dot { display:none; }
+  .topbar .brand .brand-mark { width:29px; height:29px; font-size:15px; border-radius:8px; }
+  .topbar #pageDirectory {
+    justify-self:start; max-width:100%; height:46px; font-weight:700; font-size:17px; gap:4px;
+    padding:0 2px 0 6px; color:var(--text); line-height:1.3; white-space:nowrap;
+  }
+  #mobileHeading { overflow:hidden; text-overflow:ellipsis; }
+  .topbar #pageDirectory svg { flex:none; color:var(--muted); width:15px; }
+  #mobileFind { grid-area:find; }
+  #mobileFind, .topbar .top-actions :is(.account-chip,#settingsBtn,#refreshBtn) {
+    display:inline-flex; min-width:42px; width:42px; min-height:44px; padding:0; justify-content:center;
+    align-items:center; color:var(--text-2); border:0; border-radius:9px; background:none; box-shadow:none;
+  }
+  .topbar .top-actions { gap:0; }
+  .topbar .top-actions :is(.account-chip,#refreshBtn,#settingsBtn) svg { display:block; width:20px; height:20px; }
+  .topbar .top-actions [hidden], #refreshBtn span { display:none !important; }
+  .topbar #mobileFind:active, .topbar .top-actions button:active { background:var(--panel-2); }
+  .topbar.is-searching { grid-template-areas:"search search search cancel" "rail rail rail rail"; grid-template-columns:minmax(0,1fr) 0 0 auto; }
+  .is-searching :is(.brand,.top-actions,#pageDirectory,#mobileFind) { display:none !important; }
+  .is-searching .search { display:flex; align-items:center; height:46px; }
+  .is-searching #mobileFindClose { display:block; grid-area:cancel; min-width:50px; min-height:44px; font-size:15px; color:var(--accent); }
+  #searchBox .search-pop { width:calc(100vw - 16px); max-height:min(420px,56dvh); left:0; top:46px; }
+  .search-pop .search-item { min-height:46px; font-size:15px; }
+  .search-pop .recent-watch { color:var(--muted); font-size:13px; padding:10px 12px; }
+  #marketRail {
+    grid-area:rail; display:flex; align-items:stretch; gap:3px;
+    overflow-x:auto; overscroll-behavior-inline:contain; scrollbar-width:none; margin:0 -5px;
+  }
+  #marketRail button {
+    flex:1 0 auto; height:41px; padding:0 11px; position:relative; color:var(--text-2); font-weight:500;
+    white-space:nowrap; font-size:15px; line-height:1.15; touch-action:manipulation;
+  }
+  #marketRail button[aria-current] { color:var(--accent); font-weight:700; }
+  #marketRail button[aria-current]::after { content:""; position:absolute; left:25%; bottom:0; width:50%; height:3px; border-radius:2px; background:currentColor; }
+  #marketRail::-webkit-scrollbar,.view .seg::-webkit-scrollbar,#fundSubnav::-webkit-scrollbar,
+  .battle-tabs::-webkit-scrollbar, .fund-portfolio-tabs::-webkit-scrollbar { display:none; }
+  .toasts { bottom:calc(72px + env(safe-area-inset-bottom)); pointer-events:none; }
+  .mobile-tabs .mtab { font-size:12px; min-height:49px; gap:3px; }
+  .mobile-tabs .mtab.is-active { background:none; font-weight:700; }
+  .source-banner:not([hidden]) { margin:0; border-radius:0; border:0; padding-inline:12px 4px; }
+  .source-banner .sb-close,.source-banner [data-source-open] { height:36px; min-height:36px; }
+  .view:not(#view-paper) > .view-head > :first-child :is(.eyebrow,h1),
+  .view:not(#view-paper):not(#view-strategy) > .view-head > :first-child p,
+  .view:not(#view-paper) .panel-head .eyebrow { display:none; }
+  .view:not(#view-paper):not(#view-strategy) > .view-head > :first-child { margin:0; padding:0; }
+  .view:not(#view-paper) > .view-head { gap:0; margin-bottom:8px; }
+  #strategyAsOf { font-size:12px; line-height:1.55; margin-top:0; margin-bottom:6px; }
+  .view:not(#view-paper) :is(.seg,.fund-subnav,.battle-tabs,.fund-portfolio-tabs) {
+    max-width:100%; flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-inline:contain; scrollbar-width:none;
+  }
+  .view .seg button, #fundSubnav button, #battleTabs button, .fund-portfolio-tabs button {
+    min-height:40px; font-size:13px; white-space:nowrap; flex-shrink:0; touch-action:manipulation;
+  }
+  #fundSubnav { display:flex; gap:4px; padding:3px; align-items:center; }
+  #fundSubnav button, #fundSubnav a { flex:none; }
+  .view .panel-head h3 { font-size:15px; }
+  .view:not(#view-paper) .table :is(td,th) { font-size:13px; font-variant-numeric:tabular-nums; }
+  .view:not(#view-paper) .table td { height:46px; }
+  .view:not(#view-paper) .table .t-name { font-size:14px; }
+  .view:not(#view-paper) .table .t-code { font-size:11px; }
+  .view:not(#view-paper) .table-scroll { overscroll-behavior-inline:contain; }
+  .view:not(#view-paper) .table-scroll.is-pannable .table :is(th,td):first-child:not([colspan]) {
+    position:sticky; left:0; background:var(--panel); z-index:2; box-shadow:1px 0 var(--line);
+  }
+  .view:not(#view-paper) .table-scroll.is-pannable .table thead th:first-child { z-index:4; }
+  .view .table-scroll.is-pannable.has-right { border-right:2px solid var(--accent); }
+  .view input:not([type=checkbox]):not([type=radio]), .modal input:not([type=checkbox]):not([type=radio]) { font-size:16px; }
+  .hero-panel .hero-chart { height:clamp(132px,20vh,176px); }
+  #view-us .view-head, #view-sectors .view-head { margin-top:0; }
+  #view-sectors .view-head .head-actions { display:flex; }
+  #view-sectors .view-head [data-goto="funds"] { display:none; }
+  #view-sectors :is(#sectorPageSeg,#sectorPeriodSeg) { width:100%; }
+  #view-data #dataTabSeg { flex-wrap:nowrap; }
+  #view-fundwatch .fund-summary-grid { gap:6px; }
+  #view-fundwatch #fundPortfolioTabs button { min-height:40px; }
+  #view-paper .paper-pages button { min-height:42px; font-size:14px; }
+  .sheet-grid.phone-all-views { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }
+  .phone-all-views .sheet-item { align-items:center; justify-content:center; text-align:center; min-height:50px; padding:6px 4px; }
+  .phone-all-views .sheet-item span { font-size:14px; }
+  .phone-all-views .sheet-item small { display:none; }
+
+  /* 自选：将报价与变化放在相邻列，调序与临时排序互斥。 */
+  #view-stockwatch > .view-head,#view-stockwatch > .panel > .panel-head { display:none; }
+  #view-stockwatch > .panel { display:grid; grid-template-columns:minmax(84px,1fr) auto; gap:2px 6px; padding:8px 10px; }
+  .phone-watch-tools { display:flex; align-items:center; gap:1px; grid-column:2; grid-row:1; justify-self:end; }
+  .phone-watch-tools button {
+    color:var(--text-2); font-size:13px; min-height:42px; min-width:44px; padding:0 6px;
+    border-radius:6px; white-space:nowrap; touch-action:manipulation;
+  }
+  .phone-watch-tools :is(#watchPlus,[aria-expanded="true"]), .is-arranging #watchArrange { color:var(--accent); background:color-mix(in srgb,var(--accent) 11%,transparent); font-weight:650; }
+  .phone-watch-tools button:disabled { opacity:.4; }
+  #view-stockwatch .watch-tools { display:contents; }
+  #watchScope { grid-column:1; grid-row:1; width:100%; min-width:0; font-size:14px; height:42px; padding:3px; text-overflow:ellipsis; background:var(--bg-2); }
+  #watchQuery,.watch-workspace,#watchSyncInfo { grid-column:1/-1; }
+  #watchQuery { width:100%; }
+  #view-stockwatch:not(.is-filtering) #watchQuery { display:none; }
+  #watchSyncInfo { margin-top:4px; line-height:1.35; font-size:11px; }
+  .watch-workspace { min-width:0; }
+  #watchTable .watch-coverage { margin:1px 0 2px; font-size:12px; }
+  #watchTable .table-scroll { max-height:calc(100dvh - 218px - env(safe-area-inset-bottom)); min-height:96px; }
+  #watchTable .watch-stock-table:not(.is-sorting) { table-layout:fixed; width:100%; min-width:0; }
+  #watchTable .watch-stock-table:not(.is-sorting) .watch-actions { display:flex; justify-content:end; }
+  #watchTable .watch-stock-table:not(.is-sorting) .watch-actions button:not(.phone-watch-actions) { display:none !important; }
+  #watchTable .watch-stock-table:not(.is-sorting) .watch-actions button.phone-watch-actions {
+    display:inline-flex; align-items:center; justify-content:center; font-weight:700; width:42px; border:0;
+    letter-spacing:1px; font-size:12px; background:none; color:var(--text-2);
+  }
+  #watchTable .watch-stock-table:not(.is-sorting) :is(td,th) { padding:3px 2px; white-space:nowrap; }
+  #watchTable .watch-stock-table:not(.is-sorting) :is(td,th):first-child { width:27%; }
+  #watchTable .watch-stock-table:not(.is-sorting) :is(td,th):last-child { width:44px; }
+  #watchTable .watch-stock-table:not(.is-sorting) :is(td,th)[data-col="score"] { display:table-cell; width:14%; }
+  #watchTable .watch-stock-table:not(.is-sorting) :is(td,th)[data-col="last"] { width:23%; }
+  #watchTable .watch-stock-table:not(.is-sorting) :is(td,th):nth-child(3) { width:22%; }
+  #watchTable .watch-stock-table:not(.is-sorting) td { height:56px; font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
+  #watchTable .watch-stock-table:not(.is-sorting) td[data-col="score"] { overflow:hidden; text-overflow:ellipsis; font-size:14px; }
+  #watchTable .watch-stock-table:not(.is-sorting) .t-name { display:block; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:15px; line-height:1.35; }
+  #watchTable .watch-stock-table .t-code { font-weight:400; color:var(--text-2); font-size:11px; line-height:1.45; }
+  #watchTable .watch-mobile-score { display:none; }
+  #watchTable .watch-stock-table .watch-rank { font-size:12px; min-height:39px; }
+  #watchTable .watch-stock-table :is(th,td):last-child { text-align:center; }
+  #watchTable .watch-stock-table td.tone-up:nth-child(3) { background:color-mix(in srgb,var(--up) 10%,transparent); }
+  #watchTable .watch-stock-table td.tone-down:nth-child(3) { background:color-mix(in srgb,var(--down) 10%,transparent); }
+  #watchTable .watch-stock-table td:nth-child(3) { text-align:center; background-clip:padding-box; }
+  #watchTable .watch-stock-table th:nth-child(3) { text-align:center; }
+  .stock-stepper { display:flex; justify-content:space-between; align-items:center; gap:4px; border-block:1px solid var(--line); margin-bottom:8px; }
+  .stock-stepper span { font-size:12px; color:var(--text-2); font-variant-numeric:tabular-nums; }
+  .stock-stepper button { min-height:42px; padding-inline:12px; font-size:14px; color:var(--accent); }
+  .stock-stepper button:disabled { color:var(--muted); opacity:.7; }
+  .stock-stepper,.modal-stock .modal-price-row { touch-action:pan-y pinch-zoom; }
+  .modal-stock .alert-form { scroll-margin:12px; }
+  .modal-stock .modal-close, .shell-sheet-modal .modal-close { min-height:42px; min-width:42px; }
+  .overlay:has(.phone-security-menu,.phone-group-editor) { align-items:end; padding:0; }
+  .overlay :is(.phone-security-menu,.phone-group-editor) { width:100%; border-radius:18px 18px 0 0; padding:14px 16px calc(18px + env(safe-area-inset-bottom)); }
+  .phone-action-grid,.phone-group-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  .phone-action-grid button { font-size:15px; font-weight:600; min-height:52px; border-radius:10px; color:var(--text); background:var(--panel-2); border:1px solid var(--line); }
+  .phone-action-grid [data-pick="remove"] { color:var(--up); }
+  .phone-action-grid [data-pick="buy"] { color:var(--accent); }
+  .phone-group-editor { display:flex; flex-direction:column; max-height:86dvh; }
+  .phone-group-editor :is(input:not([type="checkbox"]),select) { width:100%; min-width:0; min-height:44px; border:1px solid var(--line-strong); border-radius:9px; padding:0 8px; font-size:16px; color:var(--text); background:var(--bg); }
+  .phone-group-legend { color:var(--text-2); margin:10px 0; font-size:12px; line-height:1.5; }
+  .phone-members { overflow-y:auto; min-height:54px; overscroll-behavior-y:contain; }
+  .phone-members label:not([hidden]) { display:flex; gap:12px; align-items:center; min-height:47px; border-bottom:1px solid var(--line); color:var(--text); font-size:15px; }
+  .phone-members input { width:20px; height:20px; accent-color:var(--accent); }
+  .phone-members span { margin-left:auto; color:var(--text-2); font-size:13px; }
+  .phone-group-editor .modal-actions { flex:none; margin-top:12px; }
+  .phone-group-editor .modal-actions button { flex:1; min-height:46px; }
+}
+@media(max-width:370px) {
+  .topbar { grid-template-columns:29px minmax(0,1fr) 40px auto; padding-inline:4px; }
+  .topbar #pageDirectory { font-size:15px; }
+  .topbar .top-actions :is(.account-chip,#settingsBtn,#refreshBtn) { width:40px; min-width:40px; }
+  .topbar .brand .brand-mark { width:26px; height:26px; }
+  #marketRail button { font-size:14px; padding-inline:9px; }
+  .phone-watch-tools button { font-size:12px; padding:0 4px; min-width:40px; }
+  #watchTable .watch-stock-table:not(.is-sorting) td { font-size:13px; }
+  #watchTable .watch-stock-table:not(.is-sorting) .t-name { font-size:14px; }
+  #watchTable .watch-stock-table:not(.is-sorting) :is(td,th)[data-col="score"] { display:none; }
+  #watchTable .watch-stock-table:not(.is-sorting) .watch-mobile-score { display:block; }
+  #watchTable .watch-stock-table:not(.is-sorting) :is(td,th):first-child { width:31%; }
+  #watchTable .watch-stock-table:not(.is-sorting) :is(td,th)[data-col="last"] { width:27%; }
+  #watchTable .watch-stock-table:not(.is-sorting) :is(td,th):nth-child(3) { width:25%; }
+}
+@media (orientation:landscape) and (max-height:520px) and (max-width:1000px) {
+  html { --phone-top:48px; }
+  .topbar { position:static; }
+  #watchTable .table-scroll { max-height:none; }
+  .mobile-tabs .mtab { min-height:42px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  #marketRail,.view .seg,.table-scroll { scroll-behavior:auto; }
+}

@@ -1,0 +1,317 @@
+// 手机导航和自选交互。行情排序只改变可见行，手动调序才会改变账号的自选列表。
+const titles = {
+  dashboard:'寰球智投', china:'A股行情', global:'全球市场', us:'美股', commodities:'期货金银',
+  sectors:'板块资金', funds:'基金行情', data:'数据中心', strategy:'智能策略',
+  fundwatch:'自选基金', stockwatch:'自选股', paper:'模拟交易',
+};
+const markets=[['dashboard','全景'],['china','沪深'],['sectors','板块'],['global','全球'],['us','美股'],
+  ['commodities','期货'],['funds','基金'],['strategy','策略'],['data','数据']];
+const rails={
+  stockwatch:[['stockwatch','自选股'],['fundwatch','自选基金'],['#alertsPanel','我的预警'],['paper','模拟交易']],
+  fundwatch:[['stockwatch','自选股'],['fundwatch','自选基金'],['#fundHoldTable','持仓'],['#fundWatchTable','明细'],
+    ['#fundPnlCalendarPanel','日历'],['#fundPnlPanel','收益'],['#fundVsIndexPanel','对比'],['#fundHealthPanel','诊断'],
+    ['#fundStrategyPanel','策略'],['#alertCenterPanel','预警']],
+  funds:[['funds','基金行情'],['fundwatch','自选基金'],['sectors','板块'],['strategy','策略'],['data','数据']],
+  strategy:[['strategy','市场研判'],['#battleTabs','策略详情'],['sectors','板块'],['stockwatch','自选股'],['data','数据']],
+  paper:[['paper','模拟交易'],['stockwatch','自选股'],['strategy','策略'],['data','数据中心']],
+};
+const $=s=>document.querySelector(s);
+const isMobile=()=>window.matchMedia('(max-width:780px), ((orientation:landscape) and (max-height:520px) and (max-width:1000px))').matches;
+
+export function sortWatchRows(items,order) {
+  if (!order || !['price','pct','score','mainYi'].includes(order.key)) return items;
+  const pick=r=>{
+    const v=order.key==='score'?r.advice?.score:r.quote?.[order.key];
+    return (order.key!=='score' && r.quote?.priceMode==='missing') || !Number.isFinite(v)?null:v;
+  };
+  const sign=order.dir==='asc'?1:-1;
+  return items.slice().sort((a,b)=>{
+    const x=pick(a),y=pick(b);
+    if(x==null || y==null) return Number(x==null)-Number(y==null);
+    return sign*(x-y);
+  });
+}
+export function nextOrder(order,key) {
+  if (order?.key!==key) return {key,dir:'desc'};
+  return order.dir==='desc'?{key,dir:'asc'}:null;
+}
+export function watchSortLabel(order,key,text,manual) {
+  if (manual) return text;
+  const dir=order?.key===key?order.dir:'';
+  return '<button type="button" class="watch-rank" data-watch-rank="'+key+'" aria-label="'+text+
+    (dir==='asc'?'升序，点按恢复自选顺序':dir==='desc'?'降序，点按改为升序':'，点按降序')+
+    '" aria-pressed="'+Boolean(dir)+'">'+text+'<span aria-hidden="true">'+(dir==='asc'?'↑':dir?'↓':'⇅')+'</span></button>';
+}
+
+// 只绑定明确的非交易区域。画图、表格横向滚动、系统边缘手势与多点触控均保留原行为。
+function swipe(node,go) {
+  if (!node) return;
+  let start;
+  node.addEventListener('touchstart',event=>{
+    const p=event.touches[0];
+    start=isMobile() && event.touches.length===1 && p.clientX>26 && p.clientX<innerWidth-26
+      && !event.target.closest('input,select,button,a,canvas,.chart,.table-scroll,.seg,[contenteditable]')
+      ? [p.clientX,p.clientY,performance.now()] : null;
+  },{passive:true});
+  node.addEventListener('touchmove',e=>{if(e.touches.length!==1)start=null;},{passive:true});
+  node.addEventListener('touchcancel',()=>{start=null;},{passive:true});
+  node.addEventListener('touchend',e=>{
+    const p=e.changedTouches[0], a=start;
+    start=null;
+    if (!a || !p || e.touches.length || performance.now()-a[2]>700) return;
+    const dx=p.clientX-a[0],dy=p.clientY-a[1];
+    if (Math.abs(dx)>64 && Math.abs(dx)>2.5*Math.abs(dy)) go(dx<0?1:-1);
+  },{passive:true});
+}
+export function stockStepper(stock) {
+  const list=stock?.browse||[], index=list.indexOf(stock?.secid);
+  if (index<0 || list.length<2) return '';
+  return '<div class="stock-stepper" aria-label="连续看股">'+
+    '<button type="button" data-step="-1" '+(index?'':'disabled')+'>‹ 上一只</button>'+
+    '<span>'+(index+1)+' / '+list.length+'</span>'+
+    '<button type="button" data-step="1" '+(index===list.length-1?'disabled':'')+'>下一只 ›</button></div>';
+}
+export function bindStockStepper(overlay,stock,open) {
+  const stepper=overlay.querySelector('.stock-stepper');
+  function go(delta) {
+    const i=stock.browse.indexOf(stock.secid);
+    const next=stock.browse[i+delta];
+    if (i>=0 && next && overlay.isConnected) open(next,'','',{browse:stock.browse,replace:true});
+  }
+  if (stepper) {
+    stepper.addEventListener('click',e=>{
+      const btn=e.target.closest('[data-step]');
+      if(btn && !btn.disabled) go(Number(btn.dataset.step));
+    });
+    swipe(overlay.querySelector('.modal-price-row'),go);
+    swipe(stepper,go);
+  }
+  if(stock?.alert) {
+    stock.alert=false;
+    requestAnimationFrame(()=>overlay.querySelector('.alert-form')?.scrollIntoView({block:'center'}));
+  }
+}
+function reveal(link) {
+  const parent=link?.parentElement;
+  if(!parent || parent.scrollWidth<=parent.clientWidth+1)return;
+  const p=parent.getBoundingClientRect(), b=link.getBoundingClientRect();
+  if(b.left<p.left || b.right>p.right) parent.scrollLeft+=b.left-p.left+(b.width-p.width)/2;
+}
+
+export function mobileShell(ctx) {
+  const {state,phone,navigate,saveSettings,renderWatchTable,openStock,closeOverlay,
+    mountOverlay,toast,esc,openPaperBuyFromWatch,removeWatch,exportAll}=ctx;
+  const header=$('.topbar'),rail=$('#marketRail'),scope=$('#watchScope');
+  const positions=new Map();
+  let current,visible=[],restore,restoreFrame;
+  function endSearch() {
+    if (!header.classList.contains('is-searching')) return;
+    header.classList.remove('is-searching');
+    $('#mobileFind').setAttribute('aria-expanded','false');
+    $('#searchInput').blur();
+    state.searchItems=[];
+    state.searchIndex=-1;
+    $('#searchInput').value='';
+    $('#searchPop').hidden=true;
+  }
+  function search() {
+    header.classList.add('is-searching');
+    $('#mobileFind').setAttribute('aria-expanded','true');
+    const input=$('#searchInput');
+    input.focus();
+    if (!input.value.trim() && state.watchlist.length) {
+      state.searchItems=state.watchlist.slice(0,8);
+      state.searchIndex=0;
+      const pop=$('#searchPop');
+      pop.innerHTML='<div class="recent-watch">我的自选</div>'+state.watchlist.slice(0,8).map(w=>
+        '<button type="button" class="search-item" data-search-secid="'+esc(w.secid)+'" data-search-name="'+esc(w.name)+'" data-search-code="'+esc(w.code)+'"><b>'+esc(w.name)+'</b><span>'+esc(w.code)+'</span></button>').join('');
+      pop.hidden=false;
+    }
+  }
+  $('#mobileFind').addEventListener('click',search);
+  $('#mobileFindClose').addEventListener('click',()=>{endSearch();$('#mobileFind').focus();});
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape') endSearch(); });
+  document.addEventListener('click',e=>{if(!header.contains(e.target) && !e.target.closest('#watchPlus')) endSearch();});
+  phone?.addEventListener?.('change',endSearch);
+  function leave(to) {
+    if (to!==state.view) positions.set(state.view,Math.max(0,window.scrollY));
+    restore=to!==state.view ? positions.get(to)||0 : 0;
+    window.scrollTo(0,0);
+  }
+  function sync(view) {
+    if (current===view) return;
+    endSearch();
+    current=view;
+    $('#mobileHeading').textContent=titles[view]||'寰球智投';
+    rail.replaceChildren();
+    for (const [target,label] of (rails[view]||markets)) {
+      const button=document.createElement('button');
+      button.type='button';
+      button.dataset.to=target;
+      button.textContent=label;
+      if (view===target) button.setAttribute('aria-current','page');
+      rail.append(button);
+    }
+    rail.scrollLeft=0;
+    requestAnimationFrame(()=>reveal(rail.querySelector('[aria-current]')));
+    cancelAnimationFrame(restoreFrame);
+    if (phone?.matches && restore) {
+      const target=restore;
+      restoreFrame=requestAnimationFrame(()=>{if(current===view && !window.scrollY)window.scrollTo(0,target);});
+    }
+    restore=0;
+  }
+  rail.addEventListener('click',e=>{
+    const btn=e.target.closest('[data-to]');
+    if (!btn) return;
+    const target=btn.dataset.to;
+    if(target.startsWith('#')) {
+      const start=$(target);
+      if(!start?.getClientRects().length) {toast('当前暂无该栏目数据','info');return;}
+      (start.closest('.panel')||start).scrollIntoView({block:'start'});
+      reveal(btn);
+    } else if (state.view===target) window.scrollTo(0,0);
+    else navigate(target);
+  });
+  document.addEventListener('click',event=>{
+    const button=event.target.closest('.seg button,.fund-subnav button,.battle-tabs button,.paper-pages button,.fund-portfolio-tabs button');
+    if (button && phone?.matches) requestAnimationFrame(()=>reveal(button));
+  });
+  for(const id of ['globalRegionSeg','dataTabSeg','fundSubnav','battleTabs','paperPages','sectorPageSeg','cnIndexSeg','comSeg']) {
+    const panes=id==='paperPages'?$('#view-paper'):$('#'+id)?.closest('.view');
+    if (!panes) continue;
+    swipe(panes,step=>{
+      const group=id==='paperPages'?$('.paper-pages'):$('#'+id);
+      if (!group || !group.getClientRects().length || $('.overlay') || Math.abs(group.getBoundingClientRect().top)>innerHeight) return;
+      const buttons=Array.from(group.querySelectorAll('button:not([disabled]):not([data-goto])')).filter(b=>b.getClientRects().length);
+      const idx=buttons.findIndex(b=>b.classList.contains('is-active') || b.getAttribute('aria-pressed')==='true' || b.getAttribute('aria-selected')==='true');
+      if (idx>=0 && buttons[idx+step]) buttons[idx+step].click();
+    });
+  }
+
+  // 分组保存在当前账号的设备设置里；分组的增删不触发模拟盘、不改变自动管理范围。
+  const groups=()=>Array.isArray(state.settings.watchGroups)
+    ? state.settings.watchGroups.filter(g=>g && /^group-[\w-]+$/.test(g.id) && typeof g.name==='string' && Array.isArray(g.ids)):[];
+  function fillGroups(selected=scope.value) {
+    scope.querySelector('optgroup')?.remove();
+    const all=groups();
+    if (all.length) {
+      const extras=document.createElement('optgroup');
+      extras.label='我的分组';
+      for(const g of all) extras.append(new Option(g.name,g.id));
+      scope.insertBefore(extras,scope.options[1]||null);
+    }
+    scope.value=selected.startsWith('group-')&&!all.some(g=>g.id===selected)?'all':selected;
+  }
+  const member=(id,stock)=>groups().find(g=>g.id===id)?.ids.includes(stock)===true;
+  function resetFilter(group='all') {
+    $('#watchQuery').value='';
+    state.watchOrder=null;
+    state.watchSortMode=false;
+    scope.value=group;
+    $('#view-stockwatch').classList.remove('is-filtering');
+    $('#watchFind').setAttribute('aria-expanded','false');
+    renderWatchTable();
+  }
+  function groupEditor(id='',secid='') {
+    const all=groups(), existing=all.find(g=>g.id===id);
+    const selected=new Set([...(existing?.ids||[]),secid]);
+    const menu='<div class="modal modal-md shell-sheet-modal phone-group-editor">'+
+      '<div class="modal-head"><div class="modal-title"><h2>自选分组</h2></div><button type="button" class="modal-close" data-close aria-label="取消">×</button></div>'+
+      '<div class="phone-group-fields"><select aria-label="选择或新建分组" id="groupChoice"><option value="">＋ 新建分组</option>'+
+      all.map(g=>'<option value="'+esc(g.id)+'" '+(existing===g?'selected':'')+'>'+esc(g.name)+'</option>').join('')+'</select>'+
+      '<input id="groupName" aria-label="分组名称" maxlength="20" placeholder="填写分组名称" value="'+esc(existing?.name||'')+'"></div>'+
+      '<div class="phone-group-legend">仅在本机当前账号显示，不改变自动交易的自选范围</div>'+
+      '<input type="search" id="groupLookup" placeholder="按股票名或代码查找" aria-label="筛选分组成员">'+
+      '<div class="phone-members">'+state.watchlist.map(w=>'<label><input type="checkbox" data-id="'+esc(w.secid)+'" '+(selected.has(w.secid)?'checked':'')+'><strong>'+esc(w.name)+'</strong><span>'+esc(w.code)+'</span></label>').join('')+'</div>'+
+      '<div class="modal-actions"><button class="btn" id="groupDelete" '+(existing?'':'hidden')+'>删除分组</button><button type="button" class="btn primary" id="groupSave">保存分组</button></div></div>';
+    const root=mountOverlay(menu);
+    $('#groupChoice').onchange=e=>groupEditor(e.target.value,secid);
+    $('#groupLookup').oninput=e=>{
+      const value=e.target.value.toLowerCase().trim();
+      root.querySelectorAll('.phone-members label').forEach(l=>{l.hidden=!l.textContent.toLowerCase().includes(value);});
+    };
+    function commit(next,choice){
+      state.settings.watchGroups=next;
+      saveSettings();
+      fillGroups(choice);
+      closeOverlay();
+      resetFilter(choice);
+    }
+    $('#groupDelete').onclick=()=>{
+      if (!existing || !window.confirm('只删除分组“'+existing.name+'”？组内股票仍保留在全部自选。')) return;
+      commit(all.filter(g=>g.id!==id),'all');
+    };
+    $('#groupSave').onclick=()=>{
+      const name=$('#groupName').value.trim();
+      if (!name || all.some(g=>g.id!==id && g.name===name)) {
+        $('#groupName').focus();
+        toast(name?'已有同名分组':'请填写分组名称','warn');return;
+      }
+      const ids=Array.from(root.querySelectorAll('.phone-members input:checked'),el=>el.dataset.id);
+      const group={name,ids,id:existing?.id || 'group-'+Date.now().toString(36)};
+      commit(existing?all.map(g=>g.id===id?group:g):all.concat(group),group.id);
+    };
+  }
+  function actions(secid) {
+    const item=state.watchlist.find(w=>w.secid===secid);
+    if (!item) return;
+    const menu=[['chart','走势与评分'],['alert','设置预警'],['add','加入分组'],['buy','模拟买入'],['export','导出自选与预警'],['remove','移出自选']];
+    const root=mountOverlay('<div class="modal modal-md shell-sheet-modal phone-security-menu">'+
+      '<div class="modal-head"><div class="modal-title"><h2>'+esc(item.name)+'</h2><span class="code">'+esc(item.code)+'</span></div>'+
+      '<button type="button" class="modal-close" data-close aria-label="关闭操作菜单">×</button></div>'+
+      '<div class="phone-action-grid">'+menu.map(([id,name])=>'<button type="button" data-pick="'+id+'">'+name+'</button>').join('')+'</div></div>');
+    root.addEventListener('click',e=>{
+      const btn=e.target.closest('[data-pick]');
+      if(!btn)return;
+      e.stopPropagation();
+      closeOverlay();
+      const key=btn.dataset.pick;
+      if (key==='buy') openPaperBuyFromWatch(secid);
+      if (key==='chart' || key==='alert') openStock(secid,item.code,item.name,{alert:key==='alert'});
+      if (key==='add') groupEditor(scope.value,secid);
+      if (key==='export') exportAll();
+      if (key==='remove' && window.confirm('将“'+item.name+'”移出自选？自动策略将停止管理此股，已有仓位仍保留。')) removeWatch(secid);
+    });
+  }
+  function watchStatus(rows) {
+    visible=rows.map(r=>r.quote.secid);
+    const editing=!!state.watchSortMode;
+    $('#watchArrange').textContent=editing?'完成':'调序';
+    $('#view-stockwatch').classList.toggle('is-arranging',editing);
+    scope.disabled=editing;
+    for(const key of ['#watchGroupBtn','#watchFind','#watchPlus','#watchQuery']) $(key).disabled=editing;
+  }
+  function browse(secid) {
+    if (!phone?.matches) return [];
+    const ids=state.view==='stockwatch'?visible:state.watchlist.map(w=>w.secid);
+    return ids.includes(secid)?ids.slice():[];
+  }
+  function forget(secid) {
+    const all=groups();
+    if (!all.some(g=>g.ids.includes(secid))) return;
+    state.settings.watchGroups=all.map(g=>({...g,ids:g.ids.filter(s=>s!==secid)}));
+    saveSettings();
+  }
+  fillGroups();
+  $('#watchGroupBtn').addEventListener('click',()=>groupEditor(scope.value));
+  $('#watchFind').addEventListener('click',e=>{
+    const show=$('#view-stockwatch').classList.toggle('is-filtering');
+    e.currentTarget.setAttribute('aria-expanded',String(show));
+    if(show)$('#watchQuery').focus();
+    else { $('#watchQuery').value='';renderWatchTable(); }
+  });
+  $('#watchPlus').addEventListener('click',()=>{search();$('#searchInput').select();});
+  $('#watchArrange').addEventListener('click',()=>$('#watchSortBtn').click());
+  $('#watchTable').addEventListener('click',e=>{
+    if (e.target.closest('[data-watch-reset]')) return resetFilter();
+    const sort=e.target.closest('[data-watch-rank]');
+    if (!sort || state.watchSortMode) return;
+    state.watchOrder=nextOrder(state.watchOrder,sort.dataset.watchRank);
+    renderWatchTable();
+    const table=$('#watchTable .table-scroll');
+    if (table) table.scrollTop=0;
+    $('#watchTable [data-watch-rank="'+sort.dataset.watchRank+'"]')?.focus({preventScroll:true});
+  });
+  return {sync,leave,watchStatus,actions,browse,member,search,endSearch,forget,resetFilter};
+}

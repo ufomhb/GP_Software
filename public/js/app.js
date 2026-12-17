@@ -7354,6 +7354,7 @@ function addWatch(item) {
 function removeWatch(secid) {
   const item = state.watchlist.find((w) => w.secid === secid);
   state.watchlist = state.watchlist.filter((w) => w.secid !== secid);
+  phoneUI?.forget(secid);
   saveJSON(WATCH_KEY, state.watchlist);
   schedulePushSync();
   toast(`已移出自选：${item ? cleanName(item.name) : secid}`, 'info');
@@ -10285,9 +10286,10 @@ async function runSearch(q) {
   q = String(q || '').trim();
   const pop = $('#searchPop');
   if (!pop) return;
-  if (!q) { pop.hidden = true; pop.innerHTML = ''; return; }
+  if (!q) { state.searchItems=[];state.searchIndex=-1;pop.hidden = true; pop.innerHTML = ''; return; }
   try {
     const data = await api(`/api/search?q=${encodeURIComponent(q)}`, 9000);
+    if ($('#searchInput')?.value.trim()!==q || (paperPhone?.matches && !$('.topbar.is-searching'))) return;
     state.searchItems = (data.items || []).slice(0, 9);
     state.searchIndex = state.searchItems.length ? 0 : -1;
     renderSearchPop();
@@ -10325,11 +10327,14 @@ function chooseSearchItem(item) {
 /* =========================================================
    个股详情弹窗
    ========================================================= */
-async function openStock(secid, code, name) {
+async function openStock(secid, code, name, opts={}) {
   if (!secid) return;
-  state.stockModal = { secid, code: code || '', name: name || '' };
-  // 路由化：把详情写进地址栏，支持复制分享与新标签直接打开
-  if (!routeOpening) pushDetailRoute('stock', secid);
+  const ticket={secid,code:code||'',name:name||'',browse:opts.browse||phoneUI?.browse(secid)||[],alert:opts.alert};
+  state.stockModal=ticket;
+  // 连续看股共用一条历史记录，返回一次回到原来的列表。
+  if (opts.replace) history.replaceState({view:state.view,detail:{kind:'stock',key:secid}},'',detailHash('stock',secid));
+  else if (!routeOpening) pushDetailRoute('stock', secid);
+  disposeChartsIn($('#overlayRoot'));
   const overlay = mountOverlay(`
     <div class="modal">
       <div class="modal-head">
@@ -10340,9 +10345,10 @@ async function openStock(secid, code, name) {
     </div>`);
   try {
     const data = await api(`/api/stock?secid=${encodeURIComponent(secid)}&risk=${state.settings.risk}&fqt=${currentFqt()}`);
-    if (!document.body.contains(overlay)) return;
+    if (!document.body.contains(overlay) || state.stockModal!==ticket) return;
     renderStockModal(data);
   } catch (err) {
+    if (!document.body.contains(overlay) || state.stockModal!==ticket) return;
     toast(`个股详情加载失败：${err.message}`, 'err');
     closeOverlay();
   }
@@ -10354,7 +10360,7 @@ async function renderStockModalAgain() {
   if (!m || !$('.overlay')) return;
   try {
     const data = await api(`/api/stock?secid=${encodeURIComponent(m.secid)}&risk=${state.settings.risk}&fqt=${currentFqt()}`);
-    if (!$('.overlay')) return;
+    if (!$('.modal-stock') || m!==state.stockModal) return;
     renderStockModal(data);
   } catch (err) {
     handleLoadError('个股详情', err);
@@ -10374,6 +10380,7 @@ function renderStockModal(data) {
       </div>
       <button class="modal-close" data-close>×</button>
     </div>
+    ${stockStepper(state.stockModal)}
     <div class="modal-price-row">
       <span class="modal-price ${toneClass(q.pct)}">${stockFmt(q.price)}</span>
       <span class="modal-chg ${toneClass(q.pct)}">${pctFmt(q.pct)} ${signedFmt(q.change)}</span>
@@ -10450,6 +10457,7 @@ function renderStockModal(data) {
     </div>
   </div>`;
 
+  bindStockStepper(overlay,state.stockModal,openStock);
   candleChart($('#stockKline'), kline, { zoomStart: 25, indicator: currentIndicator() });
   const watchBtn = $('#modalWatch');
   if (watchBtn) watchBtn.addEventListener('click', () => {
@@ -13057,7 +13065,7 @@ function bindEvents() {
 
   document.addEventListener('click', (e) => {
     const box = $('#searchBox');
-    if (box && !box.contains(e.target) && $('#searchPop')) $('#searchPop').hidden = true;
+    if (box && !box.contains(e.target) && !e.target.closest('#mobileFind,#watchPlus') && $('#searchPop')) $('#searchPop').hidden = true;
     const fundWrap = e.target.closest('.fund-search-wrap');
     if (!fundWrap) {
       if ($('#fundSearchPop')) $('#fundSearchPop').hidden = true;
@@ -13592,7 +13600,7 @@ function openMobileMoreSheet() {
       <button class="modal-close" data-close>×</button>
     </div>
     <div class="sheet-section">
-      <div class="sheet-grid">${shellViewSheetHtml(SHELL_VIEW_ITEMS)}</div>
+      <div class="sheet-grid phone-all-views">${shellViewSheetHtml(SHELL_VIEW_ITEMS)}</div>
     </div>
     <div class="sheet-section">
       <div class="sheet-title">底部 Tab</div>
@@ -13700,7 +13708,7 @@ function openPageDirectory() {
 
 function bindMobileTabs() {
   phoneUI=mobileShell({state,phone:paperPhone,navigate,saveSettings,renderWatchTable,openStock,closeOverlay,
-    mountOverlay,toast,esc,addWatch,openPaperBuyFromWatch,removeWatch,openMobileMoreSheet,exportAll});
+    mountOverlay,toast,esc,openPaperBuyFromWatch,removeWatch,exportAll});
   $('#pageDirectory')?.addEventListener('click', openPageDirectory);
   const top = $('#jumpToTop');
   if (top) {
