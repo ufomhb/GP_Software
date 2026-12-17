@@ -662,8 +662,11 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
     const score = withMarket(fundScore);
     // v2.23.0 量化增强：只有「已训练 + 样本外达标 + 用户打开开关」的行才有 r.quant。
     // 没有 r.quant 时以下所有逻辑与 v2.22.0 完全一致（回归测试锁死）。
-    const q = r.quant && Number.isFinite(Number(r.quant.pUp)) ? r.quant : null;
-    const qWeight = q ? Math.max(0, Math.min(1, Number.isFinite(Number(R.quantWeight)) ? Number(R.quantWeight) : 0)) : 0;
+    const q = r.quant && [r.quant.pUp, r.quant.pDown].every(v => Number.isFinite(v) && v >= 0 && v <= 1)
+      && r.quant.pUp + r.quant.pDown <= 1.001 ? r.quant : null;
+    // “只标注”或权重为零时，保持纯规则的评分、仓位、排序和放行结果。
+    const qWeight = q && vetoMode !== 'off' ? Math.max(0, Math.min(1, Number.isFinite(Number(R.quantWeight)) ? Number(R.quantWeight) : 0)) : 0;
+    const veto = qWeight > 0 ? vetoMode : 'off';
     const qScore = q && Number.isFinite(Number(q.score)) ? Number(q.score) : null;
     const gateScore = q && qScore !== null && score !== null
       ? Math.max(0, Math.min(100, Math.round(((1 - qWeight) * score) + (qWeight * qScore))))
@@ -737,7 +740,7 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
       // off：只在建议里标注「量化不认同」；soft：进观察组；hard：直接不出现。
       const probOk = !q || Number(q.pUp) >= probAdd;
       if (!probOk) {
-        if (vetoMode === 'soft') {
+        if (veto === 'soft') {
           observe.push({
             ...itemBase,
             code: r.code, name: r.name, action: 'add', rule: 'quant-veto',
@@ -746,7 +749,7 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
           });
           continue;
         }
-        if (vetoMode === 'hard') continue;
+        if (veto === 'hard') continue;
         if (itemBase.quant) itemBase.quant.vetoed = true;
       }
       const ratio = gateScore >= R.strongScore && pctSignal <= -R.strongDip ? strongRatio : baseRatio;
@@ -774,7 +777,7 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
       // v2.23.0：量化否决（减仓方向看下跌概率）
       const probCutOk = !q || Number(q.pDown) >= probCut;
       if (!probCutOk) {
-        if (vetoMode === 'soft') {
+        if (veto === 'soft') {
           observe.push({
             ...itemBase,
             code: r.code, name: r.name, action: 'cut', rule: 'quant-veto',
@@ -783,7 +786,7 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
           });
           continue;
         }
-        if (vetoMode === 'hard') continue;
+        if (veto === 'hard') continue;
         if (itemBase.quant) itemBase.quant.vetoed = true;
       }
       const ratio = gateScore < R.weakScore ? strongRatio : baseRatio;

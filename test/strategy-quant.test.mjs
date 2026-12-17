@@ -308,3 +308,112 @@ test('量化门限：样本/类别不足时归因明确', () => {
   assert.equal(cfg.autoTrain, false);
   assert.equal(cfg.vetoMode, 'soft');
 });
+
+test('只标注、零权重和无效概率不能改变动作、仓位或排序', () => {
+  const actual = heldRow();
+  const weak = { ...QUANT, score: 0, pUp: 0, pDown: 0.99 };
+  const base = pushService.classifyPortfolio(makePort([actual]), RULES, null);
+  for (const [quant, rules] of [
+    [weak, {quantVeto:'off',quantWeight:1}],
+    [weak, {quantVeto:'hard',quantWeight:0}],
+    [{...weak,pUp:null}, {quantVeto:'hard',quantWeight:1}],
+    [{...weak,pDown:NaN}, {quantVeto:'soft',quantWeight:1}],
+  ]) {
+    const res=pushService.classifyPortfolio(makePort([{...actual,quant}]),{...RULES,...rules},null);
+    assert.equal(res.add.length,1);
+    assert.equal(res.add[0].delta,base.add[0].delta);
+    assert.equal(res.add[0].targetShares,base.add[0].targetShares);
+    assert.equal(res.add[0].gateScore??res.add[0].score,base.add[0].score);
+  }
+});
+
+test('硬否决和风控均留存预测，迟到净值只补预测，禁止重写已评动作', async () => {
+  const {log,state}=makeHarness({today:'2026-11-12',rules:{quantVeto:'hard'},autoTune:{enabled:false}});
+  const quant={...QUANT,trainedAt:111};
+  state.port=makePort([heldRow({code:'A',quant}),heldRow({code:'B',weight:60,quant}),
+    heldRow({code:'C',quant:{...quant,pUp:0.7,pDown:0.2,score:78}})]);
+  await log.recordNow();
+  const rec=state.records.get(state.today);
+  assert.equal(rec.forecasts.length,3);
+  assert.equal(rec.eligible,3);
+  assert.equal(rec.items.length,2);
+  assert.ok(!rec.items.some(r=>r.code==='A'));
+  const nav = (code,pct)=>heldRow({code,pct,pctKind:'nav',navDate:'2026-11-13'});
+  state.today='2026-11-13';
+  state.port=makePort([nav('B',1.6),nav('C',1.4)]);
+  await log.evaluateNow();
+  const first=state.records.get('2026-11-12').eval;
+  assert.equal(first.forecasts.find(r=>r.code==='A').evalPct,null);
+  const stats=log.snapshot().stats;
+  assert.equal(stats.predictive.riskCount,1);
+  assert.equal(stats.predictive.hitRate,1);
+  assert.equal(stats.predictive.coverageRate,0.5);
+  assert.equal(stats.directional.hitRate,0.5);
+  state.port=makePort([nav('A',-1.9),nav('C',-1.1)]);
+  await log.evaluateNow();
+  const next=state.records.get('2026-11-12').eval;
+  assert.deepEqual(next.items,first.items);
+  assert.equal(next.forecasts.find(r=>r.code==='A').evalPct,-1.9);
+  assert.equal(next.forecasts.find(r=>r.code==='C').evalPct,1.4);
+  assert.equal(quantService.liveCalibration([...state.records.values()],{trainedAt:111}).n,3);
+});
+
+function tuningFixture({lateReversal=false}={}) {
+  const day=i=>new Date(Date.UTC(2025,0,1+i)).toISOString().slice(0,10);
+  const dates=Array.from({length:150},(_,i)=>day(i));
+  const rowsByDate=new Map();
+  const navByCode=new Map([['A',new Map()],['B',new Map()]]);
+  dates.forEach((d,i)=>{
+    const first=heldRow({code:'A'});
+    const second=heldRow({code:'B'});
+    second.advice.score=67;
+    rowsByDate.set(d,[first,second]);
+    navByCode.get('A').set(day(i+1),{nav:1.5,pct:1.5});
+    navByCode.get('B').set(day(i+1),{nav:1.5,pct:lateReversal && i>=105?1.8:-1.2});
+  });
+  return {dates,days:150,codes:['A','B'],rowsByDate,navByCode,from:dates[0],to:dates.at(-1)};
+}
+
+test('三窗口只按此前数据选参，末段失效不替换候选，历史设置变化拒绝采纳', async () => {
+  const {log,state}=makeHarness();
+  const history=tuningFixture();
+  const result=await log.tuneSearch({history});
+  assert.equal(result.windows.length,3);
+  assert.equal(result.best?.field,'addScore');
+  assert.equal(result.best?.to,70);
+  assert.equal(result.support,3);
+  assert.ok(result.windows.every(w=>w.passed && w.trainEnd < w.from));
+  assert.ok(result.windows[0].to < result.windows[1].from && result.windows[1].to < result.windows[2].from);
+  const reversed=await log.tuneSearch({history:tuningFixture({lateReversal:true})});
+  assert.deepEqual(reversed.windows.slice(0,2),result.windows.slice(0,2));
+  assert.equal(reversed.support,2);
+  assert.equal(reversed.windows[2].passed,false);
+  assert.equal(reversed.best,null);
+  assert.equal(log.applyTuneCandidate({field:'addScore',to:70}).ok,false);
+  await log.tuneSearch({history});
+  log.setAutoTuneConfig({minSamples:57});
+  assert.equal(log.applyTuneCandidate({field:'addScore',to:70}).reason,'expired');
+  assert.notEqual(state.meta.rules.addScore,70);
+});
+
+test('调参、变更周期和规则后清除过期对照，不允许把旧组合模型用于新名单', async () => {
+  const version=quantService.snapshotOf(null).modelVersion;
+  for (const change of ['rule','days','auto','manual']) {
+    const {log,state}=makeHarness({autoTune:{enabled:true}});
+    state.meta.quant={enabled:true,days:120,model:{version,universe:['A','B']},trainedAt:100,usable:true};
+    assert.ok(log.getQuantModel([heldRow({code:'B'}),heldRow({code:'A'})]));
+    assert.equal(log.getQuantModel([heldRow({code:'C'})]),null);
+    const history=tuningFixture();
+    if (change==='rule') log.saveConfig({rules:{quantWeight:0.1}});
+    if (change==='days') log.saveQuantConfig({days:180});
+    if (change==='auto') assert.equal((await log.runAutoTuneV2({force:true,history})).tuned,true);
+    if (change==='manual') {
+      await log.tuneSearch({history});
+      const result=log.applyTuneCandidate({field:'addScore',to:70});
+      assert.equal(result.ok,true);
+      assert.equal(result.tune.metrics.windows.length,3);
+    }
+    assert.equal(log.getQuantModel(),null);
+    assert.match(log.quantState().reason,/重新训练/);
+  }
+});

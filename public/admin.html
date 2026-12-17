@@ -776,7 +776,7 @@
           </div>
           <p id="quantHistoryHint" class="quant-scope"></p>
           <p class="admin-note">从空仓开始，前一日收盘信号在次日开盘模拟成交。计入费税、滑点及登记分红送转。移出自选后保留仓位，仅继续估值。等额基准固定持有期初名单。</p>
-          <p class="admin-note">手动回测不改账户。优化分三段滚动选参，最后 30% 留给末段验证。60 日仅供探索。每周优化优先用完整的 250 日历史自选，积累不足时沿用当前自选。历史表现不能保证未来收益。</p>
+          <p class="admin-note">手动回测不改账户。三段滚动选参，末段占 30%。同一候选须在末段和至少一个早期窗口均跑赢原参数且回撤未增加。60 日仅供探索。每周优化优先用完整的 250 日历史自选，积累不足时沿用当前自选。历史表现不能保证未来收益。</p>
           <div class="admin-filter"><select id="quantArchive" aria-label="选择报告"><option value="">最近任务</option></select>
             <button type="button" id="quantCancel" class="admin-btn" hidden>取消等待或取数</button></div>
           <p id="quantLabStatus" role="status" class="quant-scope"></p>

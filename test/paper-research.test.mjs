@@ -303,3 +303,72 @@ for(const mode of ['sqlite','json']) test(mode+' 自选历史从服务端写入�
   await c.post('/api/portfolio',{watchlist:[]});
   assert.equal((await c.get(path)).body.available.count,1);
 });
+
+test('移出名单的持仓仍估值，后续缺价保留最近价且阻止参数生效',()=>{
+  const input=sample();
+  const cal=input.index.slice(-121);
+  const initial=BT.run(input);
+  const buy=initial.fills.find(f=>f.side==='buy');
+  const bought=cal.findIndex(b=>b.d===buy.day);
+  input.snapshots=[{date:cal[0].d,at:clockOf(cal[0].d),items:[security(0)]},
+    {date:buy.day,at:clockOf(buy.day),items:[]}];
+  input.stocks[0].bars=input.stocks[0].bars.filter(b=>b.d!==cal[bought+1].d);
+  const report=BT.run(input);
+  assert.equal(report.gaps,0);
+  assert.equal(report.strategy.missingDays,1);
+  assert.equal(report.strategy.buys,1);
+  const day=report.curve.find(row=>row.estimated);
+  assert.equal(day.day,cal[bought+1].d);
+  assert.equal(day.equity,report.curve[bought-1].equity);
+  assert.equal(report.tuning.accepted,false);
+  assert.match(report.tuning.reasons.join(),/持仓缺价/);
+});
+
+test('同日多次变更按收盘最终状态压缩，保留边界前最后状态和显式清空，忽略未来项',()=>{
+  const rows=H.compact([
+    {at:clockOf('2024-10-07'),items:[security(0)]},
+    {at:clockOf('2024-10-08'),items:[security(1)]},
+    {at:clockOf('2026-12-11','14:01:30'),items:[security(3)]},
+    {at:clockOf('2026-12-11','15:00:00'),items:[security(2)]},
+    {at:clockOf('2026-12-11','15:00:01'),items:[]},
+    {at:clockOf(end),items:[security(4)]}
+  ]);
+  const plan=H.plan(rows,end,60,()=>0.1);
+  assert.deepEqual(plan.stocks.map(s=>s.secid),[ids[1],ids[2]]);
+  const days=H.membership(plan.events,['2026-12-10','2026-12-11','2026-12-14']);
+  assert.ok(days[0].byId.has(ids[1]));
+  assert.ok(days[1].byId.has(ids[2]));
+  assert.equal(days[2].byId.size,0);
+  assert.equal(plan.digest,H.plan(rows.slice(0,-1),end,60,()=>0.1).digest);
+});
+
+test('历史模式不依赖当前自选，存档后重算时检测旧快照变更与名单权限', async()=>{
+  const user={id:'historyOnly',role:'admin'};
+  const account=L.normalizeAccount(null);
+  let saved, timeline=[{date:'2025-12-10',at:clockOf('2025-12-10'),items:[security(0)]}];
+  const data=sample();
+  const worker=Research.createResearch({
+    users:()=>[user],isAdmin:u=>u.role==='admin',portfolio:()=>({watchlist:[]}),
+    accountOf:()=>account,save:()=>assert.fail('手动回放不得更改账户'),lock:async fn=>fn(),
+    config:()=>cfg,holidaysOf:()=>[],corporateOf:()=>[],limitRatio:()=>0.1,writable:()=>true,
+    historyFor:async()=>({candles:data.index,source:'fixture'}),timeline:()=>timeline,
+    clock:()=>clockOf(end,'16:00:00'),loadReport:()=>saved,saveReport:(_id,val)=>{saved=val;}
+  });
+  const body={mode:'history',days:120,optimize:true,rules};
+  worker.start(user,body);
+  await worker.idle();
+  const status=worker.status(user);
+  assert.equal(status.phase,'done');
+  assert.equal(status.changed,false);
+  assert.equal(status.report.coverage.mode,'history');
+  assert.equal(status.report.validation.windows.length,3);
+  const validation=status.report.validation;
+  if (status.report.tuning.accepted) {
+    assert.ok(validation.support>=2);
+    assert.ok(validation.windows.at(-1).passed);
+  }
+  timeline=[...timeline,{date:'2026-11-01',at:clockOf('2026-11-01'),items:[]}];
+  assert.equal(worker.status(user).changed,true);
+  user.role='user';
+  assert.throws(()=>worker.status(user),/管理员/);
+});

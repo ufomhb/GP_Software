@@ -101,6 +101,7 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
   let account = L.normalizeAccount(null, { globalInitial: principal });
   let risk = null, fees = 0, turnover = 0, bought = 0, sold = 0, wins = 0, blocked = 0;
   const curve = [], fills = [], marks = new Map();
+  let missingDays = 0;
   const byId = new Map(series.map(s => [s.secid, s]));
   for (let i = start; i < end; i++) {
     const day = dates[i];
@@ -123,6 +124,7 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
       const reason = hold ? '期初等额买入' : Q.signalOf(held, change, sample.score, rules);
       if (reason) intents.push({ stock, sample, held, reason });
     }
+    if (missing) missingDays++;
     const markOpen = () => {
       if (missing) return;
       risk = observe(risk, L.accountTotals(account, open).total, 0, hold ? 101 : rules.drawdownPct, at);
@@ -171,13 +173,14 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
       const bar = s.samples[i].bar;
       if (bar) marks.set(s.secid, { price: bar.c });
     }
+    // 移出自选后仍有持仓时可能缺少 K 线，沿用最近可得价用于展示，不能当作完整估值通过调参。
     const equity = L.accountTotals(account, marks).total;
     risk = observe(risk, equity, 0, hold ? 101 : rules.drawdownPct, Date.parse(day + 'T15:00:00+08:00'));
-    if (details) curve.push({ day, equity, pct: L.round4((equity / principal - 1) * 100), drawdown: risk.current });
+    if (details) curve.push({ day, equity, pct: L.round4((equity / principal - 1) * 100), drawdown: risk.current, estimated:missing });
   }
   return { from: dates[start], to: dates[end - 1], equity: risk.equity, profit: L.round2(risk.equity - principal),
     pct: L.round4((risk.equity / principal - 1) * 100), mdd: risk.max, haltedAt: risk.haltedAt,
-    buys: bought, sells: sold, winPct: sold ? L.round2(wins / sold * 100) : null,
+    buys: bought, sells: sold, missingDays, winPct: sold ? L.round2(wins / sold * 100) : null,
     fees: L.round2(fees), turnoverPct: L.round2(turnover / principal * 100), blocked,
     ...(details ? { curve, fills } : {}) };
 }
@@ -203,7 +206,7 @@ function choose(data, rules, grid, split) {
   let best = train, selected = rules;
   for (const candidate of grid.slice(1)) {
     const r = simulate(data, candidate, 0, split);
-    if (r.sells >= 3 && !r.haltedAt && objective(r) > objective(best)) {
+    if (r.sells >= 3 && !r.haltedAt && !r.missingDays && objective(r) > objective(best)) {
       best = r;
       selected = candidate;
     }
@@ -229,7 +232,8 @@ function rolling(data, rules, search) {
     const excess = L.round4(candidate.pct - reference.pct);
     const from = data.dates[start], to = data.dates[end-1];
     const index = data.useIndex ? L.round4((data.indexMap.get(to).c / data.indexMap.get(from).o - 1)*100) : null;
-    const adequate = end-start >= 10 && candidate.sells >= 2 && (!search || baseline.sells >= 2);
+    const adequate = end-start >= 10 && candidate.sells >= 2 && (!search || baseline.sells >= 2)
+      && !candidate.missingDays && !reference.missingDays;
     const passed = adequate && !candidate.haltedAt && excess > 0 && (!search || candidate.mdd <= baseline.mdd);
     windows.push({from,to,days:end-start,trainFrom:data.dates[0],trainTo:data.dates[start-1],
       selected:selected.selected,baseline,candidate,hold,index,excess,adequate,passed});
@@ -238,13 +242,18 @@ function rolling(data, rules, search) {
   const completed = windows.filter(w=>w.adequate).length;
   const wins = windows.filter(w=>w.passed).length;
   const meanExcess = L.round4(windows.reduce((n,w)=>n+w.excess,0)/windows.length);
-  const passed = completed === 3 && wins >= 2 && meanExcess > 0 && !windows.some(w=>w.candidate.haltedAt);
-  return { windows,completed,wins,meanExcess,passed,search,
-    reason:passed?'':completed<3?'部分窗口不足 10 日或卖出少于 2 笔':'窗口改善不稳定或出现风险停买',
+  // 每段在当时独立选参。某一段胜出的是另一组参数时，不为最终候选背书。
+  const same = (a,b) => a.buyScore===b.buyScore && a.sellScore===b.sellScore && a.takeProfit===b.takeProfit;
+  const support = windows.filter(w=>w.passed && same(w.selected,last.selected)).length;
+  const stable = !search || (windows.at(-1).passed && support >= 2);
+  const passed = completed === 3 && wins >= 2 && meanExcess > 0 && stable && !windows.some(w=>w.candidate.haltedAt);
+  return { windows,completed,wins,meanExcess,passed,search,support,
+    reason:passed?'':completed<3?'部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整'
+      : !stable?'最终候选未在末段和至少一个早期窗口同时胜出':'窗口改善不稳定或出现风险停买',
     ...(search ? {last,grid:grid.length} : {}) };
 }
 
-function optimize(data, rules, check) {
+function optimize(data, rules, check, strategy, equal) {
   if (!check.last) return { accepted:false,grid:0,selected:rules,reasons:[check.reason] };
   const {selected,validation,tested} = check.last;
   const reasons = [];
@@ -255,6 +264,7 @@ function optimize(data, rules, check) {
   if (!check.passed) reasons.push(check.reason);
   if (rules.industryPct<100 && data.series.some(s=>!s.industry)) reasons.push('部分行业未确认');
   if (data.coverage.missing) reasons.push('历史自选未覆盖全部请求日期');
+  if (strategy.missingDays || equal.missingDays || check.last.train.missingDays) reasons.push('存在持仓缺价，估值不完整');
   if (data.gaps || data.omitted.length || !data.useIndex || data.dates.at(-1) !== data.end) reasons.push('行情、交易日或名单覆盖不完整');
   return { grid:check.grid,...check.last,reasons,accepted:!reasons.length };
 }
@@ -282,7 +292,7 @@ function run(input) {
   delete strategy.curve; delete strategy.fills; delete equal.curve; delete equal.fills;
   const index = useIndex ? { pct: curve.at(-1).index, mdd: indexRisk.max } : null;
   const check = rolling(data, rules, !!input.optimize);
-  const tuning = input.optimize ? optimize(data, rules, check) : null;
+  const tuning = input.optimize ? optimize(data, rules, check, strategy, equal) : null;
   delete check.last;
   return { rules, days: n, principal: input.principal, fees: input.cfg.fees, strategy, equal, index,
     excess: L.round4(strategy.pct - equal.pct), excessIndex: index ? L.round4(strategy.pct - index.pct) : null,

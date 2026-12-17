@@ -1242,7 +1242,7 @@ async function handleAdmin(req, res, url) {
     const body = req.body || {};
     // 只改自动调参的开关/门槛时不用跑；显式 run=true 才立刻执行一次
     if (body.run === true) {
-      // v2.9.1：改为「历史回放 + 前后验证」，历史取不到时内部退回记录口径
+      // 必须通过历史重放的多窗口验证，历史取不到时不改参数。
       const res = await strategyLog.runAutoTuneV2({ force: body.force === true });
       recordLoginEvent(req, {
         user: actor,

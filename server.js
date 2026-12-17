@@ -7674,7 +7674,7 @@ async function quantMarketBars() {
 /** 给持仓行挂量化概率；任何异常都返回原行（等价于未启用） */
 async function quantEnrichRows(rows) {
   try {
-    const model = strategyLogRef ? strategyLogRef.getQuantModel() : null;
+    const model = strategyLogRef ? strategyLogRef.getQuantModel(rows) : null;
     if (!model || !Array.isArray(rows) || !rows.length) return rows;
     const marketBars = await quantMarketBars();
     const pctByCode = new Map();

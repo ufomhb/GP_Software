@@ -35,7 +35,7 @@ window.mountPaperResearch = function (ui) {
   function buttons(busy) {
     const d = ui.data();
     const historical = $('#quantMode').value === 'history';
-    const blocked = busy || !d?.writable || (!historical && !d?.eligible);
+    const blocked = busy || !d?.writable || (historical ? !available?.first : !d?.eligible);
     $('#quantMode').disabled = busy;
     $('#quantHistoryHint').textContent = (historical
       ? '只按各信号日收盘时已保存的名单回放。首次留档前的日期不参与。'
@@ -56,6 +56,7 @@ window.mountPaperResearch = function (ui) {
     $('#quantLine')?.setAttribute('transform', 'translate(' + x + ',0)');
     $('#quantReadout').textContent = p.day + '　方案 ' + pct(p.pct) + '　等额 ' + pct(p.equal)
       + '　沪深 300 ' + pct(p.index) + '　收盘回撤 ' + pct(p.drawdown)
+      + (p.estimated ? '　持仓缺价，沿用最近估值' : '')
       + (p.members == null ? '' : '　自选 ' + p.members + ' 只');
   }
 
@@ -111,6 +112,7 @@ window.mountPaperResearch = function (ui) {
       s.haltedAt && '回撤停买 ' + ui.fmtDateTime(s.haltedAt),
       !r.index && '指数缺报，使用样本交易日并集，指数对比留空',
       r.staleEnd && '最新完整交易日缺失，结束日已提前',
+      (s.missingDays || r.equal?.missingDays) ? '持仓缺价，沿用最近可得估值。方案 '+(s.missingDays||0)+' 天，等额基准 '+(r.equal?.missingDays||0)+' 天' : '',
       result.changed && '自选、本金、交易规则或最新交易日已改变，请重新回测',
       ...r.omitted.map(i => (i.name || i.secid) + ' ' + i.reason),
     ].filter(Boolean).join('。');
@@ -131,7 +133,8 @@ window.mountPaperResearch = function (ui) {
       info.className='quant-scope';
       const against = check.search ? '原参数' : '期初等额持有';
       info.textContent = !check.windows.length ? check.reason : '滚动验证 · '+check.wins+'/'+check.windows.length+' 段达标，相对'+against
-        +'平均改善 '+Number(check.meanExcess).toFixed(2)+' 个百分点。'+(check.reason || '各窗口独立空仓起步。');
+        +'平均改善 '+Number(check.meanExcess).toFixed(2)+' 个百分点。'
+        +(check.search && check.support != null ? '同一候选胜出 '+check.support+' 段。' : '')+(check.reason || '各窗口独立空仓起步。');
       windowBox.append(info);
       if (check.windows.length) {
         const table=document.createElement('div');
@@ -140,7 +143,7 @@ window.mountPaperResearch = function (ui) {
           check.windows.map(w=>[ui.esc(w.from+' 至 '+w.to),
             (check.search?ui.esc(w.trainTo)+'<br>':'')+ui.esc(label(w.selected)),pct(w.candidate.pct),
             pct(check.search?w.baseline.pct:w.hold.pct),pct(w.index),pct(w.excess),pct(w.candidate.mdd),
-            Number(w.candidate.sells),!w.adequate?'样本不足':w.passed?'达标':'未达标']));
+            Number(w.candidate.sells),!w.adequate?'样本或估值不足':w.passed?'达标':'未达标']));
         windowBox.append(table);
       }
     }

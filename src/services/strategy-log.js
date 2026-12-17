@@ -250,6 +250,13 @@ function createStrategyLog(deps) {
     return store;
   }
 
+  // 已验证的行动表现只对训练当时的规则和阈值成立。自动改参、手工修改和回滚共用检查。
+  function invalidateComparison(store, reason) {
+    if (!store.quant?.trainedAt && !store.quant?.model) return;
+    store.quant = { ...store.quant, usable:false, model:null, trainedAt:0, metrics:null,
+      factors:[], sample:null, live:null, compare:null, reason };
+  }
+
   function saveMeta(store) {
     strategyStore.saveMeta({
       rules: store.rules,
@@ -412,6 +419,8 @@ function createStrategyLog(deps) {
         },
       },
       items: recordItems,
+      eligible: (port.heldRows || port.rows || []).filter(r => r.held && !r.pctStale && r.price > 0
+        && (r.decisionKind ?? r.pctKind) !== 'stale' && (r.decisionPct === undefined ? r.pct : r.decisionPct) != null).length,
       ...(forecasts.length ? { forecasts } : {}),
       // v2.33.0：true=全部基于 15:00 冻结估值；false=有盘中实时估值参与；null=没有估值类条目
       decisionFrozen,
@@ -503,6 +512,12 @@ function createStrategyLog(deps) {
     return { ...ev, summary: summarizeEval(ev.items) };
   }
 
+  function pendingEvaluation(record, today) {
+    if (record.date >= today) return false;
+    if (!record.eval) return true;
+    return today <= record.eval.windowEnd && record.eval.forecasts?.some(f => f.evalPct == null);
+  }
+
   /**
    * 给未评价的历史记录补评价，返回本次新评价的记录（调用方负责落库）。
    * 只认「已公布净值」；窗口内还没出的留到下次再评，超窗的记 skipped。
@@ -516,15 +531,17 @@ function createStrategyLog(deps) {
     const rowsByCode = new Map(((port && port.rows) || []).map((r) => [String(r.code), r]));
     const changed = [];
     for (const record of records) {
-      if (record.eval) continue;
-      if (String(record.date) >= today) continue; // 当天还没「次日」
+      if (!pendingEvaluation(record, today)) continue;
       const windowEnd = evalWindowEnd(record.date);
       if (!windowEnd) continue;
       const tooLate = today > windowEnd;
       const items = [], forecasts = [];
       let waiting = false;
-      const actions = record.items || [];
-      for (const item of [...actions,...(record.forecasts || [])]) {
+      // 已评价的动作和预测锁定原值，只补迟到的净值。单只观察标的不拖延其他建议的评价。
+      const actions = record.eval ? [] : (record.items || []);
+      let filled = false;
+      for (const item of [...actions, ...(record.eval?.forecasts ?? record.forecasts ?? [])]) {
+        if (!item.action && item.evalPct != null) { forecasts.push(item); continue; }
         const code = String(item.code);
         let navDate = '';
         let navPct = null;
@@ -543,6 +560,7 @@ function createStrategyLog(deps) {
           navPct = usable ? Number(row.pct) : null;
         }
         if (!item.action && item.quant) {
+          if (usable) filled = true;
           forecasts.push({...item,evalPct:usable?Number(navPct):null,evalDate:usable?navDate:''});
           continue;
         }
@@ -562,6 +580,13 @@ function createStrategyLog(deps) {
         }
       }
       if (waiting && !tooLate) continue;
+      if (record.eval) {
+        if (filled) {
+          record.eval.forecasts = forecasts;
+          changed.push(record);
+        }
+        continue;
+      }
       record.eval = {
         evaluatedAt: Date.now(),
         windowEnd,
@@ -601,8 +626,7 @@ function createStrategyLog(deps) {
     if (typeof getFundPnlSeries !== 'function') return null;
     const codes = new Set();
     for (const r of records) {
-      if (r.eval) continue;
-      if (String(r.date) >= today) continue;
+      if (!pendingEvaluation(r, today)) continue;
       for (const it of [...(r.items||[]),...(r.forecasts||[])]) if (it && it.code) codes.add(String(it.code));
     }
     if (!codes.size) return null;
@@ -1213,7 +1237,11 @@ function createStrategyLog(deps) {
         const sample = { ...history, dates };
         const baseline = replay(sample, store.rules, store.bands);
         const withQuant = replay(sample, store.rules, store.bands, { quantPreds: preds });
-        compare = { ...quantCompareOf(withQuant.records, baseline.records),
+        const windows = result.metrics.windows.map(({from, to}) => {
+          const range = r => r.date >= from && r.date <= to;
+          return {from, to, ...quantCompareOf(withQuant.records.filter(range), baseline.records.filter(range))};
+        });
+        compare = { ...quantCompareOf(withQuant.records, baseline.records), windows,
           method: 'walk-forward', from: dates[0], to: dates.at(-1), days: dates.length };
       }
 
@@ -1223,11 +1251,16 @@ function createStrategyLog(deps) {
         return { ok:false, reason:'训练期间策略参数或判定阈值发生变化，请重新训练' };
       }
       // 概率验证通过之后仍需证明对持仓动作有用，防止靠极少出手获得虚高命中率。
-      if (result.usable && (!Number.isFinite(compare?.objectiveDelta) || compare.objectiveDelta < 0)) {
+      if (compare && (!Number.isFinite(compare.objectiveDelta) || compare.objectiveDelta < 0)) {
         result.usable = false;
-        result.reason = !Number.isFinite(compare?.objectiveDelta)
-          ? '同日加减仓对照样本不足，暂时保留规则策略'
+        const reason = !Number.isFinite(compare.objectiveDelta)
+          ? '同日加减仓对照样本不足（两组均需至少 10 条可判定建议）'
           : '量化增强后的方向命中率与覆盖率综合表现低于规则基线';
+        result.reason = [result.reason, reason].filter(Boolean).join('。');
+      }
+      if (!compare && result.usable) {
+        result.usable = false;
+        result.reason = '缺少同日加减仓对照，保留规则策略';
       }
       const ok = result.usable && Boolean(model);
       latest.quant = quantService.clampQuantConfig({
@@ -1239,7 +1272,7 @@ function createStrategyLog(deps) {
         sample: result.sample,
         metrics: result.metrics,
         factors: result.factors,
-        model: ok ? {...model,trainedAt:result.trainedAt} : null,
+        model: ok ? {...model,trainedAt:result.trainedAt,universe:[...history.codes].sort()} : null,
         live:null,
         compare,
         history: [
@@ -1275,12 +1308,14 @@ function createStrategyLog(deps) {
   function saveQuantConfig(patch = {}) {
     const store = readStore();
     const src = patch && typeof patch === 'object' ? patch : {};
+    const previousDays = store.quant.days;
     store.quant = quantService.clampQuantConfig({
       ...store.quant,
       ...(src.enabled === undefined ? {} : { enabled: src.enabled }),
       ...(src.autoTrain === undefined ? {} : { autoTrain: src.autoTrain }),
       ...(src.days === undefined ? {} : { days: src.days }),
     });
+    if (previousDays !== store.quant.days) invalidateComparison(store, '训练窗口已改变，请重新训练');
     saveMeta(store);
     return { ok: true, quant: quantState(store) };
   }
@@ -1302,10 +1337,14 @@ function createStrategyLog(deps) {
   }
 
   /** 实时预测用的模型（未启用 / 不可用 / 无模型时返回 null） */
-  function getQuantModel() {
-    const store = readStore();
-    const q = store.quant;
-    if (!q || !q.enabled || !q.usable || !q.model) return null;
+  function getQuantModel(rows) {
+    // 盘中每次预测只读配置，不加载数百条历史记录。名单改变后暂时退回规则。
+    const q = quantService.clampQuantConfig(strategyStore.loadMeta()?.quant);
+    if (!q.enabled || !q.usable || !q.model) return null;
+    if (Array.isArray(rows) && Array.isArray(q.model.universe)) {
+      const codes = rows.filter(r => r.held).map(r => String(r.code)).sort();
+      if (JSON.stringify(codes) !== JSON.stringify(q.model.universe)) return null;
+    }
     return q.model;
   }
 
@@ -1365,8 +1404,8 @@ function createStrategyLog(deps) {
 
   /* ---------------- 参数体检 / 自动调参 v2（v2.9.1） ----------------
      目标函数 = 方向性命中率 × sqrt(覆盖率)，样本不足不动；
-     坐标搜索（每次只动 1 个参数、±1 步），前 70% 训练选参、后 30% 验证确认，
-     验证改善 ≥ minDelta 才采纳，避免「同一批样本既调又评」的过拟合。
+     坐标搜索每次只动一个参数，三个前推窗口分别选出一个候选。
+     末段和至少一个之前的区间须共同确认同一项调整。
      ------------------------------------------------- */
   // eslint-disable-next-line no-unused-vars
   const TUNE_FIELDS = ['addScore', 'cutScore', 'addDip', 'cutDip', 'cutMaxDip', 'maxActionsPerDay', 'baseRatio', 'marketWeight', 'addTrendConfirm'];
@@ -1388,7 +1427,7 @@ function createStrategyLog(deps) {
     if (!stats || !Number.isFinite(stats.decided) || stats.decided < Math.max(10, minSamples)) return null;
     const hit = Number.isFinite(stats.hitRate) ? stats.hitRate : 0;
     const cov = Number.isFinite(stats.coverageRate) ? stats.coverageRate : 0;
-    return Math.round(hit * Math.sqrt(Math.max(0.01, cov)) * 10000) / 10000;
+    return Math.round(hit * Math.sqrt(Math.max(0, cov)) * 10000) / 10000;
   }
 
   /** 候选参数：每次只动一个字段，幅度有上限（避免一步跳太远） */
@@ -1453,7 +1492,8 @@ function createStrategyLog(deps) {
       const evaluate=(records,train)=>{
         const part = train ? records.filter(r=>r.date<from
           && (r.eval?.items||[]).every(it=>!it.evalDate || it.evalDate<from))
-          : records.filter(r=>r.date>=from && r.date<=to);
+          : records.filter(r=>r.date>=from && r.date<=to && (stop===dates.length
+            || (r.eval?.items || []).every(it=>!it.evalDate || it.evalDate<dates[stop])));
         const stats=statsOfRecords(part);
         const days=part.filter(r=>r.eval?.items?.some(it=>it.rule!=='concentration'
           && ['add','cut'].includes(it.action) && ['right','wrong'].includes(it.verdict))).length;
@@ -1521,7 +1561,7 @@ function createStrategyLog(deps) {
       minDelta,
       foldRatio,
     };
-    lastSearch = { at: Date.now(), payload, bands: store.bands };
+    lastSearch = { at: Date.now(), payload, bands: store.bands, cfg };
     return payload;
   }
 
@@ -1534,7 +1574,7 @@ function createStrategyLog(deps) {
     }
     const store = readStore();
     if (Date.now() - lastSearch.at > 30 * 60 * 1000
-      || JSON.stringify([store.rules, store.bands]) !== JSON.stringify([lastSearch.payload.rules, lastSearch.bands])) {
+      || JSON.stringify([store.rules, store.bands, store.autoTune]) !== JSON.stringify([lastSearch.payload.rules, lastSearch.bands, lastSearch.cfg])) {
       return { ok: false, reason: 'expired', message: '参数已变化或结果过期，请重新运行参数体检' };
     }
     const next = normalizeStrategyRules({ ...store.rules, [recommended.field]: recommended.to });
@@ -1543,6 +1583,7 @@ function createStrategyLog(deps) {
     }
     const before = { ...store.rules };
     store.rules = next;
+    invalidateComparison(store, '已采纳新规则，请重新训练后再使用量化');
     const tune = {
       at: Date.now(),
       date: dateKeyOf(),
@@ -1556,7 +1597,7 @@ function createStrategyLog(deps) {
       }],
       before,
       after: { ...next },
-      metrics: { baseline: lastSearch.payload.baseline, best: recommended, sample: lastSearch.payload.sample },
+      metrics: { baseline: lastSearch.payload.baseline, best: recommended, sample: lastSearch.payload.sample, windows:lastSearch.payload.windows },
     };
     store.tunes = [...(store.tunes || []), tune].slice(-MAX_TUNES);
     saveMeta(store);
@@ -1593,6 +1634,7 @@ function createStrategyLog(deps) {
     const best = search.best;
     const before = { ...store.rules };
     store.rules = normalizeStrategyRules({ ...store.rules, [best.field]: best.to });
+    invalidateComparison(store, '自动调参已改变规则，请重新训练后再使用量化');
     store.autoTune.lastTuneDate = today;
     const tune = {
       at: Date.now(),
@@ -1808,6 +1850,7 @@ function createStrategyLog(deps) {
       return { tuned: false, reason: 'no-change', stats: { addSamples: add.decided, cutSamples: cut.decided } };
     }
 
+    invalidateComparison(store, '调参已改变规则，请重新训练后再使用量化');
     const tune = {
       at: Date.now(),
       date: today,
@@ -1831,6 +1874,7 @@ function createStrategyLog(deps) {
       if (restored[change.field] !== undefined) restored[change.field] = change.from;
     }
     store.rules = normalizeStrategyRules(restored);
+    invalidateComparison(store, '规则已回滚，请重新训练后再使用量化');
     store.tunes = store.tunes.slice(0, -1).concat([{ ...last, rolledBackAt: Date.now(), trigger: 'rollback' }]);
     saveMeta(store);
     return { ok: true, rules: store.rules, rolledBack: last };
@@ -1977,11 +2021,9 @@ function createStrategyLog(deps) {
       store.bands = clampBands({ ...store.bands, ...bands });
     }
     if (priorBands.addBand !== store.bands.addBand || priorBands.cutBand !== store.bands.cutBand) {
-      store.quant = { ...store.quant, usable: false, model: null, trainedAt: 0, metrics: null, factors: [],
-        sample: null, compare: null, reason: '涨跌判定阈值已改变，请重新训练' };
-    }
-    if (JSON.stringify(priorRules) !== JSON.stringify(store.rules) || JSON.stringify(priorBands) !== JSON.stringify(store.bands)) {
-      store.quant.compare = null;
+      invalidateComparison(store, '涨跌判定阈值已改变，请重新训练');
+    } else if (JSON.stringify(priorRules) !== JSON.stringify(store.rules)) {
+      invalidateComparison(store, '策略参数已改变，请重新训练后再使用量化');
     }
     saveMeta(store);
     return { ok: true, rules: store.rules, bands: store.bands, quant: quantState(store) };
@@ -2011,7 +2053,7 @@ function createStrategyLog(deps) {
     const store = readStore();
     const clock = shanghaiClockMinutes();
     const existing = store.records.find((r) => r.date === today);
-    const pendingEval = store.records.some((r) => !r.eval && r.date < today);
+    const pendingEval = store.records.some(r => pendingEvaluation(r, today));
     const needRecord = existing ? existing.source !== 'push' && (!existing.items?.length
       || (existing.decisionFrozen === false && clock >= 15 * 60 + 5)) : clock >= AUTO_RECORD_AFTER;
     // 15:00 后仍短时拉取估值以便冻结，但不覆盖已发送的建议。空闲时跳过整组行情请求。
