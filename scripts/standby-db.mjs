@@ -60,11 +60,20 @@ function migrateCopy(file) {
     if (result.to !== store.SCHEMA_VERSION || result.warnings.length) throw new Error('快照版本与备机不兼容');
     const drift = store.schemaDrift(db);
     if (drift.missingTables.length || drift.missingColumns.length) throw new Error('快照结构不完整');
+    if (store.SCHEMA_VERSION >= 8) {
+      const state = require('../lib/paper-state.js');
+      for (const row of db.prepare('SELECT key,value_json FROM paper_state').iterate()) {
+        state.validate(row.key, JSON.parse(row.value_json));
+      }
+    }
     db.exec('PRAGMA journal_mode=DELETE');
   } finally { db.close(); }
   ensureClosed(file);
   const summary = inspect(file);
   if (summary.tables.users < 1) throw new Error('快照没有可用账号');
+  if (store.SCHEMA_VERSION >= 8 && !summary.paper.embedded) {
+    throw new Error('缺少随库备份的模拟盘配置，请先在源端完成升级并重新拍快照');
+  }
   return summary;
 }
 

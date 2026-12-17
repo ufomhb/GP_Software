@@ -16,6 +16,7 @@ import { recoveryCheck, sha256, inspect } from './recovery-check.mjs';
 const env = { GP_SWITCH_DISABLE:'1', GP_IMAC_DISABLE:'1', GP_ROLE_FILE:'', GP_PAPER_HOURS_DISABLE:'0' };
 const config = decision.normalizeConfig({failover:{enabled:true,mode:'auto',requireFreshData:true,maxDataAgeSec:1800}});
 const list = [{secid:'1.600000',name:'样本甲'},{secid:'0.000001',name:'样本乙'}];
+const batch = {batchId:'drill-once',amount:1000,note:'恢复演练'};
 const dbPath = app => path.join(app.dataDir,'gp.sqlite');
 function command(app, ...args) {
   assert.equal(fs.realpathSync(path.dirname(app.work)),fs.realpathSync(os.tmpdir()));
@@ -46,6 +47,8 @@ function snapshotOf(app,instance) {
   assert.equal(report.paper.pending,1);
   assert.equal(report.paper.positions,1);
   assert.equal(report.paper.histories,1);
+  assert.equal(report.paper.batches,1);
+  assert.equal(report.paper.embedded,true);
   return {file:result.file,sha,report};
 }
 
@@ -63,6 +66,8 @@ function exerciseRole(instance, snapshot) {
 
 function install(app, instance, source, previous) {
   setRole(app,instance,'standby');
+  // 留一份内容冲突的旧配置，证明接管后不会沿用备机的费率。
+  fs.writeFileSync(path.join(app.dataDir,'paper-config.json'),JSON.stringify({fees:{slippageBps:1}}));
   const kind = instance==='imac'?'from-nas':'bridge';
   const dir = instance==='imac'?path.join(app.work,'backup/from-nas'):path.join(app.dataDir,'bridge-backup');
   fs.mkdirSync(dir,{recursive:true});
@@ -109,6 +114,19 @@ async function takeover({source,instance,old,previous,cookie,count}) {
     const portfolio=await client.get('/api/portfolio');
     assert.equal(portfolio.status,200);
     assert.equal(portfolio.body.watchlist.length,count);
+    const details=await client.get('/api/admin/paper/capital-details?batchId='+batch.batchId);
+    assert.equal(details.body.done.length,1);
+    const retry=await client.post('/api/admin/paper/inject',batch);
+    assert.equal(retry.body.duplicate,true);
+    const db=new DatabaseSync(dbPath(app),{readOnly:true});
+    try {
+      const config=JSON.parse(db.prepare("SELECT value_json FROM paper_state WHERE key='config'").get().value_json);
+      assert.equal(config.fees.slippageBps,9);
+      assert.equal(config.trading.limitQueue,true);
+      const account=JSON.parse(db.prepare("SELECT value_json FROM user_extras WHERE key='paper'").get().value_json);
+      assert.equal(account.cash,101000);
+      assert.equal(account.capital.events.filter(e=>e.batchId===batch.batchId).length,1);
+    } finally { db.close(); }
     const value=inspect(dbPath(app));
     assert.equal(value.paper.pending,1);
     assert.equal(value.paper.automatic,0);
@@ -117,7 +135,7 @@ async function takeover({source,instance,old,previous,cookie,count}) {
     assert.equal(decision.decideTunnel({role:former,publicHealth:status}).allow,false);
     assert.equal(decision.decideWatchdog({role:former}).allow,false);
     return {app,client,detail:{instance,localMs,verifiedMs:Math.round(performance.now()-started),
-      restoredWatch:count,session:true,pendingUnchanged:true,hashVerified:true,oldSideFenced:true}};
+      restoredWatch:count,session:true,pendingUnchanged:true,capitalOnce:true,rulesVerified:true,hashVerified:true,oldSideFenced:true}};
   } catch (err) {
     await app.stop();
     throw err;
@@ -143,6 +161,9 @@ export async function drill() {
     writeFixture(primary,'paper',{cash:100000,positions:{'1.600000':{shares:100,cost:10}},
       orders:[{id:'exercise',status:'pending',side:'buy',secid:'1.600000',shares:100,price:1}],
       adminAuto:{enabled:false}});
+    assert.equal((await client.post('/api/admin/paper/config',{fees:{slippageBps:9},trading:{limitQueue:true}})).status,200);
+    const injected=await client.post('/api/admin/paper/inject',batch);
+    assert.equal(injected.body.users,1);
     const first=snapshotOf(primary,'nas');
     // 明确验证快照之后的写入仅在原侧备份中，不能宣称恢复点覆盖了尚未复制的数据。
     writeFixture(primary,'post_snapshot_marker',{pending:true});

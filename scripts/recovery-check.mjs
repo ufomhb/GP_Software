@@ -28,7 +28,27 @@ export function inspect(file) {
     if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('快照存在无效关联');
     const tables={};
     for(const table of stable) tables[table]=db.prepare('SELECT count(*) n FROM '+table).get().n;
-    const paper={accounts:0,positions:0,pending:0,automatic:0,alerts:0,histories:0};
+    const paper={accounts:0,positions:0,pending:0,automatic:0,alerts:0,histories:0,embedded:false,batches:0,pendingBatches:0};
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='paper_state'").get()) {
+      tables.paper_state=db.prepare('SELECT count(*) n FROM paper_state').get().n;
+      const ids=new Set();
+      let config;
+      for (const { key, value_json } of db.prepare('SELECT key,value_json FROM paper_state').iterate()) {
+        const item=JSON.parse(value_json);
+        if (!item || typeof item!=='object' || Array.isArray(item)) throw new Error('模拟盘规则或批次不可用');
+        if (key==='config') { config=item; continue; }
+        if (typeof item.batchId!=='string' || key!=='batch:'+createHash('sha256').update(item.batchId).digest('hex')
+          || !Array.isArray(item.targets) || !Array.isArray(item.done)) throw new Error('加资批次标识与清单不匹配');
+        ids.add(item.batchId);
+      }
+      paper.embedded=!!config;
+      paper.batches=ids.size;
+      for (const batch of config?.capitalBatches || []) {
+        if (!batch.pending && !batch.failed) continue;
+        if (!ids.has(batch.batchId)) throw new Error('未完成的加资批次没有恢复清单');
+        paper.pendingBatches++;
+      }
+    }
     for(const row of db.prepare("SELECT key,value_json FROM user_extras WHERE key IN ('paper','alerts','paper_watch_history_v1')").iterate()) {
       let item;
       try { item=JSON.parse(row.value_json); } catch { throw new Error('账户扩展数据无法解析'); }

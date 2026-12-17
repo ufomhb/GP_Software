@@ -33,7 +33,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** 与 src/lib/switchover.js 的 STABLE_TABLES 保持一致（切换后逐表对比行数） */
 const STABLE_TABLES = [
   'users', 'sessions', 'portfolio_funds', 'portfolio_holdings', 'watchlist',
-  'user_extras', 'push_config', 'strategy_records', 'strategy_meta',
+  'user_extras', 'push_config', 'strategy_records', 'strategy_meta', 'paper_state',
 ];
 
 function parseDbArg(argv) {

@@ -10101,7 +10101,7 @@ const PAPER_TAX_RATE = 0.0005;  // 卖出印花税万 5
      不然一改全局就会把所有人的历史盈亏抹平）
    - hiddenUserIds：不进排行榜的用户（管理员黑名单，用户自己仍可正常交易）
    --------------------------------------------------------- */
-const PAPER_CONFIG_FILE = path.join(__dirname, 'data', 'paper-config.json');
+// SQLite 使用随库备份的配置和批次，在 JSON 模式保留原文件位置。
 const PAPER_INITIAL_MIN = 10000;
 const PAPER_INITIAL_MAX = 100000000;
 // v2.12.0：费率与交易规则都做成后台可配（默认值 = 之前写死的口径）
@@ -10208,12 +10208,12 @@ function normalizePaperConfig(raw) {
 function loadPaperConfig(force = false) {
   const now = Date.now();
   if (!force && paperConfigCache.val && now - paperConfigCache.at < 5000) return paperConfigCache.val;
-  const val = normalizePaperConfig(readJsonSafe(PAPER_CONFIG_FILE, { initial: PAPER_INITIAL, hiddenUserIds: [] }));
+  const val = normalizePaperConfig(dataStore.paper.config());
   paperConfigCache = { at: now, val };
   return val;
 }
 
-function savePaperConfig(patch = {}) {
+function savePaperConfig(patch = {}, job = null) {
   const cur = loadPaperConfig(true);
   const merged = {
     initial: patch.initial === undefined ? cur.initial : patch.initial,
@@ -10225,7 +10225,7 @@ function savePaperConfig(patch = {}) {
   };
   const next = normalizePaperConfig(merged);
   next.updatedAt = Date.now();
-  writeJsonSafe(PAPER_CONFIG_FILE, next);
+  dataStore.paper.save(next, job);
   paperConfigCache = { at: Date.now(), val: next };
   return next;
 }
@@ -12667,9 +12667,8 @@ async function injectPaperCapital(payload = {}) {
     const guard = paperWriteGuard();
     if (guard || readLocalRole()?.role === 'standby') throw guard || Object.assign(new Error('备用实例禁止加资'),{status:503});
     const hash = value => crypto.createHash('sha256').update(value).digest('hex');
-    const file = path.join(__dirname, 'data', 'paper-capital', hash(batchId) + '.json');
     // 批次目标在首笔写入前落盘。进程意外中断时，以逐户流水中的批次号补齐未完成账户。
-    let job = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    let job = dataStore.paper.job(batchId);
     const existed = job?.result || (config.capitalBatches || []).find(b => b.batchId === batchId);
     if (job && (job.amount !== amount || job.onlyTraded !== onlyTraded || job.note !== note)) {
       throw Object.assign(new Error('批次号已用于其他参数，请重新预览'), { status:409 });
@@ -12691,10 +12690,9 @@ async function injectPaperCapital(payload = {}) {
         throw Object.assign(new Error('目标账户发生变化，请重新预览'),{status:409});
       }
       job = { targets, signature, amount, onlyTraded, note, at:Date.now(), by, batchId, done:[] };
-      writeJsonSafe(file, job);
       // 把入口也先写入批次列表。即使首笔到账后进程退出，管理员重开页面仍能找到原批次。
       const pending = { batchId, at:job.at, amount, users:0, total:0, note, by, onlyTraded, pending:true };
-      savePaperConfig({ capitalBatches: [...config.capitalBatches, pending].slice(-20) });
+      savePaperConfig({ capitalBatches: [...config.capitalBatches, pending].slice(-20) },job);
     }
     if (payload.preview) return { ok:true, preview:true, signature:job.signature, users:job.targets.length,
       total:paperLedger.round2(amount*job.targets.length), targets:job.targets, resumed:true };
@@ -12722,8 +12720,7 @@ async function injectPaperCapital(payload = {}) {
       note, by:job.by, onlyTraded, failed:failures.length, failures };
     job.done = [...done];
     job.result = batch;
-    savePaperConfig({ capitalBatches: [...config.capitalBatches.filter(b=>b.batchId!==batchId), batch].slice(-20) });
-    writeJsonSafe(file,job);
+    savePaperConfig({ capitalBatches: [...config.capitalBatches.filter(b=>b.batchId!==batchId), batch].slice(-20) },job);
     return { ok:true, duplicate:false, ...batch, _appliedUsers:appliedUsers };
   });
   const affected = result._appliedUsers || [];
@@ -13172,8 +13169,7 @@ const httpRoutes = createHttpRoutes({
   grantsFor: id => dataStore.loadUserExtra(id,'admin_scopes',null),
   saveGrants: (id, scopes) => dataStore.saveUserExtra(id,'admin_scopes',scopes),
   capitalDetails: batchId => {
-    const job = readJsonSafe(path.join(__dirname, 'data','paper-capital',
-      crypto.createHash('sha256').update(String(batchId)).digest('hex')+'.json'),null);
+    const job = dataStore.paper.job(batchId);
     if (!job || (job.result && !job.result.failed)) return job;
     const done = new Set(job.done);
     for (const {id} of job.targets) {

@@ -43,7 +43,7 @@ const VERIFY_INTERVAL_MS = 3000;
 /** 只比较这些表（统计表与登录事件会随时间增长，不适合行数对比） */
 const STABLE_TABLES = [
   'users', 'sessions', 'portfolio_funds', 'portfolio_holdings', 'watchlist',
-  'user_extras', 'push_config', 'strategy_records', 'strategy_meta',
+  'user_extras', 'push_config', 'strategy_records', 'strategy_meta', 'paper_state',
 ];
 
 const SCRIPT_FILES = [

@@ -26,6 +26,7 @@ function setup(t) {
   dbOpen(file,db=>{
     db.exec(store.SCHEMA);
     store.runMigrations(db);
+    db.exec("INSERT INTO paper_state(key,value_json,updated_at) VALUES('config','{}',1)");
     db.exec("INSERT INTO users(id,username,username_lc,salt,hash) VALUES('u','demo','demo','test','test')");
   });
   fs.copyFileSync(file,dbFile);
@@ -41,7 +42,7 @@ test('隔离主机进程中断后双向恢复，旧机保持停写，保留原�
   assert.equal(report.ok,true);
   assert.equal(report.afterSnapshotWriteOnlyInBackup,true);
   assert.deepEqual(report.roles.map(r=>r.instance),['imac','nas']);
-  assert.ok(report.roles.every(r=>r.session && r.pendingUnchanged && r.hashVerified && r.oldSideFenced));
+  assert.ok(report.roles.every(r=>r.session && r.pendingUnchanged && r.capitalOnce && r.rulesVerified && r.hashVerified && r.oldSideFenced));
 });
 
 test('备机接管预检和安装均校验时效，修改文件时间不能掩盖旧内容',t=>{
@@ -116,4 +117,33 @@ test('手动切换用校验过的独立副本，目标备份冲突时不得覆�
   replaceStoppedCopy({source:backup,dbFile,expected,backup:restored,rollback:true});
   assert.equal(login(dbFile),'previous');
   assert.equal(login(restored),'demo');
+});
+
+test('只有旧库或模拟盘配置缺失时可以离线检查，不能用备机本地规则冒充源机配置',t=>{
+  const input=setup(t);
+  dbOpen(input.snapshot.file,db=>db.exec("DROP TABLE paper_state; PRAGMA user_version=7"));
+  input.snapshot.size=fs.statSync(input.snapshot.file).size;
+  const report=recoveryCheck(input.snapshot.file);
+  assert.equal(report.paper.embedded,false);
+  assert.throws(()=>prepareStandbyDatabase(input),/模拟盘配置/);
+  assert.equal(login(input.dbFile),'previous');
+  assert.equal(recoveryCheck(input.snapshot.file).version,7);
+});
+
+test('旧快照升级演练必须比对主机摘要，完成后原库、原规则均保持原样',async t=>{
+  const {rehearseUpgrade}=await import('../scripts/recovery-upgrade.mjs');
+  const {dbFile,snapshot}=setup(t);
+  dbOpen(snapshot.file,db=>db.exec('DROP TABLE paper_state; PRAGMA user_version=7'));
+  const dir=path.dirname(dbFile);
+  const file=path.join(dir,'paper-config.json');
+  fs.writeFileSync(file,JSON.stringify({fees:{min:3},capitalBatches:[{batchId:'old',users:3}]}));
+  const before=sha256(snapshot.file),hash=sha256(file);
+  assert.throws(()=>rehearseUpgrade(snapshot.file,before,dir,'a'.repeat(64)),/配置/);
+  const report=rehearseUpgrade(snapshot.file,before,dir,hash);
+  assert.equal(report.to,store.SCHEMA_VERSION);
+  assert.equal(report.summaries,1);
+  assert.equal(report.journals,0);
+  assert.equal(report.configVerified,true);
+  assert.equal(sha256(file),hash);
+  assert.equal(sha256(snapshot.file),before);
 });
