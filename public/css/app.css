@@ -5006,3 +5006,38 @@ html[data-theme=light] .source-banner :is(strong, span, b, .sb-close) { color: #
 @media (max-width: 780px) {
   .watch-stock-table:not(.is-sorting) .watch-mobile-score { display: block; color: var(--text-2); font-size: 11px; }
 }
+
+/* 自选工作区 */
+.watch-tools { display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0; }
+.watch-tools :is(input,select) { border:1px solid var(--line-strong);border-radius:8px;color:var(--text);background:var(--bg-2);padding:8px 12px;min-width:0;font:inherit; }
+.watch-tools input { width:min(220px,100%); }
+#watchSyncInfo { margin-left:auto; }
+#watchTable, .watch-workspace { min-width:0; }
+#watchInspector {display:none;}
+@media(min-width:1280px) {
+  .watch-workspace:has(#watchInspector:not([hidden])) { display:grid;grid-template-columns:minmax(0,1fr) 242px;gap:18px; }
+  #watchInspector:not([hidden]) { display:block;position:sticky;top:105px;align-self:start;border-left:1px solid var(--line-strong);padding:10px 0 12px 18px; }
+  #watchInspector strong {font:600 28px var(--num);display:block;margin-top:18px;}
+  #watchInspector :is(small,p,span){font-size:12px;color:var(--muted);}
+  #watchInspector div {display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:11px 0;}
+  #watchInspector b {font-size:13px;font-weight:500;}
+  #watchInspector .btn {width:100%;margin-top:14px;}
+  #watchTable tr.is-inspected td {background:color-mix(in srgb,var(--accent) 9%,var(--panel));}
+  #watchTable tr.is-inspected td:first-child { box-shadow:inset 2px 0 var(--accent); }
+}
+@media(max-width:860px) {
+  .watch-tools :is(input,select) {height:44px;font-size:16px;padding:6px;}
+  .watch-tools input {flex:1;min-width:90px;}
+  #watchSyncInfo {flex-basis:100%;}
+  #watchSortBtn,#fundSortBtn,#fundStrategyRefresh,#alertCenterRefresh,.pnl-calendar-toolbar button[data-calendar-unit] { min-width:44px;min-height:44px; }
+  .pnl-calendar-toolbar { flex-wrap:wrap; }
+  #watchTable .watch-actions button { min-width:44px;min-height:44px; }
+  #watchTable .watch-actions {gap:2px;}
+  .modal:has(#paperSubmit) {max-height:90dvh;}
+  .modal-actions:has(#paperSubmit) {position:sticky;bottom:0;z-index:3;padding-block:10px max(10px,env(safe-area-inset-bottom));background:var(--panel);}
+  :is(#paperShares,#paperLimitPrice,#paperNote) {scroll-margin-block:90px;font-size:16px;}
+}
+@media(max-width:365px) {
+  #watchTable .watch-stock-table:not(.is-sorting) .watch-actions {display:grid;grid-template-columns:repeat(2,44px);justify-content:end;}
+  #watchTable .watch-stock-table:not(.is-sorting) .watch-actions .del {grid-column:1/-1;width:100%;}
+}

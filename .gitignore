@@ -5,6 +5,7 @@ data/sessions.json
 data/stats.json
 data/push-config.json
 data/userdata/
+data/paper-capital/
 .cf-home/
 
 # ===== 本地运维脚本与二进制 =====

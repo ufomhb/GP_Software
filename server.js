@@ -1765,7 +1765,7 @@ function aggregateCandles(candles, period) {
   return finishCandles([...groups.values()]);
 }
 
-async function fetchSohuAshare(secid, limit = 2600, period = 'd') {
+async function fetchSohuAshare(secid, limit = 2600, period = 'd', required = limit) {
   const code = sohuAshareCode(secid);
   if (!code) throw new Error('暂无该 A 股历史数据');
   const candles = await cached(`sohu:${code}:${period}`, 300000, async () => {
@@ -1784,7 +1784,7 @@ async function fetchSohuAshare(secid, limit = 2600, period = 'd') {
         if (!res.ok) throw new Error(`搜狐历史 HTTP ${res.status}`);
         const json = await res.json();
         rows = Array.isArray(json) ? json[0]?.hq : null;
-        if (Array.isArray(rows) && rows.length >= (period === 'd' ? 2000 : 200)) break;
+        if (Array.isArray(rows) && rows.length >= (period === 'd' ? Math.min(required, 2000) : 200)) break;
       } catch {
         rows = null;
       }
@@ -1837,8 +1837,9 @@ async function fetchAshareSina(secid, klt, limit, allowAdjusted = true, meta = {
   if (!symbol) throw new Error('不支持的 A 股代码');
   if ([101, 102, 103].includes(klt)) {
     try {
-      const daily = await fetchSohuAshare(secid, Math.max(2600, limit), 'd');
-      if (daily.length >= 500) {
+      const need = klt === 101 ? Math.min(limit, 500) : 500;
+      const daily = await fetchSohuAshare(secid, Math.max(2600, limit), 'd', need);
+      if (daily.length >= need) {
         meta.source = 'sohu';
         if (klt === 101) return daily.slice(-limit);
         return aggregateCandles(daily, klt === 102 ? 'week' : 'month').slice(-limit);
@@ -5579,22 +5580,23 @@ async function getStock(secid, risk = 'balanced', fqt = 0) {
   });
 }
 
-async function getWatchlist(secids, risk = 'balanced') {
-  // v2.17.0：以前只取前 12 只，自选一多手机上就只能看到 12 个；现在全部返回（最多 200 只）。
-  // 行情一次批量取；技术评分要逐只拉日线，只算前 60 只（K 线有 3 分钟缓存），
-  // 第 60 只之后仍显示价格 / 涨跌 / 资金，只是评分列显示「--」，避免把上游打爆。
+async function getWatchlist(secids, risk = 'balanced', phase = '') {
+  // 首屏请求只取报价，随后分批补评分。保留旧客户端一次性请求的兼容返回。
   const lvl = normalizeRisk(risk);
   const unique = [...new Set(secids.filter(Boolean))].slice(0, 200);
   if (!unique.length) return { items: [], updatedAt: Date.now() };
-  const quotes = await fetchQuoteList(unique, 'stock');
+  const quotes = await paperSweep.quoteBatch(paperQuotes)(unique);
+  if (!quotes.length) throw Object.assign(new Error('未收到自选报价'), {status:503});
+  if (phase === 'quotes') return { items: quotes.map(quote => ({ quote })), updatedAt: Date.now() };
   const adviceSecids = new Set(unique.slice(0, 60));
   const settled = await mapLimit(quotes, 6, async (quote) => {
     if (!adviceSecids.has(quote.secid)) return { quote, advice: null };
     try {
       const kline = await getKline(quote.secid, 101, 120);
+      if (kline.stale || !kline.candles?.length) return { quote, advice:null, reason:'日线过期或缺失' };
       return { quote, advice: stockAdvice(quote, kline.candles, { risk: lvl }) };
     } catch {
-      return { quote, advice: null };
+      return { quote, advice: null, reason:'日线暂不可用' };
     }
   });
   return { items: settled, updatedAt: Date.now() };
@@ -12256,11 +12258,11 @@ async function getPaperRanking() {
     const hiddenSet = new Set(config.hiddenUserIds);
     const visible = users.filter((u) => !hiddenSet.has(u.id));
     const rows = visible.slice(0, PAPER_RANK_MAX_USERS).map((u) => ({ user: u, account: getPaperAccount(u) }));
-    const secids = [...new Set(rows.flatMap((r) => Object.keys(r.account.positions || {})))].slice(0, 200);
+    const secids = [...new Set(rows.flatMap((r) => Object.keys(r.account.positions || {})))];
     let qmap = new Map();
     if (secids.length) {
       try {
-        const quotes = await fetchQuoteList(secids, 'stock');
+        const quotes = await paperSweep.quoteBatch(paperQuotes)(secids);
         qmap = new Map((quotes || []).map((q) => [q.secid, q]));
       } catch {
         qmap = new Map();
@@ -12356,7 +12358,7 @@ async function getPaperAdminOverview() {
   let estimated = false;
   if (secids.length) {
     try {
-      const quotes = await fetchQuoteList(secids, 'stock');
+      const quotes = await paperSweep.quoteBatch(paperQuotes)(secids);
       qmap = new Map((quotes || []).map((q) => [q.secid, q]));
     } catch {
       qmap = new Map();
@@ -12472,11 +12474,11 @@ async function getPaperPnl(user, days = 800) {
   const secids = [];
   const seen = new Set();
   const push = (secid) => {
-    if (!secid || seen.has(secid) || secids.length >= paperLedger.PAPER_PNL_MAX_SECIDS) return;
+    if (!secid || seen.has(secid)) return;
     seen.add(secid);
     secids.push(secid);
   };
-  // 当前持仓优先，其次按最近成交（最多 20 只，避免一次打太多行情接口）
+  // 当前持仓优先，其次按最近成交。下方 mapLimit 限制并发，不能按排序遗漏持仓。
   for (const secid of Object.keys(account.positions)) push(secid);
   for (const t of [...account.trades].reverse()) push(t && t.secid);
   const base = {
@@ -12615,6 +12617,8 @@ async function injectPaperCapital(payload = {}) {
   const batchId = requestedId || `cap-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
   const result = await withPaperLock(() => {
     const config = loadPaperConfig(true);
+    const guard = paperWriteGuard();
+    if (guard || readLocalRole()?.role === 'standby') throw guard || Object.assign(new Error('备用实例禁止加资'),{status:503});
     const hash = value => crypto.createHash('sha256').update(value).digest('hex');
     const file = path.join(__dirname, 'data', 'paper-capital', hash(batchId) + '.json');
     // 批次目标在首笔写入前落盘。进程意外中断时，以逐户流水中的批次号补齐未完成账户。
@@ -12643,8 +12647,6 @@ async function injectPaperCapital(payload = {}) {
     }
     if (payload.preview) return { ok:true, preview:true, signature:job.signature, users:job.targets.length,
       total:paperLedger.round2(amount*job.targets.length), targets:job.targets, resumed:true };
-    const guard = paperWriteGuard();
-    if (guard || readLocalRole()?.role === 'standby') throw guard || Object.assign(new Error('备用实例禁止加资'),{status:503});
     const done = new Set(job.done);
     const failures = [];
     const appliedUsers = [];

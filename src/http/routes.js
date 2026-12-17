@@ -1573,7 +1573,7 @@ async function handleApi(req, res, url) {
   }
   if (p === '/api/watchlist') {
     const secids = (q.get('secids') || '').split(',').map((s) => s.trim()).filter(Boolean);
-    return getWatchlist(secids, q.get('risk') || 'balanced');
+    return getWatchlist(secids, q.get('risk') || 'balanced', q.get('phase'));
   }
   if (p === '/api/sectors') {
     return getSectors(q.get('type') === 'concept' ? 'concept' : 'industry');

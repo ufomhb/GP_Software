@@ -38,12 +38,43 @@ function getChart(el) {
   return inst;
 }
 
+let libraryLoading;
+const waitingCharts = new WeakMap();
+function shade(x,y,x2,y2,colorStops) {
+  return { type:'linear', x, y, x2, y2, colorStops };
+}
+
+function loadChartLibrary() {
+  if (!libraryLoading) libraryLoading = new Promise((resolve,reject) => {
+    const src = document.querySelector('#chartLibrary')?.content.querySelector('script')?.src;
+    if (!src) return reject(new Error('图表资源未配置'));
+    const script = document.createElement('script');
+    script.src = src;
+    script.onload = () => window.echarts ? resolve() : reject(new Error('图表未初始化'));
+    script.onerror = () => reject(new Error('图表加载失败'));
+    document.head.appendChild(script);
+  }).catch(err => {libraryLoading=null; throw err;});
+  return libraryLoading;
+}
+
 function setOption(el, option) {
   if (!el) return null;
   if (!window.echarts) {
-    el.innerHTML = '<div class="empty">图表组件未能加载</div>';
+    if (!el.isConnected || el.closest('.view:not(.is-active)')) return null;
+    waitingCharts.set(el,option);
+    loadChartLibrary().then(()=>{
+      if (!el.isConnected || waitingCharts.get(el)!==option) return;
+      waitingCharts.delete(el);
+      setOption(el,option);
+      if (el.id==='cnChart') el.dispatchEvent(new Event('chartready'));
+    }).catch(()=>{
+      if (!el.isConnected || waitingCharts.get(el)!==option) return;
+      el.innerHTML='<button class="btn small">图表未能加载，点击重试</button>';
+      el.firstChild.onclick=()=>{el.replaceChildren();setOption(el,option);};
+    });
     return null;
   }
+  waitingCharts.delete(el);
   const inst = getChart(el);
   if (!inst) return null;
   inst.setOption(option, true);
@@ -132,7 +163,7 @@ export function areaChart(el, candles, color = C.accent, options = {}) {
       showSymbol: false,
       lineStyle: { width: 1.7, color },
       areaStyle: {
-        color: new window.echarts.graphic.LinearGradient(0, 0, 0, 1, [
+        color: shade(0, 0, 0, 1, [
           { offset: 0, color: `rgba(${rgb},.30)` },
           { offset: 0.72, color: `rgba(${rgb},.045)` },
           { offset: 1, color: `rgba(${rgb},0)` },
@@ -639,7 +670,7 @@ export function indexMiniChart(el, item) {
       showSymbol: false,
       lineStyle: { width: 1.5, color },
       areaStyle: {
-        color: new window.echarts.graphic.LinearGradient(0, 0, 0, 1, [
+        color: shade(0, 0, 0, 1, [
           { offset: 0, color: `rgba(${rgb},.24)` },
           { offset: 1, color: `rgba(${rgb},0)` },
         ]),
@@ -1040,7 +1071,7 @@ export function flowLine(el, flow) {
       showSymbol: false,
       lineStyle: { width: 1.5, color },
       areaStyle: {
-        color: new window.echarts.graphic.LinearGradient(0, 0, 0, 1, [
+        color: shade(0, 0, 0, 1, [
           { offset: 0, color: last >= 0 ? 'rgba(255,77,94,.22)' : 'rgba(22,199,132,.22)' },
           { offset: 1, color: 'rgba(0,0,0,0)' },
         ]),
@@ -1288,7 +1319,7 @@ export function timelineCumulative(el, events, playhead = null) {
       lineStyle: { width: 1.7, color: s.color },
       itemStyle: { color: s.color },
       areaStyle: i === 0 ? {
-        color: new window.echarts.graphic.LinearGradient(0, 0, 0, 1, [
+        color: shade(0, 0, 0, 1, [
           { offset: 0, color: 'rgba(255,77,94,.22)' },
           { offset: 1, color: 'rgba(255,77,94,0)' },
         ]),
@@ -1474,7 +1505,7 @@ export function intradayChart(el, options = {}) {
         lineStyle: { width: 1.6, color: main },
         itemStyle: { color: main },
         areaStyle: {
-          color: new window.echarts.graphic.LinearGradient(0, 0, 0, 1, [
+          color: shade(0, 0, 0, 1, [
             { offset: 0, color: `rgba(${rgb},.26)` },
             { offset: 1, color: `rgba(${rgb},0)` },
           ]),
@@ -1585,7 +1616,7 @@ export function usMiniChart(el, points, options = {}) {
       lineStyle: { width: 1.3, color },
       itemStyle: { color },
       areaStyle: {
-        color: new window.echarts.graphic.LinearGradient(0, 0, 0, 1, [
+        color: shade(0, 0, 0, 1, [
           { offset: 0, color: `rgba(${rgb},.3)` },
           { offset: 1, color: `rgba(${rgb},0)` },
         ]),
@@ -1799,7 +1830,7 @@ export function usIntradayChart(el, points, options = {}) {
       lineStyle: { width: 1.6, color },
       itemStyle: { color },
       areaStyle: {
-        color: new window.echarts.graphic.LinearGradient(0, 0, 0, 1, [
+        color: shade(0, 0, 0, 1, [
           { offset: 0, color: `rgba(${rgb},.26)` },
           { offset: 1, color: `rgba(${rgb},0)` },
         ]),
@@ -1881,7 +1912,7 @@ export function fundPnlAreaChart(el, points, options = {}) {
       lineStyle: { width: 1.7, color },
       itemStyle: { color },
       areaStyle: {
-        color: new window.echarts.graphic.LinearGradient(0, 0, 0, 1, [
+        color: shade(0, 0, 0, 1, [
           { offset: 0, color: `rgba(${rgb},.26)` },
           { offset: 1, color: `rgba(${rgb},0)` },
         ]),

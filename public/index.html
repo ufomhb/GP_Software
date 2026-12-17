@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="/css/app.css?v=2.37.0">
   <!-- v2.32.0：首屏脚本提前并行下载（modulepreload / preload），不要再等 HTML 解析到 body 末尾 -->
   <link rel="modulepreload" href="/js/app.js?v=2.37.0">
-  <link rel="preload" as="script" href="/vendor/echarts.min.js?v=2.37.0">
+  <template id="chartLibrary"><script src="/vendor/echarts.min.js?v=2.37.0"></script></template>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon-180.png">
@@ -1590,7 +1590,15 @@
 
       <article class="panel">
         <div class="panel-head"><div><h3>我的自选</h3><span class="muted small" id="watchCount">0 只</span><span class="muted small" style="margin-left:10px">拖动行或点击 ↑↓ 排序（手机可进「排序」模式）</span></div><div class="table-tools"><button class="text-link" id="watchSortBtn" title="手机端排序模式：进入后点大号 ↑↓ 调整顺序">排序</button><button class="text-link" id="exportWatch">导出 JSON</button></div></div>
-        <div id="watchTable"></div>
+        <div class="watch-tools">
+          <input id="watchQuery" type="search" aria-label="筛选自选股" placeholder="名称或代码" autocomplete="off">
+          <select id="watchScope" aria-label="自选范围">
+            <option value="all">全部自选</option><option value="held">模拟持仓</option><option value="pending">未结委托</option>
+            <option value="alert">已设预警</option><option value="missing">缺报价</option><option value="unrated">未评分</option>
+          </select>
+          <span id="watchSyncInfo" class="muted small" role="status"></span>
+        </div>
+        <div class="watch-workspace"><div id="watchTable"></div><aside id="watchInspector" hidden></aside></div>
       </article>
 
       <div class="strategy-2col">
@@ -1737,7 +1745,7 @@
   <div id="overlayRoot"></div>
   <div id="toastRoot" class="toasts" aria-live="polite"></div>
 
-  <script src="/vendor/echarts.min.js?v=2.37.0"></script>
+  <!-- 图表库由首个实际可见的图表请求 -->
   <script type="module" src="/js/app.js?v=2.37.0"></script>
   <script>
     // PWA：注册「网络优先」的 Service Worker（发版后刷新即拿到新版本，离线时回退缓存壳）

@@ -749,12 +749,13 @@ async function loadWatchData(force = false) {
   }
   state.loading.add('watch');
   try {
-    // v2.17.0：全部自选都取（最多 200 只）；服务端只给前 60 只算技术评分
+    // 价格优先展示，评分异步填入。
     const ids = state.watchlist.map((w) => w.secid).slice(0, 200);
-    const data = await api(`/api/watchlist?secids=${encodeURIComponent(ids.join(','))}&risk=${state.settings.risk}`);
+    const data = await api(`/api/watchlist?secids=${encodeURIComponent(ids.join(','))}&risk=${state.settings.risk}&phase=quotes`);
     if (!current()) return;
     if (!Array.isArray(data.items)) throw new Error('自选行情返回异常');
     state.watchData = data;
+    updateWatchScores(data, signature, force);
     (data.items || []).forEach((it) => {
       if (it.quote) state.quotes.set(it.quote.secid, it.quote);
     });
@@ -3749,11 +3750,95 @@ function bindBattleEvents() {
 /* =========================================================
    自选 / 预警
    ========================================================= */
+let scoreJob = null;
+function updateWatchScores(data, signature, force) {
+  const list = data.items.filter(it => it.quote);
+  if (!force && scoreJob?.key === signature && (scoreJob.running || Date.now()-scoreJob.at < 90000)) {
+    scoreJob.render(data);
+    return;
+  }
+  const scores = new Map();
+  const job = scoreJob = {key:signature, running:true, render(target) {
+    let pending = 0;
+    for (const item of target.items) {
+      if (!item.quote || item.advice) continue;
+      const value = scores.get(item.quote.secid);
+      if (value) Object.assign(item,value);
+      else if (job.running) { pending++; item.reason='计算中'; }
+    }
+    target.pendingScores = pending;
+  }};
+  const risk = state.settings.risk;
+  const priority = new Set((state.paper?.positions || []).filter(x=>x.shares>0).map(x=>x.secid));
+  const ids = list.map(i=>i.quote.secid).sort((a,b)=>Number(priority.has(b))-Number(priority.has(a)));
+  job.render(data);
+  const run = async () => {
+    while (ids.length && job === scoreJob && !document.hidden) {
+      const batch = ids.splice(0,12);
+      let results;
+      try {
+        const res = await api('/api/watchlist?phase=scores&risk='+encodeURIComponent(risk)+'&secids='+encodeURIComponent(batch.join(',')), 20000);
+        results = new Map(res.items.map(item=>[item.quote.secid,item]));
+      } catch { results = new Map(); }
+      if (job !== scoreJob || state.watchRequestKey !== signature) return;
+      for (const id of batch) {
+        const item = results.get(id);
+        scores.set(id,{advice:item?.advice || null,reason:item?.reason || (item?.advice?'':'评分暂缺')});
+      }
+      job.render(state.watchData);
+      if (state.view==='stockwatch' && !state.watchSortMode) { renderWatchTable(); renderWatchAdvice(); }
+      if (state.view==='strategy') renderPortfolioAdvice();
+      if (state.view==='dashboard') renderDashWatch();
+    }
+    job.at = ids.length ? 0 : Date.now();
+    job.running = false;
+  };
+  // 不阻塞价格、预警和下一次轮询
+  setTimeout(()=>run().catch(()=>{job.running=false;job.at=0;}),0);
+}
+
+function filterWatchItems(items) {
+  const term = $('#watchQuery')?.value.trim().toLowerCase() || '';
+  const scope = $('#watchScope')?.value;
+  return items.filter(({quote:q,advice})=>{
+    const id = q.secid;
+    if (term && ![q.name,q.code,id].join(' ').toLowerCase().includes(term)) return false;
+    if (scope === 'held') return state.paper?.positions?.some(p=>p.secid===id && p.shares>0);
+    if (scope === 'pending') return state.paper?.orders?.some(o=>o.secid===id && ['pending','partial'].includes(o.status));
+    if (scope === 'alert') return state.alerts?.some(a=>a.secid===id && a.active);
+    if (scope === 'missing') return q.priceMode==='missing';
+    if (scope === 'unrated') return !advice;
+    return true;
+  });
+}
+
+function renderWatchInspector(rows) {
+  const box = $('#watchInspector');
+  if (!box) return;
+  const entry = rows.find(r=>r.quote.secid===state.watchSelected) || rows[0];
+  box.hidden = !entry || !!state.watchSortMode;
+  if (box.hidden) return;
+  const {quote:q,advice:av,reason} = entry;
+  const pos = state.paper?.positions?.find(p=>p.secid===q.secid && p.shares>0);
+  const orders = state.paper?.orders?.filter(o=>o.secid===q.secid && ['pending','partial'].includes(o.status)) || [];
+  const alerts = state.alerts?.filter(a=>a.secid===q.secid && a.active) || [];
+  const pair=(label,value)=>'<div><span>'+label+'</span><b>'+esc(value)+'</b></div>';
+  for (const row of $$('#watchTable tr[data-stock-secid]')) row.classList.toggle('is-inspected',row.dataset.stockSecid===q.secid);
+  const price = q.priceMode === 'missing' ? '缺报价' : stockFmt(q.price);
+  box.innerHTML = '<h3>'+esc(q.name)+' <small>'+esc(q.code)+'</small></h3><strong>'+esc(price)+'</strong>'
+    +'<p>'+esc([q.quoteSource,q.quoteDate,q.quoteAt && timeText(q.quoteAt),q.priceMode==='prevClose' && '按昨收估值'].filter(Boolean).join(' · ') || '无报价时间')+'</p>'
+    +pair('技术评分',av ? av.score+' 分 · '+av.rating.label : reason || '—') +pair('行业',q.industry || '—')
+    +pair('模拟持仓',pos?pos.shares+' 股':state.paper?'无持仓':'待更新')+pair('持仓成本',pos?stockFmt(pos.cost):'—')
+    +pair('未结委托',state.paper ? orders.length+' 笔':'待更新')+pair('已设预警',alerts.length+' 条')
+    +'<button type="button" class="btn small" data-stock-secid="'+esc(q.secid)+'">查看 K 线与预警</button>';
+}
+
 function renderWatchTable() {
   const el = $('#watchTable');
   if (!el) return;
   if ($('#watchCount')) $('#watchCount').textContent = `${state.watchlist.length} 只`;
   if (!state.watchlist.length) {
+    if ($('#watchInspector')) $('#watchInspector').hidden = true;
     el.innerHTML = `<div class="empty">自选列表为空。可以从上方搜索添加，或直接点击示例<div class="chip-row mt8" style="justify-content:center">
       ${DEFAULT_WATCH.slice(0, 4).map((w) => `<button class="tag" data-demo-watch="${esc(w.secid)}">${esc(w.name)}</button>`).join('')}
     </div></div>`;
@@ -3766,12 +3851,15 @@ function renderWatchTable() {
   }
   // 按账号自选渲染，缺报标的也保留原行，仍可排序或移除。
   const byId = new Map(items.filter(i => i?.quote).map(i => [i.quote.secid, i]));
-  const sorted = state.watchlist.map(w => byId.get(w.secid) || { quote: { ...w, priceMode: 'missing' }, advice: null });
+  const allItems = state.watchlist.map(w => byId.get(w.secid) || { quote: { ...w, priceMode: 'missing' }, advice: null });
+  const sorted = state.watchSortMode ? allItems : filterWatchItems(allItems);
+  const scrolled = el.querySelector('.table-scroll')?.scrollLeft || 0;
   const missing = sorted.filter(i => i.quote.priceMode === 'missing').length;
   const prev = sorted.filter(i => i.quote.priceMode === 'prevClose').length;
   const summary = [state.watchData?.stale ? '刷新失败，保留上次结果' : '',
     missing ? `${missing} 只缺报` : '', prev ? `${prev} 只按昨收` : '',
-    `已评分 ${sorted.filter(i => i.advice).length}/${sorted.length}`, sorted.length > 60 ? '终端仅对前 60 只评分' : '',
+    `已评分 ${sorted.filter(i => i.advice).length}/${sorted.length}`, state.watchData?.pendingScores ? '待评分 ' + state.watchData.pendingScores + ' 只' : '',
+    sorted.length !== allItems.length ? '匹配 ' + sorted.length + '/' + allItems.length : '',
     state.watchData?.updatedAt ? '上次取数 ' + timeText(state.watchData.updatedAt) : ''].filter(Boolean);
   // v2.17.0：手机端「排序模式」——进入后每行只留大号 ↑↓，避免长按拖拽在手机上难用 / 拖不动
   const sorting = Boolean(state.watchSortMode);
@@ -3786,14 +3874,14 @@ function renderWatchTable() {
       <th>股票</th><th data-col="last">最新</th><th>涨跌幅</th><th data-col="flow">主力净流入</th>
       <th data-col="score">技术评分</th><th data-col="rating">评级 / 仓位</th><th data-col="industry">行业</th><th>操作</th>
     </tr></thead>
-    <tbody>${sorted.map(({ quote, advice: av }) => {
+    <tbody>${sorted.map(({ quote, advice: av, reason }) => {
       const q = quote || {};
       return `<tr ${sorting ? '' : 'draggable="true"'} data-drag-secid="${esc(q.secid)}" data-stock-secid="${esc(q.secid)}" title="${sorting ? '点右侧 ↑↓ 调整顺序' : '拖动行排序，点击查看详情'}">
         <td><span class="fund-drag-grip">⋮⋮</span><span class="t-name">${esc(cleanName(q.name))}</span><span class="t-code">${esc(q.code)}</span></td>
         <td data-col="last" class="t-price">${q.priceMode === 'missing' ? '缺报' : stockFmt(q.price)}${q.priceMode === 'prevClose' ? '<div class="t-sub">昨收</div>' : ''}${av ? `<span class="watch-mobile-score">${esc(av.score)} 分</span>` : ''}</td>
         <td class="t-chg ${toneClass(q.pct)}"${q.priceMode === 'prevClose' ? ' title="开盘前没有成交价，现价与涨跌幅按昨收计算"' : ''}>${pctFmt(q.pct)}</td>
         <td data-col="flow" class="t-chg ${toneClass(q.mainYi)}">${yiFmt(q.mainYi)}</td>
-        <td data-col="score" class="t-price ${av && av.score >= 60 ? 'tone-up' : av && av.score < 45 ? 'tone-down' : ''}">${av ? av.score : '--'}</td>
+        <td data-col="score" class="t-price ${av && av.score >= 60 ? 'tone-up' : av && av.score < 45 ? 'tone-down' : ''}">${av ? av.score : esc(reason || '—')}</td>
         <td data-col="rating">${av ? `<span class="badge tone-${av.rating.tone}">${esc(av.rating.label)}</span><div class="t-sub">${esc(av.position.text)}</div>` : '--'}</td>
         <td data-col="industry" class="t-dim">${esc(q.industry || '--')}</td>
         <td><div class="fund-watch-actions watch-actions">
@@ -3807,6 +3895,9 @@ function renderWatchTable() {
       </tr>`;
     }).join('')}</tbody>
   </table></div>`;
+  if (!sorted.length) el.insertAdjacentHTML('beforeend','<div class="empty">当前条件下没有匹配的股票</div>');
+  el.querySelector('.table-scroll').scrollLeft = scrolled;
+  renderWatchInspector(sorted);
   bindWatchDrag(el);
   $$('[data-watch-sort-done]', el).forEach((btn) => btn.addEventListener('click', () => {
     state.watchSortMode = false;
@@ -6527,7 +6618,7 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
     } catch (err) {
       // 超时 / 网络断开时服务端可能已经成交：提示「结果未知」并立刻刷新账户核对，
       // 用户重试会带同一个 clientOrderId，服务端按幂等处理，不会重复买。
-      if (/超时|网络/i.test(String(err.message || ''))) {
+      if (/超时|网络|failed to fetch|load failed|network/i.test(String(err.message || ''))) {
         toast('下单结果未知（可能已成交）：正在刷新账户核对，请勿重复点击', 'warn', 8000);
         try { await loadPaper(true); } catch { /* 刷新失败不影响提示 */ }
         if (state.paperRankOpen) loadPaperRanking(true);
@@ -7653,14 +7744,13 @@ async function loadFundWatch(force = false) {
    - 区间盈亏用逐日盈亏累加，避免加仓/申赎把本金算成收益；
    - 今日盈亏仍与「我的持仓」同口径（实时价 / 当日估值）。
    ========================================================= */
-const FUND_PNL_MAX_HOLDINGS = 12;
+const FUND_PNL_BATCH = 12;
 
 function fundHeldList(holdings) {
   const map = holdings || state.fundHoldings || {};
   return state.fundWatchlist
     .map((f) => ({ code: String(f.code), name: f.name || f.code, type: f.type, h: map[String(f.code)] }))
-    .filter((f) => f.h && Number(f.h.shares) > 0)
-    .slice(0, FUND_PNL_MAX_HOLDINGS);
+    .filter((f) => f.h && Number(f.h.shares) > 0);
 }
 
 function renderFundwatchPanels() {
@@ -7753,7 +7843,16 @@ async function loadFundPnl(force = false) {
   const note = $('#fundPnlNote');
   if (note) note.textContent = '正在计算盈亏曲线：首次需要拉取净值历史（最多约 2 年），可能要 10~40 秒…';
   try {
-    const data = await api(`/api/funds/pnl-series?codes=${encodeURIComponent(codes)}&days=${Number(state.fundPnlDays) || 800}&index=1.000001`, 180000);
+    const data = { items:[], missing:[], index:null, updatedAt: Date.now() };
+    for (let i=0; i<held.length; i+=FUND_PNL_BATCH) {
+      const part = held.slice(i,i+FUND_PNL_BATCH).map(f=>f.code);
+      const res = await api('/api/funds/pnl-series?codes=' + encodeURIComponent(part.join(',')) +
+        '&days=' + (Number(state.fundPnlDays)||800) + '&index=1.000001',180000);
+      if (!current()) return;
+      data.items.push(...(res.items || []));
+      data.missing.push(...(res.missing || []));
+      data.index ||= res.index;
+    }
     if (!current()) return;
     state.fundPnl = { ...(data || {}), codes, at: Date.now() };
     renderFundPnl();
@@ -9160,6 +9259,7 @@ async function portfolioGroupAction(action, { id = '', name = '' } = {}) {
     }
     const m = portfolioMeta();
     m.rev = Number(res && res.rev) || Date.now();
+    m.base = listBase(payload);
     m.savedAt = Date.now();
     m.pending = false;
     m.serverLabel = portfolioServerLabel();
@@ -9391,6 +9491,7 @@ function loadPortfolioMetaFromStore() {
   const m = raw && typeof raw === 'object' ? raw : {};
   state.portfolioMeta = {
     rev: Number(m.rev) || 0,
+    base: m.base || null,
     savedAt: Number(m.savedAt) || 0,
     pending: Boolean(m.pending),
     serverLabel: String(m.serverLabel || ''),
@@ -9435,6 +9536,22 @@ function unionPortfolioList(a, b, key) {
     out.push(item);
   }
   return out;
+}
+
+function listBase(data) {
+  return { secid: (data.watchlist || []).map(x => x.secid), code: (data.funds || []).map(x => x.code) };
+}
+
+// 基于上次成功同步的名单做三方合并。双方的新条目保留，已知条目任一端删除即移除。
+function reconcileList(local, remote, key) {
+  const original = portfolioMeta().base?.[key];
+  if (!original) return unionPortfolioList(local, remote, key);
+  const known = new Set(original);
+  const here = new Set(local.map(x => x[key]));
+  const there = new Set(remote.map(x => x[key]));
+  const unchanged = JSON.stringify([...here]) === JSON.stringify(original);
+  const combined = unchanged ? unionPortfolioList(remote,local,key) : unionPortfolioList(local,remote,key);
+  return combined.filter(item => !known.has(item[key]) || (here.has(item[key]) && there.has(item[key])));
 }
 
 function refreshFundPanelsAfterPortfolioChange() {
@@ -9499,8 +9616,8 @@ function adoptPortfolioFromServer(data, { mode = 'server' } = {}) {
     }
     // v2.18.0：合并时保留「本机顺序」——从其它板块刚加入的自选要留在最上面，
     // 服务端独有的条目追加在后面（之前是服务端顺序在前，新加的会被挤到末尾）。
-    state.fundWatchlist = unionPortfolioList(state.fundWatchlist, serverFunds, 'code');
-    state.watchlist = unionPortfolioList(state.watchlist, serverWatch, 'secid');
+    state.fundWatchlist = reconcileList(state.fundWatchlist, serverFunds, 'code');
+    state.watchlist = reconcileList(state.watchlist, serverWatch, 'secid');
   } else {
     state.fundWatchlist = serverFunds;
     state.watchlist = serverWatch;
@@ -9511,6 +9628,7 @@ function adoptPortfolioFromServer(data, { mode = 'server' } = {}) {
   saveJSON(WATCH_KEY, state.watchlist);
   const meta = portfolioMeta();
   meta.rev = rev;
+  meta.base = listBase(data);
   meta.savedAt = Date.now();
   meta.pending = false;
   meta.serverLabel = portfolioServerLabel();
@@ -9522,6 +9640,8 @@ function adoptPortfolioFromServer(data, { mode = 'server' } = {}) {
 
 /** 「已同步 21:03:12 · 数据源 127.0.0.1:8090」/「未同步」标识（我的持仓面板） */
 function renderFundSyncState(errMessage = '') {
+  const info = $('#watchSyncInfo');
+  if (info) info.textContent = errMessage || (portfolioMeta().pending ? '本机有待同步修改' : portfolioMeta().rev ? '名单已同步' : '正在同步名单');
   const el = $('#fundSyncState');
   if (!el) return;
   const meta = portfolioMeta();
@@ -9580,12 +9700,14 @@ async function reconcilePortfolioOnBoot() {
   const serverHas = (data.funds || []).length || Object.keys(data.holdings || {}).length || (data.watchlist || []).length;
   const localHas = state.fundWatchlist.length || Object.keys(state.fundHoldings || {}).length || state.watchlist.length;
   const pending = readPortfolioPending();
-  if (!serverHas) {
+  if (!serverHas && !meta.rev && !pending && serverRev <= 1) {
+    meta.rev = serverRev;
+    meta.base = listBase(data);
     if (localHas) await syncPushWatchlist();
-    else renderFundSyncState();
+    else { savePortfolioMeta(); renderFundSyncState(); }
     return true;
   }
-  const localNewer = Number(meta.savedAt) > serverRev + 1000;
+  const localNewer = !meta.rev && !!localHas;
   if (pending || meta.pending || localNewer) {
     // 上次同步失败的快照可能比 localStorage 还新（换浏览器/清了缓存），先并回内存再合并上推
     if (pending) {
@@ -9603,7 +9725,7 @@ async function reconcilePortfolioOnBoot() {
     if (ok && (pending || localNewer)) toast('本机有未同步的持仓改动，已合并到服务端', 'ok', 4200);
     return true;
   }
-  const serverNewer = !meta.rev || Math.abs(serverRev - Number(meta.rev)) > 1;
+  const serverNewer = serverRev !== Number(meta.rev);
   adoptPortfolioFromServer(data, { mode: 'server' });
   if (serverNewer && meta.rev) {
     toast(`已从服务端载入最新持仓（保存于 ${fmtPortfolioTime(serverRev)}）`, 'ok', 4200);
@@ -10573,9 +10695,15 @@ async function syncPushWatchlist() {
   try {
     const res = await apiPost('/api/portfolio', payload, 20000);
     if (res && res.conflict) {
-      // 另一台设备刚改过自选：以服务端为底 + 保留本机条目，再用新 rev 重推一次
+      const before = listBase(payload);
       const server = res.server ? { ...res.server, rev: res.rev } : await api('/api/portfolio', 20000);
       adoptPortfolioFromServer(server, { mode: 'merge' });
+      const next = listBase({ watchlist:state.watchlist, funds:state.fundWatchlist });
+      const changes = ['secid','code'].flatMap(key => [
+        ...next[key].filter(x => !before[key].includes(x)).map(x => '+' + x),
+        ...before[key].filter(x => !next[key].includes(x)).map(x => '−' + x),
+      ]);
+      toast('检测到其他设备的修改，已合并自选 ' + changes.slice(0,8).join(' '), 'warn', 6000);
       portfolioMeta().pending = true;
       savePortfolioMeta();
       if (pushSyncRetry < 1) {
@@ -11667,6 +11795,7 @@ function loadView(view) {
     if (['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare();
   }
   if (view === 'stockwatch') {
+    if (window.innerWidth >= 1280) Promise.resolve(loadPaper()).then(renderWatchTable);
     renderWatchTable();
     renderAlerts();
     renderWatchTips();
@@ -11714,6 +11843,7 @@ function startTimers() {
       return;
     }
     slowTick += 1;
+    if (window.innerWidth <= 860 && !['dashboard','china','sectors','strategy'].includes(state.view)) return;
     loadNews();
     loadSectors(state.view === 'sectors' ? state.sectorPageType : state.sectorType);
     if (state.view === 'sectors') loadSectorPeriod(true);
@@ -11730,7 +11860,14 @@ async function refreshFast() {
       if (!paperRequest && Date.now() - (state.paperAt || 0) > 10000) await loadPaper(true);
       return;
     }
-    await Promise.all([loadOverview(), loadWatchData()]);
+    const phone = window.innerWidth <= 860;
+    const needWatch = ['dashboard','stockwatch','strategy'].includes(state.view) ||
+      (!state.cloudAlerts?.enabled && state.alerts.some(a=>a.active));
+    const needOverview = !phone || !['fundwatch','funds','stockwatch','data'].includes(state.view);
+    await Promise.all([needOverview && loadOverview(), (!phone || needWatch) && loadWatchData()]);
+    if (state.view==='stockwatch' && (window.innerWidth>=1280 || ['held','pending'].includes($('#watchScope')?.value))) {
+      Promise.resolve(loadPaper()).then(renderWatchTable);
+    }
     if (state.view === 'fundwatch' || state.view === 'strategy') loadFundWatch();
     if (state.view === 'fundwatch' && ['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare();
     // v2.9.2：模拟盘账户也跟 15 秒刷新走（此前只有切页/手动刷新才拉，盘中看着「上面的金额不会变」）
@@ -12654,6 +12791,19 @@ function bindEvents() {
   addWatchInput && addWatchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') addFromInput(); });
   $('#exportWatch') && $('#exportWatch').addEventListener('click', exportAll);
   // v2.17.0：手机端排序模式（进模式后每行只留大号 ↑↓，比长按拖拽稳）
+  $('#cnChart')?.addEventListener('chartready',renderChinaChart);
+  $('#watchQuery')?.addEventListener('input', renderWatchTable);
+  $('#watchScope')?.addEventListener('change', () => {
+    renderWatchTable();
+    if (['held','pending'].includes($('#watchScope').value)) Promise.resolve(loadPaper()).then(renderWatchTable);
+  });
+  $('#watchTable')?.addEventListener('click', event => {
+    const row = event.target.closest('tr[data-stock-secid]');
+    if (!row || event.target.closest('button') || state.watchSortMode || window.innerWidth < 1280) return;
+    event.stopPropagation();
+    state.watchSelected = row.dataset.stockSecid;
+    renderWatchTable();
+  });
   $('#watchSortBtn') && $('#watchSortBtn').addEventListener('click', () => {
     state.watchSortMode = !state.watchSortMode;
     renderWatchTable();
@@ -12678,7 +12828,7 @@ function bindEvents() {
       const item = state.watchlist.find((w) => w.secid === secid);
       openStock(secid, item && item.code, item && item.name);
     }
-    if (btn.dataset.watchAction === 'remove') removeWatch(secid);
+    if (btn.dataset.watchAction === 'remove' && window.confirm('确认移出自选？管理员自动策略将停止管理此股，已有仓位仍会保留。')) removeWatch(secid);
   });
 
   // 拖拽排序（桌面 HTML5 + 手机长按）已改由 bindWatchDrag 在渲染时绑定，
@@ -13552,10 +13702,10 @@ async function init() {
   syncMobileTabs(initial);
 
   const paperFirst = initial === 'paper' && paperPhone?.matches;
-  deferredDashboard = paperFirst;
+  deferredDashboard = initial !== 'dashboard';
   if (paperFirst) loadPaper();
   await Promise.allSettled([uiConfigReady, overviewReady]);
-  if (!paperFirst) {
+  if (initial === 'dashboard') {
     loadSectors('industry');
     loadNews();
     loadAdvice();

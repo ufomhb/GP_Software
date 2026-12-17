@@ -556,16 +556,21 @@ test('v2.24.0 复盘：带指数基准字段与按评级分组的统计（没有
 
 /* ---------------- v2.24.0：识别「按评级复盘」字段；撮合 tick 必须落账（B1 集成回归） ---------------- */
 
-test('v2.24.0 撮合 tick 落账：休市前挂的限价单被 /api/paper/sweep 成交后，现金与持仓都要变（无行情则跳过）', async (t) => {
-  const app = await startApp({ env: { ALLOW_REGISTER: '1' } });
+test('撮合 tick 落账：使用确定的交易时段报价，核对持仓现金及成交流水', async () => {
+  const clock = Date.parse('2026-12-17T10:00:00+08:00');
+  const stub = `global.fetch=async url=>{
+    if(!String(url).includes('/api/qt/ulist.np/get'))throw new Error('offline');
+    return Response.json({data:{diff:[{f13:1,f12:'600519',f14:'样本',f2:100,f18:99,f5:30000,f6:300000000,f124:${clock / 1000}}]}});
+  };`;
+  const app = await startApp({ env: { ALLOW_REGISTER: '1', GP_PAPER_CLOCK:String(clock),
+    NODE_OPTIONS:'--import=data:text/javascript;base64,'+Buffer.from(stub).toString('base64') } });
   try {
     const c = app.client();
     const reg = await c.post('/api/auth/register', { username: 'sweep1', password: 'sweep-pw-100' });
     assert.ok([200, 201].includes(reg.status), JSON.stringify(reg.body));
     const overview = await c.get('/api/admin/paper');
-    const id = (overview.body.users[0] || {}).id;
-    const q = await liveQuote(c);
-    if (!q) { t.diagnostic('跳过：需要实时行情'); return; }
+    const id = overview.body.users[0].id;
+    const q = {price:100};
 
     // 造一个「已经到价、等着 tick 撮合」的限价买单（比现价高 1%，创建时直接撮合不到的场景用 sweep 覆盖）
     const limitPrice = Math.round(Number(q.price) * 1.01 * 100) / 100;
