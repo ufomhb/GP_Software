@@ -16,7 +16,7 @@ const ROLE_LABELS = { super: '超级管理员', admin: '管理员', user: '普�
 const ACTION_LABELS = {
   login: '登录', register: '注册', password: '修改密码', reset: '重置密码',
   role: '角色变更', kick: '强制下线', clear: '清空日志', deploy: '推送部署', strategy: '策略记录',
-  paper: '模拟交易', portfolio: '持仓数据', switch: '线上切换',
+  paper: '模拟交易', portfolio: '持仓数据', switch: '线上切换', witness: '主备仲裁',
 };
 
 const state = {
@@ -82,6 +82,7 @@ const SEC_GROUPS = {
       { key: 'deploy', label: '部署到 NAS' },
       { key: 'deployImac', label: '部署到 iMac' },
       { key: 'switch', label: '线上切换' },
+      { key: 'witness', label: '主备仲裁' },
     ],
   },
   strategy: {
@@ -282,6 +283,7 @@ function showApp() {
 }
 
 function showLogin(message = '', ok = false) {
+  witnessPanel?.stop();
   quantLab?.clear();
   $('#opsDialog')?.close?.();
   $('#opsContent')?.replaceChildren();
@@ -377,6 +379,7 @@ function switchSection(section) {
   if (section !== 'deploy') clearTimeout(state.deployTimer);
   if (section !== 'deployImac') clearTimeout(state.deployImacTimer);
   if (section !== 'switch') clearTimeout(state.switchTimer);
+  if (section !== 'witness') witnessPanel?.stop();
   // 菜单高亮按「分组」算，段高亮按子页算
   $$('#adminNav button').forEach((btn) => btn.classList.toggle('is-active', btn.dataset.sec === (group || section)));
   const nav = $('#adminNav');
@@ -390,7 +393,7 @@ function switchSection(section) {
   const titles = {
     overview: '概览', users: '用户管理', logins: '登录记录', stats: '使用统计',
     system: '系统状态', logs: '系统日志', deploy: '部署到 NAS', deployImac: '部署到 iMac', strategy: '持仓策略',
-    switch: '线上切换',
+    switch: '线上切换', witness: '主备仲裁',
     dataops: '持仓数据',
     paper: '模拟交易', push: '定时推送', source: '数据源', ui: '界面管理', changelog: '更新履历',
   };
@@ -417,8 +420,14 @@ function renderTabs(section) {
     const active = tab.key === section;
     return `<button type="button" class="admin-tab${active ? ' is-active' : ''}" role="tab" aria-selected="${active}" data-tab="${esc(tab.key)}">${esc(tab.label)}</button>`;
   }).join('');
+  const tab=box.querySelector('.is-active');
+  if (tab && box.scrollWidth>box.clientWidth) {
+    const offset=tab.getBoundingClientRect().left-box.getBoundingClientRect().left;
+    if (offset<0 || offset+tab.offsetWidth>box.clientWidth) box.scrollLeft+=offset-(box.clientWidth-tab.offsetWidth)/2;
+  }
 }
 
+let witnessPanel=null;
 function loadSection(section) {
   const loaders = {
     overview: loadOverview,
@@ -430,6 +439,7 @@ function loadSection(section) {
     deploy: loadDeployNas,
     deployImac: loadDeployImac,
     switch: loadSwitch,
+    witness: () => witnessPanel?.load(),
     strategy: loadStrategy,
     dataops: loadDataOps,
     paper: loadPaper,
@@ -4457,6 +4467,8 @@ function bindChrome() {
   bindLogs();
   bindDeploy();
   bindSwitch();
+  witnessPanel=window.mountWitness?.({$,api,apiPost,esc,toast,dateTime:fmtDateTime,age:swAgo,
+    active:()=>state.section==='witness' && !$('#adminApp').hidden,superUser:swIsSuper});
   bindStrategy();
   bindPaper();
   bindQuant();

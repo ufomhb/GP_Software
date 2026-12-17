@@ -153,10 +153,10 @@ async function exchange(p,body,transport) {
   if (p.nasDocker && !transport) token=await postPinned(p,JSON.stringify(body));
   else {
     const res=await (transport || fetch)(origin(p.url)+'/v1/witness',{method:'POST',
-    headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
-    redirect:'error',signal:AbortSignal.timeout(TIMEOUT)});
-  check(res.status===200 && Number(res.headers.get('content-length'))>0
-    && Number(res.headers.get('content-length'))<=8192, '独立仲裁服务未确认请求');
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+      redirect:'error',signal:AbortSignal.timeout(TIMEOUT)});
+    check(res.status===200 && Number(res.headers.get('content-length'))>0
+      && Number(res.headers.get('content-length'))<=8192, '独立仲裁服务未确认请求');
     token=await res.text();
   }
   const now=Date.now(), elapsed=performance.now()-start;

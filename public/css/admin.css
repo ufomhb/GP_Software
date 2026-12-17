@@ -996,3 +996,60 @@ body.admin-modal-open { overflow: hidden; }
 .quant-coverage details { margin-top:9px; }
 .quant-coverage summary { cursor:pointer; }
 .quant-coverage .admin-kv b { white-space:normal; }
+
+
+/* 主备仲裁。状态同时有文字说明，窄屏按守卫与副本分组展示。 */
+.wa-toolbar, .wa-heading, .wa-node {
+  display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:space-between;
+}
+.wa-toolbar { margin-bottom:14px; }
+.wa-toolbar h2 { font-size:16px; margin:0 auto 0 0; }
+.wa-heading { margin:0 0 12px; }
+.wa-heading h3 { font-size:14px; margin:0; }
+.wa-toolbar span, .wa-heading > span:not(.admin-badge) { font-size:12px; color:var(--muted); }
+#witnessView .admin-badge { font-size:12px; }
+.wa-stats,.wa-nodes,.wa-detail { display:grid; gap:14px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.wa-stats { grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; margin:18px 0; }
+.wa-stats > div { display:grid; gap:5px; min-width:0; }
+.wa-stats > div + div { border-left:1px solid var(--line-strong); padding-left:clamp(10px,2vw,30px); }
+.wa-stats b { font-size:clamp(19px,2vw,26px); color:var(--text); font-variant-numeric:tabular-nums; }
+.wa-stats > div:first-child b { color:var(--accent); }
+.wa-stats span,.wa-role { color:var(--text-2); font-size:13px; }
+.wa-stats small,.wa-nodes section { color:var(--muted); font-size:12px; line-height:1.55; }
+.wa-nodes section { padding:12px 14px; border:1px solid var(--line-strong); border-radius:10px; background:var(--bg-2); }
+.wa-node b { font-size:16px; color:var(--text); }
+.wa-role { margin:7px 0 2px; }
+.wa-rule,.wa-notice { line-height:1.65; font-size:13px; color:var(--text-2); margin:10px 0 0; }
+.wa-rule { border-top:1px solid var(--line); padding-top:12px; }
+.wa-notice { color:var(--gold); }
+.wa-detail .admin-note { font-size:12px; }
+.wa-detail .admin-kv { flex-wrap:wrap; gap:6px; font-size:13px; }
+.wa-detail .admin-kv b { word-break:normal; font-variant-numeric:tabular-nums; }
+.wa-commands .admin-actions { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+.wa-commands .admin-btn, .wa-toolbar .admin-btn { min-height:42px; }
+@media(max-width:880px) {
+  .wa-detail { grid-template-columns:minmax(0,1fr); gap:0; }
+  .wa-commands .admin-btn { flex:1; }
+  .wa-nodes, .wa-node { gap:8px; }
+}
+@media(max-width:540px) {
+  .wa-toolbar { gap:6px; margin-bottom:10px; }
+  .wa-toolbar h2 { font-size:15px; }
+  .wa-stats b { font-size:17px; }
+  .wa-stats small { font-size:11px; }
+  .wa-stats { grid-template-columns:1.05fr 1fr 1.12fr; }
+  .wa-stats>div+div { padding-left:8px; }
+  .wa-nodes section { padding:10px; }
+  .wa-nodes section div:last-child { overflow-wrap:anywhere; }
+  .wa-commands .admin-btn,.wa-toolbar .admin-btn { min-height:44px; }
+}
+@media(max-width:365px) {
+  .wa-stats { grid-template-columns:1fr; gap:6px; margin:14px 0; }
+  .wa-stats>div { grid-template-columns:4.2em 1fr auto; align-items:center; }
+  .wa-stats>div+div { padding-left:0; border-left:0; }
+  .wa-stats b { font-size:15px; }
+  .wa-nodes section { padding:8px; }
+  .wa-node { gap:4px; }
+  .wa-role { font-size:12px; }
+}
+

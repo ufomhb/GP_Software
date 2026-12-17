@@ -136,6 +136,7 @@
                 <option value="kick">强制下线</option>
                 <option value="clear">清空日志</option>
                 <option value="deploy">推送部署</option>
+                <option value="witness">主备仲裁</option>
                 <option value="strategy">策略记录</option>
                 <option value="ui">界面模块</option>
               </select>
@@ -295,6 +296,14 @@
         </div>
       </section>
 
+      <section class="admin-section" id="sec-witness" data-group="deploy" data-tab="witness">
+        <div class="wa-toolbar"><h2>主备仲裁</h2>
+          <span id="witnessStamp" role="status"></span>
+          <button type="button" class="admin-btn" id="witnessRefresh">重新核验</button>
+        </div>
+        <div id="witnessView"></div>
+      </section>
+
       <!-- 线上切换（v2.20.0）：iMac / NAS 双活角色切换 + 容错守卫 -->
       <section class="admin-section" id="sec-switch" data-group="deploy" data-tab="switch">
         <div class="admin-deploy-grid">
@@ -335,6 +344,7 @@
               <button type="button" class="admin-btn primary" id="swStartNas">迁回 NAS</button>
               <button type="button" class="admin-btn primary" id="swStartImac">迁回 iMac</button>
               <button type="button" class="admin-btn" id="swRefresh">刷新状态</button>
+              <button type="button" class="admin-btn" data-goto-sec="witness">查看主备仲裁</button>
             </div>
             <p class="admin-note" id="swHint">—</p>
             <div class="dep-progress" id="swProgressWrap" hidden>
@@ -1003,6 +1013,7 @@
     </div>
   </div>
   <script src="/js/admin-research.js?v=2.41.0"></script>
+  <script src="/js/admin-witness.js?v=2.41.0"></script>
   <script src="/js/admin.js?v=2.41.0"></script>
   <dialog id="opsDialog" aria-labelledby="opsTitle">
     <form method="dialog"><div class="admin-card-head"><h2 id="opsTitle"></h2><button class="admin-btn" value="cancel">关闭</button></div></form>

@@ -18,18 +18,19 @@ const fail=(message,status=409)=>Object.assign(new Error(message),{status});
 const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
 const timestamp=t=>Number.isSafeInteger(t) && t>0 ? t : 0;
 const phase=v=>['created','running','exited','restarting','paused','dead'].includes(v) ? v : 'unknown';
-function checkContainer(info,registration,p) {
+function checkContainer(info,registration,p,rehearse=false) {
+  const suffix=rehearse?'-rehearsal':'';
   const {Config:c,HostConfig:h,State:state}=info;
   const pin=w.pin(p);
   a.check(p.nasDocker && p.mode==='shadow' && !p.fenceKey && registration.pin===pin
-    && w.validHash(registration.id) && info.Id===registration.id && info.Name==='/'+name
+    && w.validHash(registration.id) && info.Id===registration.id && info.Name==='/'+name+suffix
     && /^sha256:[a-f0-9]{64}$/.test(registration.image) && info.Image===registration.image
     && c.Labels?.['io.gp.witness.shadow']===pin && c.User==='17431:17431'
     && !h.Privileged && h.ReadonlyRootfs && h.CapDrop?.includes('ALL') && !h.CapAdd?.length
     && h.SecurityOpt?.some(x=>/^no-new-privileges(?:=true)?$/.test(x))
-    && h.NetworkMode==='bridge' && h.RestartPolicy?.Name==='unless-stopped'
+    && h.NetworkMode==='bridge' && h.RestartPolicy?.Name===(rehearse?'no':'unless-stopped')
     && info.Mounts.length===2 && ['state','tls'].every(f=>info.Mounts.some(m=>
-      m.Source===home+'/'+f && m.Destination==='/'+f && m.Type==='bind' && m.RW===(f==='state'))),
+      m.Source===home+suffix+'/'+f && m.Destination==='/'+f && m.Type==='bind' && m.RW===(f==='state'))),
     '容器登记、权限或策略不一致');
   const status=phase(state.Status);
   const usable=!state.Paused && !state.Restarting && !state.Dead;
@@ -74,11 +75,11 @@ function create({data,states=a.stateDir(),instance=process.env.GP_INSTANCE,run=d
   async function inspect(p) {
     const file=path.join(base,'control.json');
     const st=fs.lstatSync(file);
-    a.check(st.isFile() && st.size<4096 && (!host || process.platform!=='linux' || (st.uid===0 && !(st.mode&0o022))));
+    a.check(st.isFile() && st.size<4096 && (!host || process.platform!=='linux' || (st.uid===process.getuid() && !(st.mode&0o022))));
     const record=read(file);
     a.check(w.validHash(record.id) && record.pin===w.pin(p));
     const output=await run(['container','inspect',record.id]);
-    const container=checkContainer(JSON.parse(output)[0],record,p);
+    const container=checkContainer(JSON.parse(output)[0],record,p,base===home+'-rehearsal');
     return {container,id:record.id};
   }
   async function status() {
