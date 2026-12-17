@@ -1,0 +1,48 @@
+{
+  "ok": true,
+  "productionTraffic": false,
+  "physicalPowerTest": false,
+  "simulatedFence": true,
+  "elapsedMs": 205202,
+  "leaseMs": 180000,
+  "guardMs": 20000,
+  "epoch": 2,
+  "events": [
+    {
+      "event": "locked-without-lease",
+      "ms": 1684
+    },
+    {
+      "event": "single-writer-and-registered-snapshot",
+      "ms": 3120
+    },
+    {
+      "event": "restart-isolated-from-witness-refused",
+      "ms": 3416
+    },
+    {
+      "event": "fresh-challenge-after-restart",
+      "ms": 5503
+    },
+    {
+      "event": "old-primary-stopped-on-expiry",
+      "ms": 163718
+    },
+    {
+      "event": "expired-without-fencing-refused",
+      "ms": 203220
+    },
+    {
+      "event": "independent-fence-and-hash-verified",
+      "ms": 203296
+    },
+    {
+      "event": "new-writer-preserved-session-and-qdii",
+      "ms": 204618
+    },
+    {
+      "event": "old-primary-rejoined-read-only",
+      "ms": 205202
+    }
+  ]
+}

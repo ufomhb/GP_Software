@@ -73,7 +73,11 @@ def run():
     name, value = info["cookie"].split("=", 1)
     errors = []
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True, executable_path=os.getenv("GP_CHROMIUM_PATH") or pw.chromium.executable_path)
+        engine = os.getenv("GP_MOBILE_ENGINE", "chromium")
+        if engine not in ("chromium", "webkit"):
+            raise ValueError("请选择 chromium 或 webkit")
+        browser = pw.webkit.launch(headless=True) if engine == "webkit" else pw.chromium.launch(
+            headless=True, executable_path=os.getenv("GP_CHROMIUM_PATH") or pw.chromium.executable_path)
         context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True,
                                       is_mobile=True, locale="zh-CN", timezone_id="Asia/Shanghai",
                                       service_workers="block", reduced_motion="reduce")
@@ -118,7 +122,7 @@ def run():
         page.locator("#jumpToTop").tap()
         page.wait_for_function("scrollY===0")
         assert not errors, errors[:4]
-        print(json.dumps({"passed": len(SCREENS)*len(VIEWS), "pageErrors": len(errors),
+        print(json.dumps({"engine": engine, "hardware": False, "passed": len(SCREENS)*len(VIEWS), "pageErrors": len(errors),
                           "fundScroll": [last, actual], "cardClipping": False, "jumpToTop": True}))
         browser.close()
 
