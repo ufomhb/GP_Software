@@ -337,7 +337,15 @@ function expireAtOf(validDays, todayKey, now = Date.now(), holidays = null) {
  * 成交前置校验：停牌（无实时价）、涨停不买、跌停不卖。
  * ctx: { suspend, limitCheck, limitRatio, tick }
  */
+// 适用于盘中实际取回的行情。日线回测使用自己的回放日历。
+function executableQuote(q, now, holidays) {
+  if (!q || q.priceMode !== 'live' || q.stale || !(q.price > 0) || !Number.isFinite(q.quoteAt)
+      || q.quoteDate !== shanghaiDateKey(now) || q.quoteAt > now || now - q.quoteAt > 90000) return false;
+  return tradingSessionInfo(now, holidays).open && tradingSessionInfo(q.quoteAt, holidays).open;
+}
+
 function tradeGuard({ quote, side, ctx = {} } = {}) {
+  if (ctx.quoteBlocked) return { blocked: true, message: '缺少本交易时段的有效报价，暂不成交' };
   const price = num(quote && quote.price);
   const priceMode = String((quote && quote.priceMode) || 'live');
   if (!(price > 0)) return { blocked: true, code: 'noPrice', message: '取不到最新价，稍后再试' };
@@ -664,7 +672,7 @@ function matchOrder({ account, order, quote, ctx = {} } = {}) {
       blocked: 'closed',
     };
   }
-  if (!(price > 0) || priceMode !== 'live') {
+  if (ctx.quoteBlocked || !(price > 0) || priceMode !== 'live') {
     return { order: { ...o, lastCheck: { at: now, price: price || null, reason: '停牌 / 未开盘，取不到实时成交价' } }, account, blocked: 'noPrice' };
   }
   if (o.type === 'limit') {
@@ -1824,6 +1832,7 @@ module.exports = {
   orderShareCapOf,
   volumeCapShares,
   nextTradingOpenAt,
+  executableQuote,
   tradeGuard,
   makeOrderId,
   sanitizeOrder,

@@ -7932,23 +7932,8 @@ const PORTFOLIO_AUDIT_FILE = path.join(__dirname, 'data', 'portfolio-writes.json
 const PORTFOLIO_HISTORY_DIR = path.join(__dirname, 'data', 'portfolio-history');
 const PORTFOLIO_AUDIT_MAX_LINES = 1000;
 
-/** 当前持仓数据的「版本」：JSON 模式取文件 mtime，SQLite 取库 mtime（与 GET 的 updatedAt 一致） */
 function portfolioRevOf(user) {
-  try {
-    if (STORE_MODE === 'sqlite') return Math.trunc(fs.statSync(dataStore.DB_FILE).mtimeMs);
-    // v2.10.0：额外组合写在 userdata/<id>.extras.json，JSON 模式下也要参与版本比较，
-    // 否则「只改组合」的写入不会 bump rev，另一台设备发现不了。
-    const stamps = [];
-    if (user && user.primary) stamps.push(fs.statSync(PUSH_FILE).mtimeMs);
-    else stamps.push(fs.statSync(userDataFile(user.id)).mtimeMs);
-    try {
-      const extras = path.join(USERDATA_DIR, `${String(user.id).replace(/[^a-zA-Z0-9_-]/g, '')}.extras.json`);
-      stamps.push(fs.statSync(extras).mtimeMs);
-    } catch { /* 还没有 extras 文件 */ }
-    return Math.trunc(Math.max(...stamps.filter((n) => Number.isFinite(n))));
-  } catch {
-    return 0;
-  }
+  return dataStore.portfolioRevision(user);
 }
 
 function portfolioCounts(doc) {
@@ -9832,19 +9817,14 @@ async function evaluateUserAlerts(user, opts = {}) {
   ];
   if (!active.length) return 0;
 
-  const secids = [...new Set(active
-    .map((a) => a.secid)
-    .filter((s) => /^\d+\.[0-9A-Za-z]+$/.test(String(s || ''))))]
-    .slice(0, 60);
-  let quotes = [];
-  if (secids.length) {
-    try {
-      quotes = await fetchQuoteList(secids, 'stock');
-    } catch {
-      return 0; // 行情取不到就等下一轮，不做误判
-    }
-  }
-  const qmap = new Map((quotes || []).map((q) => [q.secid, q]));
+  const paperAccount = active.some(a => PAPER_ALERT_KINDS.includes(a.kind)) ? getPaperAccount(user) : null;
+  const held = active.some(a => a.kind === 'accountPct')
+    ? Object.keys(paperAccount?.positions || {}).filter(id => paperAccount.positions[id].shares > 0) : [];
+  const secids = [...new Set([...active.map(a => a.secid), ...held]
+    .filter(s => /^\d+\.[0-9A-Za-z]+$/.test(String(s || ''))))];
+  const getQuotes = opts.getQuotes || paperSweep.quoteBatch(paperQuotes);
+  const quotes = await getQuotes(secids);
+  const qmap = new Map(quotes.map(q => [q.secid, q]));
 
   /* v2.24.0：基金预警的数据准备（自选基金报价 + 当前持仓成本） */
   let fundMap = new Map();
@@ -9853,25 +9833,29 @@ async function evaluateUserAlerts(user, opts = {}) {
     const codes = [...new Set(active
       .filter((a) => FUND_ALERT_KINDS.includes(a.kind))
       .map((a) => String(a.code || ''))
-      .filter(Boolean))]
-      .slice(0, 40);
-    try {
-      const w = await getFundWatch(codes, 'balanced');
-      fundMap = new Map(((w && w.items) || []).map((i) => [String(i.code), i]));
-    } catch { fundMap = new Map(); }
+      .filter(Boolean))];
+    for (let i = 0; i < codes.length; i += 20) {
+      try {
+        const w = await getFundWatch(codes.slice(i, i + 20), 'balanced');
+        for (const item of w?.items || []) fundMap.set(String(item.code), item);
+      } catch { if (opts.stats) opts.stats.sourceErrors++; }
+    }
     try {
       fundHoldings = loadPortfolio(user).holdings || {};
     } catch { fundHoldings = {}; }
   }
   // v2.12.0：持仓条件预警复用同一条推送通道，判定口径来自模拟盘账户（持仓收益率 / 账户收益率）
-  let paperAccount = null;
-  let paperTotals = null;
-  if (active.some((a) => PAPER_ALERT_KINDS.includes(a.kind))) {
-    paperAccount = getPaperAccount(user);
-    paperTotals = paperLedger.accountTotals(paperAccount, qmap);
+  const paperTotals = paperAccount && held.every(id => qmap.get(id)?.price > 0)
+    ? paperLedger.accountTotals(paperAccount, qmap) : null;
+  // 连续轮转趋势预警的日线预算，避免固定前八个占满每一轮。
+  const trend = active.filter(a => a.kind === 'volume' || isTrendAlert(a.kind));
+  const cursor = alertCursors.get(user.id) || 0;
+  const scheduled = new Set(paperSweep.rotate(trend, cursor).slice(0, ALERT_KLINE_BUDGET));
+  if (opts.push !== false && trend.length) alertCursors.set(user.id, (cursor + scheduled.size) % trend.length);
+  if (opts.stats) {
+    opts.stats.rules += active.length;
+    opts.stats.deferred += trend.length - scheduled.size;
   }
-
-  let klineUsed = 0;
   let triggered = 0;
   let stockDirty = false;
   let paperDirty = false;
@@ -9922,8 +9906,7 @@ async function evaluateUserAlerts(user, opts = {}) {
       };
     } else {
       if (alert.kind === 'volume' || isTrendAlert(alert.kind)) {
-        if (klineUsed >= ALERT_KLINE_BUDGET) continue; // 预算用尽，下一轮再说
-        klineUsed += 1;
+        if (!scheduled.has(alert)) continue;
         try {
           kline = await getKline(alert.secid, 101, 120);
         } catch {
@@ -10016,7 +9999,8 @@ async function evaluateUserAlerts(user, opts = {}) {
 }
 
 /** 主进程 60 秒 tick 调它：遍历所有开了云端预警的用户 */
-let alertsTicking = false;
+const alertCursors = new Map();
+let alertsTicking = false, alertOffset = 0, alertStatus = null;
 async function alertsTick() {
   if (alertsTicking) return;
   alertsTicking = true;
@@ -10027,24 +10011,25 @@ async function alertsTick() {
       for (const id of dataStore.listUserExtraOwners(key)) ownerSet.add(String(id));
     }
     if (!ownerSet.size) return;
-    const owners = [...ownerSet].slice(0, 60);
-    const users = (dataStore.loadUsers() || {}).users || [];
-    const byId = new Map(users.map((u) => [String(u.id), u]));
-    for (const id of owners) {
-      const user = byId.get(String(id));
-      if (!user) continue;
-      const stockBox = getAlertBox(user);
-      const paperBox = getPaperAlertBox(user);
-      const fundBox = getFundAlertBox(user);
-      if (!stockBox.enabled && !paperBox.enabled && !fundBox.enabled) continue;
-      if (!stockBox.items.some((a) => a.active) && !paperBox.items.some((a) => a.active)
-        && !fundBox.items.some((a) => a.active)) continue;
-      try {
-        await evaluateUserAlerts(user);
-      } catch {
-        // 单个用户失败不影响其它用户
+    const owners = paperSweep.rotate([...ownerSet], alertOffset++);
+    const byId = new Map((dataStore.loadUsers().users || []).map(u => [String(u.id),u]));
+    const stats = alertStatus = { at:Date.now(), owners:owners.length, checked:0, failed:0, rules:0,
+      deferred:0, sourceErrors:0, triggered:0, running:true };
+    const getQuotes = paperSweep.quoteBatch(paperQuotes,stats);
+    let index = 0;
+    async function checkNext() {
+      while (index < owners.length) {
+        const user = byId.get(owners[index++]);
+        if (!user) continue;
+        try {
+          stats.triggered += await evaluateUserAlerts(user,{getQuotes,stats});
+          stats.checked++;
+        } catch { stats.failed++; }
       }
     }
+    await Promise.all(Array.from({length:Math.min(4,owners.length)},checkNext));
+    stats.ms = Date.now() - stats.at;
+    stats.running = false;
   } finally {
     alertsTicking = false;
   }
@@ -10154,6 +10139,7 @@ function normalizePaperConfig(raw) {
       note: String((b && b.note) || '').slice(0, 60),
       by: String((b && b.by) || '').slice(0, 40),
       onlyTraded: !!(b && b.onlyTraded),
+      failed: Number(b?.failed) || 0,
     }))
     .filter((b) => b.batchId && b.amount > 0 && b.at > 0)
     .slice(-20);
@@ -10456,6 +10442,7 @@ function paperCtxFor(quote, cfg = loadPaperConfig(), now = Date.now()) {
     suspend: trading.suspend !== false,
     hoursCheck: trading.hoursCheck !== false && process.env.GP_PAPER_HOURS_DISABLE !== '1',
     sessionOpen: paperAuto.tradingSessionInfo(paperSessionNow(), holidays).open,
+    quoteBlocked: !paperAuto.executableQuote(quote, paperSessionNow(), holidays),
     limitRatio: lim.ratio,
     tick: lim.tick || 0.01,
     // v2.24.0：定投排期要跳过休市日
@@ -10708,7 +10695,7 @@ async function paperTrade(user, payload = {}) {
     ? payload.clientOrderId.trim().slice(0, 64) : '';
 
   const quotes = await fetchQuoteList([secid], 'stock');
-  const quote = (quotes || [])[0];
+  const quote = (quotes || []).find(q => q.secid === secid);
   if (!quote || !Number.isFinite(Number(quote.price)) || Number(quote.price) <= 0) {
     throw bad('取不到最新价，稍后再试');
   }
@@ -11070,7 +11057,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false, getQuo
     return { changed: false, trades: 0 };
   }
   const quotes = await getQuotes(paperSweep.symbolsOf(snapshot));
-  const qmap = new Map((quotes || []).map((q) => [q.secid, q]));
+  const valuation = new Map((quotes || []).map((q) => [q.secid, q]));
   paperSweepAt.set(user.id, now);
   const cfg = loadPaperConfig();
   const t1 = cfg.trading.t1 !== false;
@@ -11083,6 +11070,9 @@ async function paperSweepAccount(user, { now = Date.now(), force = false, getQuo
     if (paperStandbyCache.standby || readLocalRole()?.role === 'standby' || today !== shanghaiToday()) {
       return { changed: false, skipped: 'role-or-date', trades: 0 };
     }
+    const quoteClock = paperSessionNow();
+    const holidays = loadPaperHolidays();
+    const qmap = new Map([...valuation].filter(([, q]) => paperAuto.executableQuote(q, quoteClock, holidays)));
     let account = getPaperAccount(user);
     const trades = [];
     let changed = false;
@@ -11209,6 +11199,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false, getQuo
         const p = account.plans[i];
         if (!p || p.kind !== 'grid' || p.status !== 'active') continue;
         const q = qmap.get(p.secid) || null;
+        if (!q) continue;
         const r = paperAuto.gridTick({
           plan: p,
           account,
@@ -11236,6 +11227,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false, getQuo
         const p = account.plans[i];
         if (!p || p.kind !== 'dca' || p.status !== 'active') continue;
         const q = qmap.get(p.secid) || null;
+        if (!q) continue;
         const r = paperAuto.dcaTick({
           plan: p,
           account,
@@ -11261,11 +11253,15 @@ async function paperSweepAccount(user, { now = Date.now(), force = false, getQuo
     const hasHistory = (account.trades || []).length || Object.keys(account.positions || {}).length
       || paperLedger.num(account.capital && account.capital.injected) > 0;
     if (hasHistory) {
-      const totals = paperLedger.accountTotals(account, qmap);
+      const totals = paperLedger.accountTotals(account, valuation);
       const todayKey = today;
       const existing = (account.equity || {})[todayKey];
       // v2.15.5：只在收盘后写当日快照（盘中写入会把「昨天的收盘价」当成今天的日终值）
-      const complete = totals.positions.every(p => !p.shares || (qmap.get(p.secid)?.price > 0 && !qmap.get(p.secid)?.stale));
+      const complete = totals.positions.every(p => {
+        const q = valuation.get(p.secid);
+        return !p.shares || (q?.price > 0 && q.priceMode === 'live' && !q.stale && q.quoteDate === today
+          && q.quoteAt >= Date.parse(today + 'T14:57:00+08:00') && q.quoteAt <= Date.now());
+      });
       const need = afterClose && complete && (existing === undefined || Math.abs(Number(existing) - totals.total) > 0.01);
       if (need) {
         account.equity = paperAuto.recordEquity(account, todayKey, totals.total).equity;
@@ -12353,9 +12349,9 @@ async function getPaperRanking() {
 async function getPaperAdminOverview() {
   const config = loadPaperConfig();
   const hiddenSet = new Set(config.hiddenUserIds);
-  const users = (loadUsers().users || []).slice(0, PAPER_RANK_MAX_USERS);
+  const users = loadUsers().users || [];
   const accounts = users.map((u) => ({ user: u, account: getPaperAccount(u) }));
-  const secids = [...new Set(accounts.flatMap((r) => Object.keys(r.account.positions || {})))].slice(0, 200);
+  const secids = [...new Set(accounts.flatMap((r) => Object.keys(r.account.positions || {})))];
   let qmap = new Map();
   let estimated = false;
   if (secids.length) {
@@ -12617,33 +12613,65 @@ async function injectPaperCapital(payload = {}) {
   const by = String(payload.by || '').slice(0, 40);
   const requestedId = String(payload.batchId || '').trim().slice(0, 64);
   const batchId = requestedId || `cap-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
-  const result = withPaperLock(() => {
+  const result = await withPaperLock(() => {
     const config = loadPaperConfig(true);
-    const existed = (config.capitalBatches || []).find((b) => b.batchId === batchId);
-    if (existed) return { ok: true, duplicate: true, ...existed };
-    const users = (loadUsers().users || []).slice(0, PAPER_RANK_MAX_USERS);
-    const targets = onlyTraded ? users.filter((u) => {
-      const raw = dataStore.loadUserExtra(u.id, 'paper', null);
-      if (!raw || typeof raw !== 'object') return false;
-      return (Array.isArray(raw.trades) && raw.trades.length > 0)
-        || Object.keys(raw.positions || {}).length > 0;
-    }) : users;
-    let applied = 0;
-    const appliedUsers = [];
-    const at = Date.now();
-    for (const u of targets) {
-      const account = getPaperAccount(u);
-      const res = paperLedger.applyCapitalInjection(account, { amount, at, note, by });
-      if (res.error) continue;
-      savePaperAccount(u, res.account);
-      applied += 1;
-      appliedUsers.push(u);
+    const hash = value => crypto.createHash('sha256').update(value).digest('hex');
+    const file = path.join(__dirname, 'data', 'paper-capital', hash(batchId) + '.json');
+    // 批次目标在首笔写入前落盘。进程意外中断时，以逐户流水中的批次号补齐未完成账户。
+    let job = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    const existed = job?.result || (config.capitalBatches || []).find(b => b.batchId === batchId);
+    if (job && (job.amount !== amount || job.onlyTraded !== onlyTraded || job.note !== note)) {
+      throw Object.assign(new Error('批次号已用于其他参数，请重新预览'), { status:409 });
     }
-    const batch = {
-      batchId, at, amount, users: applied, total: paperLedger.round2(amount * applied), note, by, onlyTraded,
-    };
-    savePaperConfig({ capitalBatches: [...(config.capitalBatches || []), batch].slice(-20) });
-    return { ok: true, duplicate: false, ...batch, _appliedUsers: appliedUsers };
+    if (existed && !existed.failed) return { ok:true, duplicate:true, ...existed };
+    const users = loadUsers().users || [];
+    const byId = new Map(users.map(u => [u.id,u]));
+    if (!job) {
+      const targets = users.filter(u => {
+        if (!onlyTraded) return true;
+        const a = dataStore.loadUserExtra(u.id,'paper',null);
+        return a && (a.trades?.length || Object.keys(a.positions || {}).length);
+      }).map(u => ({ id:u.id, username:u.username }));
+      const signature = hash(JSON.stringify([amount,onlyTraded,targets]));
+      if (payload.preview) return { ok:true, preview:true, signature, users:targets.length,
+        skipped:users.length-targets.length, total:paperLedger.round2(amount*targets.length), targets };
+      if (payload.signature && signature !== payload.signature) {
+        throw Object.assign(new Error('目标账户发生变化，请重新预览'),{status:409});
+      }
+      job = { targets, signature, amount, onlyTraded, note, at:Date.now(), by, batchId, done:[] };
+      writeJsonSafe(file, job);
+    }
+    if (payload.preview) return { ok:true, preview:true, signature:job.signature, users:job.targets.length,
+      total:paperLedger.round2(amount*job.targets.length), targets:job.targets, resumed:true };
+    const guard = paperWriteGuard();
+    if (guard || readLocalRole()?.role === 'standby') throw guard || Object.assign(new Error('备用实例禁止加资'),{status:503});
+    const done = new Set(job.done);
+    const failures = [];
+    const appliedUsers = [];
+    for (const target of job.targets) {
+      if (done.has(target.id)) continue;
+      try {
+        const u = byId.get(target.id);
+        if (!u) throw new Error('账户已移除');
+        const account = getPaperAccount(u);
+        if (!account.capital.events.some(e => e.batchId === batchId)) {
+          const res = paperLedger.applyCapitalInjection(account, { amount, at:job.at, note, by:job.by, batchId });
+          if (res.error) throw new Error(res.error.message);
+          savePaperAccount(u,res.account);
+          appliedUsers.push(u);
+        }
+        done.add(u.id);
+      } catch (err) {
+        failures.push({ username:target.username, reason:err.message });
+      }
+    }
+    const batch = { batchId, at:job.at, amount, users:done.size, total:paperLedger.round2(amount*done.size),
+      note, by:job.by, onlyTraded, failed:failures.length, failures };
+    job.done = [...done];
+    job.result = batch;
+    savePaperConfig({ capitalBatches: [...config.capitalBatches.filter(b=>b.batchId!==batchId), batch].slice(-20) });
+    writeJsonSafe(file,job);
+    return { ok:true, duplicate:false, ...batch, _appliedUsers:appliedUsers };
   });
   const affected = result._appliedUsers || [];
   delete result._appliedUsers;

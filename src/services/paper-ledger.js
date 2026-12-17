@@ -290,6 +290,7 @@ function sanitizeCapital(raw) {
     .map((e) => ({
       at: Number(e && e.at) || 0,
       amount: Math.max(0, round2(e && e.amount)),
+      ...(e?.batchId ? { batchId: String(e.batchId).slice(0,64) } : {}),
       note: String((e && e.note) || '').slice(0, 60),
       by: String((e && e.by) || '').slice(0, 40),
     }))
@@ -689,7 +690,7 @@ function applySell(account, { quote, shares: rawShares, note = '', signal = null
 }
 
 /** 增量资金：现金与累计追加同步增加；本金口径由此变化，但不产生盈亏。 */
-function applyCapitalInjection(account, { amount, at, note = '', by = '' } = {}) {
+function applyCapitalInjection(account, { amount, at, note = '', by = '', batchId = '' } = {}) {
   const acc = cloneAccount(account);
   const amt = round2(amount);
   if (!(amt > 0)) return { error: { status: 400, message: '增量资金必须大于 0' } };
@@ -699,7 +700,7 @@ function applyCapitalInjection(account, { amount, at, note = '', by = '' } = {})
     injected: round2(acc.capital.injected + amt),
     events: [
       ...acc.capital.events,
-      { at: ts, amount: amt, note: String(note || '').slice(0, 60), by: String(by || '').slice(0, 40) },
+      { at: ts, amount: amt, ...(batchId ? { batchId } : {}), note: String(note || '').slice(0, 60), by: String(by || '').slice(0, 40) },
     ].slice(-50),
   };
   acc.updatedAt = ts;

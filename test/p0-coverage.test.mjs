@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {writeFileSync, mkdirSync, readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {startApp, bootstrapAdmin, makeUser} from './helpers/app.mjs';
+import A from '../src/services/paper-automation.js';
+
+function stub() {
+  const Native = Date, now = Date.parse('2026-12-17T10:00:00+08:00');
+  global.Date = class extends Native {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+  };
+  const every = setInterval;
+  global.setInterval = (f, ms, ...args) => every(f, ms === 60000 ? 1200 : ms, ...args);
+  global.fetch = async url => {
+    if (!String(url).includes('/api/qt/ulist.np/get')) throw new Error('offline test');
+    const ids = new URL(url).searchParams.get('secids').split(',');
+    console.log('fixture-quotes', ...ids);
+    return Response.json({data:{diff:ids.map(id => ({
+      f13:1, f12:id.slice(2), f14:'样本', f2:10, f3:2.04, f4:.2, f5:30000, f6:30000000,
+      f15:10, f16:9.8, f17:9.9, f18:9.8, f124:(id === '1.600000' ? now - 86400000 : now)/1000
+    }))}});
+  };
+}
+const env = { NODE_OPTIONS: '--import=data:text/javascript;base64,'+Buffer.from('('+String(stub)+')()').toString('base64') };
+const fakeUsers = n => Array.from({length:n},(_,i)=>makeUser({id:'sample'+(100+i),username:'sample'+(100+i)}));
+
+for (const mode of ['sqlite','json']) test(mode + ' 自选修订号只随本户组合提交推进，旧写入被拒绝，模拟加资不干扰', async t => {
+  const app=await startApp({mode,env});
+  t.after(()=>app.stop());
+  const c=await bootstrapAdmin(app);
+  const path='/api/portfolio';
+  const post=(i,baseRev)=>c.post(path,{watchlist:[{secid:'1.60000'+i,code:'60000'+i,name:'样本'+i}],baseRev});
+  const first=(await post(0)).body;
+  const second=(await post(1,first.rev)).body;
+  assert.ok(second.rev > first.rev);
+  assert.equal((await post(2,first.rev)).body.conflict,true);
+  const cmd={amount:1000,onlyTraded:false,batchId:'test-single'};
+  assert.equal((await c.post('/api/admin/paper/inject',cmd)).body.users,1);
+  const saved=(await c.get(path)).body;
+  assert.equal(saved.rev,second.rev);
+  assert.equal(saved.watchlist[0].secid,'1.600001');
+});
+
+test('202 户全部加资，重试不重复，全部与仅有交易记录的范围独立', async t=>{
+  const app=await startApp({env});
+  t.after(()=>app.stop());
+  const c=await bootstrapAdmin(app);
+  const users=JSON.parse(app.readData('users.json'));
+  users.users.push(...fakeUsers(201));
+  writeFileSync(join(app.dataDir,'users.json'),JSON.stringify(users));
+  const cmd={amount:1000,onlyTraded:false,batchId:'test-full'};
+  const path='/api/admin/paper/inject';
+  const r=await c.post(path,cmd);
+  assert.equal(r.body.users,202);
+  assert.equal(r.body.total,202000);
+  assert.equal((await c.post(path,cmd)).body.duplicate,true);
+  assert.equal((await c.post(path,{...cmd,onlyTraded:true,batchId:'traded'})).body.users,0);
+  for (const u of users.users) {
+    const a=JSON.parse(app.readData('userdata/'+u.id+'.extras.json')).paper;
+    assert.equal(a.capital.injected,1000);
+  }
+});
+
+test('云预警覆盖尾户及单户第 61 个标的，过时报价不能成交，有效委托正常撮合', async t=>{
+  const users=fakeUsers(64);
+  const app=await startApp({seed:{users},env});
+  t.after(()=>app.stop());
+  const dir=join(app.dataDir,'userdata');
+  mkdirSync(dir,{recursive:true});
+  const at=Date.parse('2026-12-17T09:59:00+08:00');
+  for (let i=0;i<users.length;i++) {
+    const ids=i===0 ? Array.from({length:65},(_,j)=>600300+j) : [600100+i];
+    const items=ids.map(v=>({id:'a'+v,kind:'price',secid:'1.'+v,value:15,op:'above',active:true}));
+    const orders=[600000,600001].map(n=>A.newOrder({secid:'1.'+n,code:String(n),name:'样本',side:'buy',shares:100,limitPrice:10.1,at}));
+    const paper={cash:1000000,initial:1000000,positions:{},orders};
+    writeFileSync(join(dir,users[i].id+'.extras.json'),JSON.stringify({alerts:{enabled:true,items},...(i===0?{paper}:{})}));
+  }
+  const read=()=>JSON.parse(readFileSync(join(dir,users[0].id+'.extras.json'),'utf8')).paper;
+  for(let i=0;i<60;i++) {
+    await new Promise(r=>setTimeout(r,100));
+    if(read().trades?.length && app.logs().includes('1.600163') && app.logs().includes('1.600364')) break;
+  }
+  assert.deepEqual(read().trades.map(t=>t.secid),['1.600001']);
+  assert.equal(read().orders.find(o=>o.secid==='1.600000').status,'pending');
+  for (const id of ['1.600163','1.600364']) assert.ok(app.logs().includes(id),id);
+});

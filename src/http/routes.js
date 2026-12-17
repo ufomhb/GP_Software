@@ -609,8 +609,11 @@ async function handleAdmin(req, res, url) {
       note: body.note,
       onlyTraded: body.onlyTraded,
       batchId: body.batchId,
+      preview: body.preview === true,
+      signature: body.signature,
       by: actor.username,
     });
+    if (body.preview === true) return res;
     recordLoginEvent(req, {
       user: actor,
       ok: true,
@@ -1425,7 +1428,7 @@ async function handleApi(req, res, url) {
       : Number(body.baseRev);
     // v2.9.2：自选基金 / 自选股是整份列表，冲突就用 409 让前端先对齐再重试，
     // 避免「另一台设备刚加的自选被这一台整份覆盖」。
-    if (Number.isFinite(baseRev) && baseRev > 0 && curRev > 0 && Math.abs(baseRev - curRev) > 1) {
+    if (Number.isFinite(baseRev) && baseRev > 0 && curRev > 0 && baseRev !== curRev) {
       const sameFunds = !has('funds') || JSON.stringify(cleaned.funds) === JSON.stringify(current.funds || []);
       const sameWatch = !has('watchlist') || JSON.stringify(cleaned.watchlist) === JSON.stringify(current.watchlist || []);
       if (!sameFunds || !sameWatch) {
@@ -1438,6 +1441,7 @@ async function handleApi(req, res, url) {
             funds: current.funds || [],
             holdings: dataStore.publicHoldings(current.holdings || {}),
             watchlist: current.watchlist || [],
+            portfolios: publicPortfolioList(user, current),
           },
         };
       }
