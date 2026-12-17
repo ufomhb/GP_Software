@@ -392,8 +392,11 @@ function decideFailover(input = {}) {
     if (!snapshot || !snapshot.name) {
       return { action: 'alert', reason: 'no-snapshot', detail: '本侧没有可用数据库快照，无法接管' };
     }
-    const ageSec = Number.isFinite(Number(snapshot.ageSec)) ? Number(snapshot.ageSec) : null;
-    if (f.requireFreshData && ageSec != null && ageSec > f.maxDataAgeSec) {
+    const ageSec = Number.isFinite(snapshot.ageSec) && snapshot.ageSec >= 0 ? snapshot.ageSec : null;
+    if (ageSec == null) {
+      return {action:'alert',reason:'snapshot-time-unknown',detail:'快照时间未知，暂停自动接管'};
+    }
+    if (f.requireFreshData && ageSec > f.maxDataAgeSec) {
       return {
         action: 'alert',
         reason: 'stale-data-refused',
@@ -419,10 +422,11 @@ function decideFailover(input = {}) {
  * candidates: [{ name, mtime, size, kind }]，返回 { best, list }（list 已按新→旧排序）。
  * 大小 <= 0 的当无效（拷贝中断会留下 0 字节文件）；mtime 相同按文件名倒序（名字里带时间戳）。
  */
-function pickSnapshot({ candidates, now } = {}) {
+function pickSnapshot({ candidates, now, incoming = '' } = {}) {
   const at = toTs(now) || Date.now();
   const list = (Array.isArray(candidates) ? candidates : [])
-    .filter((c) => c && c.name && Number(c.size) > 0)
+    .filter((c) => c && c.name && Number(c.size) > 0 && (!incoming || c.kind===incoming)
+      && toTs(c.mtime)>0 && toTs(c.mtime)<=at+60000)
     .map((c) => ({
       name: String(c.name),
       mtime: toTs(c.mtime),
@@ -473,6 +477,13 @@ function detectConflicts({ sides, publicHealth, localVersion, config, now } = {}
     const role = roleOf(side);
     if (role === 'unknown') {
       out.push({ code: 'NO_ROLE', level: 'warn', text: `${name} 角色文件缺失或损坏（role=unknown），自动容错不会动作` });
+    }
+    if (role === 'standby') {
+      const age = side.snapshot?.ageSec;
+      if (!Number.isFinite(age) || age<0 || age>cfg.failover.maxDataAgeSec) {
+        const detail = Number.isFinite(age) && age>=0 ? '最近一份已有 '+Math.round(age/60)+' 分钟' : '未找到时间有效的快照';
+        out.push({code:'STANDBY_SNAPSHOT_STALE',level:'error',text:name+' 备机同步异常，'+detail+'。请核对对端快照拉取和完整性，暂勿接管。'});
+      }
     }
     const ver = String((side && side.version) || '');
     if (localVersion && ver && ver !== localVersion) {

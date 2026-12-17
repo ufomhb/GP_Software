@@ -525,7 +525,7 @@ function snapshotDirs() {
   ];
 }
 
-function collectSnapshots(now = Date.now()) {
+function collectSnapshots(now = Date.now(), role = readRole()) {
   const candidates = [];
   const files = new Map();
   for (const item of snapshotDirs()) {
@@ -540,7 +540,8 @@ function collectSnapshots(now = Date.now()) {
     }
   }
   if (!decision) return { best: null, list: [], files };
-  const picked = decision.pickSnapshot({ candidates, now });
+  const incoming = role?.role === 'standby' ? (resolveInstance(role) === 'imac' ? 'from-nas' : 'bridge') : '';
+  const picked = decision.pickSnapshot({ candidates, now, incoming });
   const best = picked.best
     ? { ...picked.best, file: files.get(`${picked.best.kind}:${picked.best.name}`) || '' }
     : null;
@@ -747,6 +748,20 @@ async function doPromote({ role, cfg, snapshots, instance, now }) {
   }
   const stamp = stampUtc(new Date(now));
 
+  // 先确认来源和完整性。备机旧库的本地快照不允许作为接管源，损坏的非空文件也不能替换数据库。
+  if (snapshot.kind !== (me === 'imac' ? 'from-nas' : 'bridge')) {
+    step('snapshot-source',false,'快照并非来自对端');
+    return {ok:false,changedRole:false,note:'wrong-snapshot-source',steps};
+  }
+  const valid = runNodeScript('db-counts.mjs',['--db='+snapshot.file],60000);
+  let facts;
+  try { facts = JSON.parse(valid.stdout); } catch { /* 以下统一拒绝 */ }
+  if (!valid.ok || !facts?.ok || facts.integrity !== 'ok'
+    || !['users','portfolio_holdings','watchlist','user_extras','strategy_records'].every(k=>Number.isInteger(facts.stable?.[k]))) {
+    step('snapshot-check',false,'快照不完整或无法校验');
+    return {ok:false,changedRole:false,note:'invalid-snapshot',steps};
+  }
+  step('snapshot-check',true,'对端快照完整');
   // 0) iMac：先确保 Docker 守护进程可用（备机看护停了以后 Docker Desktop 可能是关的）
   const docker = await ensureDockerReady();
   step('docker-ready', docker.ok, docker.error || docker.note);
@@ -1020,16 +1035,19 @@ function cmdSnapshot() {
   mkdirp(snapshotsDir);
   const name = `gp-${stampUtc()}.sqlite`;
   const dest = path.join(snapshotsDir, name);
+  const staged = dest+'.'+process.pid+'.tmp';
   try {
-    fs.rmSync(dest, { force: true }); // VACUUM INTO 要求目标不存在
+    if (fs.existsSync(dest)) throw new Error('同名快照已存在');
+    fs.rmSync(staged, {force:true});
     const { DatabaseSync } = require('node:sqlite');
     // readOnly 只影响源连接；VACUUM INTO 在只读源上也能生成一致快照（实测 Node 24）
     const db = new DatabaseSync(dbFile, { readOnly: true });
     try {
-      db.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
+      db.exec(`VACUUM INTO '${staged.replace(/'/g, "''")}'`);
     } finally {
       try { db.close(); } catch { /* 已关闭 */ }
     }
+    fs.renameSync(staged,dest);
     const bytes = fs.statSync(dest).size;
     const keep = keepCount();
     const removed = pruneSnapshotDir(snapshotsDir, keep);
@@ -1045,6 +1063,7 @@ function cmdSnapshot() {
     outLine(result);
     return 0;
   } catch (err) {
+    fs.rmSync(staged,{force:true});
     outLine({ ok: false, error: String((err && err.message) || err), db: dbFile, file: dest });
     return 1;
   }

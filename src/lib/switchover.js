@@ -587,8 +587,8 @@ function createSwitchover(options = {}) {
     const dbAt = asNum(map.DBMT) * 1000;
     const snapAt = asNum(map.SNAPMT) * 1000;
     const snap2At = asNum(map.SNAP2MT) * 1000;
-    // 两个快照目录（switch/snapshots 与 NAS 上桥接来的 bridge-backup）取新的那个
-    const useSnap2 = snap2At > snapAt;
+    // 备机本地旧库的快照不代表主机已同步。
+    const useSnap2 = side.name === 'nas' && role.role === 'standby' ? true : snap2At > snapAt;
     const data = {
       instance: side.name,
       reachable: true,
