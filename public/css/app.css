@@ -4978,7 +4978,8 @@ html[data-theme=light] .source-banner :is(strong, span, b, .sb-close) { color: #
   .view:not(#view-paper) .table-scroll { overscroll-behavior-inline: contain; }
   #watchTable .watch-stock-table:not(.is-sorting) .watch-actions [data-watch-action="alert"] { display: inline-flex; justify-content: center; align-items: center; }
   #watchTable .watch-actions [data-watch-action="chart"] { display: none; }
-  #watchTable .watch-actions button { width: 34px; height: 42px; font-size: 13px; }
+  #watchTable .watch-actions button { width: 40px; height: 44px; font-size: 13px; }
+  #watchTable .watch-stock-table .fund-drag-grip { display: none; }
   #watchTable .watch-stock-table .t-name { white-space: normal; max-width: 24vw; }
   #watchTable .watch-stock-table :is(td,th) { padding-inline: 3px; }
   #watchTable .watch-stock-table .t-code { display: block; }
@@ -4995,7 +4996,7 @@ html[data-theme=light] .source-banner :is(strong, span, b, .sb-close) { color: #
   #view-funds .head-actions.fund-add input { font-size: 16px; padding: 0; }
   #view-funds .head-actions.fund-add .input-wrap span { display: none; }
   #view-funds .head-actions.fund-add .btn { padding-inline: 7px; }
-  #watchTable .watch-actions button { width: 29px; }
+  #watchTable .watch-actions button { width: 34px; }
   #watchTable .watch-stock-table :is(td,th) { font-size: 11px; }
   .source-banner .sb-dot { display: none; }
 }

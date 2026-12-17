@@ -619,6 +619,26 @@ test('v2.24.0 撮合 tick 落账：休市前挂的限价单被 /api/paper/sweep 
 });
 
 
+test('模拟盘补记：已入账但缺少 orderId 的旧版市价成交不可再次扣款', async () => {
+  await withUsers(async (admin, clients, app) => {
+    const id = (await admin.get('/api/admin/paper')).body.users[0].id;
+    const ts = Date.parse('2026-11-20T10:00:00+08:00');
+    const trade = { id: 'existing', secid: '1.600001', side: 'buy', price: 10, shares: 100, ts, fee: 5, amount: 1000 };
+    const order = { ...trade, id: 'o-old', type: 'market', status: 'filled', filledShares: 100, avgPrice: 10,
+      fills: [{ ts, shares: 100, price: 10, fee: 5, tax: 0 }] };
+    const { mkdirSync } = await import('node:fs');
+    const dir = join(app.dataDir, 'userdata');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, id + '.extras.json'), JSON.stringify({ paper: {
+      initial: 100000, cash: 98995, positions: { '1.600001': { shares: 100, cost: 10.05 } },
+      orders: [order], trades: [trade],
+    } }));
+    const r = await admin.post('/api/admin/paper/repair-fills', { id, dryRun: true });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.missing, 0);
+  });
+});
+
 /* ---------------- v2.24.0：幽灵成交修复 ---------------- */
 test('v2.24.0 修复幽灵成交：预演不写盘；有幽灵委托时能补记成交流水', async () => {
   await withUsers(async (admin, clients, app) => {

@@ -10882,6 +10882,7 @@ async function paperTrade(user, payload = {}) {
     if (res.error) throw bad(res.error.message);
     const nextAccount = res.account;
     const order = paperAuto.orderFromTrade(res.trade, { type: 'market', note: payload.note, source: res.trade.source });
+    res.trade.orderId = order.id;
     nextAccount.orders = paperAuto.pushOrder(nextAccount.orders, order);
     savePaperAccount(user, nextAccount);
     mirrorPaperFills(user, nextAccount, res.trade);
@@ -10937,10 +10938,9 @@ function mirrorPaperFills(targetUser, targetAccount, trade) {
         t1: cfg.trading.t1 !== false, source: 'follow',
       });
     if (res.error) continue;
-    res.account.orders = paperAuto.pushOrder(
-      res.account.orders,
-      paperAuto.orderFromTrade(res.trade, { note: `跟单 ${targetUser.username}`, source: 'follow' }),
-    );
+    const order = paperAuto.orderFromTrade(res.trade, { note: `跟单 ${targetUser.username}`, source: 'follow' });
+    res.trade.orderId = order.id;
+    res.account.orders = paperAuto.pushOrder(res.account.orders, order);
     savePaperAccount(follower, res.account);
     copied += 1;
   }
@@ -11523,14 +11523,30 @@ async function replacePaperOrder(user, payload = {}) {
   const bad = (m) => Object.assign(new Error(m), { status: 400 });
   const orderId = String(payload.id || payload.orderId || '');
   if (!orderId) throw bad('缺少委托 id');
-  const cfg = loadPaperConfig();
-  const today = shanghaiToday();
-  const applied = await withPaperLock(async () => {
-    let account = getPaperAccount(user);
+  function pendingLimitOrder(account) {
     const order = (account.orders || []).find((o) => o && String(o.id) === orderId);
     if (!order) throw bad('委托不存在');
     if (!(order.status === 'pending' || order.status === 'partial')) throw bad('该委托已结束，不能改单');
     if (order.type !== 'limit') throw bad('只有限价委托可以改单；市价单请撤单后重下');
+    return order;
+  }
+  // 改单取价不能占住所有账户的写锁，否则慢行情会阻塞暂停，旧快照还可能覆盖降权后的策略状态。
+  const before = pendingLimitOrder(getPaperAccount(user));
+  let quote = null;
+  try {
+    const list = await fetchQuoteList([before.secid], 'stock');
+    quote = list.find(q => q.secid === before.secid) || null;
+  } catch { /* 缺价时仍可做本地改单校验 */ }
+  const applied = await withPaperLock(() => {
+    const guard = paperWriteGuard();
+    if (guard) throw guard;
+    const cfg = loadPaperConfig();
+    const today = shanghaiToday();
+    let account = getPaperAccount(user);
+    const order = pendingLimitOrder(account);
+    if (order.secid !== before.secid || order.updatedAt !== before.updatedAt || order.filledShares !== before.filledShares) {
+      throw Object.assign(new Error('委托已变化，请刷新后重新改单'), { status: 409 });
+    }
     const secid = String(order.secid);
     const nextShares = payload.shares === undefined || payload.shares === null || payload.shares === ''
       ? Math.floor(Number(order.shares)) : Math.floor(Number(payload.shares));
@@ -11545,12 +11561,6 @@ async function replacePaperOrder(user, payload = {}) {
     if (cfg.trading.orderLimit !== false && nextShares > cap.max) {
       throw bad(`${cap.board}单笔限价申报最多 ${nf(cap.max, 0)} 股`);
     }
-    // 行情：涨跌停带 + 价格笼子（取不到行情就只做本地校验，不阻塞改单）
-    let quote = null;
-    try {
-      const list = await fetchQuoteList([secid], 'stock');
-      quote = (list || [])[0] || null;
-    } catch { quote = null; }
     const lim = quote ? paperLimitPrices(quote) : { ratio: 0, limitUp: null, limitDown: null, tick: paperLedger.tickSizeOf(secid) };
     if (quote && cfg.trading.limitCheck !== false && lim.limitUp) {
       if (order.side === 'buy' && nextPrice > lim.limitUp) throw bad(`限价不能高于涨停价 ${lim.limitUp} 元`);
@@ -12107,6 +12117,10 @@ async function repairPaperFills(user, { dryRun = true } = {}) {
       .filter((o) => o && o.id && (o.status === 'filled' || o.status === 'partial'))
       .filter((o) => !haveByOrder.has(String(o.id)))
       .filter((o) => Array.isArray(o.fills) && o.fills.length)
+      // 旧版市价单先写成交再生成委托，缺少 orderId，但账本已经扣款。不能按缺少关联号再次补记。
+      .filter(o => !(o.type === 'market' && o.fills.length === 1 && account.trades.some(t =>
+        !t.orderId && t.secid === o.secid && t.side === o.side && t.ts === o.fills[0].ts
+        && t.shares === o.fills[0].shares && t.price === o.fills[0].price)))
       .slice()
       .sort((a, b) => {
         const fa = (a.fills[a.fills.length - 1] || {}).ts || a.updatedAt || a.createdAt || 0;
