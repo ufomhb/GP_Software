@@ -10,7 +10,7 @@ import { performance } from 'node:perf_hooks';
 
 const stable = ['users','sessions','portfolio_funds','portfolio_holdings','watchlist',
   'user_extras','push_config','strategy_records','strategy_meta'];
-function sha256(file) {
+export function sha256(file) {
   const hash=createHash('sha256');
   const fd=fs.openSync(file,'r');
   const buf=Buffer.alloc(256*1024);
@@ -20,7 +20,7 @@ function sha256(file) {
   } finally { fs.closeSync(fd); }
 }
 
-function inspect(file) {
+export function inspect(file) {
   const db=new DatabaseSync(file,{readOnly:true});
   try {
     db.exec('PRAGMA trusted_schema=OFF');
@@ -74,7 +74,7 @@ export function recoveryCheck(source,expected='') {
   }
 }
 
-if(process.argv[1]==='-' || (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url)) {
+if((process.argv[1]==='-' && import.meta.url.endsWith('/[eval1]')) || (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url)) {
   try { console.log(JSON.stringify(recoveryCheck(process.argv[2],process.argv[3]))); }
   catch(err) { console.error(JSON.stringify({ok:false,error:err.message})); process.exitCode=1; }
 }

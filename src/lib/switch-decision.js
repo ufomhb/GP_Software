@@ -422,17 +422,28 @@ function decideFailover(input = {}) {
  * candidates: [{ name, mtime, size, kind }]，返回 { best, list }（list 已按新→旧排序）。
  * 大小 <= 0 的当无效（拷贝中断会留下 0 字节文件）；mtime 相同按文件名倒序（名字里带时间戳）。
  */
+// 两端的命名分别使用 UTC 的紧凑格式和带 T/Z 的格式。跨设备复制可能刷新 mtime。
+function snapshotTime(name, mtime) {
+  const m = /^gp-(\d{4})(\d\d)(\d\d)T?(\d\d)(\d\d)(\d\d)Z?\.sqlite$/.exec(String(name));
+  if (!m) return toTs(mtime);
+  const iso = m[1]+'-'+m[2]+'-'+m[3]+'T'+m[4]+':'+m[5]+':'+m[6]+'Z';
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at) || new Date(at).toISOString().slice(0,19)!==iso.slice(0,19)) return 0;
+  if (at > toTs(mtime)+60000) return 0;
+  return Math.min(at, toTs(mtime));
+}
+
 function pickSnapshot({ candidates, now, incoming = '' } = {}) {
   const at = toTs(now) || Date.now();
   const list = (Array.isArray(candidates) ? candidates : [])
     .filter((c) => c && c.name && Number(c.size) > 0 && (!incoming || c.kind===incoming)
-      && toTs(c.mtime)>0 && toTs(c.mtime)<=at+60000)
+      && snapshotTime(c.name,c.mtime)>0 && toTs(c.mtime)<=at+60000)
     .map((c) => ({
       name: String(c.name),
-      mtime: toTs(c.mtime),
+      mtime: snapshotTime(c.name,c.mtime),
       size: Number(c.size) || 0,
       kind: String(c.kind || ''),
-      ageSec: toTs(c.mtime) > 0 ? Math.max(0, Math.round((at - toTs(c.mtime)) / 1000)) : null,
+      ageSec: Math.max(0, Math.ceil((at - snapshotTime(c.name,c.mtime)) / 1000)),
     }))
     .sort((a, b) => (b.mtime - a.mtime) || String(b.name).localeCompare(String(a.name)));
   return { best: list[0] || null, list };
@@ -554,5 +565,6 @@ module.exports = {
   decideWatchdog,
   decideFailover,
   pickSnapshot,
+  snapshotTime,
   detectConflicts,
 };

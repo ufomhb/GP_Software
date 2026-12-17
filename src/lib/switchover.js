@@ -48,6 +48,8 @@ const STABLE_TABLES = [
 
 const SCRIPT_FILES = [
   'scripts/role-agent.mjs',
+  'scripts/standby-db.mjs',
+  'scripts/recovery-check.mjs',
   'scripts/tunnel-guard.sh',
   'scripts/watchdog-guard.sh',
   'scripts/pull-nas-snapshots.sh',

@@ -534,7 +534,8 @@ function collectSnapshots(now = Date.now(), role = readRole()) {
     for (const name of names) {
       const file = path.join(item.dir, name);
       let st;
-      try { st = fs.statSync(file); } catch { continue; }
+      try { st = fs.lstatSync(file); } catch { continue; }
+      if (!st.isFile()) continue;
       files.set(`${item.kind}:${name}`, file);
       candidates.push({ name, mtime: st.mtimeMs, size: st.size, kind: item.kind });
     }
@@ -670,12 +671,15 @@ async function ensureDockerReady() {
   return { ok: false, error: 'docker-daemon-unavailable' };
 }
 
-async function waitLocalHealthy(timeoutMs = 60000) {
+async function waitLocalHealthy(timeoutMs = 60000, instance = '') {
   const started = Date.now();
   let last = null;
   while (Date.now() - started < timeoutMs) {
     last = await probeLocalHealth();
-    if (last.ok) return { ok: true, detail: `${last.ms}ms` };
+    const health = healthFromProbe(last);
+    if (health.ok && (!instance || (health.instance===instance && health.role==='standby'))) {
+      return { ok: true, detail: `${last.ms}ms` };
+    }
     await sleep(2000);
   }
   return { ok: false, detail: last ? (last.error || `status=${last.status}`) : 'timeout' };
@@ -688,7 +692,7 @@ async function waitPublicSelf(cfg, timeoutSec, instance) {
   while (Date.now() - started < timeoutMs) {
     last = await probePublicHealth(cfg);
     const h = healthFromProbe(last);
-    if (h.ok && h.instance === instance) {
+    if (h.ok && h.instance === instance && h.role === 'active') {
       return { ok: true, detail: `${instance} 已在公网服务（${last.ms}ms）`, health: h };
     }
     await sleep(3000);
@@ -716,23 +720,15 @@ function restartApp() {
   return { ok: false, error: 'unsupported-platform' };
 }
 
-/** 跑仓库脚本（migrate / check-schema），node 用线上固定的绝对路径 */
-function runNodeScript(scriptName, args, timeoutMs) {
-  const file = path.join(ROOT_DIR, 'scripts', scriptName);
-  if (!fs.existsSync(file)) return { ok: false, skipped: true, code: null, stdout: '', stderr: `missing:${file}` };
-  const r = run(nodeBin(), [file, ...(args || [])], { timeoutMs });
-  return { ...r, skipped: false };
-}
-
-/** 把快照换成线上库：先删 -wal/-shm，再拷到同目录临时文件后 rename（原子替换） */
-function replaceDbWithSnapshot(snapshotFile) {
-  const tmp = `${dbFile}.failover-tmp`;
-  for (const suffix of ['-wal', '-shm']) {
-    try { fs.rmSync(`${dbFile}${suffix}`, { force: true }); } catch { /* 忽略 */ }
-  }
-  fs.rmSync(tmp, { force: true });
-  fs.copyFileSync(snapshotFile, tmp);
-  fs.renameSync(tmp, dbFile);
+// Docker 的启动和校验可能持续几分钟。变更本机状态前重新确认对端仍不可用，且未发生人工切换。
+async function takeoverStillNeeded(role, cfg) {
+  const pub = await probePublicHealth(cfg);
+  if (healthFromProbe(pub).ok) return false;
+  const peer = cfg.failover.peerLocalUrl;
+  if (peer && (await probeUrl(peer,3000)).ok) return false;
+  const latest = readRole();
+  return latest.role === 'standby' && latest.instance === role.instance && latest.switchId === role.switchId
+    && latest.roleChangedAt === role.roleChangedAt && JSON.stringify(cfg) === JSON.stringify(readConfig().cfg);
 }
 
 async function doPromote({ role, cfg, snapshots, instance, now }) {
@@ -748,97 +744,71 @@ async function doPromote({ role, cfg, snapshots, instance, now }) {
   }
   const stamp = stampUtc(new Date(now));
 
-  // 先确认来源和完整性。备机旧库的本地快照不允许作为接管源，损坏的非空文件也不能替换数据库。
-  if (snapshot.kind !== (me === 'imac' ? 'from-nas' : 'bridge')) {
-    step('snapshot-source',false,'快照并非来自对端');
-    return {ok:false,changedRole:false,note:'wrong-snapshot-source',steps};
-  }
-  const valid = runNodeScript('db-counts.mjs',['--db='+snapshot.file],60000);
-  let facts;
-  try { facts = JSON.parse(valid.stdout); } catch { /* 以下统一拒绝 */ }
-  if (!valid.ok || !facts?.ok || facts.integrity !== 'ok'
-    || !['users','portfolio_holdings','watchlist','user_extras','strategy_records'].every(k=>Number.isInteger(facts.stable?.[k]))) {
-    step('snapshot-check',false,'快照不完整或无法校验');
+  let prepared;
+  try {
+    const { prepareStandbyDatabase } = await import('./standby-db.mjs');
+    prepared = prepareStandbyDatabase({snapshot, dbFile, instance:me, failover:cfg.failover});
+    step('snapshot-check',true,'独立副本摘要、完整性、外键与结构核验通过，版本 v'+prepared.summary.version);
+  } catch (error) {
+    step('snapshot-check',false,error.message);
     return {ok:false,changedRole:false,note:'invalid-snapshot',steps};
   }
-  step('snapshot-check',true,'对端快照完整');
-  // 0) iMac：先确保 Docker 守护进程可用（备机看护停了以后 Docker Desktop 可能是关的）
-  const docker = await ensureDockerReady();
-  step('docker-ready', docker.ok, docker.error || docker.note);
-  if (!docker.ok) return { ok: false, changedRole: false, note: 'docker-not-ready', steps };
 
-  // 1) 停本侧应用（先停写，再换库，避免容器持有旧库句柄）
-  const stop = appControl('stop');
-  step('stop-app', stop.ok, stop.error || stop.note);
-  if (!stop.ok) return { ok: false, changedRole: false, note: 'stop-app-failed', steps };
-
-  // 2) 备份现有库（失败不阻断：快照本身就是数据源，但记录到 steps 方便排查）
   let backupFile = '';
-  try {
-    if (fs.existsSync(dbFile)) {
-      backupFile = `${dbFile}.bak-failover-${stamp}`;
-      fs.copyFileSync(dbFile, backupFile);
-      step('backup-db', true, path.basename(backupFile));
-    } else {
-      step('backup-db', true, 'no-existing-db');
+  // 仅在本侧尚未成为主机时回滚数据库，启动后可能存在的新写入也单独归档。
+  const abortBeforeActive = (note) => {
+    const stopped = appControl('stop');
+    step('stop-before-rollback',stopped.ok,stopped.error || '');
+    let rollback = false;
+    if (stopped.ok) {
+      try {
+        prepared.rollback();
+        rollback = true;
+        step('restore-old-db',true);
+      } catch (error) { step('restore-old-db',false,error.message); }
     }
-  } catch (err) {
-    step('backup-db', false, (err && err.message) || err);
-  }
+    return {ok:false,changedRole:false,note,steps,rollback,backupFile};
+  };
 
-  // 3) 用快照替换线上库
   try {
-    replaceDbWithSnapshot(snapshot.file);
-    step('restore-db', true, `${snapshot.kind}/${snapshot.name}`);
-  } catch (err) {
-    step('restore-db', false, (err && err.message) || err);
-    const restartOld = appControl('start');
-    step('start-app', restartOld.ok, restartOld.error || 'restored-old-db');
-    return { ok: false, changedRole: false, note: 'restore-db-failed', steps };
-  }
+    const docker = await ensureDockerReady();
+    step('docker-ready', docker.ok, docker.error || docker.note);
+    if (!docker.ok) return {ok:false,changedRole:false,note:'docker-not-ready',steps};
+    if (!(await takeoverStillNeeded(role, cfg))) {
+      return {ok:false,changedRole:false,note:'peer-recovered-or-role-changed',steps};
+    }
+    const stop = appControl('stop');
+    step('stop-app', stop.ok, stop.error || stop.note);
+    if (!stop.ok) return {ok:false,changedRole:false,note:'stop-app-failed',steps};
 
-  // 4) 起应用并等本地 /api/health 通
-  const start = appControl('start');
-  step('start-app', start.ok, start.error || start.note);
-  if (!start.ok) return { ok: false, changedRole: false, note: 'start-app-failed', steps };
-  const local = await waitLocalHealthy(60000);
-  step('local-health', local.ok, local.detail);
-  if (!local.ok) {
-    appControl('stop');
-    return { ok: false, changedRole: false, note: 'local-unhealthy', steps };
-  }
+    try {
+      backupFile = prepared.install();
+      step('backup-db',true,backupFile ? path.basename(backupFile) : 'no-existing-db');
+      step('restore-db',true,snapshot.kind+'/'+snapshot.name);
+    } catch (error) {
+      step('restore-db',false,error.message);
+      return {ok:false,changedRole:false,note:'restore-db-failed',steps};
+    }
 
-  // 5) 库结构迁移 + 核对（早失败早回滚，别让服务带着旧结构跑）
-  const mig = runNodeScript('migrate.mjs', [`--db=${dbFile}`], 300000);
-  step('migrate', mig.ok || Boolean(mig.skipped), mig.skipped ? 'skipped:missing' : tailText(mig.stderr || mig.error, 200));
-  const chk = runNodeScript('check-schema.mjs', [`--db=${dbFile}`], 180000);
-  // check-schema: 0 一致；1 缺表缺列；2 无法检查（当作非致命，留告警）
-  const chkOk = Boolean(chk.skipped) || chk.code === 0 || chk.code === 2;
-  step('check-schema', chkOk, chk.skipped ? 'skipped:missing' : `code=${chk.code} ${tailText(chk.stderr || chk.error, 160)}`);
-  if (!mig.ok && !mig.skipped) {
-    return { ok: false, changedRole: false, note: 'migrate-failed', steps };
-  }
-  if (!chkOk) {
-    // 结构不一致时宁可回 rollback：先停掉刚起来的应用
-    appControl('stop');
-    return { ok: false, changedRole: false, note: 'schema-mismatch', steps };
-  }
-
-  // 6) 写角色：这一侧正式接管
-  const roleWrite = writeRoleObject({
-    role: 'active',
-    instance: me,
-    by: 'failover',
-    reason: 'failover-takeover',
-    priority: role.priority,
-    switchAt: now,
-    roleChangedAt: now,
-    switchId: `failover-${stamp}`,
-  });
-  step('write-role', roleWrite.ok, roleWrite.error || 'active');
-  if (!roleWrite.ok) {
-    appControl('stop');
-    return { ok: false, changedRole: false, note: 'write-role-failed', steps };
+    const start = appControl('start');
+    step('start-app', start.ok, start.error || start.note);
+    if (!start.ok) return abortBeforeActive('start-app-failed');
+    const local = await waitLocalHealthy(60000,me);
+    step('local-health',local.ok,local.detail);
+    if (!local.ok) return abortBeforeActive('local-unhealthy');
+    if (!(await takeoverStillNeeded(role, cfg))) {
+      if (readRole().role !== 'standby') return {ok:false,changedRole:false,note:'role-changed',steps};
+      return abortBeforeActive('peer-recovered-or-role-changed');
+    }
+    const activatedAt = Date.now();
+    const roleWrite = writeRoleObject({
+      role:'active', instance:me, by:'failover', reason:'failover-takeover', priority:role.priority,
+      switchAt:activatedAt, roleChangedAt:activatedAt, switchId:'failover-'+stamp,
+    });
+    step('write-role',roleWrite.ok,roleWrite.error || 'active');
+    if (!roleWrite.ok) return abortBeforeActive('write-role-failed');
+  } finally {
+    prepared.close();
   }
 
   // 7) 起隧道（guard 脚本会再问一次 --decide tunnel，角色已 active 所以会放行）
@@ -890,7 +860,8 @@ function doDemote({ role, instance, reason, now }) {
     switchId: role.switchId,
   });
   steps.push({ name: 'write-role', ok: wrote.ok, detail: wrote.error || 'standby' });
-  return { ok: wrote.ok, changedRole: true, note: 'demoted', steps };
+  const ok = wrote.ok && tunnel.ok && app.ok;
+  return { ok, changedRole: wrote.ok, note: ok ? 'demoted' : 'demote-incomplete', steps };
 }
 
 function doSyncRole({ role, instance, now }) {
@@ -1312,7 +1283,7 @@ async function cmdTick() {
     } else if (d.action === 'sync-role') {
       actionResult = doSyncRole({ role, instance, now });
     }
-    if (actionResult.changedRole) state.lastActionAt = now;
+    if (actionResult.changedRole) state.lastActionAt = Date.now();
 
     const roleAfter = readRole();
     state.at = now;
