@@ -170,6 +170,11 @@ const stateFile = path.join(switchDir, 'agent-state.json');
 const eventsFile = path.join(switchDir, 'events.jsonl');
 const lockFile = path.join(switchDir, 'agent.lock');
 const dbFile = path.join(dataDir, 'gp.sqlite');
+const authority = require('../src/lib/writer-authority.js');
+function writerStatus(instance) {
+  const mandatory = authority.required(dataDir) || fs.existsSync(path.join(authority.stateDir(),'writer.json'));
+  return authority.status(dataDir,instance,authority.stateDir(),mandatory);
+}
 const appPort = Number(flagValue('app-port')) || 8090;
 
 function gpDir() {
@@ -432,6 +437,10 @@ function writeRoleObject(src) {
   const instance = decision.normalizeInstance(src.instance) || platformInstance();
   if (!instance) return { ok: false, error: 'no-instance' };
   const role = ['active', 'standby', 'unknown'].includes(String(src.role)) ? String(src.role) : 'unknown';
+  const permission=writerStatus(instance);
+  if (permission.required && (!permission.valid || (role==='active' && !permission.owns))) {
+    return {ok:false,error:'当前节点无写入许可，禁止单独改为主机'};
+  }
   const priorityArg = Number(src.priority);
   const obj = {
     schema: 1,
@@ -914,6 +923,10 @@ async function cmdDecide() {
     return 1;
   }
   const role = readRole();
+  if (!writerStatus(resolveInstance(role)).owns) {
+    outLine({allow:false,reason:'not-writer',detail:'当前节点未持有写入许可'});
+    return 1;
+  }
   if (what === 'watchdog') {
     const d = decision.decideWatchdog({ role });
     outLine({ allow: Boolean(d.allow), reason: d.reason || '', detail: d.detail || '' });
@@ -975,8 +988,7 @@ function cmdRole() {
     detail: `${existing.role || 'unknown'} -> ${roleRaw}`,
     instance,
   });
-  // 注意：src/lib/switchover.js 的 writeRole() 用 /ROLE_OK/ 判断远端代理是否真的写了角色，
-  // 没有这个标记它会退回「直接 tar+ssh 写 JSON」并打警告。所以成功输出必须带 ROLE_OK 前缀。
+  // 管理端必须收到 ROLE_OK，拒绝时不得绕过守卫直接写文件。
   process.stdout.write(`ROLE_OK ${JSON.stringify({
     ok: true,
     instance,
@@ -997,7 +1009,7 @@ function cmdSnapshot() {
   // 对方 active 侧的同步（NAS 的 bridge-backup / iMac 的 from-nas），不该由自己生产。
   if (hasFlag('if-active')) {
     const role = readRole();
-    if (role.role !== 'active') {
+    if (role.role !== 'active' || !writerStatus(resolveInstance(role)).owns) {
       outLine({ ok: true, skipped: 'not-active', role: role.role, db: dbFile });
       return 0;
     }
@@ -1243,7 +1255,7 @@ async function cmdTick() {
       state.healCount = 0;
     }
 
-    // 探测：公网（唯一仲裁依据）+ 本机
+    // 公网与局域网探测只判断连通性，不能给备机签发写权限。
     const publicRes = await probePublicHealth(cfg);
     const publicHealth = healthFromProbe(publicRes);
     const localRes = await probeLocalHealth();
@@ -1259,7 +1271,9 @@ async function cmdTick() {
     state.failures = publicHealth.ok ? 0 : clampInt(state.failures + 1, 0, 999, 0);
 
     const snapshots = collectSnapshots(now);
+    const writer=writerStatus(instance);
     const d = decision.decideFailover({
+      writer,
       now,
       role,
       publicHealth,
@@ -1280,6 +1294,7 @@ async function cmdTick() {
         actionResult.note = `heal-budget-exhausted（本小时已 ${state.healCount} 次）`;
       }
     } else if (d.action === 'promote') {
+      if (writerStatus(instance).required) throw new Error('已启用写入许可，仅允许完成凭证交接后提升角色');
       actionResult = await doPromote({ role, cfg, snapshots, instance, now });
     } else if (d.action === 'demote') {
       actionResult = doDemote({ role, instance, reason: d.reason, now });
@@ -1304,6 +1319,7 @@ async function cmdTick() {
     state.lastLocalHealthy = localHealthy;
     // v2.33.0：对端局域网健康（null=没配/没探），后台状态页据此解释「为什么不接管」
     state.peerLocalHealthy = peerLocalHealthy;
+    state.writer = writer;
     state.snapshot = snapshots.best
       ? { name: snapshots.best.name, kind: snapshots.best.kind, mtime: snapshots.best.mtime, ageSec: snapshots.best.ageSec, size: snapshots.best.size }
       : null;

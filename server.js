@@ -8,6 +8,15 @@ const { exec } = require('node:child_process');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 
+const VERSION = '2.39.0';
+const PORT = Number((process.argv.find(a=>a.startsWith('--port='))||'').split('=')[1] || process.env.PORT || 8090);
+const HOST = (process.argv.find(a=>a.startsWith('--host='))||'').split('=')[1] || process.env.HOST || '0.0.0.0';
+const writerGate = require('./src/lib/writer-gate').gate({
+  data:path.join(__dirname,'data'), version:VERSION, host:HOST, port:PORT,
+  activate:()=>{ delete require.cache[__filename]; require(__filename); },
+});
+if (writerGate.waiting) return;
+
 const { computeSeries } = require('./lib/indicators');
 // 数据中心取数层（阶段 2）：龙虎榜 / 财经日历 / 可转债 / 全市场选股 / 港股 / F10
 const datacenter = require('./lib/datacenter');
@@ -85,14 +94,8 @@ if (process.env.LOG_TO_FILE !== '0') logsStore.installConsoleTee(console);
 // 存储后端：STORE=sqlite 用 data/gp.sqlite（事务），否则维持 data/*.json。
 const STORE_MODE = dataStore.init();
 
-const PORT = Number(
-  (process.argv.find((a) => a.startsWith('--port=')) || '').split('=')[1] || process.env.PORT || 8090,
-);
-// 默认监听所有网卡：这样手机连同一个 Wi-Fi 就能直接打开。只想本机访问时用 --host=127.0.0.1。
-const HOST =
-  (process.argv.find((a) => a.startsWith('--host=')) || '').split('=')[1] || process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '2.39.0';
+
 
 /* =========================================================
    P0 安全基线的运行配置（纯函数实现已抽到 src/lib/security.js）
@@ -14079,6 +14082,10 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
     return res.end(JSON.stringify({ error: '跨站请求被拒绝' }));
   }
+  if (!writerGate.allowed(req.method==='POST')) {
+    res.writeHead(503, {'Cache-Control':'no-store'});
+    return res.end('Service Unavailable');
+  }
   req.gpPath = url.pathname;
   req.gpUser = currentUser(req);
 
@@ -14178,6 +14185,7 @@ server.listen(PORT, HOST, () => {
   }
   // 每分钟检查一次是否到了基金策略推送时间（时区按东八区）。
   setInterval(() => {
+    if (!writerGate.allowed(true)) return;
     tasks.run('push',runPushTick);
     tasks.run('strategy',()=>strategyLog.tick());
     tasks.run('alerts',alertsTick,()=>scanSummary(alertStatus));
@@ -14191,6 +14199,7 @@ server.listen(PORT, HOST, () => {
   // 数据源自愈（v2.31.1）：降级后每 5 分钟对首选源做一次半开探测，
   // 不再依赖管理员到后台手动点「探测」；冷却中的源自动跳过，不会越打越紧。
   const sourceHeal = () => {
+    if (!writerGate.allowed(true)) return;
     recoverSources()
       .then((rows) => {
         for (const row of rows) {

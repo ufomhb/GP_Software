@@ -177,12 +177,20 @@ fi
 "$NODE_BIN" --version >/dev/null 2>&1 || fail "node-not-runnable $NODE_BIN"
 
 # ---------------------------------------------------------------- 目录 / 复制脚本
-GUARD_FILES="role-agent.mjs standby-db.mjs recovery-check.mjs db-counts.mjs tunnel-guard.sh watchdog-guard.sh pull-nas-snapshots.sh pull-smb.py push-smb.py sync-nas.sh pull-smb-requirements.txt"
+GUARD_FILES="role-agent.mjs writer-authority.mjs standby-db.mjs recovery-check.mjs db-counts.mjs tunnel-guard.sh watchdog-guard.sh pull-nas-snapshots.sh pull-smb.py push-smb.py sync-nas.sh pull-smb-requirements.txt"
 for f in $GUARD_FILES; do
   [ -f "$SRC_DIR/$f" ] || fail "missing-source $f"
 done
 
 mkdir -p "$GP_DIR/scripts" || fail "mkdir-scripts"
+# 仅更新守卫也必须能验证原有的主机授权。私钥不随安装包分发。
+mkdir -p "$GP_DIR/src/lib" || fail "mkdir-lib"
+for f in writer-authority.js switch-decision.js; do
+  dest="$GP_DIR/src/lib/$f"
+  cat "$SRC_DIR/../src/lib/$f" > "$dest.tmp" || fail "copy-$f"
+  "$NODE_BIN" --check < "$dest.tmp" || fail "syntax-$f"
+  mv -f "$dest.tmp" "$dest" || fail "install-$f"
+done
 mkdir -p "$DATA_DIR/switch/snapshots" || fail "mkdir-snapshots"
 mkdir -p "$GP_DIR/logs" || fail "mkdir-logs"
 mkdir -p "$GP_DIR/backup/from-nas" || fail "mkdir-from-nas"

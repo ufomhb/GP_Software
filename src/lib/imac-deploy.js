@@ -369,6 +369,7 @@ function createDeployToImac(options = {}) {
     const spec = [
       `--name ${service} --restart unless-stopped`,
       `-p ${port}:${APPS_PORT} -v ${gpDir}/data:/app/data -e TZ=Asia/Shanghai`,
+      '-v "$HOME/.gp-writer/state:/run/gp-writer:ro" -e GP_INSTANCE=imac -e GP_REQUIRE_WRITER=1 -e GP_WRITER_DIR=/run/gp-writer',
       '--log-opt max-size=20m --log-opt max-file=5',
       imageRef,
     ].join(' ');

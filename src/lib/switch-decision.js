@@ -302,6 +302,10 @@ function decideFailover(input = {}) {
   if (!f.enabled) return { action: 'idle', reason: 'disabled' };
   if (f.mode === 'off') return { action: 'idle', reason: 'mode-off' };
 
+  const guarded = input.writer?.required===true;
+  if (guarded && (!input.writer.valid || (me.role==='active' && !input.writer.owns))) {
+    return {action:'alert',reason:'invalid-writer',detail:'写入许可缺失、可能损坏或与当前主机不符，已拒绝启动'};
+  }
   const inCooldown = lastActionAt > 0 && now - lastActionAt < f.cooldownSec * 1000;
 
   /** advise 模式：算出「本该做什么」，但不执行，只留给日志/界面看 */
@@ -367,6 +371,7 @@ function decideFailover(input = {}) {
   if (me.role === 'standby' || me.role === 'unknown') {
     if (pub.ok) {
       if (pub.instance && pub.instance === me.instance) {
+        if (guarded) return {action:'alert',reason:'role-mismatch',detail:'公网指向备机，请核查交接凭证及隧道'};
         // 公网明明是自己在服务，角色文件却是 standby/unknown：文件被写坏了，按事实修正
         return finish({ action: 'sync-role', reason: 'public-reports-me', detail: '公网由本侧服务，修正角色为 active' });
       }
@@ -403,6 +408,8 @@ function decideFailover(input = {}) {
         detail: `最新快照已 ${Math.round(ageSec / 60)} 分钟，超过 ${Math.round(f.maxDataAgeSec / 60)} 分钟上限，按配置不接管`,
       };
     }
+    if (guarded) return {action:'alert',reason:'handoff-required',
+      detail:'无法确认原主机是否停写，需完成写入许可交接，禁止仅凭断连提升备机'};
     return finish({
       action: 'promote',
       reason: 'public-down',
