@@ -7552,6 +7552,16 @@ const strategyLog = createStrategyLog({
   collectMarketContext: pushService.collectMarketContext,
   // 历史回测（v2.9.0）：净值序列 / 逐日 15:00 估值重建 / ETF 日线 / 技术评分 / 市场氛围
   getFundPnlSeries,
+  canWrite: () => writerGate.allowed(true),
+  getQdiiBasic: async code => {
+    const info = await cached('qdii-basic:' + code, 86400000, () => fetchFundBasic(code));
+    return info?.stale || String(info?.FCODE) !== code ? null : info;
+  },
+  getQdiiNav: async code => {
+    // 真实留存不读 6 小时盈亏缓存。涨跌只用正式披露值，不从拆分、分红前后价格倒推。
+    const rows = await fetchFundNav(code, 16);
+    return rows.slice().reverse().map(r => ({ d:String(r.FSRQ || ''), c:r.DWJZ, pct:r.JZZZL }));
+  },
   estimateFundHistPctBatch,
   getKline,
   stockAdvice,
@@ -7647,6 +7657,7 @@ async function quantEnrichRows(rows, {today=shanghaiToday()}={}) {
       model,
       marketBars,
       barsOf: code => {
+        if (model.delayed?.includes(String(code))) return [];
         const row = rowByCode.get(String(code));
         return quantBarsOf(code, row?.decisionPct, row?.navDate);
       },

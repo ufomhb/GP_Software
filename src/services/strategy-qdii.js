@@ -1,0 +1,167 @@
+'use strict';
+
+const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
+const { createHash } = require('node:crypto');
+const { analyze, dayKey, clock, profileOf, MARKET, VERSION } = require('../../lib/quant/qdii');
+
+const MAX_FUNDS = 16;
+const digest = v => createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const universe = held => held
+  .filter(r => r.held && /^\d{6}$/.test(r.code) && r.type !== 'etf' && !/^(51|56|58|15|16|18)/.test(r.code))
+  .map(r => ({ code:String(r.code), name:String(r.name || ''), ftype:String(r.ftype || '') }))
+  .sort((a,b) => a.code.localeCompare(b.code));
+
+function trainInWorker(input) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(__filename, {workerData:{qdii:input}});
+    const timer = setTimeout(() => {
+      worker.terminate();
+      reject(new Error('QDII 训练超时'));
+    }, 60000);
+    worker.once('error', reject);
+    worker.once('message', data => data.ok ? resolve(data.result) : reject(new Error('QDII 训练未完成')));
+    worker.once('exit', () => { clearTimeout(timer); reject(new Error('QDII 训练中断')); });
+  });
+}
+
+if (!isMainThread && workerData?.qdii) {
+  const { entries, quotes, bands, at, capturedAt } = workerData.qdii;
+  try {
+    const result = {};
+    for (const e of entries) {
+      const r = analyze({ ...e, quotes, bands, at, capturedAt });
+      // 指纹只含公开的估值日、价格和模型输入，不含账户、份额、成本或密钥。
+      r.summary.digest = digest([e.profile, bands, e.points, ['cn',...e.profile.keys].map(k =>
+        [k,(quotes[k]?.candles || []).filter(c => c.d < dayKey(at)).map(c => [c.d,c.c])])]);
+      result[e.profile.code] = r;
+    }
+    parentPort.postMessage({ok:true,result});
+  } catch { parentPort.postMessage({ok:false}); }
+}
+
+async function mapTwo(items, fn) {
+  const results = [];
+  let next = 0;
+  async function work() {
+    while (next < items.length) {
+      const i = next++;
+      try { results[i] = await fn(items[i]); } catch { results[i] = null; }
+    }
+  }
+  await Promise.all([work(),work()]);
+  return results;
+}
+
+function createQdiiService(deps, getBands) {
+  const { currentHoldings, strategyStore, getKline, getQdiiNav, getQdiiBasic,
+    nowQdii = Date.now, canWrite = () => true } = deps;
+  const enabled = Boolean(currentHoldings && getKline && getQdiiNav && getQdiiBasic);
+  let running = false, lastAttempt = 0;
+  const read = () => strategyStore.loadMeta()?.qdii || {};
+  const settings = () => {
+    const b = getBands();
+    return { addBand:Number(b.addBand), cutBand:Number(b.cutBand) };
+  };
+  const keyOf = () => digest([VERSION, universe(currentHoldings()), settings()]);
+  function state() {
+    const base = { version:VERSION, running, items:[], analyticalOnly:true };
+    if (!enabled) return base;
+    const saved = read();
+    if (!saved.at) return base;
+    const changed = saved.key !== keyOf();
+    const today = dayKey(nowQdii());
+    const items = [];
+    if (!changed) for (const item of saved.items || []) {
+      const clean = { ...item };
+      for (const k of ['pendingNav','nextNav']) {
+        const run = item[k];
+        if (!run?.current) continue;
+        // 收盘后可核对当日留存，不能把旧预测当成今天的新信号。
+        if (run.current.date !== today || run.current.at > nowQdii())
+          clean[k] = { ...run, current:null, note:'等待新的交易日留存' };
+      }
+      items.push(clean);
+    }
+    return { ...base, at:saved.at, changed, items, missing:changed ? 0 : saved.missing,
+      limited:changed ? 0 : saved.limited, partial:saved.partial === true };
+  }
+  async function refresh({auto=false} = {}) {
+    if (!enabled) return {ok:false,reason:'QDII 数据源未就绪'};
+    if (running) return {ok:false,reason:'QDII 正在采集，请稍候'};
+    if (!canWrite()) return {ok:false,reason:'无写入许可'};
+    const capturedAt = nowQdii();
+    const key = keyOf();
+    const held = universe(currentHoldings());
+    const bands = settings();
+    const saved = read();
+    if (saved.at > capturedAt) return {ok:false,reason:'本机时钟早于上次留存'};
+    running = true;
+    lastAttempt = capturedAt;
+    try {
+      const meta = await mapTwo(held, f => getQdiiBasic(f.code));
+      const detected = held.map((f,i) => profileOf(f, meta[i])).filter(Boolean);
+      const available = detected.filter(p => !p.reason);
+      const selected = available.slice(0, MAX_FUNDS);
+      const other = detected.filter(p => p.reason);
+      const missing = held.filter((f,i) => !meta[i] && !profileOf(f)).length;
+      const keys = selected.length ? [...new Set(['cn', ...selected.flatMap(p => p.keys)])] : [];
+      const data = await mapTwo(keys, k => getKline(MARKET[k][0], 101, 320, 0));
+      const quotes = {};
+      for (let i = 0; i < keys.length; i++) {
+        const row = data[i];
+        if (!row || row.stale || !Array.isArray(row.candles) || !row.candles.length) continue;
+        quotes[keys[i]] = { updatedAt:row.updatedAt,
+          candles:row.candles.map(({d,c,availableAt}) => ({ d,c,availableAt })) };
+      }
+      const points = await mapTwo(selected, p => getQdiiNav(p.code));
+      const at = nowQdii();
+      const entries = [];
+      const failed = [];
+      for (let i = 0; i < selected.length; i++) {
+        const profile = selected[i], previous = saved.funds?.[profile.code] || {};
+        const series = points[i];
+        const last = Array.isArray(series) ? series.map(r => r.d).sort().at(-1) : '';
+        const gaps = ['cn', ...profile.keys].filter(k => !quotes[k]);
+        const reason = !last || last < (previous.summary?.navDate || '') ? '正式净值缺失或倒退'
+          : gaps.length ? '缺少' + gaps.map(k => MARKET[k][1]).join('、') : '';
+        if (reason) { failed.push({ ...profile, reason }); continue; }
+        entries.push({ profile, points:series, previous:{ ledger:previous.ledger, observations:previous.observations } });
+      }
+      const updated = entries.length ? await trainInWorker({ entries, quotes, at, bands, capturedAt }) : {};
+      if (key !== keyOf()) return {ok:false,reason:'持仓或判定阈值已变，本轮未写入'};
+      const latest = strategyStore.loadMeta() || {};
+      if (auto && !(latest.quant?.enabled && latest.quant?.autoTrain !== false))
+        return {ok:false,reason:'自动训练已关闭'};
+      if (!canWrite()) return {ok:false,reason:'写入许可已失效'};
+      if ((latest.qdii?.at || 0) !== (saved.at || 0)) return {ok:false,reason:'已有更新的数据'};
+      const funds = { ...updated };
+      // 失败和短期移出不抹掉核对记录。留存最近的非活跃标的，同时限制体积。
+      const keep = [...failed.map(f => f.code), ...Object.keys(saved.funds || {}).sort((a,b) =>
+        saved.funds[b].summary.at - saved.funds[a].summary.at)];
+      for (const code of keep) if (!funds[code] && saved.funds?.[code] && Object.keys(funds).length < MAX_FUNDS * 2)
+        funds[code] = saved.funds[code];
+      const items = [...Object.values(updated).map(r => r.summary), ...failed, ...other];
+      const qdii = { version:VERSION, at, key, funds, items, missing, limited:available.length - selected.length,
+        partial:Boolean(failed.length || missing || available.length > MAX_FUNDS) };
+      strategyStore.saveMeta({ ...latest, qdii });
+      return { ok:true, qdii:state() };
+    } finally { running = false; }
+  }
+
+  // 沿用持仓策略已有的 tick，不新增系统计划任务。只在量化自动训练已启用时留存。
+  function tick(quant) {
+    if (!enabled || !quant?.enabled || !quant.autoTrain || running) return;
+    const at = nowQdii(), today = dayKey(at);
+    if (at - lastAttempt < 15 * 60000 || new Date(today).getUTCDay() % 6 === 0) return;
+    const slot = [['10:05','11:15'],['13:20','14:20'],['20:30','21:45']].find(([start,end]) =>
+      at >= clock(today,start) && at < clock(today,end));
+    if (!slot) return;
+    const saved = read();
+    if (saved.key === keyOf() && !saved.partial && saved.at >= clock(today,slot[0])) return;
+    // 计算在独立线程，取数不阻塞本轮推送、记录与评价。失败不覆盖既有状态。
+    refresh({auto:true}).catch(() => {});
+  }
+  return { state, refresh, tick };
+}
+
+module.exports = { createQdiiService, trainInWorker, universe };

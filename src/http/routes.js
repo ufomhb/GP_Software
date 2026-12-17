@@ -1307,6 +1307,13 @@ async function handleAdmin(req, res, url) {
        —— 没有确认位直接 400：路由回归测试会用空 body 打每个 POST 端点，不能真触发训练。
      - POST quant/config：开关 / 每周自动重训 / 训练窗口（权重与概率门槛在策略参数里）
      --------------------------------------------------------- */
+  if (p === '/api/admin/strategy/qdii/train' && req.method === 'POST') {
+    if (req.body?.confirm !== true) throw Object.assign(new Error('请确认运行 QDII 验证'), {status:400});
+    const result = await strategyLog.refreshQdii();
+    recordLoginEvent(req, {user:actor, ok:result.ok, action:'strategy',
+      reason:result.ok ? 'QDII 分市场验证，识别 ' + result.qdii.items.length + ' 只基金' : result.reason});
+    return result;
+  }
   if (p === '/api/admin/strategy/quant/train' && req.method === 'POST') {
     const body = req.body || {};
     const confirmed = body.confirm === true || body.confirm === '1' || body.confirm === 1;

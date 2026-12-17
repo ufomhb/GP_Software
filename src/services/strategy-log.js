@@ -32,6 +32,8 @@
  */
 const { buildFactors } = require('../../lib/quant/factors');
 const quantService = require('./strategy-quant');
+const { createQdiiService } = require('./strategy-qdii');
+const { profileOf: qdiiProfile } = require('../../lib/quant/qdii');
 const { closingEstimates, historicalEstimates, verifiedHistory, openDecisionBars, markDisclosures } = require('./strategy-estimates');
 
 const DEFAULT_BANDS = {
@@ -90,6 +92,8 @@ function createStrategyLog(deps) {
     isEtfLike,
     fundSecid,
   } = deps;
+
+  const qdii = createQdiiService(deps, () => clampBands(strategyStore.loadMeta()?.bands));
 
   /* ---------------- 日期工具 ---------------- */
 
@@ -259,7 +263,10 @@ function createStrategyLog(deps) {
   }
 
   function saveMeta(store) {
+    // QDII 独立留存。此前异步启动的普通训练/调参不能覆盖刚刚写入的核对账本。
+    const archive = strategyStore.loadMeta()?.qdii;
     strategyStore.saveMeta({
+      ...(archive ? { qdii:archive } : {}),
       rules: store.rules,
       bands: store.bands,
       tunes: (store.tunes || []).slice(-MAX_TUNES),
@@ -879,6 +886,8 @@ function createStrategyLog(deps) {
       if (byCode || byType) etfSet.add(code);
     }
     const funds = held.filter(r => !etfSet.has(String(r.code))).map(r => ({ code: String(r.code), name: r.name || '' }));
+    const delayed = new Set((strategyStore.loadMeta()?.qdii?.items || []).map(p => p.code));
+    for (const fund of funds) if (qdiiProfile(fund)) delayed.add(fund.code);
     const { values: estMap, quality, excludedDates, estimatedDates } = await historicalEstimates({
       funds, dates: plan, records: funds.length ? readStore().records : [], frozen: frozenEstimateOn,
       reconstruct: validationOnly ? null : estimateFundHistPctBatch,
@@ -1051,7 +1060,7 @@ function createStrategyLog(deps) {
         if (!(price > 0)) { skipped += 1; continue; }
         // v2.23.0：量化因子（只用决策日及之前的数据）
         try {
-          if (pct !== null) factorMap.set(code, buildFactors({ bars: barsForFactors || [], marketBars: shBars }));
+          if (pct !== null && !delayed.has(code)) factorMap.set(code, buildFactors({ bars: barsForFactors || [], marketBars: shBars }));
         } catch {
           factorMap.set(code, { ready: false, values: {}, bars: 0 });
         }
@@ -1335,14 +1344,17 @@ function createStrategyLog(deps) {
   /** 实时预测用的模型（未启用 / 不可用 / 无模型时返回 null） */
   function getQuantModel(rows) {
     // 盘中每次预测只读配置，不加载数百条历史记录。名单改变后暂时退回规则。
-    const q = quantService.clampQuantConfig(strategyStore.loadMeta()?.quant);
+    const meta = strategyStore.loadMeta();
+    const q = quantService.clampQuantConfig(meta?.quant);
     if (!q.enabled || !q.usable || !q.model) return null;
     if (Array.isArray(rows) && q.model.holdingKey && quantService.holdingKey(rows)!==q.model.holdingKey) return null;
     if (Array.isArray(rows) && Array.isArray(q.model.universe)) {
       const codes = rows.filter(r => r.held).map(r => String(r.code)).sort();
       if (JSON.stringify(codes) !== JSON.stringify(q.model.universe)) return null;
     }
-    return q.model;
+    const delayed = new Set((meta?.qdii?.items || []).map(p => p.code));
+    for (const row of rows || []) if (row?.held && qdiiProfile(row)) delayed.add(String(row.code));
+    return delayed.size ? {...q.model, delayed:[...delayed]} : q.model;
   }
 
   async function backfillNow({ days = 130, force = false } = {}) {
@@ -1996,6 +2008,7 @@ function createStrategyLog(deps) {
       statsBackfill,
       // v2.23.0：量化增强状态（模型指标 / 因子 IC / 对比 / 训练记录）
       quant: quantState(store),
+      qdii: qdii.state(),
       backfill: store.backfill || null,
       suggestions,
       records,
@@ -2046,6 +2059,7 @@ function createStrategyLog(deps) {
     if (!isWeekdayKey(today)) return { ok: true, skipped: 'weekend' };
     const store = readStore();
     const clock = shanghaiClockMinutes();
+    qdii.tick(store.quant);
     const existing = store.records.find((r) => r.date === today);
     const pendingEval = store.records.some(r => pendingEvaluation(r, today));
     const needRecord = existing ? existing.source !== 'push' && (!existing.items?.length
@@ -2173,6 +2187,7 @@ function createStrategyLog(deps) {
     objectiveOf,
     // v2.23.0 量化增强
     trainQuantNow,
+    refreshQdii:qdii.refresh,
     saveQuantConfig,
     quantState,
     getQuantModel,
