@@ -75,7 +75,8 @@ export async function oneRound(size,cache,quotesOnly,fetchBatch) {
     ...summarizeQuotes(rows,now),missing:size-rows.length};
   if (quotesOnly) return result;
   const queue=rows.map(q=>q.secid);
-  const ms=[],errors=[],missingReasons={};
+  const ms=[],errors=[],missingReasons={},scoreSources={},scoreDates={};
+  let firstScoresMs = null;
   let scored=0;
   while (queue.length) {
     const batch=queue.splice(0,12);
@@ -83,14 +84,20 @@ export async function oneRound(size,cache,quotesOnly,fetchBatch) {
     ms.push(res.ms);
     if (res.status!==200) errors.push({batch:ms.length,status:res.status});
     for (const item of res.items) {
-      if (Number.isFinite(item.advice?.score)) scored++;
-      else {
+      if (Number.isFinite(item.advice?.score)) {
+        if (firstScoresMs == null) firstScoresMs = elapsed(started);
+        scored++;
+        const source = item.scoreSource || 'unknown', day = String(item.scoreThrough || 'unknown').slice(0,10);
+        scoreSources[source] = (scoreSources[source] || 0) + 1;
+        scoreDates[day] = (scoreDates[day] || 0) + 1;
+      } else {
         const reason=item.reason || '未返回有效评分';
         missingReasons[reason]=(missingReasons[reason]||0)+1;
       }
     }
   }
-  return {...result,scored,scoreMissing:size-scored,missingReasons,errors,scoreBatchesMs:ms,batchMs:timings(ms),
+  return {...result,scored,scoreMissing:size-scored,firstScoresMs,scoreSources,scoreDates,
+    missingReasons,errors,scoreBatchesMs:ms,batchMs:timings(ms),
     totalMs:elapsed(started),finishedAt:iso()};
 }
 

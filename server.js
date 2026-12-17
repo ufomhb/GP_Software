@@ -1784,38 +1784,8 @@ function aggregateCandles(candles, period) {
   return finishCandles([...groups.values()]);
 }
 
-async function fetchSohuAshare(secid, limit = 2600, period = 'd', required = limit) {
-  const code = sohuAshareCode(secid);
-  if (!code) throw new Error('暂无该 A 股历史数据');
-  const candles = await cached(`sohu:${code}:${period}`, 300000, async () => {
-    const end = shanghaiToday().replace(/-/g, '');
-    const start = `${Number(end.slice(0, 4)) - 10}${end.slice(4)}`;
-    const url =
-      'https://q.stock.sohu.com/hisHq?code=' + encodeURIComponent(code) +
-      `&start=${start}&end=${end}&stat=1&order=D&period=${period}&rt=json`;
-    let rows = null;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        const res = await fetch(url, {
-          headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://q.stock.sohu.com/' },
-          signal: AbortSignal.timeout(25000),
-        });
-        if (!res.ok) throw new Error(`搜狐历史 HTTP ${res.status}`);
-        const json = await res.json();
-        rows = Array.isArray(json) ? json[0]?.hq : null;
-        if (Array.isArray(rows) && rows.length >= (period === 'd' ? Math.min(required, 2000) : 200)) break;
-      } catch {
-        rows = null;
-      }
-      await sleep(300 * (attempt + 1));
-    }
-    if (!Array.isArray(rows) || !rows.length) throw new Error('未获取到 A 股历史 K 线');
-    return buildCandles(rows.slice().reverse(), {
-      d: 0, o: 1, c: 2, h: 6, l: 5, v: 7, a: 8,
-    }).filter((c) => c.c !== null);
-  });
-  return candles.slice(-limit);
-}
+const { dailyPhase, createDailyHistory } = require('./src/services/ashare-history');
+const fetchSohuDaily = createDailyHistory({ today: shanghaiToday, cached, codeOf: sohuAshareCode, build: buildCandles });
 
 async function fetchTencentAshareLong(symbol, limit = 2600) {
   const now = new Date();
@@ -1857,9 +1827,10 @@ async function fetchAshareSina(secid, klt, limit, allowAdjusted = true, meta = {
   if ([101, 102, 103].includes(klt)) {
     try {
       const need = klt === 101 ? Math.min(limit, 500) : 500;
-      const daily = await fetchSohuAshare(secid, Math.max(2600, limit), 'd', need);
+      const { candles: daily, collectedAt } = await fetchSohuDaily(secid, klt === 101 ? limit : Math.max(2600, limit));
       if (daily.length >= need) {
         meta.source = 'sohu';
+        meta.collectedAt = collectedAt;
         if (klt === 101) return daily.slice(-limit);
         return aggregateCandles(daily, klt === 102 ? 'week' : 'month').slice(-limit);
       }
@@ -1882,7 +1853,9 @@ async function fetchAshareSina(secid, klt, limit, allowAdjusted = true, meta = {
     }
   }
   const scale = klt === 101 ? 240 : [60, 30, 15, 5, 1].includes(klt) ? klt : 240;
-  const need = klt === 102 ? Math.max(limit * 5, 300) : klt === 103 ? Math.max(limit * 22, 600) : limit;
+  // 日线第一根的涨幅、振幅也需要前收，计算完成后再裁去预热的一根。
+  const need = klt === 102 ? Math.max(limit * 5, 300) : klt === 103 ? Math.max(limit * 22, 600)
+    : klt === 101 ? limit + 1 : limit;
   const url =
     'https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData' +
     `?symbol=${symbol}&scale=${scale}&ma=no&datalen=${Math.min(1000, need)}`;
@@ -2546,12 +2519,12 @@ async function fetchAshareKline(secid, klt, limit, fqt) {
   const minute = [1, 5, 15, 30, 60].includes(klt);
   if (minute) {
     const candles = await fetchAshareSina(secid, klt, limit, false, meta);
-    return { candles, source: meta.source, fqtApplied: true };
+    return { candles, source: meta.source, collectedAt: meta.collectedAt, fqtApplied: true };
   }
   if (fqt === 0) {
     try {
       const candles = await fetchAshareSina(secid, klt, limit, false, meta);
-      if (candles && candles.length >= Math.min(limit, 30)) return { candles, source: meta.source, fqtApplied: true };
+      if (candles && candles.length >= Math.min(limit, 30)) return { candles, source: meta.source, collectedAt: meta.collectedAt, fqtApplied: true };
     } catch {
       // 未复权链路失败时回退东财 fqt=0
     }
@@ -2571,7 +2544,7 @@ async function fetchAshareKline(secid, klt, limit, fqt) {
     // 腾讯复权也失败时回退未复权，由 fqtApplied=false 提示口径降级
   }
   const candles = await fetchAshareSina(secid, klt, limit, false, meta);
-  return { candles, source: meta.source, fqtApplied: false };
+  return { candles, source: meta.source, collectedAt: meta.collectedAt, fqtApplied: false };
 }
 
 /**
@@ -2591,12 +2564,15 @@ function isAshareIndexSecid(secid) {
 async function getKline(secid, klt = 101, limit = 160, fqt = 0) {
   const fq = [0, 1, 2].includes(Number(fqt)) ? Number(fqt) : 0;
   // 复权口径必须进缓存 key，否则切换复权会命中另一口径的缓存。
-  const key = `kline:${secid}:${klt}:${limit}:fq${fq}`;
+  const requestedAt = Date.now();
+  const phase = klt === 101 ? ':' + dailyPhase(shanghaiToday(), requestedAt) : '';
+  const key = `kline:${secid}:${klt}:${limit}:fq${fq}${phase}`;
   // 当天分时是「实时」视图，缓存必须足够短，否则用户看到的是一分钟前的曲线。
   const ttl = klt === 1 ? 12000 : klt === 5 || klt === 15 || klt === 30 || klt === 60 ? 60000 : 180000;
   return cached(key, ttl, async () => {
     let candles;
     let source = 'sina';
+    let collectedAt = requestedAt;
     let fqtApplied = true;
     let fqtApplicable = true;
     if (SINA_FUTURES_KLINE[secid]) {
@@ -2612,6 +2588,7 @@ async function getKline(secid, klt = 101, limit = 160, fqt = 0) {
       const res = await fetchAshareKline(secid, klt, limit, fq);
       candles = res.candles;
       source = res.source;
+      collectedAt = res.collectedAt || requestedAt;
       fqtApplied = res.fqtApplied;
       fqtApplicable = !isAshareIndexSecid(secid);
     } else {
@@ -2642,7 +2619,7 @@ async function getKline(secid, klt = 101, limit = 160, fqt = 0) {
       preClose,
       candles,
       series: computeSeries(candles),
-      updatedAt: Date.now(),
+      updatedAt: collectedAt,
       source,
       fqt: fq,
       fqtApplied,
@@ -5597,7 +5574,8 @@ async function getWatchlist(secids, risk = 'balanced', phase = '') {
     try {
       const kline = await getKline(quote.secid, 101, 120);
       if (kline.stale || !kline.candles?.length) return { quote, advice:null, reason:'日线过期或缺失' };
-      return { quote, advice: stockAdvice(quote, kline.candles, { risk: lvl }) };
+      return { quote, advice: stockAdvice(quote, kline.candles, { risk: lvl }),
+        scoreSource: kline.source, scoreThrough: kline.candles.at(-1).d, historyAt: kline.updatedAt };
     } catch {
       return { quote, advice: null, reason:'日线暂不可用' };
     }
@@ -12786,7 +12764,8 @@ async function getFundPnlSeries(codes, days = 400, options = {}) {
     try {
       const type = isEtfLike(code, '') ? 'etf' : 'open';
       const ttl = options.strategy ? 10 * 60 * 1000 : 6 * 3600 * 1000;
-      const row = await cached(`fundpnl:${type}:${code}:${span}:${ttl}`, ttl, async () => {
+      const phase = options.strategy && type === 'etf' ? ':' + dailyPhase(shanghaiToday(), Date.now()) : '';
+      const row = await cached(`fundpnl:${type}:${code}:${span}:${ttl}${phase}`, ttl, async () => {
         if (type === 'etf') {
           const secid = fundSecid(code);
           if (!secid) return null;
