@@ -34,11 +34,11 @@ function verifyPair(nas,imac) {
   return a;
 }
 
-function initialize({dir,nas,imac,url,mode='shadow',fenceKey='',maxAge=w.MAX_AGE,now=Date.now()}) {
+function initialize({dir,nas,imac,url,mode='shadow',fenceKey='',maxAge=w.MAX_AGE,nasDocker,now=Date.now()}) {
   const writer=verifyPair(nas,imac);
   const {privateKey}=crypto.generateKeyPairSync('ed25519');
   const policy=w.verifyPolicy({kind:'gp-witness-policy-v1',mode,id:w.random(),key:publicPart(privateKey),
-    cluster:writer.cluster,url:w.origin(url),fenceKey,maxAge},writer);
+    cluster:writer.cluster,url:w.origin(url),fenceKey,maxAge,...(nasDocker===undefined?{}:{nasDocker})},writer);
   check(mode==='enforce' || !fenceKey,'观察模式不接收隔离凭据');
   fs.mkdirSync(dir,{recursive:false,mode:0o700});
   const file=path.join(dir,'witness.sqlite');
@@ -79,12 +79,43 @@ function advance(s,m,job,digest,now) {
   Object.assign(s,{epoch:s.epoch+1,holder:m.node,job,digest,since:now,until:now+TTL,
     transition:transactionId(m),acceptedSnapshotAt:m.op==='takeover' ? m.details.snapshotAt : 0,
     fenced:false,evidence:'',snapshot:null});
+  delete s.agents;
   w.checkTuple(s);
 }
+// 只记录守卫签名的观察数据。只读查询和 CLI 探测不能让停摆的守卫显示为在线。
+// 待命端回报自己的副本，绝不以该回报替代持有方登记的快照或隔离设备凭据。
+function agentReport(s,m,now) {
+  if (!s.policy.nasDocker || m.op!=='probe' || !m.details.agent) return;
+  const {role,copy}=m.details.agent;
+  check(['active','standby'].includes(role),'守卫角色无效');
+  const entry={at:now,role,epoch:m.epoch,match:w.same(m,s)};
+  if (copy) {
+    check(role==='standby' && w.validHash(copy.digest) && Number.isSafeInteger(copy.at)
+      && copy.at>0 && copy.at<=now+SKEW,'备机副本信息无效');
+    entry.copy={at:copy.at,digest:copy.digest};
+  }
+  if (!s.agents) s.agents={};
+  s.agents[m.node]=entry;
+}
+function telemetry(s) {
+  const agents={};
+  for (const node of ['nas','imac']) {
+    const info=s.agents?.[node];
+    if (!info) continue;
+    const {at,role,epoch,match,copy}=info;
+    agents[node]={at,role,epoch,match:match && epoch===s.epoch};
+    if (copy) {
+      agents[node].copyAt=copy.at;
+      agents[node].identical=s.snapshot?.at===copy.at ? copy.digest===s.snapshot.digest : null;
+    }
+  }
+  return {agents,registered:s.snapshot?.at || 0};
+}
+
 function apply(s,m,now) {
   const p=s.policy;
   const {op,node,details}=m;
-  if (op==='probe') return 'observed';
+  if (op==='probe') { agentReport(s,m,now); return 'observed'; }
   check(p.mode==='enforce' || op==='renew' || op==='handoff','观察模式禁止隔离或接管');
   if (op==='renew') {
     check(w.same(s,m) && s.holder===node && !s.fenced,'拒绝续租，持有方或代次已变化');
@@ -162,6 +193,7 @@ function openWitness(dir,clock=Date.now) {
     const signed={kind:'gp-witness-result-v1',...w.channel(policy),...w.tuple(s),
       at:now,until:s.until,node:m.node,op:m.op,nonce:m.nonce,granted:outcome==='leased',
       fenced:s.fenced,eligible:eligible(s,now)};
+    if (m.op==='check' && policy.nasDocker) signed.telemetry=telemetry(s);
     if (m.op==='probe') {
       signed.snapshot=s.snapshot;
       signed.since=s.since;
@@ -173,6 +205,7 @@ function openWitness(dir,clock=Date.now) {
   function handle({msg,query}) {
     if (!msg) {
       check(query?.node==='check' && query.op==='check' && w.validHash(query.nonce),'非法查询');
+      check(!policy.nasDocker || query.id===policy.id,'查询未绑定到同机观察服务');
       const s=read(),now=clock();
       check(now>=s.at,'仲裁时钟回拨');
       return reply(s,query,now,'checked');

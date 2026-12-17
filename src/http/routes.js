@@ -1090,6 +1090,36 @@ async function handleAdmin(req, res, url) {
        只允许 super、必须 confirm=true，且与两条部署引擎互斥；
      - 真正的执行在 src/lib/switchover.js，这里只做「鉴权 + 校验 + 留痕」。
      --------------------------------------------------------- */
+  if (p === '/api/admin/switch/witness' && req.method === 'GET') {
+    if (!switchover?.witnessStatus) throw Object.assign(new Error('仲裁面板尚未就绪'), {status:503});
+    const result=await switchover.witnessStatus();
+    if (result.container && !isSuperUser(actor)) {
+      const {revision,actions,...info}=result.container;
+      return {...result,container:info};
+    }
+    return result;
+  }
+
+  if (p === '/api/admin/switch/witness' && req.method === 'POST') {
+    requireSuper(req);
+    if (!switchover?.witnessControl) throw Object.assign(new Error('仲裁控制未就绪'), {status:503});
+    const {action,revision,confirm}=req.body || {};
+    const labels={start:'启动',stop:'停止',restart:'重启'};
+    if (confirm!==true || typeof action!=='string' || !Object.hasOwn(labels,action)
+        || typeof revision!=='string' || !/^[0-9a-f]{64}$/.test(revision)
+        || Object.keys(req.body).some(k=>!['action','revision','confirm'].includes(k)))
+      throw Object.assign(new Error('请确认操作，且使用最新状态'),{status:400});
+    const reason=labels[action]+' NAS 仲裁观察容器';
+    let out;
+    try { out=await switchover.witnessControl(action,revision); }
+    catch (e) {
+      recordLoginEvent(req,{user:actor,ok:false,action:'witness',reason:reason+'，未确认成功'});
+      throw e;
+    }
+    recordLoginEvent(req,{user:actor,ok:true,action:'witness',reason});
+    return out;
+  }
+
   if (p === '/api/admin/switch/status' && req.method === 'GET') {
     if (!switchover) throw Object.assign(new Error('切换引擎未就绪'), { status: 503 });
     const probe = q.get('probe') !== '0';

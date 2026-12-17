@@ -104,7 +104,16 @@ function localSnapshot(data,instance,now=Date.now()) {
 // 只有被隔离且报备过相同快照的主机才有资格进入备机后续的恢复检查。
 async function maintain(options,{role,snapshot,hash,now=Date.now()}) {
   const {instance,data}=options;
-  const {result:r,state:s,policy:p}=await probe(options);
+  const {p:policy}=context(options);
+  let details;
+  if (policy.nasDocker && ['active','standby'].includes(role)) {
+    const agent={role};
+    if (role==='standby' && snapshot?.file && Number.isSafeInteger(snapshot.mtime) && snapshot.mtime>0 && snapshot.mtime<=now) {
+      try { agent.copy={at:snapshot.mtime,digest:hash(snapshot.file)}; } catch { /* 无法核验时不报告一致 */ }
+    }
+    details={agent};
+  }
+  const {result:r,state:s,policy:p}=await call(options,'probe',details);
   const base={mode:p.mode,reachable:true,at:r.at,holder:r.holder,epoch:r.epoch,
     until:r.until,fenced:r.fenced,match:w.same(r,s),eligible:false};
   if (!base.match) return {...base,reason:'epoch-mismatch'};

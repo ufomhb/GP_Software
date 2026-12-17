@@ -28,10 +28,54 @@ function origin(value) {
     && url.pathname==='/' && !url.search && !url.hash && !url.origin.includes('%'), '仲裁地址必须是 HTTPS 或回环 HTTP 根地址');
   return url.origin;
 }
+// 同机容器只做观察。证书随两台主机各自签名的策略分发，只在本次 HTTPS 连接中信任。
+// 不写系统信任库，不关闭 TLS 校验，也不把 NAS 的失联当作单独第三票。
+function privateIPv4(ip) {
+  return require('node:net').isIPv4(ip) && /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(ip);
+}
+function dockerPolicy(p) {
+  if (!Object.hasOwn(p,'nasDocker')) return;
+  const u=new URL(p.url);
+  const cert=p.nasDocker;
+  check(p.mode==='shadow' && p.fenceKey==='' && u.protocol==='https:' && privateIPv4(u.hostname)
+    && Number(u.port)>=1024 && typeof cert==='string' && cert.length<2048,
+  'NAS 同机容器仅支持内网 HTTPS 观察，不能启用强制仲裁或隔离授权');
+  const x=new crypto.X509Certificate(cert);
+  check(cert===x.toString() && x.checkIP(u.hostname)===u.hostname && x.verify(x.publicKey),
+    'NAS 仲裁证书与内网地址不符');
+}
+function postPinned(p,body,loopback=false) {
+  dockerPolicy(p);
+  return new Promise((resolve,reject)=>{
+    const endpoint=new URL(origin(p.url)+'/v1/witness');
+    const ip=endpoint.hostname;
+    if (loopback) endpoint.hostname='127.0.0.1';
+    const req=require('node:https').request(endpoint,{
+      ...(loopback ? {checkServerIdentity:(_,certificate)=>require('node:tls').checkServerIdentity(ip,certificate)} : {}),
+      method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)},
+      ca:p.nasDocker, rejectUnauthorized:true, minVersion:'TLSv1.2', agent:false, signal:AbortSignal.timeout(TIMEOUT)
+    },res=>{
+      const n=Number(res.headers['content-length']);
+      res.on('error',reject);
+      if (res.statusCode!==200 || !Number.isInteger(n) || n<=0 || n>8192
+        || res.socket.getPeerCertificate(true).fingerprint256!==new crypto.X509Certificate(p.nasDocker).fingerprint256) {
+        res.destroy();
+        return reject(new Error('NAS 仲裁连接未通过核验'));
+      }
+      const chunks=[];
+      res.on('data',part=>chunks.push(part));
+      res.on('end',()=>resolve(Buffer.concat(chunks).toString('utf8')));
+    });
+    req.on('error',reject);
+    req.end(body);
+  });
+}
+
 function verifyPolicy(p, state) {
   check(p?.kind==='gp-witness-policy-v1' && p.cluster===cluster(state.keys) && validHash(p.id)
     && ['enforce','shadow'].includes(p.mode) && p.url===origin(p.url)
     && !Object.values(state.keys).includes(p.key), '仲裁配置或主机身份不符');
+  dockerPolicy(p);
   parseKey(p.key);
   if (p.fenceKey) {
     parseKey(p.fenceKey);
@@ -48,7 +92,9 @@ function sameChannel(message,p) {
     '仲裁签名不属于当前集群、模式或策略');
 }
 function pin(p) {
-  return sha(JSON.stringify([p.id,p.cluster,p.key,p.mode,p.url,p.fenceKey,p.maxAge]));
+  const fields=[p.id,p.cluster,p.key,p.mode,p.url,p.fenceKey,p.maxAge];
+  if (Object.hasOwn(p,'nasDocker')) fields.push('nas-docker',p.nasDocker);
+  return sha(JSON.stringify(fields));
 }
 function marker(data) {
   return path.join(data,'switch','witness-required');
@@ -101,25 +147,34 @@ function localStatus(s,data,states,now=Date.now()) {
   } catch { return meta; }
 }
 
-async function exchange(p,body,transport=fetch) {
+async function exchange(p,body,transport) {
   const before=Date.now(), start=performance.now();
-  const res=await transport(origin(p.url)+'/v1/witness',{method:'POST',
+  let token;
+  if (p.nasDocker && !transport) token=await postPinned(p,JSON.stringify(body));
+  else {
+    const res=await (transport || fetch)(origin(p.url)+'/v1/witness',{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
     redirect:'error',signal:AbortSignal.timeout(TIMEOUT)});
   check(res.status===200 && Number(res.headers.get('content-length'))>0
     && Number(res.headers.get('content-length'))<=8192, '独立仲裁服务未确认请求');
-  const token=await res.text();
+    token=await res.text();
+  }
   const now=Date.now(), elapsed=performance.now()-start;
   check(elapsed<=TIMEOUT && Math.abs(now-before-elapsed)<SKEW,'仲裁响应过慢或时钟跳变');
   return token;
 }
 
 // 应用只读查询。每次启动用新随机数核对仲裁器当前代次；此查询不会续租或签发写许可。
-async function preflight(p,s,transport) {
+async function observe(p,s,transport) {
   verifyPolicy(p,s);
-  const query={node:'check',op:'check',nonce:random()};
+  const query={node:'check',op:'check',nonce:random(),...(p.nasDocker ? {id:p.id} : {})};
   const token=await exchange(p,{query},transport);
   const r=freshReply(token,p,query);
+  check(r.granted===false,'只读请求收到异常许可');
+  return r;
+}
+async function preflight(p,s,transport) {
+  const r=await observe(p,s,transport);
   check(r.granted===false && same(r,s) && !r.fenced,'仲裁器当前代次与本机不符或持有方已隔离');
   return r;
 }
@@ -136,4 +191,4 @@ async function send(p,s,key,op,details,transport) {
   return {token,result};
 }
 module.exports={ TTL,SKEW,GUARD,TIMEOUT,MAX_AGE,sha,validHash,random,tuple,same,checkTuple,origin,
-  verifyPolicy,channel,sameChannel,pin,marker,policyFor,request,freshReply,lease,localStatus,preflight,confirm,send,exchange };
+  verifyPolicy,channel,sameChannel,pin,marker,policyFor,request,freshReply,lease,localStatus,preflight,confirm,send,exchange,observe,privateIPv4,dockerPolicy,postPinned };

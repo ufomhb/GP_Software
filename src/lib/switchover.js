@@ -249,6 +249,47 @@ function createSwitchover(options = {}) {
     return writer.assertPair(owner,backup,name);
   }
 
+  const manager=require('./witness-admin');
+  const control=manager.create({data:localDataDir});
+  let controlling=false;
+  let reading=null;
+  async function queryWitness(action,revision) {
+    if (!supported) {
+      try { return await (action==='status' ? control.status() : control.execute(action,revision)); }
+      catch (e) { if (e.status) throw e; throw httpError('本机仲裁状态暂不可读，请检查策略与守卫',503); }
+    }
+    const nas=sides.nas;
+    if (!fs.existsSync(nas.keyPath)) {
+      if (action==='status') return {configured:false,unavailable:true,at:Date.now()};
+      throw httpError('本机未接入 NAS',503);
+    }
+    const cmd='cd '+nas.gpDir+' && '+nas.node+' --no-warnings scripts/witness-admin.mjs '
+      +(action==='status'?'status':action+' '+revision);
+    const args=sshArgs(nas,cmd).map(v=>v==='StrictHostKeyChecking=accept-new'?'StrictHostKeyChecking=yes':v);
+    const response=await run(['ssh',...args],{timeoutMs:35000});
+    const line=String(response.output).split(/\r?\n/).find(x=>x.startsWith('GP_WITNESS '));
+    let data=null;
+    try { if (line) data=JSON.parse(line.slice('GP_WITNESS '.length)); } catch {}
+    if (data?.error==='conflict') throw httpError('状态变化或操作进行中，请刷新后复核',409);
+    if (!response.ok || !data || data.error) throw httpError('NAS 仲裁管理不可用，请核验设备连接或服务版本',503);
+    return data;
+  }
+  async function witnessStatus() {
+    if (!reading) reading=queryWitness('status').finally(()=>{ reading=null; });
+    const data=await reading;
+    return {...data,busy:busy().running || deployRunning() || env.GP_SWITCH_DISABLE==='1'};
+  }
+  async function witnessControl(action,revision) {
+    if (!manager.actions.includes(action) || !require('./witness').validHash(revision))
+      throw httpError('无效的仲裁动作或状态标记',400);
+    if (env.GP_SWITCH_DISABLE==='1') throw httpError('主备操作已禁用',503);
+    assertIdle();
+    if (deployRunning()) throw httpError('正在部署，请稍后操作',409);
+    controlling=true;
+    try { return await queryWitness(action,revision); }
+    finally { controlling=false; }
+  }
+
   /** 当前（或最近一次）任务 */
   let job = null;
   let infoCache = { imac: { at: 0, data: null }, nas: { at: 0, data: null } };
@@ -1801,7 +1842,7 @@ function createSwitchover(options = {}) {
     if (String(env.GP_SWITCH_DISABLE || '') === '1') throw httpError('切换引擎已禁用（GP_SWITCH_DISABLE=1）', 503);
     const t = target === 'imac' ? 'imac' : target === 'nas' ? 'nas' : '';
     if (!t) throw httpError('target 必须是 nas 或 imac', 400);
-    if (job && job.status === 'running') throw httpError('已有切换任务正在进行', 409);
+    assertIdle('已有切换任务正在进行');
     if (deployRunning()) throw httpError('有部署任务正在运行，请等它结束再切换', 409);
     if (!fs.existsSync(sides.nas.keyPath) || !fs.existsSync(sides.imac.keyPath)) {
       throw httpError('缺少部署私钥（NAS 用 id_ed25519_minas，iMac 用 id_ed25519_imac）', 400);
@@ -1824,7 +1865,7 @@ function createSwitchover(options = {}) {
   function install({ operator = '' } = {}) {
     if (!supported) throw httpError('本机才有源文件，线上不能自行安装守卫', 400);
     if (String(env.GP_SWITCH_DISABLE || '') === '1') throw httpError('切换引擎已禁用（GP_SWITCH_DISABLE=1）', 503);
-    if (job && job.status === 'running') throw httpError('已有任务正在进行', 409);
+    assertIdle('已有任务正在进行');
     job = newJob('install', '', false);
     job.operator = operator;
     pushLog('info', '开始安装/刷新两侧守卫…');
@@ -2047,6 +2088,7 @@ function createSwitchover(options = {}) {
    * 对外暴露这个便宜的同步查询，让部署引擎与 repair/install 也能反过来挡一下。
    */
   function busy() {
+    if (controlling) return {running:true,kind:'witness',target:'nas',id:''};
     const running = job && job.status === 'running';
     return {
       running: Boolean(running),
@@ -2070,6 +2112,8 @@ function createSwitchover(options = {}) {
     pushConfig,
     snapshot,
     status,
+    witnessStatus,
+    witnessControl,
     supported,
     loadConfig,
     busy,
