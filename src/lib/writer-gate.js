@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const authority = require('./writer-authority');
+const { onServiceStop } = require('./service-stop');
 
 // 必须在加载业务模块之前运行。备机不打开 SQLite、不迁移、不刷新会话、不安排定时任务。
 function gate({data, version, host, port, activate, onLoss=()=>process.exit(78)}) {
@@ -48,9 +49,11 @@ function gate({data, version, host, port, activate, onLoss=()=>process.exit(78)}
   const poll=setInterval(()=>{
     if (check()?.role.role!=='active') return;
     clearInterval(poll);
+    detachStop();
     server.close(activate);
     server.closeAllConnections();
   },500);
+  const detachStop=onServiceStop(server,{onStop:()=>clearInterval(poll)});
   server.listen(port,host,()=>console.log('备机健康检查端口 '+host+':'+port+'，业务已锁定'));
   return {waiting:true,allowed:()=>false};
 }

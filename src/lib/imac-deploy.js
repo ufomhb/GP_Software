@@ -13,7 +13,7 @@
  *   1) 认证用独立私钥 ~/.ssh/id_ed25519_imac（macOS sshd 支持公钥登录）。
  *      Windows 的 OpenSSH 无法用管道喂密码，所以必须走 key，BatchMode 保证不卡住。
  *   2) scp 不需要 -O：macOS 自带 sftp-server，走默认 SFTP 协议即可。
- *   3) 重启 = 用新镜像重建容器（docker rm -f + docker run），而不是 systemctl。
+ *   3) 重启 = 用新镜像重建容器（docker stop + rm + run），而不是 systemctl。
  *      重建前先把「当前容器用的镜像 ID」记下来，失败可以原样切回去。
  *   4) 成功后额外给镜像打一个 :current 标签，看护脚本（watchdog.sh）在容器
  *      丢失时用它重建，避免被硬编码的旧版本号悄悄回滚。
@@ -367,15 +367,16 @@ function createDeployToImac(options = {}) {
   /** 用指定镜像（tag 或 image id）重建容器；成功输出 RUN_OK */
   async function runContainer(imageRef, opts = {}) {
     const spec = [
-      `--name ${service} --restart unless-stopped`,
+      `--name ${service} --init --restart unless-stopped`,
       `-p ${port}:${APPS_PORT} -v ${gpDir}/data:/app/data -e TZ=Asia/Shanghai`,
       '-v "$HOME/.gp-writer/state:/run/gp-writer:ro" -e GP_INSTANCE=imac -e GP_REQUIRE_WRITER=1 -e GP_WRITER_DIR=/run/gp-writer',
       '--log-opt max-size=20m --log-opt max-file=5',
       imageRef,
     ].join(' ');
-    // 两条命令之间必须是 ";"：用空格拼会变成 `rm -f 容器名 ... /usr/local/bin/docker run ...`，
-    // rm 会把后面的路径当成要删的文件（2026-12-01 联调时踩过，靠 rm 的非法选项才没真删掉）。
-    const cmd = `${DOCKER} rm -f ${service} >/dev/null 2>&1; ${DOCKER} run -d ${spec} && echo RUN_OK`;
+    // 正常退出，让在途请求、统计与 WAL 完成收尾。上次创建失败且容器不存在时也允许回退。
+    const cmd = `if ${DOCKER} inspect ${service} >/dev/null 2>&1; then `
+      + `${DOCKER} stop -t 15 ${service} >/dev/null && ${DOCKER} rm ${service} >/dev/null || exit 1; fi; `
+      + `${DOCKER} run -d ${spec} && echo RUN_OK`;
     return ssh(cmd, { timeoutMs: 120000, ...opts });
   }
 
@@ -697,7 +698,7 @@ function createDeployToImac(options = {}) {
       const swap = await runContainer(imageRef);
       if (!/RUN_OK/.test(swap.output || '')) {
         pushLog('warn', `容器启动失败：${tailLines(swap.output, 3).join(' / ')}`);
-        // v2.33.0：以前这里直接抛错就走人。可容器已经在 runContainer 里 docker rm -f 删掉了，
+        // v2.33.0：以前这里直接抛错就走人。可容器已经在 runContainer 里移除了，
         // 结果是「旧容器没了 + 新容器起不来 = 站点直接不可用」，明明 oldImageRef 早就备好了。
         if (oldImageRef) {
           pushLog('warn', `立即回滚到切换前的镜像 ${oldImageRef}…`);

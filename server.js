@@ -8,7 +8,7 @@ const { exec } = require('node:child_process');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 
-const VERSION = '2.40.0';
+const VERSION = '2.40.1';
 const PORT = Number((process.argv.find(a=>a.startsWith('--port='))||'').split('=')[1] || process.env.PORT || 8090);
 const HOST = (process.argv.find(a=>a.startsWith('--host='))||'').split('=')[1] || process.env.HOST || '0.0.0.0';
 const writerGate = require('./src/lib/writer-gate').gate({
@@ -14236,14 +14236,20 @@ server.listen(PORT, HOST, () => {
   }
 });
 
-process.on('SIGINT', () => {
-  console.log('\n服务已停止。');
+// 先等在途请求结束再刷新统计和预警。交出写入许可后禁止退出钩子再写旧主库。
+let persistedBeforeExit = false;
+function persistBeforeExit() {
+  if (persistedBeforeExit || !writerGate.allowed(true)) return;
+  persistedBeforeExit = true;
   flushStats();
-  // v2.33.0：事件流也落一次盘（正常退出不应该丢掉当天最后几条）
-  try { flushAlertLog(); } catch { /* ignore */ }
-  dataStore.close();
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 800);
+  flushAlertLog();
+}
+require('./src/lib/service-stop').onServiceStop(server, {
+  finish() {
+    persistBeforeExit();
+    dataStore.close();
+    console.log('服务已停止。');
+  },
 });
 
 /* =========================================================
@@ -14275,15 +14281,10 @@ process.on('unhandledRejection', (reason) => {
 process.on('SIGHUP', () => {
   // 关掉终端窗口时 Windows 可能直接结束进程；至少留一条记录。
   logCrash('SIGHUP', 'process received SIGHUP (terminal closed?)');
-  try { flushStats(); } catch { /* ignore */ }
+  try { persistBeforeExit(); } catch { /* ignore */ }
   try { server.close(); } catch { /* ignore */ }
   process.exit(0);
 });
-// 正常退出 / 被强杀前，把内存里的统计落盘。
 process.on('exit', () => {
-  try { flushStats(); } catch { /* ignore */ }
-});
-// v2.33.0：事件流（作战中心警报）在进程退出前也落一次盘
-process.on('exit', () => {
-  try { flushAlertLog(); } catch { /* ignore */ }
+  try { persistBeforeExit(); } catch { /* ignore */ }
 });
