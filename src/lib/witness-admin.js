@@ -104,14 +104,25 @@ function create({data,states=a.stateDir(),instance=process.env.GP_INSTANCE,run=d
     if (!binding()?.canInspect) throw fail('只能管理已绑定的 NAS 观察容器');
     try { fs.mkdirSync(lock,{mode:0o700}); } catch { throw fail('控制锁不可用，请核对是否存在未完成操作'); }
     try {
-      const {p,canInspect,stable}=binding() || {};
+      const {p,s,canInspect,stable}=binding() || {};
       if (!stable || !canInspect) throw fail('主备角色或绑定已变化，请重新核对');
       const current=await inspect(p);
       if (revision!==current.container.revision || !current.container.actions.includes(op))
         throw fail('容器状态已变化，请刷新后操作');
       const args=op==='start' ? [op] : [op,'--time','12'];
       await run(['container',...args,current.id]);
-      if (op!=='stop') await wait(400);
+      if (op!=='stop') {
+        // Docker 的 running 早于 Node 的 listen。确认新鲜签名后再对外报告成功。
+        const started=performance.now();
+        let ready=false;
+        for (const pause of [120,220,400,600,900,1200,1600,1800]) {
+          await wait(pause);
+          const result=await w.observe(p,s,transport).catch(()=>null);
+          if (result && !result.fenced && w.same(result,s)) { ready=true; break; }
+          if (performance.now()-started>7000) break;
+        }
+        if (!ready) throw fail('容器启动后未通过签名或代次核验，请检查状态',503);
+      }
       const after=await inspect(p);
       if (after.container.status!==(op==='stop'?'exited':'running') || after.container.revision===revision)
         throw fail('容器状态未确认，请刷新核对',503);
