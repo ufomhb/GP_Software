@@ -136,3 +136,26 @@ test('成组抽样按交易日配对，重复同日样本不制造虚假精度�
   assert.equal(consistent.low,2);
   assert.equal(consistent.high,2);
 });
+
+test('组合频率按训练段内单只基金样本收缩，历史和实时路径都使用本标的频率，未知标的回退组合',()=>{
+  const data=fixture().map(r=>({...r,y:Number(r.code)}));
+  const model=ensemble.train(data);
+  assert.equal(model.blend.priorWeight,60);
+  const group=model.prior;
+  assert.ok(Math.abs(model.pooled['0'][0]-(120+60*group[0])/180)<1e-10);
+  assert.equal(model.pooled['0'][2],group[2]/3);
+  model.blend.weights=[0,0,1];
+  assert.deepEqual(ensemble.predict(model,data[0].x,'0').p,model.pooled['0']);
+  assert.deepEqual(ensemble.predict(model,data[0].x,'1').p,model.pooled['1']);
+  assert.deepEqual(ensemble.predict(model,data[0].x,'unknown').p,model.prior);
+  assert.deepEqual(ensemble.predict(JSON.parse(JSON.stringify(model)),data[0].x,'0').p,model.pooled['0']);
+  const pooled=walkForward(data,{...opts,fitFold:rows=>{
+    const m=ensemble.train(rows);
+    m.blend.weights=[0,0,1];
+    return m;
+  }});
+  assert.ok(pooled.predictions.every(row=>row.p[Number(row.code)]>row.prior[Number(row.code)]));
+  const global=ensemble.train(data,{pooled:false});
+  assert.equal(global.pooled,null);
+  assert.equal(global.blend.priorMode,'global');
+});

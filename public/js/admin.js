@@ -2810,6 +2810,9 @@ function renderStrategyQuant(q) {
   if (m.blend?.weights) {
     const weights = m.blend.weights.map(w => stPctText2(w, 0)).join(' / ');
     rows.push(kv('最终权重 · 20 因子 / 15 因子 / 频率', weights));
+    if (m.blend.priorMode==='pooled') {
+      rows.push(kv('频率分量', '各基金单独估计，加入相当于 '+n(m.blend.priorWeight)+' 条样本的组合频率，减小小样本波动'));
+    }
     rows.push(kv('权重选择', m.blend.method === 'nested' ? `训练内部前推验证 ${n(m.blend.days)} 天` : '样本有限，使用预设权重'));
   }
   if (cmp) {

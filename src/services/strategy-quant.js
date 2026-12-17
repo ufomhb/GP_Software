@@ -359,7 +359,7 @@ async function predictLive({ rows = [], barsOf, marketBars = null, model, asOf =
         const factors = buildFactors({ bars, marketBars });
         if (!factors?.ready || (model.marketRequired && !Number.isFinite(factors.values.mktRet1))) continue;
         const x = FACTOR_KEYS.map(k=>factors.values[k] ?? null);
-        const pred = predictionOf(ensemble.predict(model, x).p, {
+        const pred = predictionOf(ensemble.predict(model, x, code).p, {
           classMean: model.classMean || { up: 0, flat: 0, down: 0 },
           version: model.version || QUANT_MODEL_VERSION,
         });
