@@ -45,6 +45,10 @@ function printReport(report) {
   console.log(`  自选股      ${report.watchlist}`);
   console.log(`  统计天数    ${report.statsDays}`);
   console.log(`  登录事件    ${report.loginEvents}`);
+  if (report.strategyRecords!=null) {
+    console.log('  策略记录    '+report.strategyRecords);
+    console.log('  QDII 留存   '+report.qdiiPredictions);
+  }
   if (report.warnings && report.warnings.length) {
     console.log('');
     for (const w of report.warnings) console.log(`  ⚠ ${w}`);

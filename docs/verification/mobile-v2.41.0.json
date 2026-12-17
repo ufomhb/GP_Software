@@ -1,0 +1,160 @@
+{
+  "version": "2.41.0",
+  "date": "2026-12-18",
+  "hardware": false,
+  "iPhonePhysical": "pending",
+  "androidPhysical": "pending",
+  "productionTraffic": false,
+  "engines": [
+    {
+      "engine": "chromium",
+      "hardware": false,
+      "passed": 84,
+      "pageErrors": 0,
+      "fundScroll": [
+        1976,
+        1976
+      ],
+      "cardClipping": false,
+      "jumpToTop": true
+    },
+    {
+      "engine": "webkit",
+      "hardware": false,
+      "passed": 84,
+      "pageErrors": 0,
+      "fundScroll": [
+        1975,
+        1975
+      ],
+      "cardClipping": false,
+      "jumpToTop": true
+    }
+  ],
+  "widths": [
+    [
+      320,
+      700
+    ],
+    [
+      360,
+      740
+    ],
+    [
+      390,
+      844
+    ],
+    [
+      430,
+      932
+    ],
+    [
+      768,
+      1024
+    ],
+    [
+      844,
+      390
+    ],
+    [
+      1440,
+      900
+    ]
+  ],
+  "admin": {
+    "engine": "Chromium",
+    "viewportWidths": [
+      320,
+      390,
+      768,
+      1024,
+      1440
+    ],
+    "innerWidths": [
+      298,
+      368,
+      746,
+      729,
+      1138
+    ],
+    "horizontalOverflow": 0,
+    "scriptErrors": 0,
+    "eachExpandedPanels": 2,
+    "eachExpandedWindows": 6,
+    "dataset": "one public example 000041 in isolated SQLite"
+  },
+  "pairing": {
+    "expiresAndLinkRemoved": true,
+    "origins": "loopback only",
+    "twoLinkScanCheck": "Matched two different links from rendered QR codes using an independent decoder",
+    "desktop": "Windows",
+    "authentication": "one-use separate read-only session",
+    "neverPhysical": true,
+    "passTests": 3,
+    "simulated": [
+      {
+        "engine": "WebKit",
+        "profile": "iPhone 13",
+        "views": 12,
+        "rows": [
+          12,
+          1,
+          12
+        ],
+        "stockChange": "tap next",
+        "landscape": [
+          664,
+          390
+        ],
+        "landscapeDocumentWidth": 664,
+        "paperTabs": true,
+        "errors": 0,
+        "missing": [
+          "native swipe",
+          "resume"
+        ],
+        "issue": "One 6 second test timeout on search tap. Standalone retry with 25 second action timeout completed, not proof of hardware performance."
+      },
+      {
+        "engine": "Chromium",
+        "profile": "Pixel 7",
+        "views": 12,
+        "rows": [
+          12,
+          1,
+          12
+        ],
+        "stockChange": "swipe",
+        "landscape": [
+          839,
+          412
+        ],
+        "landscapeDocumentWidth": 839,
+        "paperTabs": true,
+        "errors": 0,
+        "missing": [
+          "resume"
+        ]
+      }
+    ]
+  },
+  "kit": {
+    "mobile": {
+      "name": "gp-mobile-v2.41.0.zip",
+      "size": 1424671,
+      "sha256": "e80b697b6eff16d3ca0fc5d1235156180a148d4ed29b82bd19f474385af3cc31",
+      "count": 100
+    },
+    "witness": {
+      "name": "gp-witness-v2.41.0.zip",
+      "size": 24310,
+      "sha256": "cc8023c28fb45fb3bd65377857ec156b84ac4fb7c3ef6ff31833acecdfa3afc1",
+      "count": 10
+    }
+  },
+  "offlineKitCheck": [
+    "verified file hashes",
+    "passed three standalone mobile tests",
+    "generated and discarded an isolated controller identity"
+  ]
+}
