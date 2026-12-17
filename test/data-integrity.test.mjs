@@ -18,6 +18,7 @@ function isolatedModule(t, name) {
   mkdirSync(join(dir, 'data'));
   const path = join(dir, 'lib', name);
   copyFileSync(new URL('../lib/' + name, import.meta.url), path);
+  if (name==='store.js') copyFileSync(new URL('../lib/paper-state.js',import.meta.url),join(dir,'lib','paper-state.js'));
   return require(path);
 }
 

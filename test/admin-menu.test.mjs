@@ -404,6 +404,8 @@ function strategyPayload(overrides = {}) {
         baseline: { hitRate: 0.52, coverageRate: 0.61 },
         quant: { hitRate: 0.57, coverageRate: 0.55 },
         hitRateDelta: 0.05,
+        windows:[{from:'2026-11-01',to:'2026-12-04',baseline:{decided:50,hitRate:0.66,coverageRate:0.185},
+          quant:{decided:7,hitRate:5/7,coverageRate:0.026},objectiveDelta:null}],
         from: '2026-06-10',
         to: '2026-12-04',
       },
@@ -440,6 +442,13 @@ test('DOM：量化增强卡片显示状态 / 指标 / 与规则基线对比，�
     assert.match(body, /6\.1%/, '要显示校准误差');
     assert.match(body, /\+5\.0 pp/, '要显示相对规则基线的提升');
     assert.match(body, /52\.0% → 57\.0%/, '要显示规则→量化的命中率');
+
+    const decisions=ui.d.querySelector('#stQuantBody .st-decisions tbody tr');
+    assert.match(decisions.textContent,/50 → 7/);
+    assert.match(decisions.textContent,/66\.0% → 71\.4%/);
+    assert.match(decisions.textContent,/18\.5% → 2\.6%/);
+    assert.match(decisions.textContent,/样本不足/);
+    assert.equal(decisions.cells[1].dataset.label,'可判定建议');
 
     // 表单回填
     assert.equal(ui.d.querySelector('#stQuantEnabled').checked, true);

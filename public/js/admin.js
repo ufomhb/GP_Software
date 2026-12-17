@@ -2818,7 +2818,9 @@ function renderStrategyQuant(q) {
     const delta = (v) => (v === null || v === undefined ? '--' : `${v > 0 ? '+' : ''}${(Number(v) * 100).toFixed(1)} pp`);
     rows.push(kv('样本外对比区间', `${esc(cmp.from)} 至 ${esc(cmp.to)}`));
     rows.push(kv('可判定加减仓数', `${n(base.decided)} → ${n(qt.decided)}`));
-    rows.push(kv('规则 → 量化（方向）', `${stPctText2(base.hitRate)} → ${stPctText2(qt.hitRate)} <span class="${(cmp.hitRateDelta || 0) >= 0 ? 'ok' : 'bad'}">${delta(cmp.hitRateDelta)}</span>`));
+    const thin=base.decided<10 || qt.decided<10;
+    const highlight=thin || cmp.hitRateDelta==null ? 'muted' : cmp.hitRateDelta>=0 ? 'ok' : 'bad';
+    rows.push(kv('规则 → 量化（方向）', `${stPctText2(base.hitRate)} → ${stPctText2(qt.hitRate)} <span class="${highlight}">${delta(cmp.hitRateDelta)}${thin?' · 样本不足':''}</span>`));
     rows.push(kv('覆盖率（剔除集中度减仓）', `${stPctText2(base.coverageRate)} → ${stPctText2(qt.coverageRate)}`));
     rows.push(kv('方向命中率 × √覆盖率', `${stNumText2(base.objective)} → ${stNumText2(qt.objective)}`));
   }
@@ -2829,16 +2831,26 @@ function renderStrategyQuant(q) {
   }
   const windows = m.windows || [];
   const detail = !windows.length ? '' : `<h3 class="st-window-title">样本外验证 · 概率误差越小越好</h3>
-    <table class="admin-table st-table st-windows"><thead><tr><th>验证区间</th><th>预测数</th><th>涨 / 跌 AUC</th><th>准确率</th><th>三分类 Brier · <br>频率 / 15 因子 / 新版</th></tr></thead>
+    <table class="admin-table st-table st-windows st-probability"><thead><tr><th>验证区间</th><th>预测数</th><th>涨 / 跌 AUC</th><th>准确率</th><th>三分类 Brier · <br>频率 / 15 因子 / 新版</th></tr></thead>
     <tbody>${windows.map(w => `<tr>
       <td>${esc(w.from)} 至 ${esc(w.to)}<div class="t-sub">训练结果已知至 ${esc(w.knownBy || w.trainEnd || '--')}</div></td>
       <td>${n(w.n)}</td><td>${stNumText2(w.auc)} / ${stNumText2(w.downAuc)}</td>
       <td>${stPctText2(w.accuracy)}</td><td>${stNumText2(w.baseline?.multiBrier)} / ${stNumText2(w.reference?.multiBrier)} /
       <b class="${w.improved ? 'ok' : 'bad'}">${stNumText2(w.multiBrier)}</b></td></tr>`).join('')}</tbody></table>`;
+  const actionDetail = !cmp?.windows?.length ? '' : `<h3 class="st-window-title">加减仓对照 · 纯规则 → 量化</h3>
+    <p class="admin-note">仅统计有结果的方向建议。任一组不足 10 条时，不比较综合表现。集中度减仓单独计入风控。</p>
+    <table class="admin-table st-table st-windows st-decisions"><thead><tr><th>验证区间</th><th>可判定建议</th><th>命中率</th><th>覆盖率</th><th>命中率 × √覆盖率</th></tr></thead>
+    <tbody>${cmp.windows.map(w=>{
+      const a=w.baseline,b=w.quant;
+      return `<tr><td>${esc(w.from)} 至 ${esc(w.to)}</td>
+      <td>${n(a.decided)} → ${n(b.decided)}</td><td>${stPctText2(a.hitRate)} → ${stPctText2(b.hitRate)}</td>
+      <td>${stPctText2(a.coverageRate)} → ${stPctText2(b.coverageRate)}</td>
+      <td>${Number.isFinite(w.objectiveDelta) ? stNumText2(a.objective)+' → '+stNumText2(b.objective) : '样本不足'}</td></tr>`;
+    }).join('')}</tbody></table>`;
   const reason = cfg.reason
     ? `<p class="admin-note st-quant-reason">${esc(cfg.reason)}</p>`
     : '';
-  body.innerHTML = `<div class="admin-kv-list">${rows.join('')}</div>${reason}${detail}`;
+  body.innerHTML = `<div class="admin-kv-list">${rows.join('')}</div>${reason}${detail}${actionDetail}`;
   labelValidationRows(body);
 }
 
