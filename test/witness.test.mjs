@@ -121,6 +121,9 @@ test('断电证明、持有方快照、签名任期必须匹配，交接应答�
   assert.throws(()=>f.submit(f.nas,'renew',{snapshot:{at:f.time()+1,digest}}));
   f.move(w.TTL+w.GUARD);
   f.fence();
+  f.fence(); // 相同的隔离证明可重发，新证据不得掩盖原始回执。
+  assert.throws(()=>f.handle({msg:fenceRequest(f.policy,f.fencer,
+    {...f.read(),cluster:f.policy.cluster},'1'.repeat(64),f.time())}),/替换/);
   f.restart();
   const details={job:'sw-fail-123',snapshotAt:f.start,digest};
   f.submit(f.imac,'takeover',details);
@@ -130,6 +133,12 @@ test('断电证明、持有方快照、签名任期必须匹配，交接应答�
   assert.equal(f.read().epoch,2);
   assert.equal(f.read().snapshot,null);
   assert.throws(()=>f.submit(f.imac,'takeover',{...details,job:'sw-fail-456'}));
+  for (const snapshotAt of [f.start+1, f.time()+60000, String(f.start), 0, null])
+    assert.throws(()=>f.submit(f.imac,'takeover',{...details,snapshotAt}));
+  // 同一任务不能从故障接管变为计划交接。
+  const receipt=authority.transact({...f.nas,epoch:1,job:details.job,digest},'release').receipt;
+  assert.throws(()=>f.submit(f.imac,'handoff',{receipt}));
+  assert.equal(f.read().until,f.time()-1000+w.TTL);
   assert.throws(()=>f.submit(f.nas,'renew'));
   const retry=f.submit(f.imac,'takeover',details);
   assert.equal(f.read().epoch,2);

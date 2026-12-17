@@ -77,6 +77,14 @@ test('三段向前验证，估算与预测目标分离，未来市场、净值�
   const {series,ds,n,today}=fixture();
   const base=q.analyze({...series,includeRows:true});
   assert.equal(base.ledger.length,2);
+  for (const entry of base.ledger) {
+    assert.equal(entry.errorBand.n,60);
+    assert.ok(entry.errorBand.radius>0);
+    const h=base.summary[entry.kind].history;
+    assert.ok(h.errorBand.n>50 && h.errorBand.n<h.n-39);
+    assert.ok(h.errorBand.coverage>0 && h.errorBand.coverage<1);
+    assert.ok(h.errorBand.meanWidth>0);
+  }
   assert.equal(base.ledger[0].target,ds[n-1]);
   assert.equal(base.ledger[1].target,'');
   assert.equal(base.ledger[1].base,today);
@@ -106,6 +114,45 @@ test('三段向前验证，估算与预测目标分离，未来市场、净值�
     const filter=v=>v.summary[kind].scored.filter(r=>r.date>ds[115] && r.date<ds[212]);
     assert.deepEqual(filter(first),filter(second));
   }
+});
+
+test('晚于采集截止的正式净值和盘中同日估值不影响留存、首见时间及可用状态',()=>{
+  const {series,full,n,ds}=fixture();
+  const base=q.analyze(series);
+  const future=[{...full[n-1],availableAt:series.at+1}, full[n]];
+  const out=q.analyze({...series,points:series.points.concat(future)});
+  assert.deepEqual(out,base);
+  assert.equal(q.navData([{...full[n-1],availableAt:'unknown'}],series.at).dates.length,0);
+  assert.equal(q.navData([{...full[n-1],availableAt:series.at}],series.at).dates[0],ds[n-1]);
+  const prior=structuredClone(base);
+  prior.observations.seen[ds[n-2]].at=series.at+60000;
+  // 读到时钟超前的旧观测时，实时训练也不得越过预测时点。
+  const retrained=q.analyze({...series,previous:{observations:prior.observations}});
+  assert.ok(retrained.ledger.every(item=>item.trainedThrough<ds[n-2]));
+});
+
+test('误差带只统计当时可用的历史回放，缺少四十次时不显示，也不引入拟合误差',()=>{
+  const history=Array.from({length:150},(_,i)=>({x:[0.2],y:0.15,target:String(i),absoluteError:null}));
+  const forecast=()=>fit.predict(history,{x:[0.4],proxy:0.3},'pendingNav',bands).errorBand;
+  assert.equal(forecast(),null);
+  for (let i=0;i<39;i++) history[i].absoluteError=1;
+  assert.equal(forecast(),null);
+  history[39].absoluteError=5;
+  assert.deepEqual(forecast(),{n:40,radius:1});
+  for (let i=90;i<150;i++) history[i].absoluteError=i-89;
+  assert.deepEqual(forecast(),{n:60,radius:49});
+});
+
+test('净值估算的分类若不及直接按份额换算的指数，不能只靠战胜类别频率而通过',()=>{
+  const rows=Array.from({length:90},(_,i)=>{
+    const label=i%3, y=label-1, predicted=i%9===0?1:label;
+    return {date:'t'+i,label,y,expected:y,proxy:y+0.05,bands,prior:[0.34,0.33,0.33],
+      probs:[0,1,2].map(j=>predicted===j?0.8:0.1)};
+  });
+  const h=fit.evaluate(rows,'pendingNav');
+  assert.ok(h.accuracy>h.baseline && h.mae<h.proxyMae && h.brier<h.baselineBrier);
+  assert.ok(h.accuracy<h.proxyAccuracy && !h.passed);
+  assert.deepEqual(h.reasons,['方向命中率未优于参考指数']);
 });
 
 test('正式涨跌优先，不能用空值、错误日期、节假日断档或分红后价格推算',()=>{

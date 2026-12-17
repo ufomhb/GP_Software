@@ -3016,9 +3016,11 @@ function renderStrategyQdii(q = {}) {
         '<br>' + esc(e.target) + ' 正式 ' + stPctHtml(e.y) + ' · ' + mark +
         '<br>首次取得 ' + esc(fmtDateTime(e.firstSeen)) + '</li>';
     }).join('');
+    const range = c?.errorBand ? '<small>历史误差带 ' + stPctHtml(c.expected-c.errorBand.radius) +
+      ' 至 ' + stPctHtml(c.expected+c.errorBand.radius) + ' · 参考 ' + c.errorBand.n + ' 次</small>' : '';
     const current = c ? '<div class="qdii-current"><span>' + esc(c.target || (c.date + ' 之后首个交易日')) +
       '</span><b>' + stPctHtml(c.expected) + '</b><span>涨 ' + stPctText2(c.probs[2]) +
-      ' · 平 ' + stPctText2(c.probs[1]) + ' · 跌 ' + stPctText2(c.probs[0]) + '</span><small>' +
+      ' · 平 ' + stPctText2(c.probs[1]) + ' · 跌 ' + stPctText2(c.probs[0]) + '</span>' + range + '<small>' +
       esc(fmtDateTime(c.at) + ' 留存 · 参考行情截至 ' + c.through) + '</small></div>' :
       '<p class="qdii-empty">' + esc(run.note) + '</p>';
     return '<section><h4>' + target + ' <span class="st-tag ' + (h.passed ? 'ok' : 'skip') + '">' +
@@ -3034,6 +3036,9 @@ function renderStrategyQdii(q = {}) {
       (forward ? facts('平均绝对误差', stNumText2(h.mae) + ' 个百分点') :
         facts('绝对误差 / 指数代理', stNumText2(h.mae) + ' / ' + stNumText2(h.proxyMae)) +
         facts('指数代理命中率', stPctText2(h.proxyAccuracy))) +
+      (h.errorBand ? facts('历史误差带覆盖', stPctText2(h.errorBand.coverage) + ' · ' + h.errorBand.n + ' 次') +
+        facts('误差带平均宽度', stNumText2(h.errorBand.meanWidth) + ' 个百分点') : '') +
+      (a.errorBand ? facts('实测误差带覆盖', stPctText2(a.errorBand.coverage) + ' · ' + a.errorBand.n + ' 次') : '') +
       facts('行情不齐 / 缺净值', h.skipped.quote + ' / ' + h.skipped.nav) +
       facts('过早披露 / 训练起步', h.skipped.early + ' / ' + h.skipped.cold) +
       (a.n ? facts('实测 Brier / 频率基准', stNumText2(a.brier) + ' / ' + stNumText2(a.baselineBrier)) : '') +
@@ -3043,6 +3048,7 @@ function renderStrategyQdii(q = {}) {
     const heading = '<h3>' + esc(item.name || item.code) + ' <small>' + esc(item.code) + '</small></h3>';
     if (item.reason) return '<div class="qdii-item">' + heading + '<p>' + esc(item.reason) + '</p></div>';
     const hint = [item.group, item.currency + (item.hedged ? ' · 对冲' : ''), '最新净值日 ' + (item.navDate || '未知')];
+    if (item.bands) hint.push('涨跌阈值 +' + item.bands.addBand + '% / −' + item.bands.cutBand + '%');
     return '<div class="qdii-item">' + heading + '<p class="muted">' + esc(hint.join(' · ')) +
       '</p><p class="muted">参考 ' + esc(item.markets.join('、')) +
       '</p><div class="qdii-runs">' + panel(item.pendingNav,false) + panel(item.nextNav,true) + '</div></div>';

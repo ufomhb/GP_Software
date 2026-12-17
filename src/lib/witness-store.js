@@ -68,8 +68,16 @@ function eligible(s,now) {
   return s.policy.mode==='enforce' && Boolean(s.policy.fenceKey) && s.fenced===true
     && s.until>0 && now>=s.until+GUARD && Boolean(validSnapshot(s,s.snapshot,now));
 }
-function advance(s,node,job,digest,now) {
-  Object.assign(s,{epoch:s.epoch+1,holder:node,job,digest,since:now,until:now+TTL,
+// 只做同一个请求的幂等续办。请求时间、随机数可更新，但来源代次、交接方式、
+// 原始签名或登记时刻不能变化。防止新请求借用已经提交的任务号续租。
+function transactionId(m) {
+  const d=m.details;
+  const reference=m.op==='handoff' ? w.sha(d.receipt) : [d.job,d.digest,d.snapshotAt];
+  return w.sha(JSON.stringify([w.tuple(m),m.op,m.node,reference]));
+}
+function advance(s,m,job,digest,now) {
+  Object.assign(s,{epoch:s.epoch+1,holder:m.node,job,digest,since:now,until:now+TTL,
+    transition:transactionId(m),acceptedSnapshotAt:m.op==='takeover' ? m.details.snapshotAt : 0,
     fenced:false,evidence:'',snapshot:null});
   w.checkTuple(s);
 }
@@ -94,6 +102,7 @@ function apply(s,m,now) {
   if (op==='fence') {
     check(p.fenceKey && s.holder===details.source && w.same(s,m) && w.validHash(details.evidence)
       && details.powerOff===true && s.until>0 && now>=s.until+GUARD,'旧主租约未结束或独立隔离凭据不符');
+    check(!s.fenced || s.evidence===details.evidence,'不得替换本代次已确认的隔离回执');
     s.fenced=true;
     s.evidence=details.evidence;
     return 'isolated';
@@ -104,22 +113,24 @@ function apply(s,m,now) {
     validateTransfer(t);
     check(t.cluster===s.policy.cluster && t.target===node && t.source===other(node)
       && t.epoch===m.epoch+1 && m.holder===other(node),'源机签名或交接代次不符');
-    if (w.same(s,m)) advance(s,node,t.job,t.digest,now);
+    if (w.same(s,m)) advance(s,m,t.job,t.digest,now);
     else {
-      check(s.holder===node && s.job===t.job && s.digest===t.digest && s.epoch===t.epoch,'过期或重复交接');
+      check(s.transition===transactionId(m) && s.holder===node && s.job===t.job && s.digest===t.digest && s.epoch===t.epoch,'过期或重复交接');
       s.until=now+TTL; // 已提交但响应丢失，只允许同任务同摘要重试。
     }
     return 'leased';
   }
   check(op==='takeover' && p.fenceKey && m.holder===other(node)
+    && Number.isSafeInteger(details.snapshotAt) && details.snapshotAt>0 && details.snapshotAt<=now
     && /^sw-fail-[a-z0-9-]{1,40}$/.test(details.job) && w.validHash(details.digest),'未知接管请求');
   if (w.same(m,s)) {
     check(eligible(s,now) && details.digest===s.snapshot.digest && details.snapshotAt===s.snapshot.at,
       '未确认隔离、旧授权未到期或快照与登记不符');
-    advance(s,node,details.job,details.digest,now);
+    advance(s,m,details.job,details.digest,now);
   } else {
-    check(!s.fenced && s.epoch===m.epoch+1 && s.holder===node && s.job===details.job &&
-      s.digest===details.digest && now-details.snapshotAt<=p.maxAge,'拒绝旧代次接管');
+    check(!s.fenced && s.transition===transactionId(m) && s.epoch===m.epoch+1 && s.holder===node &&
+      s.job===details.job && s.digest===details.digest && s.acceptedSnapshotAt===details.snapshotAt &&
+      now-details.snapshotAt<=p.maxAge,'拒绝旧代次接管');
     s.until=now+TTL;
   }
   return 'leased';
