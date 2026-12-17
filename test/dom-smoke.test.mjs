@@ -272,6 +272,46 @@ test('DOM：自选股 6 个操作按钮图标与动作一一对应（v2.14.0 加
   assert.equal(btns[5].getAttribute('title'), '移出自选');
 });
 
+test('DOM：分批评分保留原行、键盘焦点和滚动位置，未评分筛选及时移除已完成行',()=>{
+  const before = { watchlist: app.state.watchlist, watchData: app.state.watchData };
+  const scope=document.querySelector('#watchScope');
+  const original=scope.value;
+  try {
+    const rows = [{ secid:'1.600001',code:'600001',name:'样本一' },{ secid:'1.600002',code:'600002',name:'样本二' }];
+    app.state.watchlist=rows;
+    const items=rows.map(r=>({quote:{...r,priceMode:'live',price:12},advice:null,reason:'计算中'}));
+    app.state.watchData={items,pendingScores:2};
+    app.renderWatchTable();
+    const table=document.querySelector('#watchTable');
+    const button=table.querySelector('button[data-watch-action="buy"]');
+    const container=table.querySelector('.table-scroll');
+    container.scrollLeft=88;
+    button.focus();
+    const rated={score:70,rating:{tone:'up',label:'偏强'},position:{text:'三成'}};
+    items[0].advice=rated;
+    items[0].scoreThrough='2026-12-17';
+    app.state.watchData.pendingScores=1;
+    app.renderWatchTable(['1.600001']);
+    assert.equal(document.activeElement,button);
+    assert.equal(table.querySelector('.table-scroll'),container);
+    assert.equal(container.scrollLeft,88);
+    assert.equal(table.querySelector('.watch-mobile-score').textContent,'70 分');
+    assert.match(table.querySelector('.watch-coverage').textContent,/已评分 1\/2.*待评分 1/);
+    scope.value='unrated';
+    app.renderWatchTable();
+    assert.equal(table.querySelectorAll('tbody tr').length,1);
+    items[1].advice=rated;
+    app.state.watchData.pendingScores=0;
+    app.renderWatchTable(['1.600002']);
+    assert.equal(table.querySelectorAll('tbody tr').length,0);
+    assert.match(table.textContent,/没有匹配/);
+  } finally {
+    scope.value=original;
+    Object.assign(app.state,before);
+    app.renderWatchTable();
+  }
+});
+
 test('DOM：自选缺报不丢行，手机可读评分，刷新失败保留提示', () => {
   const before = { watchlist: app.state.watchlist, watchData: app.state.watchData };
   try {

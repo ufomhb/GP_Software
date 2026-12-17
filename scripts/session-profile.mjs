@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 一次性盘中抽测。隔离实例 + 固定公开代码 + 真实行情，不登录线上、不修改任何真实账户。
-// --quick 只测 20 只，--quotes 只取首屏，--alerts 独立采两轮预警；默认逐档跑冷、热两轮。
+// --quick 只测 20 只，--quotes 只取首屏，--alerts 独立采两轮预警。默认逐档跑冷、热两轮。
+// --browser 使用全新浏览器上下文打开两个视口，可用 --mobile-first 调换冷热顺序。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

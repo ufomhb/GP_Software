@@ -732,8 +732,12 @@ function startLoad(key) {
   return () => currentLoads.get(key) === id;
 }
 
+function watchSignature() {
+  return state.settings.risk + '|' + state.watchlist.map((x) => x.secid).join(',');
+}
+
 async function loadWatchData(force = false) {
-  const signature = state.settings.risk + '|' + state.watchlist.map((x) => x.secid).join(',');
+  const signature = watchSignature();
   if (!force && state.loading.has('watch') && state.watchRequestKey === signature) return;
   state.watchRequestKey = signature;
   const current = startLoad('watch');
@@ -3798,8 +3802,8 @@ function updateWatchScores(data, signature, force) {
           scoreThrough:item?.scoreThrough, scoreMode:item?.scoreMode, historyThrough:item?.historyThrough});
       }
       job.applyScores(state.watchData);
-      if (state.view==='stockwatch' && !state.watchSortMode) { renderWatchTable(); renderWatchAdvice(); }
-      if (state.view==='strategy') renderPortfolioAdvice();
+      if (state.view==='stockwatch' && !state.watchSortMode) renderWatchTable(batch);
+      if (state.view==='strategy') { renderPortfolioAdvice(); renderWatchAdvice(); }
       if (state.view==='dashboard') renderDashWatch();
     }
     job.at = ids.length || deferred.length ? 0 : Date.now();
@@ -3849,7 +3853,44 @@ function renderWatchInspector(rows) {
     +'<button type="button" class="btn small" data-stock-secid="'+esc(q.secid)+'">查看 K 线与预警</button>';
 }
 
-function renderWatchTable() {
+function watchScoreFields({advice:av,reason,scoreThrough,scoreMode,historyThrough}) {
+  const detail = av && scoreThrough ? (scoreMode==='intraday' ? '盘中估算 ' : '日线截至 ') + scoreThrough
+    : [reason, historyThrough && '最新日线 '+historyThrough].filter(Boolean).join(' · ');
+  const mobile = av ? av.score + ' 分' : reason ? reason.length>6 ? '暂无评分' : reason : '';
+  const tone = av && av.score >= 60 ? 'tone-up' : av && av.score < 45 ? 'tone-down' : '';
+  const rating = av ? `<span class="badge tone-${esc(av.rating.tone)}">${esc(av.rating.label)}</span><div class="t-sub">${esc(av.position.text)}</div>` : '--';
+  return {detail,mobile,tone,rating,score:av ? av.score : reason || '—'};
+}
+
+// 分批评分只刷新当前几行。保留按钮焦点、拖动状态和表格滚动位置。
+// 搜索、未评分筛选、排序等操作改变了可见行或顺序时，仍按当前列表完整渲染。
+function patchWatchScores(el,sorted,changedIds,summary) {
+  const coverage=el.querySelector('.watch-coverage');
+  const rows=el.querySelectorAll('tbody tr[data-stock-secid]');
+  if (!coverage || rows.length!==sorted.length || el.querySelector('.is-sorting')
+      || sorted.some((item,i)=>rows[i].dataset.stockSecid!==item.quote.secid)) return false;
+  const changed=new Set(changedIds);
+  for (const [index,item] of sorted.entries()) {
+    if (!changed.has(item.quote.secid)) continue;
+    const row=rows[index];
+    const fields=watchScoreFields(item);
+    const score=row.querySelector('[data-col="score"]');
+    const rating=row.querySelector('[data-col="rating"]');
+    const mobile=row.querySelector('.watch-mobile-score');
+    if (!score || !rating || !mobile) return false;
+    score.className='t-price '+fields.tone;
+    score.title=mobile.title=fields.detail;
+    score.textContent=fields.score;
+    mobile.textContent=fields.mobile;
+    rating.innerHTML=fields.rating;
+  }
+  coverage.textContent=summary;
+  const selected=sorted.find(item=>item.quote.secid===state.watchSelected) || sorted[0];
+  if (selected && changed.has(selected.quote.secid)) renderWatchInspector(sorted);
+  return true;
+}
+
+function renderWatchTable(changedIds) {
   const el = $('#watchTable');
   if (!el) return;
   if ($('#watchCount')) $('#watchCount').textContent = `${state.watchlist.length} 只`;
@@ -3869,7 +3910,6 @@ function renderWatchTable() {
   const byId = new Map(items.filter(i => i?.quote).map(i => [i.quote.secid, i]));
   const allItems = state.watchlist.map(w => byId.get(w.secid) || { quote: { ...w, priceMode: 'missing' }, advice: null });
   const sorted = state.watchSortMode ? allItems : filterWatchItems(allItems);
-  const scrolled = el.querySelector('.table-scroll')?.scrollLeft || 0;
   const missing = sorted.filter(i => i.quote.priceMode === 'missing').length;
   const prev = sorted.filter(i => i.quote.priceMode === 'prevClose').length;
   const summary = [state.watchData?.stale ? '刷新失败，保留上次结果' : '',
@@ -3879,6 +3919,8 @@ function renderWatchTable() {
     state.watchData?.updatedAt ? '上次取数 ' + timeText(state.watchData.updatedAt) : ''].filter(Boolean);
   // v2.17.0：手机端「排序模式」——进入后每行只留大号 ↑↓，避免长按拖拽在手机上难用 / 拖不动
   const sorting = Boolean(state.watchSortMode);
+  if (!sorting && Array.isArray(changedIds) && patchWatchScores(el,sorted,changedIds,summary.join(' · '))) return;
+  const scrolled = el.querySelector('.table-scroll')?.scrollLeft || 0;
   if (sorting && $('#watchSortBtn')) $('#watchSortBtn').textContent = '完成排序';
   if (!sorting && $('#watchSortBtn')) $('#watchSortBtn').textContent = '排序';
   // v2.7.0：改成和「我的自选基金」一致的表格式列表（同样的表头/拖拽/操作按钮/手机端列精简），
@@ -3890,18 +3932,16 @@ function renderWatchTable() {
       <th>股票</th><th data-col="last">最新</th><th>涨跌幅</th><th data-col="flow">主力净流入</th>
       <th data-col="score">技术评分</th><th data-col="rating">评级 / 仓位</th><th data-col="industry">行业</th><th>操作</th>
     </tr></thead>
-    <tbody>${sorted.map(({ quote, advice: av, reason, scoreThrough, scoreMode, historyThrough }) => {
-      const q = quote || {};
-      const detail = av && scoreThrough ? (scoreMode==='intraday' ? '盘中估算 ' : '日线截至 ') + scoreThrough
-        : [reason, historyThrough && '最新日线 '+historyThrough].filter(Boolean).join(' · ');
-      const scoreText = av ? av.score + ' 分' : reason ? reason.length>6 ? '暂无评分' : reason : '';
+    <tbody>${sorted.map(item => {
+      const q = item.quote || {};
+      const fields = watchScoreFields(item);
       return `<tr ${sorting ? '' : 'draggable="true"'} data-drag-secid="${esc(q.secid)}" data-stock-secid="${esc(q.secid)}" title="${sorting ? '点右侧 ↑↓ 调整顺序' : '拖动行排序，点击查看详情'}">
         <td><span class="fund-drag-grip">⋮⋮</span><span class="t-name">${esc(cleanName(q.name))}</span><span class="t-code">${esc(q.code)}</span></td>
-        <td data-col="last" class="t-price">${q.priceMode === 'missing' ? '缺报' : stockFmt(q.price)}${q.priceMode === 'prevClose' ? '<div class="t-sub">昨收</div>' : ''}${scoreText ? `<span class="watch-mobile-score" title="${esc(detail)}">${esc(scoreText)}</span>` : ''}</td>
+        <td data-col="last" class="t-price">${q.priceMode === 'missing' ? '缺报' : stockFmt(q.price)}${q.priceMode === 'prevClose' ? '<div class="t-sub">昨收</div>' : ''}${fields.mobile ? `<span class="watch-mobile-score" title="${esc(fields.detail)}">${esc(fields.mobile)}</span>` : ''}</td>
         <td class="t-chg ${toneClass(q.pct)}"${q.priceMode === 'prevClose' ? ' title="开盘前没有成交价，现价与涨跌幅按昨收计算"' : ''}>${pctFmt(q.pct)}</td>
         <td data-col="flow" class="t-chg ${toneClass(q.mainYi)}">${yiFmt(q.mainYi)}</td>
-        <td data-col="score" title="${esc(detail)}" class="t-price ${av && av.score >= 60 ? 'tone-up' : av && av.score < 45 ? 'tone-down' : ''}">${av ? av.score : esc(reason || '—')}</td>
-        <td data-col="rating">${av ? `<span class="badge tone-${av.rating.tone}">${esc(av.rating.label)}</span><div class="t-sub">${esc(av.position.text)}</div>` : '--'}</td>
+        <td data-col="score" title="${esc(fields.detail)}" class="t-price ${fields.tone}">${esc(fields.score)}</td>
+        <td data-col="rating">${fields.rating}</td>
         <td data-col="industry" class="t-dim">${esc(q.industry || '--')}</td>
         <td><div class="fund-watch-actions watch-actions">
           <button class="watch-buy" title="模拟买入这只股票" data-watch-action="buy" data-secid="${esc(q.secid)}">买</button>
@@ -9636,7 +9676,11 @@ function reconcileList(local, remote, key) {
 }
 
 function refreshFundPanelsAfterPortfolioChange() {
+  const sameWatch = state.view === 'stockwatch' && state.watchRequestKey===watchSignature()
+    && (state.loading.has('watch') || (state.watchData?.items?.length && !state.watchData.stale
+      && Date.now()-state.watchData.updatedAt < 15000));
   for (const key of ['fundwatch', 'fundpnl', 'fundintraday', 'watch']) {
+    if (key==='watch' && sameWatch) continue;
     currentLoads.delete(key);
     state.loading.delete(key);
   }
@@ -9644,6 +9688,14 @@ function refreshFundPanelsAfterPortfolioChange() {
   state.fundIntraday = null;
   state.fundIntradayLoading = false;
   state.fundWatchData = null;
+  // 自选股票首屏只装载本页数据，未打开的基金面板在进入时按新组合取数。
+  if (state.view === 'stockwatch') {
+    if (sameWatch) return;
+    if (state.watchRequestKey!==watchSignature()) state.watchData = null;
+    renderWatchTable();
+    loadWatchData(true).catch(() => {});
+    return;
+  }
   // 手机模拟盘仍同步持仓条目，行情和体检只在打开对应页面时取。
   if (state.view === 'paper' && paperPhone?.matches) {
     state.watchData = null;
@@ -11804,7 +11856,7 @@ async function openDetailRoute(detail) {
 }
 
 let deferredDashboard = false;
-function loadView(view) {
+function loadView(view, {watchRequested=false}={}) {
   if (view === 'commodities' && deferredDashboard) loadMiniSeries();
   if (view === 'dashboard') {
     if (deferredDashboard) {
@@ -11906,7 +11958,7 @@ function loadView(view) {
     renderWatchTable();
     renderAlerts();
     renderWatchTips();
-    loadWatchData();
+    if (!watchRequested) loadWatchData();
     loadCloudAlerts();
   }
   if (view === 'paper') {
@@ -13820,7 +13872,14 @@ async function init() {
   const paperFirst = initial === 'paper' && paperPhone?.matches;
   deferredDashboard = initial !== 'dashboard';
   if (paperFirst) loadPaper();
-  await Promise.allSettled([uiConfigReady, overviewReady]);
+  const watchFirst = initial==='stockwatch' && !Array.isArray(loadJSON(WATCH_KEY,null));
+  if (initial==='stockwatch') {
+    // 不等待全景行情。新设备先对齐组合，避免用本机示例代码抢先请求和显示评分。
+    void overviewReady.catch(()=>{});
+    await Promise.allSettled([uiConfigReady]);
+  } else {
+    await Promise.allSettled([uiConfigReady, overviewReady]);
+  }
   if (initial === 'dashboard') {
     loadSectors('industry');
     loadNews();
@@ -13828,7 +13887,7 @@ async function init() {
     loadWatchData();
     loadHeroSeries().then(() => renderHero());
     setTimeout(loadMiniSeries, 1600);
-  } else if (!state.cloudAlerts?.enabled && state.alerts.some((a) => a.active)) {
+  } else if (!watchFirst && !state.cloudAlerts?.enabled && state.alerts.some((a) => a.active)) {
     loadWatchData();
   }
   // v2.8.0：?fundview=watch 已迁移成「自选基金」板块，其余 fundview 取值仍留在基金页
@@ -13844,8 +13903,13 @@ async function init() {
       renderFundSyncState();
       if (['funds', 'fundwatch', 'strategy'].includes(state.view)) loadView(state.view);
     })
-    .catch(() => {});
-  if (!paperFirst && state.view === initial) loadView(initial);
+    .catch(() => {})
+    .finally(()=>{
+      if (watchFirst && state.view===initial) {
+        loadView(initial,{watchRequested:state.loading.has('watch') || !!state.watchData});
+      }
+    });
+  if (!paperFirst && !watchFirst && state.view === initial) loadView(initial);
 
   if (params.get('stock')) setTimeout(() => openStock(params.get('stock')), 1800);
   if (params.get('sector')) setTimeout(() => openSector(params.get('sector')), 1800);
