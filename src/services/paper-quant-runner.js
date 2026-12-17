@@ -1,0 +1,185 @@
+'use strict';
+
+const { randomUUID } = require('node:crypto');
+const Q = require('./paper-quant');
+const L = require('./paper-ledger');
+const A = require('./paper-automation');
+
+const fail = (status, msg) => Object.assign(new Error(msg), { status });
+
+// 一个进程共用历史日线。每分钟最多新取 20 只，最多 4 个并发；慢请求不占用模拟盘写锁。
+// 只缓存当日所需的历史部分。盘中报价每轮重新批取，不能用历史缓存触发交易。
+function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, quotesFor, historyFor,
+  config, holidaysOf, corporateOf, limitRatio, slippage, writable, clock = Date.now }) {
+  const reports = new Map();
+  const histories = new Map();
+  const attempts = new Map();
+  let warming = false;
+  let running = false;
+  let historyDay = '';
+
+  const watchOf = user => (portfolio(user).watchlist || []).slice(0, 200);
+  function currentAdmin(id) {
+    const user = users().find(u => u.id === id);
+    if (!user || !isAdmin(user)) throw fail(403, '仅管理员可用');
+    return user;
+  }
+
+  function status(actor) {
+    const user = currentAdmin(actor.id);
+    const account = accountOf(user);
+    const state = account.adminAuto || {};
+    const now = clock();
+    const today = Q.daily(state, L.shanghaiDateKey(now));
+    const session = Q.session(now, holidaysOf());
+    const watch = watchOf(user);
+    const report = reports.get(user.id);
+    const last = report && report.version === state.version ? report : null;
+    const rows = new Map(last?.rows.map(r => [r.secid, r]));
+    const frozen = L.frozenOf(account, config().fees);
+    const items = watch.map(({ secid, name }) => {
+      const row = rows.get(secid);
+      const pos = account.positions[secid];
+      const shares = pos?.shares || 0;
+      return { secid, name, action: 'skip', reason: Q.isStock(secid) ? '等待盘中扫描' : '仅支持沪深普通 A 股',
+        ...row, held: shares, cost: shares ? pos.cost : null,
+        floating: shares && row?.price > 0 ? L.round2((row.price - pos.cost) * shares) : null };
+    });
+    const held = items.filter(i => i.held);
+    const floating = held.some(i => i.floating == null) ? null : L.round2(held.reduce((n, i) => n + i.floating, 0));
+    return {
+      enabled: state.enabled === true, username: user.username, version: state.version || '',
+      rules: state.rules || Q.DEFAULTS, changedAt: state.changedAt || null,
+      writable: writable(), session, items, eligible: items.filter(i => Q.isStock(i.secid)).length,
+      lastAt: last?.at || null, error: last?.error || '', scored: items.filter(i => Number.isFinite(i.score)).length,
+      principal: L.round2(account.initial + account.capital.injected),
+      available: L.round2(Math.max(0, account.cash - frozen.cash)), floating, held: held.length,
+      today, realized: state.realized || 0, count: state.count || 0,
+      trades: account.trades.filter(t => t.source === 'quant').slice(-100).reverse(),
+    };
+  }
+
+  function change(actor, body) {
+    return lock(() => {
+      const user = currentAdmin(actor.id);
+      if (typeof body?.enabled !== 'boolean') throw fail(400, '请指定启用或暂停');
+      const account = accountOf(user);
+      const state = account.adminAuto || {};
+      if (!writable()) throw fail(503, '本机非活动实例，不能变更策略');
+      if (body.enabled) {
+        if (body.confirm !== true) throw fail(400, '请确认使用现有模拟盘及自选持仓');
+        if (state.enabled || body.version !== (state.version || '')) throw fail(409, '策略状态已改变，请刷新后重试');
+        if (!watchOf(user).some(w => Q.isStock(w.secid))) throw fail(400, '请先添加支持的沪深自选股票');
+      }
+      const rules = body.enabled ? Q.settings(body.rules) : state.rules || Q.DEFAULTS;
+      account.adminAuto = { ...state, enabled: body.enabled, rules, version: randomUUID(), changedAt: clock() };
+      save(user, account, { touch: false });
+      reports.delete(user.id);
+      return status(user);
+    });
+  }
+
+  // 角色变更路径同步执行，降权后即使再次提权也须手动开启。与成交提交之间没有 await。
+  function disable(user) {
+    const account = accountOf(user);
+    if (account.adminAuto?.enabled) {
+      account.adminAuto = { ...account.adminAuto, enabled: false, version: randomUUID(), changedAt: clock() };
+      save(user, account, { touch: false });
+    }
+    reports.delete(user.id);
+  }
+
+  async function warm(ids, day, holidays) {
+    if (warming) return;
+    warming = true;
+    try {
+      if (historyDay !== day) { histories.clear(); attempts.clear(); historyDay = day; }
+      for (const key of histories.keys()) if (!ids.has(key)) histories.delete(key);
+      for (const key of attempts.keys()) if (!ids.has(key)) attempts.delete(key);
+      const previous = A.prevTradingDay(day, holidays);
+      const queue = [...ids].filter(id => !histories.has(id) && (!attempts.has(id) || clock() - attempts.get(id) >= 180000))
+        .sort((a, b) => (attempts.get(a) || 0) - (attempts.get(b) || 0)).slice(0, 20);
+      const load = async () => {
+        while (queue.length && Q.session(clock(), holidays).open && writable()) {
+          const id = queue.shift();
+          attempts.set(id, clock());
+          try {
+            const history = await historyFor(id);
+            if (history && !history.stale && history.candles?.some(b => String(b.d).slice(0, 10) === previous)) {
+              histories.set(id, { candles: history.candles, source: history.source });
+            }
+          } catch { /* 本轮显示缺日线，冷却后再取 */ }
+        }
+      };
+      await Promise.all(Array.from({ length: 4 }, load));
+    } finally {
+      warming = false;
+    }
+  }
+
+  async function scan(user, version, ids, day) {
+    const quotes = new Map();
+    let missing = false;
+    for (let i = 0; i < ids.length; i += 50) {
+      try {
+        const part = await quotesFor(ids.slice(i, i + 50));
+        for (const q of part) quotes.set(q.secid, q);
+      } catch { missing = true; }
+    }
+    await lock(() => {
+      // 行情请求期间可暂停、移除自选、重置账户、改权限或切换主备。锁内重读，旧任务不可恢复已暂停的策略。
+      const current = currentAdmin(user.id);
+      const account = accountOf(current);
+      const now = clock();
+      const holidays = holidaysOf();
+      if (!account.adminAuto?.enabled || version !== account.adminAuto.version || !writable()
+          || L.shanghaiDateKey(now) !== day || !Q.session(now, holidays).open) return;
+      const result = Q.evaluate({ account, watch: watchOf(current), quotes, histories,
+        now, holidays, cfg: config(), corporate: corporateOf(), limitRatio, slippage });
+      // 只提交本人的原模拟盘，不调用跟单分发，不产生其他账号的交易。
+      if (result.trades.length) save(current, result.account);
+      reports.set(user.id, { at: now, version, rows: result.rows, error: missing ? '部分行情请求失败，缺报标的未交易' : '' });
+    });
+  }
+
+  async function tick() {
+    if (running || !writable()) return;
+    const now = clock();
+    const holidays = holidaysOf();
+    if (!Q.session(now, holidays).open) return;
+    running = true;
+    try {
+      const day = L.shanghaiDateKey(now);
+      const jobs = [];
+      const ids = new Set();
+      for (const user of users().filter(isAdmin)) {
+        const account = accountOf(user);
+        if (account.adminAuto?.enabled !== true) continue;
+        const stocks = [...new Set(watchOf(user).map(w => w.secid).filter(Q.isStock))];
+        stocks.sort((a, b) => (account.positions[b]?.shares || 0) - (account.positions[a]?.shares || 0));
+        stocks.forEach(id => ids.add(id));
+        jobs.push({ user, version: account.adminAuto.version, stocks });
+      }
+      if (!jobs.length) return;
+      // 行情慢时，优先让已有日线的标的正常扫描。其余标的下一轮继续。
+      const warmingUp = warm(ids, day, holidays);
+      let timer;
+      try {
+        await Promise.race([warmingUp, new Promise(resolve => { timer = setTimeout(resolve, 5000); })]);
+      } finally { clearTimeout(timer); }
+      for (const { user, version, stocks } of jobs) {
+        try { await scan(user, version, stocks, day); }
+        catch (err) {
+          if (err.status !== 403) {
+            reports.set(user.id, { at: clock(), version, rows: [], error: '本轮扫描异常，请查看服务日志' });
+            console.error('自选量化扫描异常', err.message);
+          }
+        }
+      }
+    } finally { running = false; }
+  }
+
+  return { status, change, disable, tick };
+}
+
+module.exports = { createQuantRunner };

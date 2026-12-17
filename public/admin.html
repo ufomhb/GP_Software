@@ -8,8 +8,8 @@
   <meta name="robots" content="noindex,nofollow">
   <title>寰球智投 · 后台管理</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1320'/%3E%3Cpath d='M14 42 26 26l9 10 15-18' stroke='%2338bdf8' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/css/app.css?v=2.35.0">
-  <link rel="stylesheet" href="/css/admin.css?v=2.35.0">
+  <link rel="stylesheet" href="/css/app.css?v=2.36.0">
+  <link rel="stylesheet" href="/css/admin.css?v=2.36.0">
 </head>
 <body class="admin-body">
   <!-- 登录 -->
@@ -563,7 +563,7 @@
       </section>
 
       <!-- 模拟交易（v2.9.0） -->
-      <section class="admin-section" id="sec-paper">
+      <section class="admin-section" id="sec-paper" data-group="paper" data-tab="paper">
         <div class="admin-cards" id="paperCards"></div>
         <article class="admin-card">
           <div class="admin-card-head">
@@ -691,6 +691,51 @@
             <button type="button" class="admin-link" id="paperDetailClose">收起</button>
           </div>
           <div id="paperDetail" class="admin-table-wrap"></div>
+        </article>
+      </section>
+
+      <section class="admin-section" id="sec-quant" data-group="paper" data-tab="quant">
+        <article class="admin-card">
+          <div class="admin-card-head">
+            <h2>自选股自动交易 <span id="quantState" class="quant-badge">读取中</span></h2>
+            <button id="quantToggle" type="button" class="admin-btn primary" disabled>启动模拟交易</button>
+          </div>
+          <p id="quantScope" class="quant-scope"></p>
+          <p id="quantStatus" class="admin-note" role="status"></p>
+          <p id="quantWarning" role="alert" hidden></p>
+        </article>
+        <div id="quantCards" class="admin-cards"></div>
+        <article class="admin-card">
+          <div class="admin-card-head"><h2>交易规则</h2><span class="muted small" id="quantEditHint"></span></div>
+          <form id="quantRules" class="quant-fields" autocomplete="off">
+            <label>买入评分 ≥<input name="buyScore" type="number" min="50" max="100" required></label>
+            <label>卖出评分 ≤<input name="sellScore" type="number" min="0" max="60" required></label>
+            <label>止损幅度 (%)<input name="stopLoss" type="number" min="1" max="30" required></label>
+            <label>止盈幅度 (%)<input name="takeProfit" type="number" min="1" max="100" required></label>
+            <label>单股预算 / 本金 (%)<input name="budgetPct" type="number" min="1" max="20" required></label>
+            <label>每日最多开仓 (次)<input name="maxBuys" type="number" min="1" max="10" required></label>
+            <label>日亏停买 / 本金 (%)<input name="lossPct" type="number" min="1" max="10" required></label>
+          </form>
+          <p class="admin-note" id="quantBudget"></p>
+          <details class="quant-notes"><summary>查看买卖条件和盈亏口径</summary>
+            <p>交易时段每分钟扫描一次，关闭页面仍继续。按实时快照和历史日线计算技术评分，先处理卖出，再按高分优先开仓，不加仓。评分走弱、触及成本止损或止盈时，卖出可卖股数。移出自选即停止管理，不清仓。</p>
+            <p>跳过当日已成交、已有挂单或计划的股票，以及行情过期、数据不足、风险警示等标的。遵守 T+1、涨跌停、冻结和模拟盘费用规则。止损可能受交易限制影响，无法保证成交或收益。</p>
+            <p>自动卖出盈亏按原模拟盘的持仓均价扣除费用计算，可能包含手动建仓。日内自动卖出净亏损触线后当日不再开仓。自选浮盈亏包含手动仓位，按最近扫描价估算，缺价时不汇总。重置模拟盘将清除策略和记录。</p>
+          </details>
+        </article>
+        <article class="admin-card">
+          <div class="admin-card-head"><h2>自选扫描</h2>
+            <div class="admin-filter"><select id="quantFilter" aria-label="筛选自选扫描">
+              <option value="all">全部自选</option><option value="held">当前持仓</option>
+              <option value="filled">本轮成交</option><option value="skip">本轮跳过</option>
+            </select><a class="text-link" href="/#stockwatch">管理自选 ↗</a></div>
+          </div>
+          <div id="quantRows" class="admin-table-wrap"></div>
+        </article>
+        <article class="admin-card">
+          <div class="admin-card-head"><h2>自动成交记录</h2><a class="text-link" href="/#paper">查看模拟盘 ↗</a></div>
+          <div id="quantTrades" class="admin-table-wrap"></div>
+          <p class="admin-note">从模拟盘最近 1,000 笔成交中展示最近 100 笔自动交易。累计已实现盈亏单独保存。</p>
         </article>
       </section>
 
@@ -859,6 +904,6 @@
       <div class="admin-modal-body" id="clBody"></div>
     </div>
   </div>
-  <script src="/js/admin.js?v=2.35.0"></script>
+  <script src="/js/admin.js?v=2.36.0"></script>
 </body>
 </html>

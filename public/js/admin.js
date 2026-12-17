@@ -53,6 +53,13 @@ const state = {
    - 手机访问 12/05 起不再单独占菜单（/api/net 接口保留）。
    --------------------------------------------------------- */
 const SEC_GROUPS = {
+  paper: {
+    title: '模拟交易',
+    tabs: [
+      { key: 'paper', label: '账户与设置' },
+      { key: 'quant', label: '自选股自动交易' },
+    ],
+  },
   users: {
     title: '用户管理',
     tabs: [
@@ -85,7 +92,7 @@ const SEC_GROUPS = {
     ],
   },
 };
-// 子页 key → 所属菜单；不在表里的子页（概览 / 模拟交易 / 定时推送 / 界面管理 / 更新履历）自成一页
+// 子页 key → 所属菜单
 const TAB_GROUP = {};
 for (const [group, cfg] of Object.entries(SEC_GROUPS)) {
   for (const tab of cfg.tabs) TAB_GROUP[tab.key] = group;
@@ -264,6 +271,8 @@ async function apiPost(path, body, timeout = 30000) {
 function isAdmin(role) { return role === 'admin' || role === 'super'; }
 
 function showApp() {
+  quantData = null;
+  quantSeq++;
   $('#adminLogin').hidden = true;
   $('#adminApp').hidden = false;
   $('#adminUser').textContent = state.me.username;
@@ -273,6 +282,13 @@ function showApp() {
 }
 
 function showLogin(message = '', ok = false) {
+  quantData = null;
+  quantSeq++;
+  $('#quantToggle').disabled = true;
+  for (const id of ['quantScope', 'quantStatus', 'quantRows', 'quantTrades', 'quantCards', 'quantWarning', 'quantBudget']) {
+    $('#' + id).textContent = '';
+  }
+  $('#quantRules').reset();
   $('#adminApp').hidden = true;
   $('#adminLogin').hidden = false;
   const msg = $('#adminLoginMsg');
@@ -400,6 +416,7 @@ function loadSection(section) {
     strategy: loadStrategy,
     dataops: loadDataOps,
     paper: loadPaper,
+    quant: loadQuant,
     push: loadPush,
     source: loadSource,
     ui: loadUi,
@@ -3066,6 +3083,124 @@ function bindStrategy() {
    查看任意用户的模拟持仓、按指定初始资金重置某个账户。
    --------------------------------------------------- */
 
+// 自动交易只操作当前管理员。轮询结果不得覆盖表单草稿，也不得覆盖刚刚完成的暂停操作。
+const quantPath = '/api/admin/paper/quant';
+let quantData = null;
+let quantSeq = 0;
+let quantChanging = false;
+const quantMoney = v => v == null ? '—' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const quantPnl = v => '<strong class="' + (v > 0 ? 'tone-up' : v < 0 ? 'tone-down' : '') + '">' + (v > 0 ? '+' : '') + quantMoney(v) + '</strong>';
+
+function quantTable(headers, rows, empty) {
+  if (!rows.length) return '<div class="admin-empty">' + empty + '</div>';
+  return '<table class="admin-table"><thead><tr>' + headers.map(h => '<th>' + h + '</th>').join('')
+    + '</tr></thead><tbody>' + rows.map(row => '<tr>' + row.map((cell, i) =>
+      '<td data-label="' + headers[i] + '">' + cell + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+}
+
+function quantRows() {
+  if (!quantData) return;
+  const filter = $('#quantFilter').value;
+  const labels = { buy: '买入', sell: '卖出', skip: '跳过', hold: '观察' };
+  const items = quantData.items.filter(i => filter === 'all' || (filter === 'held' && i.held)
+    || (filter === 'filled' && ['buy', 'sell'].includes(i.action)) || (filter === 'skip' && i.action === 'skip'));
+  $('#quantRows').innerHTML = quantTable(['股票', '扫描价', '技术分', '持股', '浮动盈亏', '本轮决策', '报价时间'], items.map(i => [
+    esc(i.name || i.secid) + '<small>' + esc(i.secid) + '</small>', quantMoney(i.price), esc(i.score ?? '—'),
+    esc(i.held), quantPnl(i.floating), '<b>' + (i.quoteAt || quantData.lastAt ? labels[i.action] || '' : '') + '</b> ' + esc(i.reason),
+    esc(fmtClock(i.quoteAt)) + '<small>' + esc(i.provider) + '</small>',
+  ]), quantData.items.length ? '没有符合筛选条件的股票' : '请在终端「自选股票」里添加沪深 A 股。');
+}
+
+function quantBudget() {
+  if (!quantData) return;
+  const fields = $('#quantRules').elements;
+  const amount = name => quantMoney(quantData.principal * fields.namedItem(name).valueAsNumber / 100);
+  $('#quantBudget').textContent = '以模拟本金 ' + quantMoney(quantData.principal) + ' 元计算，单股最多投入 '
+    + amount('budgetPct') + ' 元，当日自动卖出净亏达到 ' + amount('lossPct') + ' 元时停止新开仓。';
+}
+
+function quantWarning(msg) {
+  $('#quantWarning').hidden = !msg;
+  $('#quantWarning').textContent = msg || '';
+}
+
+function renderQuant(d) {
+  if (!Array.isArray(d?.items) || !d.rules || !d.today) throw new Error('策略状态返回异常，请刷新核实');
+  const reset = !quantData || quantData.version !== d.version || quantData.username !== d.username;
+  quantData = d;
+  const button = $('#quantToggle');
+  button.textContent = d.enabled ? '立即暂停' : '启动模拟交易';
+  button.className = 'admin-btn ' + (d.enabled ? 'danger' : 'primary');
+  button.disabled = !d.writable || (!d.enabled && !d.eligible);
+  $('#quantState').textContent = !d.enabled ? '未启用' : !d.writable ? '本机不执行' : d.today.halted ? '仅卖出' : d.session.open ? '已启用' : '休市待机';
+  $('#quantState').classList.toggle('on', d.enabled && d.writable);
+  $('#quantScope').textContent = d.username + ' 的模拟盘 · 仅管理本账号自选中的沪深 A 股，包含已有和手动买入的持仓。不会触发跟单或实盘委托。';
+  $('#quantStatus').textContent = [d.session.label, d.session.next && '下次开盘 ' + d.session.next,
+    '自选 ' + d.items.length + ' 只，支持 ' + d.eligible + ' 只',
+    d.lastAt ? '最近扫描 ' + fmtDateTime(d.lastAt) + ' · 已评分 ' + d.scored + ' 只' : '暂无扫描记录'].filter(Boolean).join('  /  ');
+  quantWarning(!d.writable ? '当前实例未确认为活动主机，请到主机管理策略。' : d.error ||
+    (d.today.halted ? '今日自动卖出亏损已触线，暂停开仓。' : !d.eligible ? '请先在自选中添加支持的沪深股票。' : ''));
+  renderCards($('#quantCards'), [
+    { label: '可用现金（元）', value: quantMoney(d.available), sub: '已扣冻结资金', tone: 'accent' },
+    { label: '自动卖出累计盈亏', value: quantPnl(d.realized), sub: '共 ' + n(d.count) + ' 笔自动买卖' },
+    { label: '今日自动卖出盈亏', value: quantPnl(d.today.realized), sub: '买入 ' + n(d.today.buys) + ' 笔 · 卖出 ' + n(d.today.sells) + ' 笔' },
+    { label: '自选持仓浮盈亏', value: quantPnl(d.floating), sub: n(d.held) + ' 只持仓 · 含手动建仓' },
+  ]);
+  for (const field of $('#quantRules').elements) {
+    if (reset) field.value = d.rules[field.name];
+    field.disabled = d.enabled || !d.writable;
+  }
+  $('#quantEditHint').textContent = d.enabled ? '暂停后可修改参数' : '启动时保存参数';
+  quantBudget();
+  quantRows();
+  $('#quantTrades').innerHTML = quantTable(['时间', '股票', '方向', '股数', '成交价', '费用', '已实现盈亏', '原因'], d.trades.map(t => [
+    esc(fmtClock(t.ts)), esc(t.name || t.code) + '<small>' + esc(t.code) + '</small>', t.side === 'sell' ? '卖出' : '买入',
+    esc(t.shares), quantMoney(t.price), quantMoney(t.fee), quantPnl(t.realized), esc(t.note),
+  ]), '暂无自动成交。成交后可在这里核对交易原因、费用和已实现盈亏。');
+}
+
+async function loadQuant() {
+  if (quantChanging) return;
+  const seq = ++quantSeq;
+  try {
+    const d = await api(quantPath);
+    if (seq === quantSeq) renderQuant(d);
+  } catch (err) {
+    if (seq === quantSeq) quantWarning('状态未更新，' + err.message);
+  }
+}
+
+function bindQuant() {
+  $('#quantFilter').addEventListener('change', quantRows);
+  $('#quantRules').addEventListener('input', quantBudget);
+  $('#quantRules').addEventListener('submit', e => e.preventDefault());
+  $('#quantToggle').addEventListener('click', async () => {
+    if (!quantData || quantChanging) return;
+    const body = { enabled: !quantData.enabled };
+    if (body.enabled) {
+      const form = $('#quantRules');
+      if (!form.reportValidity()) return;
+      body.rules = Object.fromEntries([...form.elements].map(f => [f.name, f.valueAsNumber]));
+      if (body.rules.sellScore >= body.rules.buyScore) return quantWarning('卖出分数必须低于买入分数。');
+      if (!window.confirm('启动「' + quantData.username + '」的模拟盘自动交易？\n会使用现有现金，也可能卖出自选中的已有持仓。以后新增的自选股也会参与。关闭页面后仍自动运行，可能产生亏损。')) return;
+      body.confirm = true;
+      body.version = quantData.version;
+    }
+    const seq = ++quantSeq;
+    quantChanging = true;
+    $('#quantToggle').disabled = true;
+    try {
+      const d = await apiPost(quantPath, body);
+      if (seq === quantSeq) renderQuant(d);
+    } catch (err) {
+      if (seq === quantSeq) {
+        $('#quantToggle').disabled = false;
+        quantWarning('变更未确认，请刷新核实。' + err.message);
+      }
+    } finally { quantChanging = false; }
+  });
+}
+
 async function loadPaper() {
   try {
     const data = await api('/api/admin/paper', 30000);
@@ -3928,13 +4063,16 @@ function bindChrome() {
   bindSwitch();
   bindStrategy();
   bindPaper();
+  bindQuant();
   bindDataOps();
   bindUi();
   bindChangelog();
   stTipBind();
   stModalBind();
   setInterval(() => {
-    if (state.section === 'logins') loadLogins();
+    if (document.hidden || $('#adminApp').hidden) return;
+    if (state.section === 'quant') loadQuant();
+    else if (state.section === 'logins') loadLogins();
     else if (state.section === 'stats') loadStats();
     else if (state.section === 'system') loadSystem(); // 走 15 秒缓存，不额外打 SSH
   }, 60000);

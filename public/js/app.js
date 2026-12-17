@@ -27,7 +27,7 @@ import {
   compareTrendChart,
   disposeChartsIn,
   COLORS,
-} from './charts.js?v=2.35.0';
+} from './charts.js?v=2.36.0';
 
 // 纯格式化/转义工具（见 util.js）
 import {
@@ -47,15 +47,15 @@ import {
   timeText,
   hintIcon,
   setNoteTip,
-} from './util.js?v=2.35.0';
+} from './util.js?v=2.36.0';
 
 // DOM 小工具与 HTTP 封装（见 dom.js / api.js）
-import { $, $$, toast, debounce } from './dom.js?v=2.35.0';
-import { redirectToLogin, api, apiPost } from './api.js?v=2.35.0';
+import { $, $$, toast, debounce } from './dom.js?v=2.36.0';
+import { redirectToLogin, api, apiPost } from './api.js?v=2.36.0';
 // 弹层挂载（见 overlay.js）：v2.29.0 起与视图模块共用，视图里也能开弹窗
-import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.35.0';
+import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.36.0';
 // v2.30.0：重绘时的页面纵向位置复位（自动刷新不再把滚动条往上挪）
-import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.35.0';
+import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.36.0';
 
 // 版本号、存储键、本地存储与全局状态（见 core.js）
 import {
@@ -68,7 +68,7 @@ import {
   scopedKey, applyAccountScope, migrateLegacyStore, loadJSON, saveJSON,
   state, loadScopedState,
   ALERT_KINDS, ALERT_KIND_LABEL, ALERT_OP_LABEL, normalizeAlerts, isTrendAlert,
-} from './core.js?v=2.35.0';
+} from './core.js?v=2.36.0';
 
 // 基金页渲染（见 views/funds.js）
 import {
@@ -85,7 +85,7 @@ import {
   renderFundWatchTable,
   renderFundHoldSummary,
   renderFundHoldTable,
-} from './views/funds.js?v=2.35.0';
+} from './views/funds.js?v=2.36.0';
 
 // 基金页新增子页渲染（v2.10.0：涨跌分布 / 板块总览 / 场外基金四榜，见 views/fundpanes.js）
 import {
@@ -95,7 +95,7 @@ import {
   renderFundBoard,
   renderFundBoardCompareBar,
   sortFundThemes,
-} from './views/fundpanes.js?v=2.35.0';
+} from './views/fundpanes.js?v=2.36.0';
 
 // 自选基金：多组合 / 今日 TOP5 / 盈亏日历 / 组合 vs 上证（v2.10.0）
 import {
@@ -107,7 +107,7 @@ import {
   renderStrategyPerformance,
   activePortfolio,
   activeHoldings,
-} from './views/fundwatch.js?v=2.35.0';
+} from './views/fundwatch.js?v=2.36.0';
 import {
   computeFundPnl,
   computeFundDailyPnl,
@@ -119,7 +119,7 @@ import {
   portfolioVsIndex,
   intradayVsIndex,
   fundTopMovers,
-} from './views/fundpnl.js?v=2.35.0';
+} from './views/fundpnl.js?v=2.36.0';
 
 // 模拟盘盈亏日历 / 资产曲线 / 个股累计收益（v2.11.0，见 views/paperpnl.js）
 import {
@@ -129,7 +129,7 @@ import {
   paperCalendarBuckets,
   paperPnlSummary,
   paperMonthlyBars,
-} from './views/paperpnl.js?v=2.35.0';
+} from './views/paperpnl.js?v=2.36.0';
 
 // 模拟盘自动化：委托 / 条件单 / 网格定投 / 跟单 / 持仓预警 / 复盘（v2.12.0，见 views/paperauto.js）
 import {
@@ -139,7 +139,7 @@ import {
   paperOrderStatusLabel,
   conditionText,
   openPaperReplaceOrder,
-} from './views/paperauto.js?v=2.35.0';
+} from './views/paperauto.js?v=2.36.0';
 
 // 全景页行情渲染（v2.4.0 从 app.js 拆出，见 views/market.js）
 import {
@@ -149,7 +149,7 @@ import {
   renderIndexGrid, renderAssetRibbon,
   renderSectorPanel, renderPulse,
   renderNewsList, renderDashWatch, renderSessions, renderGlobalMini,
-} from './views/market.js?v=2.35.0';
+} from './views/market.js?v=2.36.0';
 
 
 /* =========================================================
@@ -753,6 +753,7 @@ async function loadWatchData(force = false) {
     const ids = state.watchlist.map((w) => w.secid).slice(0, 200);
     const data = await api(`/api/watchlist?secids=${encodeURIComponent(ids.join(','))}&risk=${state.settings.risk}`);
     if (!current()) return;
+    if (!Array.isArray(data.items)) throw new Error('自选行情返回异常');
     state.watchData = data;
     (data.items || []).forEach((it) => {
       if (it.quote) state.quotes.set(it.quote.secid, it.quote);
@@ -763,7 +764,11 @@ async function loadWatchData(force = false) {
     checkAlerts();
     if (state.view === 'strategy') renderPortfolioAdvice();
   } catch (err) {
-    if (current()) handleLoadError('自选行情', err);
+    if (current()) {
+      state.watchData = { ...state.watchData, stale: true };
+      renderWatchTable();
+      handleLoadError('自选行情', err);
+    }
   } finally {
     if (current()) state.loading.delete('watch');
   }
@@ -3755,19 +3760,27 @@ function renderWatchTable() {
     return;
   }
   const items = state.watchData && state.watchData.items ? state.watchData.items : [];
-  if (!items.length) {
+  if (!items.length && !state.watchData) {
     el.innerHTML = '<div class="empty">正在加载自选行情…</div>';
     return;
   }
-  const order = new Map(state.watchlist.map((w, i) => [w.secid, i]));
-  const sorted = [...items].sort((a, b) => (order.get(a.quote.secid) ?? 999) - (order.get(b.quote.secid) ?? 999));
+  // 按账号自选渲染，缺报标的也保留原行，仍可排序或移除。
+  const byId = new Map(items.filter(i => i?.quote).map(i => [i.quote.secid, i]));
+  const sorted = state.watchlist.map(w => byId.get(w.secid) || { quote: { ...w, priceMode: 'missing' }, advice: null });
+  const missing = sorted.filter(i => i.quote.priceMode === 'missing').length;
+  const prev = sorted.filter(i => i.quote.priceMode === 'prevClose').length;
+  const summary = [state.watchData?.stale ? '刷新失败，保留上次结果' : '',
+    missing ? `${missing} 只缺报` : '', prev ? `${prev} 只按昨收` : '',
+    `已评分 ${sorted.filter(i => i.advice).length}/${sorted.length}`, sorted.length > 60 ? '终端仅对前 60 只评分' : '',
+    state.watchData?.updatedAt ? '上次取数 ' + timeText(state.watchData.updatedAt) : ''].filter(Boolean);
   // v2.17.0：手机端「排序模式」——进入后每行只留大号 ↑↓，避免长按拖拽在手机上难用 / 拖不动
   const sorting = Boolean(state.watchSortMode);
   if (sorting && $('#watchSortBtn')) $('#watchSortBtn').textContent = '完成排序';
   if (!sorting && $('#watchSortBtn')) $('#watchSortBtn').textContent = '排序';
   // v2.7.0：改成和「我的自选基金」一致的表格式列表（同样的表头/拖拽/操作按钮/手机端列精简），
   // 复用 .fund-watch-table 的样式与响应式规则，只额外标一个 watch-stock-table 便于单独微调。
-  el.innerHTML = `${sorting ? `<div class="sort-mode-bar"><span>排序模式：点 ↑↓ 调整位置，调完点「完成排序」</span><button type="button" class="btn small primary" data-watch-sort-done>完成</button></div>` : ''}
+  el.innerHTML = `<div class="watch-coverage${state.watchData?.stale || missing ? ' warn' : ''}">${esc(summary.join(' · '))}</div>
+  ${sorting ? `<div class="sort-mode-bar"><span>排序模式：点 ↑↓ 调整位置，调完点「完成排序」</span><button type="button" class="btn small primary" data-watch-sort-done>完成</button></div>` : ''}
   <div class="table-scroll"><table class="table fund-watch-table watch-stock-table${sorting ? ' is-sorting' : ''}">
     <thead><tr>
       <th>股票</th><th data-col="last">最新</th><th>涨跌幅</th><th data-col="flow">主力净流入</th>
@@ -3777,7 +3790,7 @@ function renderWatchTable() {
       const q = quote || {};
       return `<tr ${sorting ? '' : 'draggable="true"'} data-drag-secid="${esc(q.secid)}" data-stock-secid="${esc(q.secid)}" title="${sorting ? '点右侧 ↑↓ 调整顺序' : '拖动行排序，点击查看详情'}">
         <td><span class="fund-drag-grip">⋮⋮</span><span class="t-name">${esc(cleanName(q.name))}</span><span class="t-code">${esc(q.code)}</span></td>
-        <td data-col="last" class="t-price">${stockFmt(q.price)}${q.priceMode === 'prevClose' ? '<div class="t-sub">昨收</div>' : ''}</td>
+        <td data-col="last" class="t-price">${q.priceMode === 'missing' ? '缺报' : stockFmt(q.price)}${q.priceMode === 'prevClose' ? '<div class="t-sub">昨收</div>' : ''}${av ? `<span class="watch-mobile-score">${esc(av.score)} 分</span>` : ''}</td>
         <td class="t-chg ${toneClass(q.pct)}"${q.priceMode === 'prevClose' ? ' title="开盘前没有成交价，现价与涨跌幅按昨收计算"' : ''}>${pctFmt(q.pct)}</td>
         <td data-col="flow" class="t-chg ${toneClass(q.mainYi)}">${yiFmt(q.mainYi)}</td>
         <td data-col="score" class="t-price ${av && av.score >= 60 ? 'tone-up' : av && av.score < 45 ? 'tone-down' : ''}">${av ? av.score : '--'}</td>
@@ -11717,8 +11730,7 @@ async function refreshFast() {
       if (!paperRequest && Date.now() - (state.paperAt || 0) > 10000) await loadPaper(true);
       return;
     }
-    await loadOverview();
-    await loadWatchData();
+    await Promise.all([loadOverview(), loadWatchData()]);
     if (state.view === 'fundwatch' || state.view === 'strategy') loadFundWatch();
     if (state.view === 'fundwatch' && ['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare();
     // v2.9.2：模拟盘账户也跟 15 秒刷新走（此前只有切页/手动刷新才拉，盘中看着「上面的金额不会变」）

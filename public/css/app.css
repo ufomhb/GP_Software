@@ -4999,3 +4999,9 @@ html[data-theme=light] .source-banner :is(strong, span, b, .sb-close) { color: #
   #watchTable .watch-stock-table :is(td,th) { font-size: 11px; }
   .source-banner .sb-dot { display: none; }
 }
+.watch-coverage { font-size: 12px; color: var(--text-2); line-height: 1.6; margin: 4px 0 8px; }
+.watch-coverage.warn { color: var(--gold); }
+.watch-mobile-score { display: none; }
+@media (max-width: 780px) {
+  .watch-stock-table:not(.is-sorting) .watch-mobile-score { display: block; color: var(--text-2); font-size: 11px; }
+}

@@ -22,6 +22,7 @@ const { round2, round3, num } = L;
 
 const SOURCE_LABEL = {
   manual: '手动',
+  quant: '自选量化',
   batch: '批量操作',
   condition: '条件单',
   grid: '网格',

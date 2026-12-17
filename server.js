@@ -46,6 +46,7 @@ const {
 const dataStore = require('./lib/store');
 // 模拟交易账本（v2.11.0）：费用/整手/已实现累计/增量资金/逐日盈亏的纯逻辑
 const paperLedger = require('./src/services/paper-ledger');
+const { createQuantRunner } = require('./src/services/paper-quant-runner');
 const { auditEquity } = require('./src/services/paper-insights');
 // 模拟盘自动化（v2.12.0）：委托/条件单/网格/定投/分红除权/周期收益/复盘
 const paperAuto = require('./src/services/paper-automation');
@@ -82,7 +83,7 @@ const PORT = Number(
 const HOST =
   (process.argv.find((a) => a.startsWith('--host=')) || '').split('=')[1] || process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '2.35.0';
+const VERSION = '2.36.0';
 
 /* =========================================================
    P0 安全基线的运行配置（纯函数实现已抽到 src/lib/security.js）
@@ -10343,7 +10344,7 @@ function saveUiConfig(patch = {}) {
 /** 账本字段 + 自动化字段（委托/条件单/网格/定投/分红/权益快照/跟单）合成一份账户视图 */
 function withPaperAutomation(account, raw) {
   const extra = paperAuto.normalizeAutomationFields(raw || account || {});
-  return { ...account, ...extra };
+  return { ...account, ...extra, adminAuto: raw?.adminAuto || null };
 }
 
 function getPaperAccount(user) {
@@ -10375,6 +10376,8 @@ function savePaperAccount(user, account, { touch = true } = {}) {
     following: paperAuto.sanitizeFollows(account.following),
     followers: paperAuto.sanitizeFollowers(account.followers),
     allowFollow: account.allowFollow !== false,
+    // 自动策略的开关、每日限额与累计盈亏随同一份账本提交。重置模拟盘也会清除策略。
+    ...(account.adminAuto ? { adminAuto: account.adminAuto } : {}),
     updatedAt: touch ? Date.now() : prevUpdatedAt,
   };
   dataStore.saveUserExtra(user.id, 'paper', payload);
@@ -13029,7 +13032,24 @@ const fundAnalytics = require('./src/services/fund-analytics').createFundAnalyti
   STOCK_FUND_TYPES,
 });
 
+const paperQuant = createQuantRunner({
+  users: () => loadUsers().users || [], isAdmin: isAdminUser, portfolio: loadPortfolio,
+  accountOf: getPaperAccount, save: savePaperAccount, lock: withPaperLock,
+  quotesFor: ids => fetchQuoteList(ids, 'stock'), historyFor: id => getKline(id, 101, 120),
+  config: loadPaperConfig, holidaysOf: loadPaperHolidays, corporateOf: loadCorporateEvents,
+  limitRatio: paperLimitRatio, slippage: paperSlippageBpsOf,
+  writable: () => {
+    const role = readLocalRole();
+    if (role) return role.role === 'active';
+    const side = detectSelfSide({ dir: __dirname, existsSync: fs.existsSync });
+    // 已配置双机的环境必须能确认本机是主机。独立开发实例没有角色文件。
+    return !process.env.GP_ROLE_FILE && !fs.existsSync(path.join(__dirname, 'data', 'switch', 'role.json'))
+      && (side === 'dev' || side === 'unknown');
+  },
+});
+
 const httpRoutes = createHttpRoutes({
+  paperQuant,
   ALLOW_REGISTER,
   FUND_SORT_MAP,
   HOST,
@@ -14063,6 +14083,7 @@ server.listen(PORT, HOST, () => {
     dailyArchive.tick().catch(() => {});
     // 模拟盘自动撮合（v2.12.0）：挂单 / 条件单 / 网格 / 定投 / 分红除权
     paperSweepTick().catch(() => {});
+    paperQuant.tick().catch(err => console.error('自选量化任务异常', err.message));
     // v2.33.0：盘中预热作战中心（30 秒节流），事件流不再依赖「有人开页面」
     battleWarmTick();
   }, 60000);

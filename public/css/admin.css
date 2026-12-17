@@ -829,3 +829,36 @@ body.admin-modal-open { overflow: hidden; }
   .st-kpi-sub, .st-kpi-label { font-size: 13px; }
   .admin-table-wrap { max-width: 100%; overscroll-behavior-inline: contain; }
 }
+
+/* 自选股自动交易 */
+.quant-badge { margin-left: 6px; font-size: 12px; padding: 4px 8px; border-radius: 6px; color: var(--muted); background: var(--line); }
+.quant-badge.on { color: var(--accent); background: rgba(56,189,248,.12); }
+.quant-scope, .quant-notes, #quantWarning { font-size: 13px; line-height: 1.7; color: var(--text-2); overflow-wrap: anywhere; }
+.quant-notes summary { cursor: pointer; color: var(--accent); }
+.quant-notes p, .quant-notes, #quantWarning { margin-top: 8px; }
+#quantWarning { color: var(--gold); }
+#quantCards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#quantCards b { overflow-wrap: anywhere; font-size: clamp(16px, 1.6vw, 23px); }
+.quant-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 12px; }
+.quant-fields label { min-width: 0; font-size: 12px; color: var(--text-2); }
+.quant-fields input { display: block; width: 100%; margin-top: 6px; padding: 8px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--text); background: var(--bg); font-size: 16px; }
+.quant-fields input:disabled { color: var(--text-2); opacity: 1; }
+#sec-quant .admin-table small { display: block; color: var(--muted); }
+#sec-quant .admin-table td { overflow-wrap: anywhere; }
+#sec-quant .admin-table-wrap { max-height: 520px; overflow: auto; }
+#sec-quant th { position: sticky; top: 0; background: var(--panel); }
+@media (max-width: 1100px) {
+  #quantCards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  #sec-quant :is(input, button, select, summary, .text-link) { min-height: 44px; }
+  #sec-quant .text-link { display: inline-flex; align-items: center; }
+  .quant-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #sec-quant table, #sec-quant tbody { display: block; }
+  #sec-quant thead { display: none; }
+  #sec-quant tr { display: grid; grid-template-columns: 1fr 1fr; padding: 10px 0; border-top: 1px solid var(--line-strong); }
+  #sec-quant .admin-table td { min-width: 0; padding: 5px 4px; border: 0; }
+  #sec-quant td::before { display: block; content: attr(data-label); color: var(--muted); font-size: 11px; }
+  #sec-quant .admin-table small { display: inline; margin-left: 4px; }
+  #quantRows td:first-child, #quantRows td:nth-child(n+6), #quantTrades td:nth-child(n+7) { grid-column: 1 / -1; }
+}

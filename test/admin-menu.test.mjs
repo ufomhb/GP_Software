@@ -57,12 +57,13 @@ test('后台菜单正好 9 项，被合并的子页都不再单独占菜单', ()
   assert.ok(!html.includes('id="sec-net"'), '手机访问的整块 UI 已移除');
 });
 
-test('四个分组菜单的子页 tab 与 section 一一对应', () => {
+test('五个分组菜单的子页 tab 与 section 一一对应', () => {
   const expected = {
     users: ['users', 'logins', 'stats'],
     system: ['system', 'logs', 'source'],
     deploy: ['deploy', 'deployImac', 'switch'],
     strategy: ['strategy', 'dataops'],
+    paper: ['paper', 'quant'],
   };
   const found = {};
   for (const sec of sections()) {

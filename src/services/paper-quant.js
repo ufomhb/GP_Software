@@ -158,7 +158,12 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
     if (fill.error) { row.reason = fill.error.message; continue; }
     account = fill.account;
     const trade = fill.trade;
-    account.orders = A.pushOrder(account.orders, A.orderFromTrade(trade, { source: 'quant', at: now }));
+    const order = A.orderFromTrade(trade, { source: 'quant', at: now });
+    // 补记工具按 orderId 对账，必须能识别这笔已入账的委托。
+    order.id = 'oq-' + trade.id;
+    order.clientOrderId = trade.clientOrderId;
+    trade.orderId = order.id;
+    account.orders = A.pushOrder(account.orders, order);
     trades.push(trade);
     row.action = side;
     row.shares = shares;
