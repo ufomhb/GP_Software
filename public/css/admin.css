@@ -520,6 +520,8 @@
   .admin-tabs { flex-wrap: nowrap; overflow-x: auto; gap: 2px; padding: 3px; scrollbar-width: none; }
   .admin-tabs::-webkit-scrollbar { display: none; }
   .admin-tab { flex: 0 0 auto; min-height: 42px; padding: 7px 11px; font-size: 12px; }
+  /* 四个运维标签在窄屏和旋转后仍然完整可见。字号放大时保留横向滚动。 */
+  .admin-tabs[aria-label="系统部署"] .admin-tab { flex: 1 0 auto; min-height: 44px; padding-inline: clamp(4px, calc(8vw - 21px), 11px); }
   .admin-side-foot { display: flex; align-items: center; gap: 10px; margin-top: 0; padding-top: 8px; border-top: 0; }
   .admin-who { padding: 0; min-width: 0; }
   .admin-role, .admin-side-link, .admin-logout { flex-shrink: 0; white-space: nowrap; }
