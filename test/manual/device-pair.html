@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>寰球智投 · 手机验收</title>
+<style>
+:root {color-scheme:dark; font:16px/1.7 system-ui,sans-serif; background:#0a1423; color:#edf4ff}
+body {margin:0; padding:max(26px,env(safe-area-inset-top)) 20px; box-sizing:border-box}
+main {max-width:440px;margin:5vh auto}h1 {font-size:1.65rem} b {color:#6fcdff}
+section {background:#111f31; border:1px solid #314259; border-radius:16px; margin-block:20px; padding:16px}
+p {margin:7px 0} ol {padding-inline-start:22px} li {margin-block:10px}
+button {width:100%;color:#031828;background:#67d9ff;border:0;border-radius:12px;min-height:50px;font:inherit;font-weight:bold}
+button:disabled {opacity:.55} #status {color:#ffce77}small {color:#afc1d8;display:block;margin-top:12px}
+</style>
+<script src="/device-pair.js" defer></script>
+</head>
+<body><main>
+<b>寰球智投　·　隔离验收</b>
+<h1>在这台手机上检查操作体验</h1>
+<section>
+<p>全程使用演示数据。请勿填写个人信息或交易密码，账户修改及下单已禁用。</p>
+<ol><li>开始后请保持亮屏，等待系统依次检查 12 个板块。</li>
+<li>根据提示检查左右滑动、横竖屏、键盘和切回前台。</li>
+<li>点“验收”核对检查项，按钮可拖动。提交后入口失效。</li></ol>
+</section>
+<button id="start" type="button">同意并开始检查</button>
+<p id="status" role="status"></p>
+<small>仅向本次测试电脑发送浏览器类别、显示宽度、布局检查、交互是否发生及手工勾选结果。不记录设备编号、输入内容或触摸坐标。预计 3 至 5 分钟。</small>
+</main></body></html>
