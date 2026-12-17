@@ -171,6 +171,7 @@ const eventsFile = path.join(switchDir, 'events.jsonl');
 const lockFile = path.join(switchDir, 'agent.lock');
 const dbFile = path.join(dataDir, 'gp.sqlite');
 const authority = require('../src/lib/writer-authority.js');
+const witnessHost = require('../src/lib/witness-host.js');
 function writerStatus(instance) {
   const mandatory = authority.required(dataDir) || fs.existsSync(path.join(authority.stateDir(),'writer.json'));
   return authority.status(dataDir,instance,authority.stateDir(),mandatory);
@@ -680,13 +681,13 @@ async function ensureDockerReady() {
   return { ok: false, error: 'docker-daemon-unavailable' };
 }
 
-async function waitLocalHealthy(timeoutMs = 60000, instance = '') {
+async function waitLocalHealthy(timeoutMs = 60000, instance = '', expectedRole = 'standby') {
   const started = Date.now();
   let last = null;
   while (Date.now() - started < timeoutMs) {
     last = await probeLocalHealth();
     const health = healthFromProbe(last);
-    if (health.ok && (!instance || (health.instance===instance && health.role==='standby'))) {
+    if (health.ok && (!instance || (health.instance===instance && health.role===expectedRole))) {
       return { ok: true, detail: `${last.ms}ms` };
     }
     await sleep(2000);
@@ -740,7 +741,10 @@ async function takeoverStillNeeded(role, cfg) {
     && latest.roleChangedAt === role.roleChangedAt && JSON.stringify(cfg) === JSON.stringify(readConfig().cfg);
 }
 
-async function doPromote({ role, cfg, snapshots, instance, now }) {
+async function doPromote({ role, cfg, snapshots, instance, now, witness }) {
+  const guarded=writerStatus(instance).required;
+  if (guarded && !(witness?.eligible && witness?.fenced && cfg.failover.requireFreshData))
+    throw new Error('未取得独立仲裁授权，禁止接管');
   const steps = [];
   const step = (name, ok, detail = '') => {
     steps.push({ name, ok: Boolean(ok), detail: String(detail || '').slice(0, 300) });
@@ -820,13 +824,36 @@ async function doPromote({ role, cfg, snapshots, instance, now }) {
       step('fresh-before-active', false, error.message);
       return abortBeforeActive('candidate-expired-or-changed');
     }
+    if (guarded) {
+      // 此后仲裁器可能已推进代次。即使 SSH/HTTP 响应丢失也只可核对、续办，
+      // 不自动恢复旧库或重新打开旧主。重复请求使用同一签名任务和快照。
+      const job='sw-fail-'+witness.epoch+'-'+witness.digest.slice(0,16);
+      let confirmed=false;
+      for (let attempt=0;attempt<2 && !confirmed;attempt++) {
+        try {
+          const grant=await witnessHost.takeover({data:dataDir,instance,job,digest:witness.digest,
+            snapshotAt:witness.snapshotAt,verify:expected=>prepared.verifyFrozen(expected)});
+          if (!grant.owns || grant.epoch!==witness.epoch+1) throw new Error('仲裁代次不符');
+          confirmed=true;
+          step('witness-commit',true,job);
+        } catch (e) {step('witness-commit',false,e.message);}
+      }
+      if (!confirmed) return {ok:false,changedRole:false,note:'witness-unconfirmed',rollback:false,steps,backupFile};
+    }
     const activatedAt = Date.now();
     const roleWrite = writeRoleObject({
       role:'active', instance:me, by:'failover', reason:'failover-takeover', priority:role.priority,
       switchAt:activatedAt, roleChangedAt:activatedAt, switchId:'failover-'+stamp,
     });
     step('write-role',roleWrite.ok,roleWrite.error || 'active');
-    if (!roleWrite.ok) return abortBeforeActive('write-role-failed');
+    if (!roleWrite.ok) return guarded
+      ? {ok:false,changedRole:false,note:'witness-granted-role-pending',rollback:false,steps,backupFile}
+      : abortBeforeActive('write-role-failed');
+    if (guarded) {
+      const ready=await waitLocalHealthy(30000,me,'active');
+      step('witness-active',ready.ok,ready.detail);
+      if (!ready.ok) return {ok:false,changedRole:true,note:'witness-active-pending',rollback:false,steps,backupFile};
+    }
   } finally {
     prepared.close();
   }
@@ -1241,13 +1268,24 @@ async function cmdTick() {
   }
   try {
     const { cfg, exists } = readConfig();
-    // 没配 config / 总闸关：安静退出（先装守卫观察，不擅自动手）
-    if (!exists || !cfg || !cfg.failover.enabled) return 0;
-
-    const now = Date.now();
     const role = readRole();
     const instance = resolveInstance(role);
     const state = readAgentState();
+    const snapshots = collectSnapshots(Date.now(),role);
+    const before=writerStatus(instance);
+    let witness=null;
+    // 续租与“允许切换”是两件事。禁用自动切换不能意外中断已绑定的主机。
+    if (before.witness) {
+      try {
+        const {sha256}=await import('./recovery-check.mjs');
+        witness=await witnessHost.maintain({data:dataDir,instance},
+          {role:role.role,snapshot:snapshots.best,hash:sha256});
+      } catch {
+        witness={mode:before.witness.mode,reachable:false,eligible:false,reason:'witness-unavailable'};
+      }
+    }
+    if (!exists || !cfg || !cfg.failover.enabled) return 0;
+    const now = Date.now();
 
     // 每小时重置自愈预算
     if (!state.hourStart || now - state.hourStart >= 3600 * 1000) {
@@ -1270,10 +1308,9 @@ async function cmdTick() {
     }
     state.failures = publicHealth.ok ? 0 : clampInt(state.failures + 1, 0, 999, 0);
 
-    const snapshots = collectSnapshots(now);
     const writer=writerStatus(instance);
     const d = decision.decideFailover({
-      writer,
+      writer, witness,
       now,
       role,
       publicHealth,
@@ -1294,8 +1331,8 @@ async function cmdTick() {
         actionResult.note = `heal-budget-exhausted（本小时已 ${state.healCount} 次）`;
       }
     } else if (d.action === 'promote') {
-      if (writerStatus(instance).required) throw new Error('已启用写入许可，仅允许完成凭证交接后提升角色');
-      actionResult = await doPromote({ role, cfg, snapshots, instance, now });
+      if (writerStatus(instance).required && d.reason!=='witness-fenced') throw new Error('未核对隔离和写入许可');
+      actionResult = await doPromote({ role, cfg, snapshots, instance, now, witness });
     } else if (d.action === 'demote') {
       actionResult = doDemote({ role, instance, reason: d.reason, now });
     } else if (d.action === 'sync-role') {
@@ -1319,7 +1356,12 @@ async function cmdTick() {
     state.lastLocalHealthy = localHealthy;
     // v2.33.0：对端局域网健康（null=没配/没探），后台状态页据此解释「为什么不接管」
     state.peerLocalHealthy = peerLocalHealthy;
-    state.writer = {required:writer.required,valid:writer.valid,owns:writer.owns,epoch:writer.epoch};
+    const latestWriter=writerStatus(instance);
+    state.writer = {required:latestWriter.required,valid:latestWriter.valid,owns:latestWriter.owns,epoch:latestWriter.epoch};
+    if (witness) {
+      const {digest,...summary}=witness;
+      state.writer.witness=summary;
+    }
     state.snapshot = snapshots.best
       ? { name: snapshots.best.name, kind: snapshots.best.kind, mtime: snapshots.best.mtime, ageSec: snapshots.best.ageSec, size: snapshots.best.size }
       : null;

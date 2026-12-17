@@ -408,6 +408,18 @@ function decideFailover(input = {}) {
         detail: `最新快照已 ${Math.round(ageSec / 60)} 分钟，超过 ${Math.round(f.maxDataAgeSec / 60)} 分钟上限，按配置不接管`,
       };
     }
+    if (guarded && input.writer?.witness?.mode==='enforce' && input.writer.witness.auto===true) {
+      const verify=input.witness;
+      if (verify?.mode==='enforce' && verify.reachable===true && verify.match===true && verify.eligible===true
+        && verify.fenced===true && verify.epoch===input.writer.epoch && verify.holder===input.writer.holder
+        && !input.writer.owns && input.writer.holder!==me.instance && input.peerLocalHealthy===false
+        && f.peerLocalUrl && f.requireFreshData && verify.snapshotAt===snapshot.mtime
+        && typeof verify.digest==='string' && /^[a-f0-9]{64}$/.test(verify.digest)
+        && Number.isSafeInteger(verify.at) && Math.abs(now-verify.at)<60000) {
+        return finish({action:'promote',reason:'witness-fenced',detail:'原主已由独立控制器隔离，继续核验本地快照及代次'});
+      }
+      return {action:'alert',reason:'witness-required',detail:'缺少仲裁确认、外部隔离凭证或匹配的最新快照，保持备机'};
+    }
     if (guarded) return {action:'alert',reason:'handoff-required',
       detail:'无法确认原主机是否停写，需完成写入许可交接，禁止仅凭断连提升备机'};
     return finish({

@@ -1526,6 +1526,15 @@ function renderSwitchSides(data) {
     ['写入许可', s => s.writer?.valid
       ? '<b class="'+(s.writer.owns?'ok':'muted')+'">'+(s.writer.owns?'持有':'只读待命')+'</b> · 第 '+esc(s.writer.epoch)+' 代'
       : '<b class="bad">未核实</b>'],
+    ['独立仲裁', s => {
+      const w=s.writer?.witness;
+      if (!w) return s.writer?.valid ? '未接入 · 仅签名交接' : '无法核实';
+      const mode=w.mode==='enforce' ? '强制' : '观察';
+      if (!w.reachable || !w.match) return mode+' · <b class="bad">'+(w.reachable ? '代次不一致' : '未连通')+'</b>';
+      if (w.fenced) return mode+' · 已隔离原主'+(w.eligible ? '，等待核对快照' : '');
+      const detail=w.leased ? '本机许可至 '+fmtClock(w.deadline) : (w.auto ? '须独立隔离' : '仅计划交接');
+      return mode+' · '+esc(detail);
+    }],
     ['局域网互检', s => !s.writer?.peerUrl ? '未配置' : s.writer.peerHealth==null ? '等待探测'
       : s.writer.peerHealth ? '<b class="ok">对端可达</b>' : s.role==='active' ? '对端未响应（冷备可停机）' : '<b class="bad">主机未响应</b>'],
     ['隧道守卫', (s) => swBoolBadge((s.guards || {}).tunnel)],

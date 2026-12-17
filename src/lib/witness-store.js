@@ -52,7 +52,9 @@ function initialize({dir,nas,imac,url,mode='shadow',fenceKey='',maxAge=w.MAX_AGE
         epoch INTEGER NOT NULL, holder TEXT NOT NULL, outcome TEXT NOT NULL, evidence TEXT NOT NULL);`);
     const state={kind:'gp-witness-state-v1',policy,keys:writer.keys,...w.tuple(writer),
       at:now,since:now,until:0,fenced:false,evidence:'',snapshot:null};
-    db.prepare('INSERT INTO witness VALUES(1,?)').run(seal(state,privateKey));
+    const body=seal(state,privateKey);
+    db.prepare('INSERT INTO witness VALUES(1,?)').run(body);
+    persist(path.join(dir,'head.sha256'),w.sha(body));
     persist(path.join(dir,'witness.pem'),privateKey.export({type:'pkcs8',format:'pem'}));
     persist(path.join(dir,'policy.json'),JSON.stringify(policy,null,2)+'\n');
   } finally { db.close(); }
@@ -132,6 +134,8 @@ function openWitness(dir,clock=Date.now) {
   const db=new DatabaseSync(file);
   function read() {
     const row=db.prepare('SELECT body FROM witness WHERE id=1').get();
+    check(fs.readFileSync(path.join(dir,'head.sha256'),'utf8')===w.sha(row.body),
+      '仲裁库与独立进度标记不符，可能发生回滚或未完成提交');
     const s=unseal(row.body,()=>pub);
     check(s.kind==='gp-witness-state-v1' && pub===s.policy.key && w.pin(policy)===w.pin(s.policy),'仲裁库、策略和密钥不匹配');
     w.verifyPolicy(s.policy,s);
@@ -178,11 +182,14 @@ function openWitness(dir,clock=Date.now) {
       const outcome=apply(s,m,now);
       s.at=now;
       db.prepare('INSERT INTO accepted VALUES(?,?)').run(m.nonce,now);
-      db.prepare('UPDATE witness SET body=? WHERE id=1').run(seal(s,key));
+      const body=seal(s,key);
+      db.prepare('UPDATE witness SET body=? WHERE id=1').run(body);
       if (s.epoch!==previous || m.op==='fence') {
         db.prepare('INSERT INTO audit(at,op,node,epoch,holder,outcome,evidence) VALUES(?,?,?,?,?,?,?)')
           .run(now,m.op,m.node,s.epoch,s.holder,outcome,s.evidence||s.digest);
       }
+      // 先写独立进度再提交。两者之间崩溃时保留现场，宁可暂停也不重发旧代次。
+      persist(path.join(dir,'head.sha256'),w.sha(body));
       return reply(s,m,now,outcome);
     });
   }

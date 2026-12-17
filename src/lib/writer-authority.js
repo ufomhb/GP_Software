@@ -96,7 +96,8 @@ function assertPair(source, target, from) {
     && source.digest === target.digest && source.job === target.job, '两端写入许可、代次或角色不一致，已停止切换');
   if ([source,target].some(node=>node.witness?.mode==='enforce')) {
     check(source.witness?.mode==='enforce' && target.witness?.mode==='enforce' && source.witness.leased
-      && source.witness.id===target.witness.id, '主备仲裁绑定不同或缺少有效授权');
+      && source.witness.id===target.witness.id && [source,target].every(n=>n.witness.reachable!==false
+        && n.witness.match!==false && !n.witness.fenced), '主备仲裁绑定不同或缺少有效授权');
   }
   return source.epoch;
 }

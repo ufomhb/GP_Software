@@ -119,7 +119,13 @@ export function prepareStandbyDatabase({ snapshot, dbFile, instance, failover, n
     const staged = fs.lstatSync(tmp);
     syncFile(tmp);
     return {
-      summary, close,
+      summary, close, digest, ready,
+      verifyFrozen(expected) {
+        this.confirmBeforeActivation();
+        ensureClosed(dest);
+        if (expected!==digest || sha256(dest)!==ready) throw new Error('已安装的备机库与核验结果不符');
+        return true;
+      },
       install() {
         if (installed) throw new Error('本次接管已经换库');
         fresh();
