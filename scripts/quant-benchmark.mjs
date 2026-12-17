@@ -8,12 +8,23 @@ import Q from '../src/services/strategy-quant.js';
 import ensemble from '../lib/quant/ensemble.js';
 import { walkForward,accuracy,auc } from '../lib/quant/model.js';
 
-const groups=[["510300","510500","159915","512100"],
+const development=[["510300","510500","159915","512100"],
   ["510050","512880","512480","515790","588000","512690"],
   ["510880","512800","159928","512170","512660","515050"]];
-const cutDay=()=>new Date(Date.now()-(24-8)*3600000).toISOString().slice(0,10);
+// 独立复核名单固定于运行前，和开发组没有重复代码。保持相同时间段、阈值和训练过程。
+const holdout=[['510180','510310','159901','159949'],
+  ['512000','512010','512400','515000'],
+  ['512580','515030','515220','516160']];
+// 最后留出组用于验证允许完全回退频率的版本。复核时间再向前延伸 180 日，保留首段单独结果。
+const audit=[['510330','510510','510580','159902'],
+  ['512070','512760','512980','515700'],
+  ['515180','515880','159995','512200']];
+const pick = cohort => cohort === 'audit' ? audit : cohort === 'holdout' ? holdout : development;
+// 与回测截止时间一致，上海时间收盘半小时后才允许纳入当日日线。
+export const cutDay=(at=Date.now())=>new Date(at-(15.5-8)*3600000).toISOString().slice(0,10);
 
-async function fetchData(through) {
+export async function fetchData(through, cohort='development') {
+  const groups=pick(cohort);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(through) || through>cutDay()) throw new Error('请指定已结束的日期');
   const app=await startApp({mode:'sqlite',env:{GP_SWITCH_DISABLE:'1',GP_IMAC_DISABLE:'1',GP_PAPER_HOURS_DISABLE:'0'}});
   const rows={};
@@ -26,7 +37,7 @@ async function fetchData(through) {
         const id=(code.startsWith('15')?'0':'1')+'.'+code;
         const {status,body}=await client.get('/api/kline?secid='+id+'&klt=101&limit=1200&fqt=0');
         if (status!==200 || !body?.candles?.length || body.stale) throw new Error('历史日线获取失败 '+code);
-        const candles=body.candles.filter(c=>c.d<=through).slice(-950);
+        const candles=body.candles.filter(c=>c.d<=through).slice(cohort==='audit'?-995:-950);
         rows[code]={candles,source:body.source};
       }
     }
@@ -58,46 +69,65 @@ function getHistory(rows,codes,from,count) {
   return {dates,codes,days:dates.length,factorsByDate,navByCode};
 }
 
-function score(ds,pooled) {
+function score(ds,pooled,out) {
   const {predictions:p,folds,purged}=walkForward(ds.samples,{
     k:3,folds:5,fitFold:rows=>ensemble.train(rows,{pooled}),predictFold:ensemble.predict,
   });
   if (folds!==4 || p.some(r=>r.knownBy>=r.date)) throw new Error('时间切分不完整或存在标签越界');
+  if (out) out.push(...p.map(({date,code,y,p,prior,reference,fundPrior})=>({date,code,y,p,prior,reference,fundPrior})));
   const m=ensemble.diagnostics(p);
   return {
     predictions:p.length,days:new Set(p.map(r=>r.date)).size,folds,purged,
     accuracy:accuracy(p.map(r=>r.p),p.map(r=>r.y)),brier:m.multiBrier,baseline:m.baseline.multiBrier,
     reference:m.reference.multiBrier,referenceAccuracy:m.reference.accuracy,
+    fundPrior:m.fundPrior.multiBrier,fundAccuracy:m.fundPrior.accuracy,
     auc:auc(p.map(r=>r.p[0]),p.map(r=>Number(r.y===0))),
     downAuc:auc(p.map(r=>r.p[2]),p.map(r=>Number(r.y===2))),
   };
 }
 
-export function compare(rows) {
+export function compare(rows, cohort='development') {
+  const groups=pick(cohort);
+  const combined=[];
+  const earlier=[];
+  const offsets=cohort==='audit'?[720,540,360,180,0]:[540,360,180,0];
   const calendar=F.normalizeBars(rows['000001']?.candles).map(b=>b.d);
-  if (calendar.length<800) throw new Error('大盘交易日不足 800 日');
+  if (calendar.length<offsets[0]+260) throw new Error('大盘交易日不足 '+(offsets[0]+260)+' 日');
   const panels=[];
   const end=calendar.length-1;
   for (const [i,codes] of groups.entries()) {
-    for (const offset of [540,360,180,0]) {
+    for (const offset of offsets) {
       const history=getHistory(rows,codes,end-offset-180,180);
       const ds=Q.buildDataset(history);
-      if (ds.dates.length!==180 || ds.samples.length!==180*codes.length) throw new Error('样本不完整，不能直接比较');
+      if (ds.dates.length!==180 || ds.samples.length!==180*codes.length) throw new Error('第 '+(i+1)+' 组 '+history.dates[0]+' 至 '+history.dates.at(-1)+' 样本不完整，不能直接比较');
       panels.push({group:i+1,from:history.dates[0],to:history.dates.at(-1),through:calendar[end-offset],
-        global:score(ds,false),pooled:score(ds,true)});
+        global:score(ds,false),pooled:score(ds,true,offset===720?earlier:combined)});
     }
   }
-  const mean=type=>Object.fromEntries(['brier','accuracy','auc','downAuc','reference','referenceAccuracy','baseline'].map(k=>
+  const mean=type=>Object.fromEntries(['brier','accuracy','auc','downAuc','reference','referenceAccuracy','baseline','fundPrior','fundAccuracy'].map(k=>
     [k,Number((panels.reduce((sum,p)=>sum+p[type][k],0)/panels.length).toFixed(6))]));
   const codes=['000001',...groups.flat()];
   const digest=createHash('sha256').update(JSON.stringify(codes.map(code=>rows[code].candles
     .map(({d,c,o,l,h,v})=>[d,c,o,l,h,v])))).digest('hex');
-  return {through:calendar.at(-1),version:F.QUANT_MODEL_VERSION,groups,calendar:calendar.length,
+  // 合并样本先按同日配对，不能把同日多只相关 ETF 当成独立重复试验。
+  function summarize(samples) {
+    const summary={predictions:samples.length,days:new Set(samples.map(r=>r.date)).size,
+      model:ensemble.describe(samples,'p')};
+    for (const key of ['prior','fundPrior','reference']) {
+      summary[key]={...ensemble.describe(samples,key),interval:ensemble.pairedInterval(samples,key)};
+    }
+    return summary;
+  }
+  const aggregate=summarize([...earlier,...combined]);
+  return {through:calendar.at(-1),cohort,aggregate,
+    ...(earlier.length?{earlier:summarize(earlier),recent:summarize(combined)}:{}),version:F.QUANT_MODEL_VERSION,groups,calendar:calendar.length,
     sources:Object.fromEntries(codes.map(id=>[id,rows[id].source])),digest,meanGlobal:mean('global'),meanPooled:mean('pooled'),
     wins:panels.filter(p=>p.pooled.brier<p.global.brier).length,panels};
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
-  const data=await fetchData(process.argv[2]||cutDay());
-  console.log(JSON.stringify(compare(data)));
+  const cohort=process.argv.includes('--audit')?'audit':process.argv.includes('--holdout')?'holdout':'development';
+  const through=process.argv.slice(2).find(x=>!x.startsWith('--'))||cutDay();
+  const data=await fetchData(through,cohort);
+  console.log(JSON.stringify(compare(data,cohort)));
 }

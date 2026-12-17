@@ -155,7 +155,35 @@ test('组合频率按训练段内单只基金样本收缩，历史和实时路�
     return m;
   }});
   assert.ok(pooled.predictions.every(row=>row.p[Number(row.code)]>row.prior[Number(row.code)]));
+  const summary=ensemble.diagnostics(pooled.predictions);
+  assert.equal(summary.fundPrior.multiBrier,summary.multiBrier);
+  assert.equal(summary.paired.fundPrior.delta,0);
+  assert.equal(summary.paired.fundPrior.low,0);
+  assert.equal(summary.paired.fundPrior.high,0);
   const global=ensemble.train(data,{pooled:false});
   assert.equal(global.pooled,null);
   assert.equal(global.blend.priorMode,'global');
+});
+
+test('内层验证可完全退回单基金频率，只有稳定的增益才会提高技术权重', () => {
+  const days = right => new Map(Array.from({ length: 25 }, (_, i) => [date(i), [{
+    y: 0, full: right(i) ? [1, 0, 0] : [0, 0, 1], reference: [0, 1, 0], prior: [0.65, 0.2, 0.15],
+  }]]));
+  assert.deepEqual(ensemble.selectBlend(days(() => false)).weights, [0, 0, 1]);
+  assert.deepEqual(ensemble.selectBlend(new Map([...days(() => true)].slice(0, 9))).weights, [0, 0, 1]);
+  assert.deepEqual(ensemble.selectBlend(days(() => true)).weights, [1, 0, 0]);
+  const flat = days(() => false);
+  for (const rows of flat.values()) rows[0].full = rows[0].reference = rows[0].prior;
+  assert.deepEqual(ensemble.selectBlend(flat).weights, [0, 0, 1]);
+  const windows = walkForward(fixture(), opts);
+  const diag = ensemble.diagnostics(windows.predictions);
+  assert.equal(diag.funds.length, 3);
+  assert.equal(diag.funds.reduce((n, f) => n + f.n, 0), windows.predictions.length);
+  assert.ok(diag.funds.every(f => Number.isFinite(f.skill)));
+});
+
+test('复核日期只在交易日收盘后留足半小时才向前推进', async () => {
+  const { cutDay } = await import('../scripts/quant-benchmark.mjs');
+  assert.equal(cutDay(Date.parse('2026-12-17T15:29:59+08:00')), '2026-12-16');
+  assert.equal(cutDay(Date.parse('2026-12-17T15:30:00+08:00')), '2026-12-17');
 });

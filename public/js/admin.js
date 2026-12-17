@@ -2811,7 +2811,11 @@ function renderStrategyQuant(q) {
       [m.baseline.multiBrier, m.reference.multiBrier, m.multiBrier].map(x => stNumText2(x, 4)).join(' / ')));
     rows.push(kv('相对频率基准的误差降幅', `${stPctText2(m.skill)} · ${n(m.improved)} / ${n(m.folds)} 段改善`));
   }
-  for (const [key,label] of [['reference','15 因子'],['baseline','频率基准']]) {
+  if (m.fundPrior) {
+    rows.push(kv('单基金频率基准 · Brier / 准确率',
+      stNumText2(m.fundPrior.multiBrier, 4) + ' / ' + stPctText2(m.fundPrior.accuracy)));
+  }
+  for (const [key,label] of [['reference','15 因子'],['baseline','组合频率'],['fundPrior','单基金频率']]) {
     const v=m.paired?.[key];
     if (!v) continue;
     const note=v.low>0 ? '区间内均有改善' : v.high<0 ? '区间内误差更高' : '区间包含零，改善尚不确定';
@@ -2828,7 +2832,13 @@ function renderStrategyQuant(q) {
     if (m.blend.priorMode==='pooled') {
       rows.push(kv('频率分量', '各基金单独估计，加入相当于 '+n(m.blend.priorWeight)+' 条样本的组合频率，减小小样本波动'));
     }
-    rows.push(kv('权重选择', m.blend.method === 'nested' ? `训练内部前推验证 ${n(m.blend.days)} 天` : '样本有限，使用预设权重'));
+    rows.push(kv('权重选择', m.blend.method === 'nested' ? '训练内部前推验证 ' + n(m.blend.days) + ' 天' : '样本有限，使用频率基准'));
+    if (m.blend.selection === 'paired-one-se') {
+      rows.push(kv('内部验证误差 · 单基金频率 → 入选组合',
+        stNumText2(m.blend.baseline, 4) + ' → ' + stNumText2(m.blend.selected, 4)));
+      rows.push(kv('技术权重', m.blend.weights[2] === 1 ? '本轮仅保留频率分量，持仓判断沿用原规则'
+        : '与最低误差相差一个标准误以内时，选择技术权重更低的方案'));
+    }
   }
   if (cmp) {
     const base = cmp.baseline || {};
@@ -2855,6 +2865,12 @@ function renderStrategyQuant(q) {
       <td>${n(w.n)}</td><td>${stNumText2(w.auc)} / ${stNumText2(w.downAuc)}</td>
       <td>${stPctText2(w.accuracy)}</td><td>${stNumText2(w.baseline?.multiBrier)} / ${stNumText2(w.reference?.multiBrier)} /
       <b class="${w.improved ? 'ok' : 'bad'}">${stNumText2(w.multiBrier)}</b></td></tr>`).join('')}</tbody></table>`;
+  const funds = !m.funds?.length ? '' : `<details class="quant-notes"><summary>逐只基金验证 · 共 ${n(m.funds.length)} 只</summary>
+    <p class="admin-note">只看样本外预测。误差降幅为负表示该基金的模型误差更高，少量样本可能有较大波动。</p>
+    <table class="admin-table st-table st-windows st-fund-results"><thead><tr><th>基金代码 / 验证区间</th><th>预测数</th><th>准确率</th><th>三分类 Brier · 单基金频率 → 新版</th><th>误差降幅</th></tr></thead>
+    <tbody>${m.funds.map(f=>`<tr><td>${esc(f.code)}<div class="t-sub">${esc(f.from)} 至 ${esc(f.to)}</div></td>
+      <td>${n(f.n)}</td><td>${stPctText2(f.accuracy)}</td><td>${stNumText2(f.prior,4)} → ${stNumText2(f.multiBrier,4)}</td>
+      <td class="${f.skill>0?'ok':f.skill<0?'bad':''}">${stPctText2(f.skill)}</td></tr>`).join('')}</tbody></table></details>`;
   const actionDetail = !cmp?.windows?.length ? '' : `<h3 class="st-window-title">加减仓对照 · 纯规则 → 量化</h3>
     <p class="admin-note">仅统计有结果的方向建议。任一组不足 10 条时，不比较综合表现。集中度减仓单独计入风控。</p>
     <table class="admin-table st-table st-windows st-decisions"><thead><tr><th>验证区间</th><th>可判定建议</th><th>命中率</th><th>覆盖率</th><th>命中率 × √覆盖率</th></tr></thead>
@@ -2868,7 +2884,7 @@ function renderStrategyQuant(q) {
   const reason = cfg.reason
     ? `<p class="admin-note st-quant-reason">${esc(cfg.reason)}</p>`
     : '';
-  body.innerHTML = `<div class="admin-kv-list">${rows.join('')}</div>${reason}${detail}${actionDetail}`;
+  body.innerHTML = `<div class="admin-kv-list">${rows.join('')}</div>${reason}${detail}${funds}${actionDetail}`;
   labelValidationRows(body);
 }
 
