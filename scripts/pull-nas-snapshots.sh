@@ -14,7 +14,7 @@
 #
 # 约定：
 #   - 凭据在 ~/.nas-cred（600），格式 `SMB_USER=...` / `SMB_PASS=...`；
-#   - NAS 不可达 / 凭据缺失：只写一行日志，exit 0（定时任务不该因为对方离线反复报失败）；
+#   - NAS 不可达、权限被拒或目录为空会写入明确的失败状态，不能当作同步成功；
 #   - 全程不打印密码；
 #   - 日志 > 256KB 截断（只留最后 200 行）。
 #
@@ -101,33 +101,46 @@ HOST="$CRED_HOST"
 SHARE="$CRED_SHARE"
 SRC="${NAS_SNAPSHOT_SRC:-$MNT/gp/data/switch/snapshots}"
 if [ -z "$SMB_USER" ] || [ -z "$SMB_PASS" ]; then
-  log_line "skip: 没有读到 NAS 凭据（$CRED 需要 NAS_USER= / NAS_PASS=，兼容 SMB_USER= / SMB_PASS=）"
-  exit 0
+  log_line "error: 未配置 NAS 凭据"
+  exit 1
 fi
 
 # 2) 挂载 SMB（已经挂载就复用，避免重复 mount 失败）
-if mount 2>/dev/null | grep -F "$MNT" >/dev/null 2>&1; then
+if mount 2>/dev/null | grep -F " on $MNT (" >/dev/null 2>&1; then
   MOUNTED_BY_US=0
 else
   mkdir -p "$MNT" 2>/dev/null || true
   if ! /sbin/mount_smbfs "//$SMB_USER:$SMB_PASS@$HOST/$SHARE" "$MNT" >/dev/null 2>&1; then
     # 挂载失败常见原因：NAS 离线 / 密码变了 / 共享名变了。只记一行，不重试轰炸。
-    log_line "skip: 挂载 //$SMB_USER@$HOST/$SHARE 失败（NAS 可能不可达），下次再试"
-    exit 0
+    log_line "error: 挂载 NAS 共享失败，请检查网络、共享与凭据"
+    exit 1
   fi
   MOUNTED_BY_US=1
 fi
 
 # 3) 拷贝本地还没有的快照（用文件名判重；远端文件名就是 UTC 时间戳，字典序=时间序）
+# macOS 会在挂载成功之后单独检查发起进程读取网络卷的权限。glob 无匹配不等于没有新备份。
+if ! ls -A "$SRC" >/dev/null 2>&1; then
+  log_line "error: 无法读取 NAS 快照目录，请核对共享路径和 macOS 网络卷访问权限"
+  exit 2
+fi
+if [ ! -d "$DST" ] || [ ! -w "$DST" ]; then
+  log_line "error: 本机备份目录不可写"
+  exit 2
+fi
+FOUND=0
 COPIED=0
 FAILED=0
 for remote in "$SRC"/gp-*.sqlite; do
   [ -f "$remote" ] || continue
   name=$(basename "$remote")
-  if [ -f "$DST/$name" ]; then
+  FOUND=$((FOUND + 1))
+  if [ -s "$DST/$name" ] && cmp -s "$remote" "$DST/$name"; then
     continue
   fi
-  if cp -p "$remote" "$DST/$name.tmp" >/dev/null 2>&1; then
+  if cp -p "$remote" "$DST/$name.tmp" >/dev/null 2>&1 &&
+    cmp -s "$remote" "$DST/$name.tmp" &&
+    [ "$(/usr/bin/sqlite3 -readonly "$DST/$name.tmp" 'PRAGMA quick_check;' 2>/dev/null)" = "ok" ]; then
     if mv -f "$DST/$name.tmp" "$DST/$name" >/dev/null 2>&1; then
       COPIED=$((COPIED + 1))
     else
@@ -139,6 +152,15 @@ for remote in "$SRC"/gp-*.sqlite; do
     FAILED=$((FAILED + 1))
   fi
 done
+
+if [ "$FOUND" -eq 0 ]; then
+  log_line "error: NAS 快照目录没有可读取的快照，保留现有备份"
+  exit 2
+fi
+if [ "$FAILED" -gt 0 ]; then
+  log_line "error: 新增 $COPIED 份，$FAILED 份复制或校验失败，保留原备份"
+  exit 3
+fi
 
 # 4) 只保留最新 KEEP 份（文件名倒序；tail -n +25 即第 25 个及以后全删）
 if [ "$COPIED" -gt 0 ] || [ "$FAILED" -gt 0 ]; then
@@ -153,9 +175,12 @@ if [ "$MOUNTED_BY_US" = "1" ]; then
   MOUNTED_BY_US=0
 fi
 
-if [ "$COPIED" -gt 0 ] || [ "$FAILED" -gt 0 ]; then
-  log_line "ok: 新增 $COPIED 份快照，失败 $FAILED 份（保留 $KEEP 份）"
-else
-  log_line "ok: 没有新快照"
+LATEST=$(ls -1t "$DST"/gp-*.sqlite 2>/dev/null | head -1)
+MTIME=$(stat -f %m "$LATEST" 2>/dev/null || echo 0)
+AGE=$(( $(date +%s) - MTIME ))
+if [ "$AGE" -lt -60 ] || [ "$AGE" -gt 1800 ]; then
+  log_line "warn: 最新快照时间异常或已超过 30 分钟，滞后 ${AGE} 秒"
+  exit 4
 fi
+log_line "ok: 远端 $FOUND 份，新增 $COPIED 份，最新滞后 ${AGE} 秒"
 exit 0

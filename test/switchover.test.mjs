@@ -506,3 +506,23 @@ test('守卫 CLI：公网报的是对方时拒绝连隧道', { skip: !existsSync
   assert.equal(res.status, 1, `公网是 iMac 在服务时 NAS 不应连隧道：${res.stdout} ${res.stderr}`);
   assert.match(String(res.stdout), /peer-serving/);
 });
+
+test('备机只用来自对端的有效快照，时间未知或过期时发出告警',()=>{
+  const now=Date.now();
+  const fresh={name:'gp-valid.sqlite',size:65536,mtime:now-9000,kind:'from-nas'};
+  const {best,list}=dec.pickSnapshot({now,incoming:'from-nas',candidates:[
+    {...fresh,name:'gp-self.sqlite',kind:'switch',mtime:now},
+    {...fresh,name:'gp-unknown.sqlite',mtime:0},
+    {...fresh,name:'gp-future.sqlite',mtime:now+7200000},fresh,
+  ]});
+  assert.equal(best.name,fresh.name);
+  assert.equal(list.length,1);
+  const config=dec.normalizeConfig({failover:{enabled:true,mode:'auto',maxDataAgeSec:1800}});
+  const role={instance:'imac',role:'standby'};
+  const check=snapshot=>dec.decideFailover({now,config,role,snapshot,publicHealth:{ok:false},failures:5});
+  assert.equal(check({...best,ageSec:null}).reason,'snapshot-time-unknown');
+  assert.equal(check({...best,ageSec:2400}).reason,'stale-data-refused');
+  assert.equal(check(best).action,'promote');
+  const issues=dec.detectConflicts({config,sides:{imac:{reachable:true,...role,snapshot:{ageSec:60000}}}});
+  assert.equal(issues.find(x=>x.code==='STANDBY_SNAPSHOT_STALE')?.level,'error');
+});
