@@ -8,8 +8,8 @@
   <meta name="robots" content="noindex,nofollow">
   <title>寰球智投 · 后台管理</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1320'/%3E%3Cpath d='M14 42 26 26l9 10 15-18' stroke='%2338bdf8' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/css/app.css?v=2.37.0">
-  <link rel="stylesheet" href="/css/admin.css?v=2.37.0">
+  <link rel="stylesheet" href="/css/app.css?v=2.38.0">
+  <link rel="stylesheet" href="/css/admin.css?v=2.38.0">
 </head>
 <body class="admin-body">
   <!-- 登录 -->
@@ -88,6 +88,8 @@
           <div class="admin-card-head"><h2>任务运行状态</h2><span class="muted small" id="opsMeta">读取本机任务…</span>
           <label><input type="checkbox" id="opsErrors"> 只看异常</label></div>
           <div id="opsTasks" class="ops-tasks"></div><p class="admin-note" id="opsEvents" role="status"></p>
+          <details><summary>最近一批报价与推送</summary><div id="opsQuality" class="admin-table-wrap"></div>
+            <p id="opsPush" class="admin-note"></p></details>
         </article>
         <div class="admin-cards" id="ovCards"></div>
         <div class="admin-grid2">
@@ -743,6 +745,9 @@
             <div class="admin-filter"><select id="quantVersion" aria-label="历史版本"></select><button type="button" class="admin-btn" id="quantRestore">恢复到表单</button></div>
             <div class="admin-table-wrap" id="quantRuns"></div>
           </details>
+          <details class="quant-notes"><summary>按成交来源核对盈亏</summary>
+            <p class="admin-note">按当前模拟盘保留的成交记录汇总。卖出盈亏按账户平均成本计算，可能包含其他来源的持仓成本。</p>
+            <div id="quantSources" class="admin-table-wrap"></div></details>
           <div class="quant-links"><a href="#quantLab">回测</a> · <a href="#quantRows">扫描</a> · <a href="#quantTrades">成交</a></div>
           <details class="quant-notes"><summary>查看买卖条件和盈亏口径</summary>
             <p>全户回撤从策略首次完整估值开始，包含手动持仓，扣除追加资金影响。持仓缺价时暂停新买入。回撤触线后保留卖出规则，跨日仍停买，需暂停并明确重设基准才能恢复。手动交易和其他交易计划不受此开关限制。</p>
@@ -964,8 +969,8 @@
       <div class="admin-modal-body" id="clBody"></div>
     </div>
   </div>
-  <script src="/js/admin-research.js?v=2.37.0"></script>
-  <script src="/js/admin.js?v=2.37.0"></script>
+  <script src="/js/admin-research.js?v=2.38.0"></script>
+  <script src="/js/admin.js?v=2.38.0"></script>
   <dialog id="opsDialog" aria-labelledby="opsTitle">
     <form method="dialog"><div class="admin-card-head"><h2 id="opsTitle"></h2><button class="admin-btn" value="cancel">关闭</button></div></form>
     <div id="opsContent"></div>

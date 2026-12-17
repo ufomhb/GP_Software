@@ -89,7 +89,7 @@ const PORT = Number(
 const HOST =
   (process.argv.find((a) => a.startsWith('--host=')) || '').split('=')[1] || process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VERSION = '2.37.0';
+const VERSION = '2.38.0';
 
 /* =========================================================
    P0 安全基线的运行配置（纯函数实现已抽到 src/lib/security.js）
@@ -346,6 +346,18 @@ function normalizeQuote(d, group) {
 
 const QUOTE_SOURCE = new Map();
 
+// 只保留最近一次各市场的聚合质量，不记录用户和自选代码。
+const quoteHealth = new Map();
+function measureQuotes(ids, merged, group, primary) {
+  const items=ids.map(id=>applyQuotePriceFallback(merged.get(id))).filter(Boolean);
+  const timestamps=items.map(q=>q.quoteAt).filter(x=>Number.isFinite(x)&&x>0);
+  quoteHealth.set(group,{group,at:Date.now(),requested:ids.length,received:items.length,
+    primary, fallback:items.filter(q=>q.quoteSource!==primary).length,
+    previous:items.filter(q=>q.priceMode==='prevClose').length,
+    oldest:timestamps.length ? Math.min(...timestamps):null, undated:items.length-timestamps.length});
+  return items;
+}
+
 async function fetchQuoteList(secids, group) {
   const unique = [...new Set(secids)];
   if (!unique.length) return [];
@@ -353,7 +365,7 @@ async function fetchQuoteList(secids, group) {
   QUOTE_SOURCE.set(group, source);
   const merged = new Map(data.map((q) => [q.secid, { ...q, quoteSource: source }]));
   let missing = unique.filter((id) => !merged.has(id));
-  if (!missing.length) return unique.map((id) => applyQuotePriceFallback(merged.get(id))).filter(Boolean);
+  if (!missing.length) return measureQuotes(unique,merged,group,source);
   // 单一数据源常常只覆盖部分品种（如腾讯只覆盖 6 个全球指数），
   // 这里用其它数据源补齐缺的那些，行情页不至于大面积空白。
   // v2.31.1：补位是「尽力而为」——冷却中的源直接跳过，失败也不记失败次数，
@@ -370,7 +382,7 @@ async function fetchQuoteList(secids, group) {
   }
   // v2.9.2：开盘前 / 停牌时上游可能给 price=0，这里统一归一成「昨收」，
   // 否则模拟盘会把 0 当成现价、把持仓算成 -100%。所有行情出口都经过这里。
-  return unique.map((id) => applyQuotePriceFallback(merged.get(id))).filter(Boolean);
+  return measureQuotes(unique,merged,group,source);
 }
 
 function zonedParts(timeZone) {
@@ -10017,6 +10029,7 @@ async function alertsTick() {
       for (const id of dataStore.listUserExtraOwners(key)) ownerSet.add(String(id));
     }
     if (!ownerSet.size) { alertStatus=null; return; }
+    if (readLocalRole()?.role==='standby' || paperStandbyCache.standby) { alertStatus={standby:true}; return; }
     const owners = paperSweep.rotate([...ownerSet], alertOffset++);
     const byId = new Map((dataStore.loadUsers().users || []).map(u => [String(u.id),u]));
     const stats = alertStatus = { at:Date.now(), owners:owners.length, checked:0, failed:0, rules:0,
@@ -13120,7 +13133,8 @@ const httpRoutes = createHttpRoutes({
   paperResearch,
   paperQuant,
   taskStatus: () => ({ ...tasks.status(), role: readLocalRole()?.role || (paperStandbyCache.standby?'standby':'本机'),
-    version:VERSION, store:STORE_MODE, jobs:paperResearch.jobs?.() || 0 }),
+    version:VERSION, store:STORE_MODE, jobs:paperResearch.jobs(), quality:[...quoteHealth.values()],
+    push: loadPushConfig().lastResult?.at ? { at:loadPushConfig().lastResult.at, ok:!!loadPushConfig().lastResult.ok } : null }),
   grantsFor: id => dataStore.loadUserExtra(id,'admin_scopes',null),
   saveGrants: (id, scopes) => dataStore.saveUserExtra(id,'admin_scopes',scopes),
   capitalDetails: batchId => readJsonSafe(path.join(__dirname, 'data','paper-capital',

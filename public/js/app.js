@@ -27,7 +27,7 @@ import {
   compareTrendChart,
   disposeChartsIn,
   COLORS,
-} from './charts.js?v=2.37.0';
+} from './charts.js?v=2.38.0';
 
 // 纯格式化/转义工具（见 util.js）
 import {
@@ -47,15 +47,15 @@ import {
   timeText,
   hintIcon,
   setNoteTip,
-} from './util.js?v=2.37.0';
+} from './util.js?v=2.38.0';
 
 // DOM 小工具与 HTTP 封装（见 dom.js / api.js）
-import { $, $$, toast, debounce } from './dom.js?v=2.37.0';
-import { redirectToLogin, api, apiPost } from './api.js?v=2.37.0';
+import { $, $$, toast, debounce } from './dom.js?v=2.38.0';
+import { redirectToLogin, api, apiPost } from './api.js?v=2.38.0';
 // 弹层挂载（见 overlay.js）：v2.29.0 起与视图模块共用，视图里也能开弹窗
-import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.37.0';
+import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.38.0';
 // v2.30.0：重绘时的页面纵向位置复位（自动刷新不再把滚动条往上挪）
-import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.37.0';
+import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.38.0';
 
 // 版本号、存储键、本地存储与全局状态（见 core.js）
 import {
@@ -68,7 +68,7 @@ import {
   scopedKey, applyAccountScope, migrateLegacyStore, loadJSON, saveJSON,
   state, loadScopedState,
   ALERT_KINDS, ALERT_KIND_LABEL, ALERT_OP_LABEL, normalizeAlerts, isTrendAlert,
-} from './core.js?v=2.37.0';
+} from './core.js?v=2.38.0';
 
 // 基金页渲染（见 views/funds.js）
 import {
@@ -85,7 +85,7 @@ import {
   renderFundWatchTable,
   renderFundHoldSummary,
   renderFundHoldTable,
-} from './views/funds.js?v=2.37.0';
+} from './views/funds.js?v=2.38.0';
 
 // 基金页新增子页渲染（v2.10.0：涨跌分布 / 板块总览 / 场外基金四榜，见 views/fundpanes.js）
 import {
@@ -95,7 +95,7 @@ import {
   renderFundBoard,
   renderFundBoardCompareBar,
   sortFundThemes,
-} from './views/fundpanes.js?v=2.37.0';
+} from './views/fundpanes.js?v=2.38.0';
 
 // 自选基金：多组合 / 今日 TOP5 / 盈亏日历 / 组合 vs 上证（v2.10.0）
 import {
@@ -107,7 +107,7 @@ import {
   renderStrategyPerformance,
   activePortfolio,
   activeHoldings,
-} from './views/fundwatch.js?v=2.37.0';
+} from './views/fundwatch.js?v=2.38.0';
 import {
   computeFundPnl,
   computeFundDailyPnl,
@@ -119,7 +119,7 @@ import {
   portfolioVsIndex,
   intradayVsIndex,
   fundTopMovers,
-} from './views/fundpnl.js?v=2.37.0';
+} from './views/fundpnl.js?v=2.38.0';
 
 // 模拟盘盈亏日历 / 资产曲线 / 个股累计收益（v2.11.0，见 views/paperpnl.js）
 import {
@@ -129,7 +129,7 @@ import {
   paperCalendarBuckets,
   paperPnlSummary,
   paperMonthlyBars,
-} from './views/paperpnl.js?v=2.37.0';
+} from './views/paperpnl.js?v=2.38.0';
 
 // 模拟盘自动化：委托 / 条件单 / 网格定投 / 跟单 / 持仓预警 / 复盘（v2.12.0，见 views/paperauto.js）
 import {
@@ -139,7 +139,7 @@ import {
   paperOrderStatusLabel,
   conditionText,
   openPaperReplaceOrder,
-} from './views/paperauto.js?v=2.37.0';
+} from './views/paperauto.js?v=2.38.0';
 
 // 全景页行情渲染（v2.4.0 从 app.js 拆出，见 views/market.js）
 import {
@@ -149,7 +149,7 @@ import {
   renderIndexGrid, renderAssetRibbon,
   renderSectorPanel, renderPulse,
   renderNewsList, renderDashWatch, renderSessions, renderGlobalMini,
-} from './views/market.js?v=2.37.0';
+} from './views/market.js?v=2.38.0';
 
 
 /* =========================================================
@@ -2794,7 +2794,7 @@ function renderWatchAdvice() {
           <td><span class="t-name">${esc(cleanName(quote.name))}</span><span class="t-code">${esc(quote.code)}</span></td>
           <td class="t-price ${advice.score >= 60 ? 'tone-up' : advice.score < 45 ? 'tone-down' : ''}">${advice.score}</td>
           <td><span class="badge tone-${advice.rating.tone}">${esc(advice.rating.label)}</span></td>
-          <td class="t-dim">${priceFmt(advice.levels.support)} / ${priceFmt(advice.levels.resistance)}</td>
+          <td class="t-dim">${priceFmt(advice.levels?.support)} / ${priceFmt(advice.levels?.resistance)}</td>
           <td class="t-dim">${esc(advice.position.text)}</td>
         </tr>`).join('')}</tbody>
     </table></div>`;
@@ -3794,7 +3794,11 @@ function updateWatchScores(data, signature, force) {
     job.running = false;
   };
   // 不阻塞价格、预警和下一次轮询
-  setTimeout(()=>run().catch(()=>{job.running=false;job.at=0;}),0);
+  setTimeout(()=>run().catch(err=>{
+    job.running=false;
+    job.at=0;
+    console.warn('补充评分失败',err.message);
+  }),0);
 }
 
 function filterWatchItems(items) {
@@ -9583,7 +9587,7 @@ function writePortfolioPending(snap) {
 
 function fmtPortfolioTime(ts) {
   const n = Number(ts) || 0;
-  if (!n) return '--';
+  if (n <= 1) return '--';
   return new Date(n).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
@@ -9769,8 +9773,8 @@ async function reconcilePortfolioOnBoot() {
     else { savePortfolioMeta(); renderFundSyncState(); }
     return true;
   }
-  const localNewer = !meta.rev && !!localHas;
-  if (pending || meta.pending || localNewer) {
+  // 新设备的示例名单不能当作未提交的编辑，否则会把默认股票写入已有账号。
+  if (pending || meta.pending) {
     // 上次同步失败的快照可能比 localStorage 还新（换浏览器/清了缓存），先并回内存再合并上推
     if (pending) {
       if (Array.isArray(pending.funds)) state.fundWatchlist = normalizePortfolioFunds(pending.funds);
@@ -9784,7 +9788,7 @@ async function reconcilePortfolioOnBoot() {
     }
     adoptPortfolioFromServer(data, { mode: 'merge' });
     const ok = await syncPushWatchlist();
-    if (ok && (pending || localNewer)) toast('本机有未同步的持仓改动，已合并到服务端', 'ok', 4200);
+    if (ok) toast('本机有未同步的持仓改动，已合并到服务端', 'ok', 4200);
     return true;
   }
   const serverNewer = serverRev !== Number(meta.rev);

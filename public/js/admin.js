@@ -286,13 +286,14 @@ function showLogin(message = '', ok = false) {
   $('#opsDialog')?.close?.();
   $('#opsContent')?.replaceChildren();
   $('#opsTasks')?.replaceChildren();
+  for (const id of ['opsQuality','opsMeta','opsEvents','opsPush']) $('#'+id).replaceChildren();
   state.paperPage=0;
   $('#paperSearch').value='';
   paperCapitalPendingId='';
   quantData = null;
   quantSeq++;
   $('#quantToggle').disabled = true;
-  for (const id of ['quantScope', 'quantStatus', 'quantRows', 'quantTrades', 'quantDays', 'quantCards', 'quantWarning', 'quantBudget', 'quantRisk', 'quantLastTune', 'quantVersion', 'quantRuns']) {
+  for (const id of ['quantScope', 'quantStatus', 'quantRows', 'quantTrades', 'quantDays', 'quantCards', 'quantWarning', 'quantBudget', 'quantRisk', 'quantLastTune', 'quantVersion', 'quantRuns', 'quantSources']) {
     $('#' + id).textContent = '';
   }
   $('#quantRules').reset();
@@ -3162,6 +3163,10 @@ function renderQuant(d) {
   $('#quantObserve').disabled = d.enabled || !d.writable;
   if (reset) $('#quantObserve').checked = !!d.observeOnly;
   $('#quantAutoTune').disabled = d.enabled || !d.writable || $('#quantObserve').checked;
+  const sources={manual:'手动',batch:'批量',quant:'自选量化',grid:'网格',condition:'条件',follow:'跟单',dca:'定投'};
+  $('#quantSources').innerHTML=quantTable(['来源','成交笔数','成交额','费用','卖出实现盈亏'],(d.attribution || []).map(r=>[
+    esc(sources[r.source] || r.source),n(r.count),quantMoney(r.amount),quantMoney(r.fees),quantPnl(r.realized)
+  ]),'暂无成交');
   const versions=d.versions || [];
   const sel=$('#quantVersion');
   const selected=sel.value;
@@ -3673,6 +3678,9 @@ async function resetPaperUser(id, name, currentInitial) {
     toast('初始资金需在 10,000 ~ 100,000,000 元之间', 'warn');
     return;
   }
+  const u=state.paper?.users?.find(user=>user.id===id);
+  if (!u || !window.confirm('确认重置「'+name+'」？当前总资产 '+n(u.total).toLocaleString()+' 元，持仓 '+u.positionCount+
+    ' 只，未结委托 '+n(u.orderCount)+' 笔。将清空仓位、交易与自动策略，按 '+initial.toLocaleString()+' 元重开。')) return;
   try {
     await apiPost('/api/admin/paper/reset', { id, initial }, 30000);
     toast(`已重置「${name}」的模拟盘（初始 ${initial.toLocaleString('zh-CN')} 元）`, 'ok');
@@ -4186,6 +4194,12 @@ async function loadTaskStatus() {
     if (state.me!==actor || !data.tasks) return;
     const bad = t=>t.failures || t.late;
     const issues=data.tasks.filter(bad);
+    const markets={stock:'个股',cn:'A 股',fund:'基金',global:'全球',commodities:'商品',fx:'外汇'};
+    $('#opsQuality').innerHTML=quantTable(['市场','取数时间','主来源','报价覆盖','补位','昨收','无时刻','最早报价'],(data.quality||[]).map(row=>[
+      esc(markets[row.group]||row.group),esc(fmtClock(row.at)),esc(row.primary),n(row.received)+'/'+n(row.requested),n(row.fallback),
+      n(row.previous),n(row.undated),row.oldest?esc(fmtDateTime(row.oldest)):'—'
+    ]),'本机尚无报价样本');
+    $('#opsPush').textContent=data.push ? '最近推送 '+fmtDateTime(data.push.at)+' · '+(data.push.ok?'成功':'失败，请查看推送记录') : '暂无推送记录';
     $('#opsMeta').textContent=[data.role, data.store, 'v'+data.version, '回测任务 '+data.jobs, '异常 '+issues.length, fmtClock(data.at)].join(' · ');
     $('#opsTasks').innerHTML = data.tasks.filter(t=>!$('#opsErrors').checked || bad(t)).map(t=>{
       const label = t.failures ? '连续失败 '+t.failures+' 次' : t.late?'延迟':t.running?'运行中':t.success?'已检查':'待首次检查';
