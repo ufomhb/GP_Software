@@ -144,6 +144,7 @@ export function mobileShell(ctx) {
     current=view;
     $('#mobileHeading').textContent=titles[view]||'寰球智投';
     rail.replaceChildren();
+    rail.dispatchEvent(new Event('viewchange'));
     for (const [target,label] of (rails[view]||markets)) {
       const button=document.createElement('button');
       button.type='button';
@@ -190,6 +191,52 @@ export function mobileShell(ctx) {
   }
 
   // 分组保存在当前账号的设备设置里；分组的增删不触发模拟盘、不改变自动管理范围。
+  // 只在内容确实超过屏宽时固定首列。只跟踪当前页，避免实时行情每行变动都触发布局。
+  const tables=new Set();
+  function edges(box) {
+    const table=box.querySelector('table');
+    const first=table?.querySelector('tbody td:first-child:not([colspan])');
+    const overflow=box.clientWidth>0 && box.scrollWidth-box.clientWidth>4;
+    box.classList.toggle('is-pannable',!!(overflow && first && first.offsetWidth<box.clientWidth*0.55));
+    box.classList.toggle('has-right',overflow && box.scrollLeft+box.clientWidth<box.scrollWidth-5);
+  }
+  if (typeof ResizeObserver==='function') {
+    let frame=0;
+    const observer=new ResizeObserver(entries=>{
+      for(const {target} of entries) {
+        const box=target.closest('.table-scroll');
+        if(box && tables.has(box)) edges(box);
+      }
+    });
+    function scan() {
+      frame=0;
+      const found=new Set(phone?.matches?document.querySelectorAll('.view.is-active:not(#view-paper) .table-scroll'):[]);
+      for (const box of tables) if(!found.has(box)) {
+        observer.unobserve(box);
+        const table=box.querySelector('table');
+        if(table) observer.unobserve(table);
+        tables.delete(box);
+      }
+      for (const box of found) {
+        if(!tables.has(box)) {
+          tables.add(box); observer.observe(box);
+          const table=box.querySelector('table');
+          if(table)observer.observe(table);
+        }
+        edges(box);
+      }
+    }
+    function changed(){ if (!frame)frame=requestAnimationFrame(scan); }
+    const changes=new MutationObserver(records=>{
+      if(phone?.matches && records.some(r=>r.target.closest?.('.view.is-active')))changed();
+    });
+    for(const view of document.querySelectorAll('.view')) changes.observe(view,{subtree:true,childList:true});
+    rail.addEventListener('click',changed);
+    document.addEventListener('scroll',e=>{if(tables.has(e.target))edges(e.target);},{capture:true,passive:true});
+    window.addEventListener('resize',changed,{passive:true});
+    rail.addEventListener('viewchange',changed);
+    changed();
+  }
   const groups=()=>Array.isArray(state.settings.watchGroups)
     ? state.settings.watchGroups.filter(g=>g && /^group-[\w-]+$/.test(g.id) && typeof g.name==='string' && Array.isArray(g.ids)):[];
   function fillGroups(selected=scope.value) {

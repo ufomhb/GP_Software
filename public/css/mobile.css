@@ -1,6 +1,9 @@
 /* 压缩重复标题，为行情、导航及安全区保留空间。 */
-#marketRail, #mobileFind, #mobileFindClose, .phone-person, .phone-watch-tools, .stock-stepper,
+.phone-stock-links,#marketRail, #mobileFind, #mobileFindClose, .phone-person, .phone-watch-tools, .stock-stepper,
 #watchTable button.phone-watch-actions { display:none; }
+.watch-rank, #marketRail button, .phone-watch-tools button, .stock-stepper button, #mobileFindClose {
+  appearance:none; background:transparent; border:0; cursor:pointer; -webkit-tap-highlight-color:transparent;
+}
 .watch-rank { display:inline-flex; gap:2px; align-items:center; color:inherit; font:inherit; padding:0; }
 .watch-rank span { opacity:.52; font-size:12px; }
 .watch-rank[aria-pressed=true], .watch-rank[aria-pressed=true] span { color:var(--accent); opacity:1; }
@@ -16,7 +19,7 @@
   .topbar .brand-text, .topbar .search, .topbar #accountName, .topbar .account-dot { display:none; }
   .topbar .brand .brand-mark { width:29px; height:29px; font-size:15px; border-radius:8px; }
   .topbar #pageDirectory {
-    justify-self:start; max-width:100%; height:46px; font-weight:700; font-size:17px; gap:4px;
+    background:transparent; border:0; justify-self:start; max-width:100%; height:46px; font-weight:700; font-size:17px; gap:4px;
     padding:0 2px 0 6px; color:var(--text); line-height:1.3; white-space:nowrap;
   }
   #mobileHeading { overflow:hidden; text-overflow:ellipsis; }
@@ -109,14 +112,15 @@
   #watchQuery,.watch-workspace,#watchSyncInfo { grid-column:1/-1; }
   #watchQuery { width:100%; }
   #view-stockwatch:not(.is-filtering) #watchQuery { display:none; }
-  #watchSyncInfo { margin-top:4px; line-height:1.35; font-size:11px; }
+  #watchSyncInfo { margin-left:0; margin-top:4px; line-height:1.35; font-size:11px; }
   .watch-workspace { min-width:0; }
   #watchTable .watch-coverage { margin:1px 0 2px; font-size:12px; }
-  #watchTable .table-scroll { max-height:calc(100dvh - 218px - env(safe-area-inset-bottom)); min-height:96px; }
+  #watchTable .table-scroll { overflow-y:auto; scroll-padding-top:44px; max-height:calc(100dvh - 218px - env(safe-area-inset-bottom)); min-height:96px; }
+  #watchTable .watch-stock-table thead th { position:sticky; top:0; z-index:4; background:var(--panel); color:var(--text-2); }
   #watchTable .watch-stock-table:not(.is-sorting) { table-layout:fixed; width:100%; min-width:0; }
-  #watchTable .watch-stock-table:not(.is-sorting) .watch-actions { display:flex; justify-content:end; }
+  #watchTable .watch-stock-table:not(.is-sorting) .watch-actions { display:none; }
   #watchTable .watch-stock-table:not(.is-sorting) .watch-actions button:not(.phone-watch-actions) { display:none !important; }
-  #watchTable .watch-stock-table:not(.is-sorting) .watch-actions button.phone-watch-actions {
+  #watchTable .watch-stock-table:not(.is-sorting) button.phone-watch-actions {
     display:inline-flex; align-items:center; justify-content:center; font-weight:700; width:42px; border:0;
     letter-spacing:1px; font-size:12px; background:none; color:var(--text-2);
   }
@@ -135,14 +139,40 @@
   #watchTable .watch-stock-table :is(th,td):last-child { text-align:center; }
   #watchTable .watch-stock-table td.tone-up:nth-child(3) { background:color-mix(in srgb,var(--up) 10%,transparent); }
   #watchTable .watch-stock-table td.tone-down:nth-child(3) { background:color-mix(in srgb,var(--down) 10%,transparent); }
-  #watchTable .watch-stock-table td:nth-child(3) { text-align:center; background-clip:padding-box; }
+  #watchTable .watch-stock-table:not(.is-sorting) td:nth-child(3) { text-align:center; background-clip:content-box; border-radius:8px; padding-block:10px; }
   #watchTable .watch-stock-table th:nth-child(3) { text-align:center; }
   .stock-stepper { display:flex; justify-content:space-between; align-items:center; gap:4px; border-block:1px solid var(--line); margin-bottom:8px; }
   .stock-stepper span { font-size:12px; color:var(--text-2); font-variant-numeric:tabular-nums; }
   .stock-stepper button { min-height:42px; padding-inline:12px; font-size:14px; color:var(--accent); }
   .stock-stepper button:disabled { color:var(--muted); opacity:.7; }
   .stock-stepper,.modal-stock .modal-price-row { touch-action:pan-y pinch-zoom; }
+  .overlay:has(.modal-stock) { padding:0; }
+  .overlay .modal.modal-stock {
+    width:100%; max-width:none; height:100dvh; max-height:100dvh; border:0; border-radius:0;
+    padding:0 12px; background:var(--panel); scroll-padding:calc(72px + env(safe-area-inset-top)) 0 68px;
+    overscroll-behavior:contain;
+  }
+  .modal-stock .modal-head {
+    position:sticky; top:0; z-index:7; border-bottom:1px solid var(--line);
+    padding:calc(6px + env(safe-area-inset-top)) 0 6px; margin-bottom:6px; background:var(--panel);
+  }
+  .modal-stock .modal-title h2 { font-size:19px; }
+  .modal-stock .modal-title { gap:4px 7px; }
+  .modal-stock .modal-price-row { gap:6px 10px; margin-bottom:8px; align-items:center; }
+  .modal-stock .modal-price { font-size:31px; }
+  .modal-stock .modal-kline-tools { gap:4px 6px; margin-bottom:5px; }
+  .modal-stock .modal-kline-tools .seg { display:flex; flex:1; }
+  .modal-stock .modal-kline-tools .seg button { flex:auto; padding:0 6px; font-size:12px; min-height:37px; white-space:nowrap; }
+  .modal-stock .modal-kline-tools .muted { flex-basis:100%; line-height:1.4; }
+  .modal-stock .modal-kv .kv { font-size:13px; }
+  .modal-stock .phone-stock-links {
+    display:grid; grid-template-columns:repeat(3,1fr) 1.35fr; position:sticky; bottom:0; z-index:5; margin:10px -12px 0;
+    background:var(--panel); padding:6px 10px calc(6px + env(safe-area-inset-bottom)); border-top:1px solid var(--line-strong);
+  }
+  .phone-stock-links button { border:0; background:none; color:var(--text); font-weight:600; font-size:15px; min-height:44px; }
+  .phone-stock-links button:last-child { border-radius:9px; color:#041728; background:var(--accent); }
   .modal-stock .alert-form { scroll-margin:12px; }
+  body:has(.overlay) .toasts { top:calc(72px + env(safe-area-inset-top)); bottom:auto; }
   .modal-stock .modal-close, .shell-sheet-modal .modal-close { min-height:42px; min-width:42px; }
   .overlay:has(.phone-security-menu,.phone-group-editor) { align-items:end; padding:0; }
   .overlay :is(.phone-security-menu,.phone-group-editor) { width:100%; border-radius:18px 18px 0 0; padding:14px 16px calc(18px + env(safe-area-inset-bottom)); }

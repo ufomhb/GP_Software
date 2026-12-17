@@ -263,7 +263,8 @@ test('DOM：自选股 6 个操作按钮图标与动作一一对应（v2.14.0 加
   };
   app.renderWatchTable();
   const btns = [...document.querySelectorAll('#watchTable .watch-actions button')];
-  assert.equal(btns.length, 6, '每行应有 6 个操作按钮');
+  assert.equal(btns.length, 6, '桌面每行应有 6 个操作按钮');
+  assert.equal(document.querySelectorAll('#watchTable .phone-watch-actions[data-watch-action="menu"]').length,1);
   // 曾经出现「两个 K、两个 ×」的图标错乱，这里锁死图标顺序；
   // v2.14.0 起最前面是「买」（直接模拟买入），其后与「我的自选基金」对齐：K、↑↓、警、×
   assert.deepEqual(btns.map((b) => b.textContent.trim()), ['买', 'K', '↑', '↓', '警', '×']);
@@ -3587,7 +3588,7 @@ test('DOM：v2.28.0 底部 Tab 默认 4 个自选 + 更多，可自定义与排�
   assert.ok(nav, '底部 Tab 存在');
   app.renderMobileTabs();
   const keysOf = () => [...nav.querySelectorAll('[data-mtab]')].map((b) => b.dataset.mtab);
-  assert.deepEqual(keysOf(), ['dashboard', 'china', 'funds', 'paper', 'more'], '默认 4 个 + 更多');
+  assert.deepEqual(keysOf(), ['dashboard', 'stockwatch', 'china', 'paper', 'more'], '新默认提供自选直达');
   assert.equal(app.MOBILE_TAB_OF_VIEW.china, 'market', 'A股仍在「行情」分组里（再点一次弹板块选择）');
   assert.equal(app.MOBILE_TAB_OF_VIEW.fundwatch, 'funds', '自选基金归到「基金」');
   app.syncMobileTabs('china');
@@ -3595,6 +3596,8 @@ test('DOM：v2.28.0 底部 Tab 默认 4 个自选 + 更多，可自定义与排�
   app.syncMobileTabs('paper');
   assert.equal(nav.querySelector('.mtab.is-active').dataset.mtab, 'paper');
   app.syncMobileTabs('stockwatch');
+  assert.equal(nav.querySelector('.mtab.is-active').dataset.mtab, 'stockwatch');
+  app.syncMobileTabs('funds');
   assert.equal(nav.querySelector('.mtab.is-active').dataset.mtab, 'more', '不在底部 4 格里的视图高亮「更多」');
 
   // 自定义：过滤非法项 / 去重 / 最多 4 个 / 顺序即底部顺序
@@ -3609,8 +3612,8 @@ test('DOM：v2.28.0 底部 Tab 默认 4 个自选 + 更多，可自定义与排�
   app.setMobileTabs(app.MOBILE_TAB_DEFAULT);
 });
 
-test('DOM：v2.28.0 底部 Tab 编辑器能加、删、调顺序', () => {
-  app.setMobileTabs(app.MOBILE_TAB_DEFAULT);
+test('DOM：保留旧设备的底部栏目，编辑器能加、删、调顺序及恢复新版默认', () => {
+  app.setMobileTabs(['dashboard','china','funds','paper']);
   app.openMobileTabEditor();
   const ov = document.querySelector('#overlayRoot .overlay');
   assert.ok(ov, '编辑器打开');
