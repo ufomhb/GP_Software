@@ -1482,10 +1482,20 @@ async function handleApi(req, res, url) {
       }
     }
     // 持仓：条目级合并（按 updatedAt 取新、墓碑删旧），不再是「整份覆盖」
-    // 陈旧快照中缺少条目时间的持仓不能被重新标记为刚刚修改。
-    const stampMissing = Number.isFinite(baseRev) && baseRev > 0 && baseRev === curRev;
+    const stampMissing = Number.isFinite(baseRev) && baseRev > 0;
+    function mergePositions(existing, incoming, raw) {
+      // sanitizeHoldingMap 会为无时间的旧客户端数据补当前时间，须依据原始字段识别公开快照。
+      const changes = { ...incoming };
+      if (stampMissing) for (const [code, row] of Object.entries(changes)) {
+        const prev = existing[code];
+        if (!prev || Number(raw?.[code]?.updatedAt) > 0) continue;
+        if (baseRev !== curRev || (row.shares === prev.shares && row.cost === prev.cost
+          && !row.ops && (!row.addedAt || row.addedAt === prev.addedAt))) delete changes[code];
+      }
+      return dataStore.mergePortfolioHoldings(existing, changes, { stampMissing });
+    }
     const holdings = has('holdings')
-      ? dataStore.mergePortfolioHoldings(current.holdings || {}, cleaned.holdings, { stampMissing })
+      ? mergePositions(current.holdings || {}, cleaned.holdings, body.holdings)
       : (current.holdings || {});
     // v2.10.0：额外组合只做「按 id 的持仓合并」——新建/改名/删除走 /api/portfolio/groups，
     // 这样「只保存某一组」的请求不会把其它组合误删。
@@ -1501,7 +1511,8 @@ async function handleApi(req, res, url) {
           return {
             ...g,
             updatedAt: Date.now(),
-            holdings: dataStore.mergePortfolioHoldings(g.holdings || {}, patch.holdings || {}, { stampMissing }),
+            holdings: mergePositions(g.holdings || {}, patch.holdings || {},
+              Array.isArray(body.portfolios) ? body.portfolios.find(raw => raw?.id === g.id)?.holdings : null),
           };
         });
     }

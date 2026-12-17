@@ -917,6 +917,8 @@ body.admin-modal-open { overflow: hidden; }
 
 #quantQuick { display: none; }
 @media (max-width: 860px) {
+  /* 动画结束后移除 transform，让暂停栏始终相对视口定位。 */
+  #sec-quant.is-active { animation: none; }
   #sec-quant:has(#quantQuick:not([hidden])) { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
   #quantQuick:not([hidden]) {
     display: flex;

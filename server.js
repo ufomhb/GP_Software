@@ -10160,6 +10160,7 @@ function normalizePaperConfig(raw) {
       by: String((b && b.by) || '').slice(0, 40),
       onlyTraded: !!(b && b.onlyTraded),
       failed: Number(b?.failed) || 0,
+      ...(b?.pending ? {pending:true} : {}),
     }))
     .filter((b) => b.batchId && b.amount > 0 && b.at > 0)
     .slice(-20);
@@ -12645,7 +12646,8 @@ async function injectPaperCapital(payload = {}) {
     if (job && (job.amount !== amount || job.onlyTraded !== onlyTraded || job.note !== note)) {
       throw Object.assign(new Error('批次号已用于其他参数，请重新预览'), { status:409 });
     }
-    if (existed && !existed.failed) return { ok:true, duplicate:true, ...existed };
+    if (existed && !existed.failed && !existed.pending) return { ok:true, duplicate:true, ...existed };
+    if (existed && !job) throw Object.assign(new Error('批次记录缺失，请先核对逐户流水'),{status:409});
     const users = loadUsers().users || [];
     const byId = new Map(users.map(u => [u.id,u]));
     if (!job) {
@@ -12662,6 +12664,9 @@ async function injectPaperCapital(payload = {}) {
       }
       job = { targets, signature, amount, onlyTraded, note, at:Date.now(), by, batchId, done:[] };
       writeJsonSafe(file, job);
+      // 把入口也先写入批次列表。即使首笔到账后进程退出，管理员重开页面仍能找到原批次。
+      const pending = { batchId, at:job.at, amount, users:0, total:0, note, by, onlyTraded, pending:true };
+      savePaperConfig({ capitalBatches: [...config.capitalBatches, pending].slice(-20) });
     }
     if (payload.preview) return { ok:true, preview:true, signature:job.signature, users:job.targets.length,
       total:paperLedger.round2(amount*job.targets.length), targets:job.targets, resumed:true };
@@ -13138,8 +13143,18 @@ const httpRoutes = createHttpRoutes({
     push: loadPushConfig().lastResult?.at ? { at:loadPushConfig().lastResult.at, ok:!!loadPushConfig().lastResult.ok } : null }),
   grantsFor: id => dataStore.loadUserExtra(id,'admin_scopes',null),
   saveGrants: (id, scopes) => dataStore.saveUserExtra(id,'admin_scopes',scopes),
-  capitalDetails: batchId => readJsonSafe(path.join(__dirname, 'data','paper-capital',
-    crypto.createHash('sha256').update(String(batchId)).digest('hex')+'.json'),null),
+  capitalDetails: batchId => {
+    const job = readJsonSafe(path.join(__dirname, 'data','paper-capital',
+      crypto.createHash('sha256').update(String(batchId)).digest('hex')+'.json'),null);
+    if (!job || (job.result && !job.result.failed)) return job;
+    const done = new Set(job.done);
+    for (const {id} of job.targets) {
+      if (done.has(id)) continue;
+      const a = dataStore.loadUserExtra(id,'paper',null);
+      if (a?.capital?.events?.some(e=>e.batchId===batchId)) done.add(id);
+    }
+    return {...job,done:[...done]};
+  },
   ALLOW_REGISTER,
   FUND_SORT_MAP,
   HOST,

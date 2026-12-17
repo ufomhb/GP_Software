@@ -124,8 +124,14 @@ test('预览不改变现金，名单变化拦截，未完批次按个人流水�
   const first=targets.find(x=>x.id!==id);
   writeFileSync(join(userDir,first.id+'.extras.json'),JSON.stringify({paper:{initial:before,cash:before+1000,
     capital:{injected:1000,events:[{at:journal.at,batchId:cmd.batchId,amount:1000}]}}}));
+  writeFileSync(join(app.dataDir,'paper-config.json'),JSON.stringify({capitalBatches:[
+    {batchId:cmd.batchId,amount:cmd.amount,at:journal.at,users:0,total:0,pending:true}
+  ]}));
+  const progress=await c.get('/api/admin/paper/capital-details?batchId='+cmd.batchId);
+  assert.deepEqual(progress.body.done,[first.id]);
   const saved=(await c.post(path,cmd)).body;
   assert.equal(saved.users,2);
+  assert.equal(JSON.parse(app.readData('paper-config.json')).capitalBatches[0].pending,undefined);
   assert.equal((await c.get('/api/paper')).body.cash,before+1000);
   assert.equal((await other.get('/api/paper')).body.cash,before+1000);
   assert.equal((await c.get('/api/admin/paper/capital-details?batchId='+cmd.batchId)).body.done.length,2);
@@ -172,4 +178,19 @@ test('后台监控跳过重入，连续故障和恢复各记一次，超时可�
   await m.run('mock',async()=>({ok:true}));
   assert.equal(m.status().tasks[0].failures,0);
   assert.equal(m.status().events[0].message,'已恢复');
+});
+
+for (const mode of ['sqlite','json']) test(mode+' 同步不同持仓时，陈旧快照不把另一台设备的新份额回写成旧值', async t=>{
+  const app=await startApp({env,mode});
+  t.after(()=>app.stop());
+  const c=await bootstrapAdmin(app);
+  const path='/api/portfolio';
+  const holding=(shares,offset)=>({shares,cost:1,updatedAt:offset && Date.parse('2026-12-17T09:59:00+08:00')+offset});
+  const first=(await c.post(path,{holdings:{'000001':holding(10,100),'000002':holding(20,100)}})).body;
+  const baseRev=first.rev;
+  await c.post(path,{baseRev,holdings:{'000001':holding(11,200),'000002':holding(20)}});
+  await c.post(path,{baseRev,holdings:{'000001':holding(10),'000002':holding(22,300)}});
+  const latest=(await c.get(path)).body;
+  assert.equal(latest.holdings['000001'].shares,11);
+  assert.equal(latest.holdings['000002'].shares,22);
 });

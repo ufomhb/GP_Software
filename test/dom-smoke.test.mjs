@@ -3891,3 +3891,46 @@ test('自动交易表单校验失败可重试，刷新后保留价格方向和�
     app.state.paperAutoTab = prev.tab;
   }
 });
+
+test('跨设备同步按上次成功提交的名单合并，组合编辑不覆盖自选修订号，未编辑的持仓不回写', async () => {
+  const oldFetch=globalThis.fetch;
+  const oldState={...app.state};
+  const stock=n=>({secid:'1.'+n,code:String(n),name:'样本'+n});
+  const portfolios=[{id:'default',name:'主持仓',isDefault:true,holdings:{'000001':{shares:30,cost:1}}}];
+  const posted=[];
+  const store={...localStorage};
+  try {
+    localStorage.clear();
+    app.state.watchlist=[stock(600005)];
+    app.state.fundWatchlist=[];
+    app.state.view='stockwatch';
+    globalThis.fetch=async(url,options={})=>{
+      if (url==='/api/portfolio/groups') return Response.json({ok:true,previousRev:12,rev:13,portfolios:[...portfolios,{id:'g2',name:'新增',holdings:{}}]});
+      if (url!=='/api/portfolio') return Response.json({items:[]});
+      if (!options.body) return Response.json({rev:10,portfolios,watchlist:[stock(600001)],funds:[]});
+      posted.push(JSON.parse(options.body));
+      if (posted.length===2) return Response.json({conflict:true,rev:13,server:{watchlist:[stock(600001),stock(600003)],funds:[],portfolios}});
+      return Response.json({ok:true,rev:posted.length===1?11:14,portfolios});
+    };
+    assert.ok(await app.reconcilePortfolioOnBoot());
+    assert.deepEqual(app.state.watchlist.map(x=>x.secid),['1.600001']);
+    assert.equal(posted.length,0);
+    app.state.watchlist.push(stock(600002));
+    assert.ok(await app.syncPushWatchlist());
+    assert.deepEqual(posted[0].holdings,{});
+    assert.deepEqual(app.state.portfolioMeta.base.secid,['1.600001','1.600002']);
+    await app.portfolioGroupAction('create',{name:'新增'});
+    assert.equal(app.state.portfolioMeta.rev,11);
+    app.state.watchlist.push(stock(600004));
+    app.state.portfolios[0].holdings['000002']={shares:10,cost:1,updatedAt:12};
+    assert.ok(await app.syncPushWatchlist());
+    assert.equal(posted[2].baseRev,13);
+    assert.deepEqual(posted[2].watchlist.map(x=>x.secid).sort(),['1.600001','1.600003','1.600004']);
+    assert.deepEqual(Object.keys(posted[2].holdings),['000002']);
+  } finally {
+    globalThis.fetch=oldFetch;
+    Object.assign(app.state,oldState);
+    localStorage.clear();
+    for(const [key,value] of Object.entries(store)) localStorage.setItem(key,value);
+  }
+});

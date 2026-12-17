@@ -3623,7 +3623,7 @@ function renderPaperCapitalBatches(batches) {
     <td class="num">+${n(b.amount).toLocaleString('zh-CN')}</td>
     <td class="num">${n(b.users)} 个</td>
     <td class="num">${n(b.total).toLocaleString('zh-CN')}</td>
-    <td>${b.onlyTraded ? '仅已有模拟记录' : '全部账户'} <button type="button" class="admin-btn" data-batch="${esc(b.batchId)}">${b.failed ? b.failed+' 户待处理' : '逐户结果'}</button></td>
+    <td>${b.onlyTraded ? '仅已有模拟记录' : '全部账户'} <button type="button" class="admin-btn" data-batch="${esc(b.batchId)}">${b.pending ? '中断待核对' : b.failed ? b.failed+' 户待处理' : '逐户结果'}</button></td>
     <td class="muted">${esc(b.note || '—')}${b.by ? ` · ${esc(b.by)}` : ''}</td>
   </tr>`).join('');
   box.innerHTML = `<table class="admin-table"><thead><tr><th>时间</th><th>每户增加</th><th>账户数</th><th>合计</th><th>范围</th><th>备注 / 操作者</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -4259,7 +4259,8 @@ async function showBatch(id) {
     const reasons=new Map((job.result?.failures || []).map(r=>[r.username,r.reason]));
     const rows=job.targets.map(u=>[u.username,done.has(u.id)?'已完成':reasons.get(u.username)||'未完成']);
     box.innerHTML='<p>每户 '+job.amount.toLocaleString()+' 元 · 完成 '+done.size+'/'+rows.length+' 户</p><button type="button" class="admin-btn">导出明细</button>'
-      +(done.size<rows.length?' <button class="admin-btn primary" data-resume>续跑未完成账户</button>':'')
+      +(done.size<rows.length || !job.result?' <button class="admin-btn primary" data-resume>'
+        +(done.size<rows.length?'续跑未完成账户':'核对并完成批次')+'</button>':'')
       +'<div class="admin-table-wrap">'+quantTable(['用户名','结果'],rows.map(r=>r.map(x=>esc(x))))+'</div>';
     box.querySelector('button').onclick=()=>{
       const url=URL.createObjectURL(new Blob([JSON.stringify(job,null,2)],{type:'application/json'}));
