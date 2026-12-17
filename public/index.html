@@ -49,8 +49,14 @@
     </div>
 
     <button type="button" id="pageDirectory" aria-label="本页目录与快捷操作">
-      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 4h2m3 0h11M2 10h2m3 0h11M2 16h2m3 0h11"/></svg>本页
+      <span id="mobileHeading">寰球智投</span>
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg>
     </button>
+    <button type="button" id="mobileFind" aria-label="搜索股票" aria-controls="searchBox" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.25"/><path d="m16 16 5 5"/></svg>
+    </button>
+    <button type="button" id="mobileFindClose">取消</button>
+    <nav id="marketRail" aria-label="相关栏目"></nav>
     <div class="top-actions">
       <button class="btn ghost source-chip" id="sourceChip" title="查看数据源状态与切换">
         <i class="dot" id="sourceChipDot"></i>
@@ -68,7 +74,7 @@
         <span>自动</span>
       </label>
       <button class="account-chip" id="accountChip" hidden title="账号设置" aria-label="账号设置">
-        <span class="account-dot"></span><span id="accountName"></span>
+        <span class="account-dot"></span><svg class="phone-person" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg><span id="accountName"></span>
       </button>
       <button class="btn ghost" id="changelogBtn" hidden title="更新履历" aria-label="更新履历">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -1589,6 +1595,12 @@
 
       <article class="panel">
         <div class="panel-head"><div><h3>我的自选</h3><span class="muted small" id="watchCount">0 只</span><span class="muted small" style="margin-left:10px">拖动行或点击 ↑↓ 排序（手机可进「排序」模式）</span></div><div class="table-tools"><button class="text-link" id="watchSortBtn" title="手机端排序模式：进入后点大号 ↑↓ 调整顺序">排序</button><button class="text-link" id="exportWatch">导出 JSON</button></div></div>
+        <div class="phone-watch-tools">
+          <button type="button" id="watchGroupBtn" aria-label="编辑自选分组">分组</button>
+          <button type="button" id="watchArrange">调序</button>
+          <button type="button" id="watchFind" aria-label="在自选内查找" aria-expanded="false">筛选</button>
+          <button type="button" id="watchPlus" aria-label="添加自选股">＋ 自选</button>
+        </div>
         <div class="watch-tools">
           <input id="watchQuery" type="search" aria-label="筛选自选股" placeholder="名称或代码" autocomplete="off">
           <select id="watchScope" aria-label="自选范围">

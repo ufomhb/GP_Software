@@ -50,6 +50,7 @@ import {
 } from './util.js?v=2.39.0';
 
 // DOM 小工具与 HTTP 封装（见 dom.js / api.js）
+import { mobileShell, sortWatchRows, watchSortLabel, stockStepper, bindStockStepper } from './mobile.js?v=2.39.0';
 import { $, $$, toast, debounce } from './dom.js?v=2.39.0';
 import { redirectToLogin, api, apiPost } from './api.js?v=2.39.0';
 // 弹层挂载（见 overlay.js）：v2.29.0 起与视图模块共用，视图里也能开弹窗
@@ -3823,6 +3824,7 @@ function filterWatchItems(items) {
   return items.filter(({quote:q,advice})=>{
     const id = q.secid;
     if (term && ![q.name,q.code,id].join(' ').toLowerCase().includes(term)) return false;
+    if (scope?.startsWith('group-')) return phoneUI?.member(scope,id);
     if (scope === 'held') return state.paper?.positions?.some(p=>p.secid===id && p.shares>0);
     if (scope === 'pending') return state.paper?.orders?.some(o=>o.secid===id && ['pending','partial'].includes(o.status));
     if (scope === 'alert') return state.alerts?.some(a=>a.secid===id && a.active);
@@ -3909,7 +3911,8 @@ function renderWatchTable(changedIds) {
   // 按账号自选渲染，缺报标的也保留原行，仍可排序或移除。
   const byId = new Map(items.filter(i => i?.quote).map(i => [i.quote.secid, i]));
   const allItems = state.watchlist.map(w => byId.get(w.secid) || { quote: { ...w, priceMode: 'missing' }, advice: null });
-  const sorted = state.watchSortMode ? allItems : filterWatchItems(allItems);
+  const sorted = state.watchSortMode ? allItems : sortWatchRows(filterWatchItems(allItems),state.watchOrder);
+  phoneUI?.watchStatus(sorted);
   const missing = sorted.filter(i => i.quote.priceMode === 'missing').length;
   const prev = sorted.filter(i => i.quote.priceMode === 'prevClose').length;
   const summary = [state.watchData?.stale ? '刷新失败，保留上次结果' : '',
@@ -3921,6 +3924,8 @@ function renderWatchTable(changedIds) {
   const sorting = Boolean(state.watchSortMode);
   if (!sorting && Array.isArray(changedIds) && patchWatchScores(el,sorted,changedIds,summary.join(' · '))) return;
   const scrolled = el.querySelector('.table-scroll')?.scrollLeft || 0;
+  const watchTop = el.querySelector('.table-scroll')?.scrollTop || 0;
+  const title=(key,text)=>watchSortLabel(state.watchOrder,key,text,sorting);
   if (sorting && $('#watchSortBtn')) $('#watchSortBtn').textContent = '完成排序';
   if (!sorting && $('#watchSortBtn')) $('#watchSortBtn').textContent = '排序';
   // v2.7.0：改成和「我的自选基金」一致的表格式列表（同样的表头/拖拽/操作按钮/手机端列精简），
@@ -3929,8 +3934,8 @@ function renderWatchTable(changedIds) {
   ${sorting ? `<div class="sort-mode-bar"><span>排序模式：点 ↑↓ 调整位置，调完点「完成排序」</span><button type="button" class="btn small primary" data-watch-sort-done>完成</button></div>` : ''}
   <div class="table-scroll"><table class="table fund-watch-table watch-stock-table${sorting ? ' is-sorting' : ''}">
     <thead><tr>
-      <th>股票</th><th data-col="last">最新</th><th>涨跌幅</th><th data-col="flow">主力净流入</th>
-      <th data-col="score">技术评分</th><th data-col="rating">评级 / 仓位</th><th data-col="industry">行业</th><th>操作</th>
+      <th>股票</th><th data-col="last">${title('price','最新')}</th><th>${title('pct','涨跌幅')}</th><th data-col="flow">${title('mainYi','主力净流入')}</th>
+      <th data-col="score">${title('score','评分')}</th><th data-col="rating">评级 / 仓位</th><th data-col="industry">行业</th><th>操作</th>
     </tr></thead>
     <tbody>${sorted.map(item => {
       const q = item.quote || {};
@@ -3944,6 +3949,7 @@ function renderWatchTable(changedIds) {
         <td data-col="rating">${fields.rating}</td>
         <td data-col="industry" class="t-dim">${esc(q.industry || '--')}</td>
         <td><div class="fund-watch-actions watch-actions">
+          <button class="phone-watch-actions" type="button" aria-label="${esc(cleanName(q.name))}的操作" data-watch-action="menu" data-secid="${esc(q.secid)}">•••</button>
           <button class="watch-buy" title="模拟买入这只股票" data-watch-action="buy" data-secid="${esc(q.secid)}">买</button>
           <button title="查看 K 线详情" data-watch-action="chart" data-secid="${esc(q.secid)}">K</button>
           <button class="move" title="上移" data-watch-action="up" data-secid="${esc(q.secid)}">↑</button>
@@ -3954,7 +3960,8 @@ function renderWatchTable(changedIds) {
       </tr>`;
     }).join('')}</tbody>
   </table></div>`;
-  if (!sorted.length) el.insertAdjacentHTML('beforeend','<div class="empty">当前条件下没有匹配的股票</div>');
+  if (!sorted.length) el.insertAdjacentHTML('beforeend','<div class="empty">当前条件下没有匹配的股票<br><button type="button" class="btn" data-watch-reset>查看全部自选</button></div>');
+  el.querySelector('.table-scroll').scrollTop=watchTop;
   el.querySelector('.table-scroll').scrollLeft = scrolled;
   renderWatchInspector(sorted);
   bindWatchDrag(el);
@@ -10311,6 +10318,7 @@ function chooseSearchItem(item) {
   const pop = $('#searchPop');
   if (pop) pop.hidden = true;
   $('#searchInput').value = '';
+  phoneUI?.endSearch();
   openStock(item.secid, item.code, item.name);
 }
 
@@ -11175,7 +11183,7 @@ function showView(view) {
 }
 
 function navigate(view) {
-  if (window.scrollY && paperPhone?.matches) window.scrollTo(0, 0);
+  if (paperPhone?.matches) phoneUI?.leave(view);
   if (state.view === view) { loadView(view); return; }
   pushViewRoute(view);
   showView(view);
@@ -12194,7 +12202,7 @@ function bindEvents() {
     const stock = e.target.closest('[data-stock-secid]');
     if (stock) {
       e.preventDefault();
-      openStock(stock.dataset.stockSecid);
+      if (!state.watchSortMode || !stock.closest('#watchTable')) openStock(stock.dataset.stockSecid);
       return;
     }
     const usStock = e.target.closest('[data-us-stock]');
@@ -12964,6 +12972,7 @@ function bindEvents() {
     renderWatchTable();
   });
   $('#watchSortBtn') && $('#watchSortBtn').addEventListener('click', () => {
+    state.watchOrder=null;
     state.watchSortMode = !state.watchSortMode;
     renderWatchTable();
     if (state.watchSortMode) toast('已进入排序模式：点 ↑↓ 调整顺序，调完点「完成排序」', 'info', 3200);
@@ -12979,13 +12988,14 @@ function bindEvents() {
     if (!btn) return;
     e.stopPropagation();
     const secid = btn.dataset.secid;
+    if (btn.dataset.watchAction === 'menu') { phoneUI?.actions(secid); return; }
     if (btn.dataset.watchAction === 'buy') { openPaperBuyFromWatch(secid); return; }
     if (btn.dataset.watchAction === 'chart') openStock(secid);
     if (btn.dataset.watchAction === 'up') moveWatch(secid, -1);
     if (btn.dataset.watchAction === 'down') moveWatch(secid, 1);
     if (btn.dataset.watchAction === 'alert') {
       const item = state.watchlist.find((w) => w.secid === secid);
-      openStock(secid, item && item.code, item && item.name);
+      openStock(secid, item && item.code, item && item.name,{alert:true});
     }
     if (btn.dataset.watchAction === 'remove' && window.confirm('确认移出自选？管理员自动策略将停止管理此股，已有仓位仍会保留。')) removeWatch(secid);
   });
@@ -13036,7 +13046,8 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
       e.preventDefault();
-      $('#searchInput').focus();
+      if (paperPhone?.matches) phoneUI?.search();
+      else $('#searchInput').focus();
     }
     if (e.key === 'Escape') {
       if ($('#overlayRoot').children.length) closeOverlay();
@@ -13311,7 +13322,7 @@ const SHELL_TAB_ICONS = {
 /* [view, 底部短标签]：底部每格在 390px 屏上只有 ~74px，长标签会挤成两行 */
 const SHELL_TAB_ITEMS = [
   ['dashboard', '全景'],
-  ['china', 'A股'],
+  ['china', '行情'],
   ['global', '全球'],
   ['us', '美股'],
   ['commodities', '期货'],
@@ -13324,7 +13335,7 @@ const SHELL_TAB_ITEMS = [
   ['paper', '模拟'],
 ];
 
-const MOBILE_TAB_DEFAULT = ['dashboard', 'china', 'funds', 'paper'];
+const MOBILE_TAB_DEFAULT = ['dashboard', 'stockwatch', 'china', 'paper'];
 const MOBILE_TAB_MAX = 4;
 
 /** 过滤非法 / 重复项，最多 4 个；空列表回退默认（保证底部永远有入口） */
@@ -13375,7 +13386,9 @@ function renderMobileTabs() {
   nav.innerHTML = views.map((v) => mobileTabBtnHtml(v)).join('') + mobileTabBtnHtml('', { more: true });
 }
 
+let phoneUI;
 function syncMobileTabs(view = state.view) {
+  phoneUI?.sync(view);
   // 当前视图不在底部 4 格里时，高亮落到「更多」（用户是从那里进来的）
   const views = mobileTabViews();
   const active = views.includes(view) ? view : 'more';
@@ -13686,6 +13699,8 @@ function openPageDirectory() {
 }
 
 function bindMobileTabs() {
+  phoneUI=mobileShell({state,phone:paperPhone,navigate,saveSettings,renderWatchTable,openStock,closeOverlay,
+    mountOverlay,toast,esc,addWatch,openPaperBuyFromWatch,removeWatch,openMobileMoreSheet,exportAll});
   $('#pageDirectory')?.addEventListener('click', openPageDirectory);
   const top = $('#jumpToTop');
   if (top) {

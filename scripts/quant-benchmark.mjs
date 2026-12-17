@@ -30,6 +30,22 @@ export const cutDay=(at=Date.now())=>new Date(at-(15.5-8)*3600000).toISOString()
 export async function fetchData(through, cohort='development') {
   const groups=pick(cohort);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(through) || through>cutDay()) throw new Error('请指定已结束的日期');
+  // 普通行情接口会将新浪备用源截到 1000 根。确认组统一直接读取同口径未复权日线。
+  if (cohort==='confirmation') {
+    const out={};
+    for(const code of ['000001',...groups.flat()]) {
+      const symbol=(code.startsWith('15')?'sz':'sh')+code;
+      const url='https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol='+symbol+'&scale=240&ma=no&datalen=1250';
+      const res=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0',Referer:'https://finance.sina.com.cn/'},signal:AbortSignal.timeout(20000)});
+      if (!res.ok) throw new Error('确认组日线暂不可用 '+code+' '+res.status);
+      const raw=await res.json();
+      const candles=raw.filter(r=>r.day<=through).slice(-1180).map(r=>({d:r.day,o:+r.open,c:+r.close,h:+r.high,l:+r.low,v:+r.volume}));
+      if (candles.length<1160 || candles.some((b,i)=>!(b.c>0 && b.o>0 && b.h>=b.l && b.l>0 && b.v>=0)
+          || (i>0 && b.d<=candles[i-1].d))) throw new Error('确认组日线不完整 '+code);
+      out[code]={candles,source:'sina'};
+    }
+    return out;
+  }
   const app=await startApp({mode:'sqlite',env:{GP_SWITCH_DISABLE:'1',GP_IMAC_DISABLE:'1',GP_PAPER_HOURS_DISABLE:'0'}});
   const rows={};
   try {
@@ -41,7 +57,7 @@ export async function fetchData(through, cohort='development') {
         const id=(code.startsWith('15')?'0':'1')+'.'+code;
         const {status,body}=await client.get('/api/kline?secid='+id+'&klt=101&limit=1200&fqt=0');
         if (status!==200 || !body?.candles?.length || body.stale) throw new Error('历史日线获取失败 '+code);
-        const candles=body.candles.filter(c=>c.d<=through).slice(cohort==='confirmation'?-1180:cohort==='audit'?-995:-950);
+        const candles=body.candles.filter(c=>c.d<=through).slice(cohort==='audit'?-995:-950);
         rows[code]={candles,source:body.source};
       }
     }
