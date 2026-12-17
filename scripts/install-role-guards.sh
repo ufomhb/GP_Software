@@ -177,7 +177,7 @@ fi
 "$NODE_BIN" --version >/dev/null 2>&1 || fail "node-not-runnable $NODE_BIN"
 
 # ---------------------------------------------------------------- 目录 / 复制脚本
-GUARD_FILES="role-agent.mjs standby-db.mjs recovery-check.mjs db-counts.mjs tunnel-guard.sh watchdog-guard.sh pull-nas-snapshots.sh pull-smb.py pull-smb-requirements.txt"
+GUARD_FILES="role-agent.mjs standby-db.mjs recovery-check.mjs db-counts.mjs tunnel-guard.sh watchdog-guard.sh pull-nas-snapshots.sh pull-smb.py push-smb.py sync-nas.sh pull-smb-requirements.txt"
 for f in $GUARD_FILES; do
   [ -f "$SRC_DIR/$f" ] || fail "missing-source $f"
 done

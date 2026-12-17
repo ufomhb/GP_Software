@@ -11,6 +11,7 @@ data/paper-capital/
 .nas-mnt/
 .sync-runtime/
 .verify-pull-*/
+.verify-push-*/
 backup/from-nas/
 __pycache__/
 

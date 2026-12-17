@@ -29,6 +29,15 @@ MIN_AGE=60          # 跳过 60 秒内刚生成的文件，避免拷到写了一
 
 log() { echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 
+# 在具备独立 SMB 运行环境的机器上不挂载卷。即使切回主机也只推送本次接管后生成的快照。
+if [ -d "$GP/.sync-runtime/smb" ]; then
+  if [ ! -x "$GP/.sync-runtime/smb/bin/python3" ] || [ ! -r "$GP/scripts/push-smb.py" ] || [ ! -r "$GP/scripts/pull-smb.py" ]; then
+    log "ERR SMB3 同步环境缺失"
+    exit 1
+  fi
+  exec "$GP/.sync-runtime/smb/bin/python3" -I -B "$GP/scripts/push-smb.py"
+fi
+
 # 本机是备机时不推（2026-12-05 加）：备机的库是上一次切走时的旧数据，
 # 但文件 mtime 是"刚刚"——推到异地镜像里会让对方接管时按 mtime 选到「新时间戳、旧内容」的快照。
 # 角色文件由 role-agent 维护，切回 active 后自动恢复同步。

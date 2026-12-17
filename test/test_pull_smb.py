@@ -88,5 +88,79 @@ class TestPull(unittest.TestCase):
         self.assertEqual(pull.read_settings(cred), ('localhost', 'test', 'tester', 'a=b $PATH'))
 
 
+PUSH_SPEC = importlib.util.spec_from_file_location('push', SPEC.origin.replace('pull-smb.py', 'push-smb.py'))
+push = importlib.util.module_from_spec(PUSH_SPEC)
+PUSH_SPEC.loader.exec_module(push)
+
+
+class LocalShare:
+    def __init__(self, root):
+        self.root = root
+
+    def path(self, name):
+        return self.root / name.split('\\')[-1]
+
+    def listdir(self, _):
+        return [p.name for p in self.root.iterdir()]
+
+    def open_file(self, name, mode):
+        return self.path(name).open(mode)
+
+    def utime(self, name, times):
+        os.utime(self.path(name), times)
+
+    def rename(self, src, dest):
+        self.path(src).rename(self.path(dest))
+
+    def remove(self, name):
+        self.path(name).unlink()
+
+
+class TestPush(unittest.TestCase):
+    def setUp(self):
+        import json
+        base = tempfile.TemporaryDirectory()
+        self.addCleanup(base.cleanup)
+        self.root = Path(base.name)
+        (self.root / 'data/switch').mkdir(parents=True)
+        self.role = self.root / 'data/switch/role.json'
+        self.since = int((time.time()-1200)*1000)
+        self.role.write_text(json.dumps(dict(instance='imac', role='active', roleChangedAt=self.since)))
+        self.remote = self.root / 'remote'
+        self.remote.mkdir()
+        self.smb = LocalShare(self.remote)
+        (self.root / 'backup').mkdir()
+        self.files = []
+        for age in (10, 130, 726, 1210):
+            file = self.root / 'backup' / name(age).replace('Z','').replace('T','')
+            db = sqlite3.connect(file)
+            for table in pull.REQUIRED:
+                db.execute(f'CREATE TABLE {table} (id INTEGER PRIMARY KEY)')
+            db.close()
+            os.utime(file, (time.time()-age, time.time()-age))
+            self.files.append(file)
+
+    def test_reverse(self):
+        self.assertEqual(push.sync(self.smb, 'remote', self.root, self.since), (self.files[1].name, 2))
+        self.assertEqual(sorted(self.remote.iterdir(),reverse=True), [self.remote/f.name for f in self.files[1:3]])
+        self.assertEqual(push.sync(self.smb, 'remote', self.root, self.since)[1],0)
+        self.role.write_text('{"instance":"imac","role":"standby"}')
+        with self.assertRaises(PermissionError):
+            push.sync(self.smb, 'remote', self.root, self.since)
+
+    def test_changed_role_removes_unpublished_copy(self):
+        with self.assertRaises(PermissionError):
+            push.send(self.smb, 'remote', self.files[1], lambda: False)
+        self.assertEqual(list(self.remote.iterdir()), [])
+
+    def test_retention_only_matches_compact_names(self):
+        names = [name(i*3600).replace('Z','').replace('T','') for i in range(24*10)]
+        removed = set(push.prune_names(names+['gp-unknown.sqlite','readme','gp-20251201T222222Z.sqlite']))
+        self.assertTrue(removed)
+        self.assertTrue(removed <= set(names))
+        self.assertTrue(removed.isdisjoint(names[:24]))
+        self.assertGreaterEqual(len({n[3:11] for n in names if n not in removed}),7)
+
+
 if __name__ == '__main__':
     unittest.main()

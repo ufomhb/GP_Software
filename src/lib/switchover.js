@@ -54,6 +54,8 @@ const SCRIPT_FILES = [
   'scripts/watchdog-guard.sh',
   'scripts/pull-nas-snapshots.sh',
   'scripts/pull-smb.py',
+  'scripts/push-smb.py',
+  'scripts/sync-nas.sh',
   'scripts/pull-smb-requirements.txt',
   'scripts/db-counts.mjs',
   'scripts/install-role-guards.sh',
@@ -896,7 +898,7 @@ function createSwitchover(options = {}) {
     const cmd = side.kind === 'darwin'
       ? `launchctl bootout gui/$(id -u)/${side.tunnelLabel} >/dev/null 2>&1; `
         + `launchctl bootout gui/$(id -u) $HOME/Library/LaunchAgents/${side.tunnelLabel}.plist >/dev/null 2>&1; `
-        + 'sleep 2; pgrep -f cloudflared >/dev/null 2>&1 && echo TUN_STILL_RUNNING || echo TUN_STOPPED'
+        + 'sleep 2; pgrep -x cloudflared >/dev/null 2>&1 && echo TUN_STILL_RUNNING || echo TUN_STOPPED'
       : `systemctl disable --now ${side.tunnelUnit} >/dev/null 2>&1; sleep 2; `
         + `systemctl is-active ${side.tunnelUnit} 2>/dev/null`;
     const res = await ssh(sideName, cmd, { timeoutMs: 90000 });
@@ -910,7 +912,7 @@ function createSwitchover(options = {}) {
     const side = sides[sideName];
     const cmd = side.kind === 'darwin'
       ? `launchctl bootstrap gui/$(id -u) $HOME/Library/LaunchAgents/${side.tunnelLabel}.plist >/dev/null 2>&1; `
-        + 'sleep 3; pgrep -f cloudflared >/dev/null 2>&1 && echo TUN_ON || echo TUN_OFF'
+        + 'sleep 3; pgrep -x cloudflared >/dev/null 2>&1 && echo TUN_ON || echo TUN_OFF'
       : `systemctl enable ${side.tunnelUnit} >/dev/null 2>&1; systemctl start ${side.tunnelUnit} >/dev/null 2>&1; `
         + `sleep 3; systemctl is-active ${side.tunnelUnit} 2>/dev/null`;
     const res = await ssh(sideName, cmd, { timeoutMs: 90000 });
@@ -982,7 +984,9 @@ function createSwitchover(options = {}) {
     }
 
     const health = parseHealth((await ssh(sideName, `curl -s --max-time 5 http://127.0.0.1:${APPS_PORT}/api/health`, { timeoutMs: 30000 })).output);
-    if (!health.ok) throw new Error(`${side.label} 装库后 /api/health 不通`);
+    if (!health.ok || health.instance!==sideName || health.role!=='standby') {
+      throw new Error(`${side.label} 装库后健康检查或备机身份未通过`);
+    }
 
     let targetStable = null;
     const counts = await ssh(sideName, `cd ${side.gpDir} && ${side.node} scripts/db-counts.mjs --db=${side.dataDir}/gp.sqlite`, { timeoutMs: 120000 });
@@ -1009,7 +1013,7 @@ function createSwitchover(options = {}) {
     while (Date.now() < deadline) {
       const pub = await probePublic({ force: true });
       last = pub;
-      if (pub.ok && pub.instance === target) {
+      if (pub.ok && pub.instance === target && pub.role === 'active') {
         if (localVersion && pub.version && pub.version !== localVersion) {
           pushLog('warn', `公网版本 ${pub.version} ≠ 本机 ${localVersion}（若是刚部署，刷新缓存后再看）`);
         }
@@ -1107,6 +1111,11 @@ function createSwitchover(options = {}) {
         pushLog('info', `回滚完成：${entry.label}`);
       } catch (err) {
         pushLog('error', `回滚失败（${entry.label}）：${err && err.message ? err.message : err}`);
+        if (entry.requiresIsolation) {
+          job.error += '。目标停写未确认，已阻止原主机自动恢复写入，请核对两端角色';
+          pushLog('error',job.error);
+          break;
+        }
       }
     }
     ctx.undo = [];
@@ -1180,8 +1189,8 @@ function createSwitchover(options = {}) {
     await runDeployFor(ctx.target);
     const after = await probeSide(ctx.target, { force: true });
     ctx.facts[ctx.target] = after;
-    if (localVersion && after.version && after.version !== localVersion) {
-      pushLog('warn', `推送后版本仍是 v${after.version}（本机 v${localVersion}），继续切换但记录该差异`);
+    if (!after.reachable || (localVersion && after.version !== localVersion)) {
+      throw new Error(`目标版本核对失败（${after.version || '未知'}，期望 ${localVersion}），源端继续服务`);
     }
     ctx.details.code = `已推送到 v${after.version || localVersion}`;
   }
@@ -1252,10 +1261,12 @@ function createSwitchover(options = {}) {
     }
     ctx.undo.push({
       label: `停止 ${side.label} 应用（目标侧保持备机）`,
+      requiresIsolation: true,
       run: async () => {
-        await stopTunnel(ctx.target);
-        await stopApp(ctx.target);
+        const tunnelOff=await stopTunnel(ctx.target);
+        const stopped=await stopApp(ctx.target);
         await writeRole(ctx.target, 'standby', 'manual', '切换回滚', '');
+        if (!tunnelOff || !stopped) throw new Error('未确认目标侧隧道和应用均已停止');
       },
     });
     if (!(await startApp(ctx.target))) throw new Error(`${side.label} 装库后应用未能启动`);
