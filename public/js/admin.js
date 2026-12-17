@@ -3000,6 +3000,13 @@ function renderStrategyQdii(q = {}) {
     const intervals = h.windows.filter(w => w.n).map(w =>
       '<li>' + esc(w.from + ' 至 ' + w.to + ' · ' + w.n + ' 次') + '<br>命中 ' + stPctText2(w.accuracy) +
       '，基准 ' + stPctText2(w.baseline) + ' · Brier ' + stNumText2(w.brier) + '</li>').join('');
+    const recent = (a.recent || []).map(e => {
+      const direction = ['跌','平','涨'][e.predicted];
+      const mark = e.predicted === e.label ? '命中' : '未命中';
+      return '<li>' + esc(fmtDateTime(e.at) + ' 留存 · ' + (e.qualified ? '' : '观察 ') + direction) +
+        '<br>' + esc(e.target) + ' 正式 ' + stPctHtml(e.y) + ' · ' + mark +
+        '<br>首次取得 ' + esc(fmtDateTime(e.firstSeen)) + '</li>';
+    }).join('');
     const current = c ? '<div class="qdii-current"><span>' + esc(c.target || (c.date + ' 之后首个交易日')) +
       '</span><b>' + stPctHtml(c.expected) + '</b><span>涨 ' + stPctText2(c.probs[2]) +
       ' · 平 ' + stPctText2(c.probs[1]) + ' · 跌 ' + stPctText2(c.probs[0]) + '</span><small>' +
@@ -3021,7 +3028,7 @@ function renderStrategyQdii(q = {}) {
       facts('行情不齐 / 缺净值', h.skipped.quote + ' / ' + h.skipped.nav) +
       facts('过早披露 / 训练起步', h.skipped.early + ' / ' + h.skipped.cold) +
       (a.n ? facts('实测 Brier / 频率基准', stNumText2(a.brier) + ' / ' + stNumText2(a.baselineBrier)) : '') +
-      '</dl><ol>' + intervals + '</ol></details></section>';
+      '</dl><ol>' + intervals + '</ol></details>' + (recent ? '<details class="quant-notes"><summary>最近实测明细</summary><ol>' + recent + '</ol></details>' : '') + '</section>';
   };
   const items = (q.items || []).map(item => {
     const heading = '<h3>' + esc(item.name || item.code) + ' <small>' + esc(item.code) + '</small></h3>';

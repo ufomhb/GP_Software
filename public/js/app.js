@@ -7645,8 +7645,9 @@ async function checkAlerts() {
    基金 / ETF
    ========================================================= */
 function fundTypeOf(code, name = '') {
+  if (/^519/.test(String(code)) || /联接/.test(String(name))) return 'open';
   if (/ETF|LOF/i.test(String(name))) return 'etf';
-  return /^(51|56|58|15|16|18)/.test(String(code)) ? 'etf' : 'open';
+  return /^(51(?!9)|56|58|15|16|18)/.test(String(code)) ? 'etf' : 'open';
 }
 
 /* =========================================================

@@ -39,6 +39,7 @@ test('只识别场外 QDII，使用类别、跟踪指数和份额币种，不把
   for(const name of ['全球精选','美元债','科技龙头','恒生科技港股通','海外精选']) assert.equal(pick(name),null);
   assert.equal(pick('标普500(QDII)',{type:'etf'}),null);
   assert.equal(pick('标普500(QDII)',{code:'513001'}),null);
+  assert.equal(pick('环球精选混合(QDII)A',{code:'519696'}).group,'全球股票');
   assert.equal(pick('QDII 原油').keys.length,0);
   assert.equal(pick('标普500ETF联接',{ftype:'指数型-海外股票'}).markets[0],'sp');
   assert.equal(pick('日经225联接(QDII)').fx.includes('yen'),true);
@@ -279,4 +280,23 @@ for (const mode of ['json','sqlite']) test(mode + ' 持仓策略 API 限制到�
     assert.ok(existsSync(file));
     assert.equal(JSON.parse(readFileSync(file)).qdii.at,after.at);
   }
+});
+
+
+test('单次净值接口完整性检查，异常才使用分页备用源，保留空涨跌值',async()=>{
+  const {qdiiNav}=await import('../src/services/qdii-nav.js');
+  const {series}=fixture();
+  const code=profile.code;
+  const rows=series.points.slice(-25).reverse().map(p=>({FSRQ:p.d,DWJZ:p.c,JZZZL:p.pct}));
+  rows[0].JZZZL='--';
+  let fallbacks=0;
+  const fallback=async(id,n)=>{fallbacks++;assert.equal(id,code);assert.equal(n,2);return rows;};
+  const read=async url=>{assert.ok(url.includes('pageSize=25'));return {Datas:rows,ErrCode:0};};
+  const a=await qdiiNav(code,25,read,fallback);
+  assert.equal(a.at(-1).pct,'--');
+  assert.equal(fallbacks,0);
+  const bad=async()=>({Datas:[rows[0],...rows],ErrCode:0});
+  assert.deepEqual(await qdiiNav(code,25,bad,fallback),a);
+  assert.equal(fallbacks,1);
+  await assert.rejects(qdiiNav('1234&&',25,read,fallback),/参数/);
 });

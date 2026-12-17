@@ -1,0 +1,3057 @@
+{
+  "development": {
+    "version": "qdii-1",
+    "cohort": "development",
+    "through": "2026-12-16",
+    "sourceHash": "2c56257ce670cf2077d732d54d09351304bb215ac5edb6aba3ddf0b1c7d7a984",
+    "bands": {
+      "addBand": 0.3,
+      "cutBand": 0.3
+    },
+    "aggregate": {
+      "pendingNav": {
+        "n": 4550,
+        "from": "2023-05-26",
+        "to": "2026-12-16",
+        "counts": [
+          1539,
+          1129,
+          1882
+        ],
+        "accuracy": 0.88989,
+        "baseline": 0.412967,
+        "brier": 0.158436,
+        "baselineBrier": 0.650842,
+        "mae": 0.178509,
+        "proxyMae": 0.305002,
+        "proxyAccuracy": 0.825495,
+        "days": 843,
+        "difference95": [
+          0.450624,
+          0.502275
+        ],
+        "brierReduction95": [
+          0.47641,
+          0.50636
+        ],
+        "passed": 6,
+        "years": {
+          "2023": {
+            "n": 754,
+            "from": "2023-05-26",
+            "to": "2023-12-29",
+            "counts": [
+              244,
+              194,
+              316
+            ],
+            "accuracy": 0.87931,
+            "baseline": 0.401857,
+            "brier": 0.189814,
+            "baselineBrier": 0.65517,
+            "mae": 0.166655,
+            "proxyMae": 0.320364,
+            "proxyAccuracy": 0.774536
+          },
+          "2024": {
+            "n": 1267,
+            "from": "2024-01-02",
+            "to": "2024-12-31",
+            "counts": [
+              395,
+              359,
+              513
+            ],
+            "accuracy": 0.873717,
+            "baseline": 0.400947,
+            "brier": 0.181017,
+            "baselineBrier": 0.659784,
+            "mae": 0.169817,
+            "proxyMae": 0.291296,
+            "proxyAccuracy": 0.818469
+          },
+          "2025": {
+            "n": 1274,
+            "from": "2025-01-02",
+            "to": "2025-12-31",
+            "counts": [
+              376,
+              344,
+              554
+            ],
+            "accuracy": 0.889325,
+            "baseline": 0.433281,
+            "brier": 0.154621,
+            "baselineBrier": 0.653237,
+            "mae": 0.164928,
+            "proxyMae": 0.260671,
+            "proxyAccuracy": 0.83752
+          },
+          "2026": {
+            "n": 1255,
+            "from": "2026-01-05",
+            "to": "2026-12-16",
+            "counts": [
+              524,
+              232,
+              499
+            ],
+            "accuracy": 0.913147,
+            "baseline": 0.411155,
+            "brier": 0.120662,
+            "baselineBrier": 0.636782,
+            "mae": 0.208193,
+            "proxyMae": 0.354612,
+            "proxyAccuracy": 0.850996
+          }
+        }
+      },
+      "nextNav": {
+        "n": 4529,
+        "from": "2023-05-31",
+        "to": "2026-12-15",
+        "counts": [
+          1470,
+          1227,
+          1832
+        ],
+        "accuracy": 0.4034,
+        "baseline": 0.403842,
+        "brier": 0.654738,
+        "baselineBrier": 0.655118,
+        "mae": 0.915039,
+        "days": 840,
+        "difference95": [
+          -0.00783,
+          0.006839
+        ],
+        "brierReduction95": [
+          -0.001396,
+          0.002158
+        ],
+        "passed": 0,
+        "years": {
+          "2023": {
+            "n": 738,
+            "from": "2023-05-31",
+            "to": "2023-12-28",
+            "counts": [
+              214,
+              208,
+              316
+            ],
+            "accuracy": 0.410569,
+            "baseline": 0.424119,
+            "brier": 0.65442,
+            "baselineBrier": 0.654611,
+            "mae": 0.765025
+          },
+          "2024": {
+            "n": 1268,
+            "from": "2024-01-02",
+            "to": "2024-12-31",
+            "counts": [
+              367,
+              390,
+              511
+            ],
+            "accuracy": 0.399842,
+            "baseline": 0.399054,
+            "brier": 0.65998,
+            "baselineBrier": 0.659594,
+            "mae": 0.804801
+          },
+          "2025": {
+            "n": 1274,
+            "from": "2025-01-02",
+            "to": "2025-12-31",
+            "counts": [
+              387,
+              369,
+              518
+            ],
+            "accuracy": 0.38697,
+            "baseline": 0.39011,
+            "brier": 0.659135,
+            "baselineBrier": 0.661203,
+            "mae": 0.93275
+          },
+          "2026": {
+            "n": 1249,
+            "from": "2026-01-05",
+            "to": "2026-12-15",
+            "counts": [
+              502,
+              260,
+              487
+            ],
+            "accuracy": 0.419536,
+            "baseline": 0.410729,
+            "brier": 0.64512,
+            "baselineBrier": 0.644667,
+            "mae": 1.097531
+          }
+        }
+      }
+    },
+    "summary": {
+      "270042": {
+        "name": "广发纳指100ETF联接人民币(QDII)A",
+        "group": "美国成长股",
+        "keys": [
+          "nd",
+          "sp",
+          "cnh"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 799,
+          "from": "2023-05-26",
+          "to": "2026-12-16",
+          "counts": [
+            270,
+            191,
+            338
+          ],
+          "accuracy": 0.933667,
+          "baseline": 0.42428,
+          "brier": 0.094497,
+          "baselineBrier": 0.651164,
+          "mae": 0.098785,
+          "proxyMae": 0.171048,
+          "proxyAccuracy": 0.89612,
+          "windows": [
+            {
+              "n": 266,
+              "from": "2023-05-26",
+              "to": "2024-08-07",
+              "counts": [
+                87,
+                70,
+                109
+              ],
+              "accuracy": 0.93609,
+              "baseline": 0.409774,
+              "brier": 0.105682,
+              "baselineBrier": 0.661592,
+              "mae": 0.091687,
+              "proxyMae": 0.191951,
+              "proxyAccuracy": 0.853383
+            },
+            {
+              "n": 266,
+              "from": "2024-08-08",
+              "to": "2025-10-20",
+              "counts": [
+                75,
+                71,
+                120
+              ],
+              "accuracy": 0.913534,
+              "baseline": 0.451128,
+              "brier": 0.115108,
+              "baselineBrier": 0.653578,
+              "mae": 0.114013,
+              "proxyMae": 0.207418,
+              "proxyAccuracy": 0.898496
+            },
+            {
+              "n": 267,
+              "from": "2025-10-21",
+              "to": "2026-12-16",
+              "counts": [
+                108,
+                50,
+                109
+              ],
+              "accuracy": 0.951311,
+              "baseline": 0.411985,
+              "brier": 0.062819,
+              "baselineBrier": 0.638369,
+              "mae": 0.090684,
+              "proxyMae": 0.113989,
+              "proxyAccuracy": 0.93633
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 862,
+          "skipped": {
+            "quote": 115,
+            "nav": 2,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 796,
+          "from": "2023-06-01",
+          "to": "2026-12-15",
+          "counts": [
+            257,
+            213,
+            326
+          ],
+          "accuracy": 0.41206,
+          "baseline": 0.413317,
+          "brier": 0.656309,
+          "baselineBrier": 0.657285,
+          "mae": 0.958117,
+          "windows": [
+            {
+              "n": 265,
+              "from": "2023-06-01",
+              "to": "2024-08-08",
+              "counts": [
+                78,
+                79,
+                108
+              ],
+              "accuracy": 0.4,
+              "baseline": 0.407547,
+              "brier": 0.665474,
+              "baselineBrier": 0.666754,
+              "mae": 0.818518
+            },
+            {
+              "n": 265,
+              "from": "2024-08-09",
+              "to": "2025-10-20",
+              "counts": [
+                75,
+                78,
+                112
+              ],
+              "accuracy": 0.422642,
+              "baseline": 0.422642,
+              "brier": 0.657898,
+              "baselineBrier": 0.658229,
+              "mae": 0.952808
+            },
+            {
+              "n": 266,
+              "from": "2025-10-21",
+              "to": "2026-12-15",
+              "counts": [
+                104,
+                56,
+                106
+              ],
+              "accuracy": 0.413534,
+              "baseline": 0.409774,
+              "brier": 0.645595,
+              "baselineBrier": 0.64691,
+              "mae": 1.10248
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "未同时改善方向和概率误差",
+            "改善不足两个窗口"
+          ],
+          "usableRows": 861,
+          "skipped": {
+            "quote": 115,
+            "nav": 3,
+            "early": 0,
+            "cold": 65
+          }
+        }
+      },
+      "050025": {
+        "name": "博时标普500ETF联接A",
+        "group": "美国股票",
+        "keys": [
+          "sp",
+          "nd",
+          "cnh"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 799,
+          "from": "2023-05-26",
+          "to": "2026-12-16",
+          "counts": [
+            223,
+            271,
+            305
+          ],
+          "accuracy": 0.923655,
+          "baseline": 0.365457,
+          "brier": 0.127934,
+          "baselineBrier": 0.665934,
+          "mae": 0.083063,
+          "proxyMae": 0.167512,
+          "proxyAccuracy": 0.874844,
+          "windows": [
+            {
+              "n": 266,
+              "from": "2023-05-26",
+              "to": "2024-08-07",
+              "counts": [
+                67,
+                100,
+                99
+              ],
+              "accuracy": 0.93609,
+              "baseline": 0.387218,
+              "brier": 0.108383,
+              "baselineBrier": 0.661686,
+              "mae": 0.071791,
+              "proxyMae": 0.189967,
+              "proxyAccuracy": 0.879699
+            },
+            {
+              "n": 266,
+              "from": "2024-08-08",
+              "to": "2025-10-20",
+              "counts": [
+                68,
+                87,
+                111
+              ],
+              "accuracy": 0.883459,
+              "baseline": 0.37218,
+              "brier": 0.186394,
+              "baselineBrier": 0.660256,
+              "mae": 0.107284,
+              "proxyMae": 0.203125,
+              "proxyAccuracy": 0.834586
+            },
+            {
+              "n": 267,
+              "from": "2025-10-21",
+              "to": "2026-12-16",
+              "counts": [
+                88,
+                84,
+                95
+              ],
+              "accuracy": 0.951311,
+              "baseline": 0.337079,
+              "brier": 0.089171,
+              "baselineBrier": 0.675823,
+              "mae": 0.070163,
+              "proxyMae": 0.109661,
+              "proxyAccuracy": 0.910112
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 862,
+          "skipped": {
+            "quote": 115,
+            "nav": 2,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 796,
+          "from": "2023-06-01",
+          "to": "2026-12-15",
+          "counts": [
+            213,
+            290,
+            293
+          ],
+          "accuracy": 0.356784,
+          "baseline": 0.35804,
+          "brier": 0.662609,
+          "baselineBrier": 0.664611,
+          "mae": 0.643496,
+          "windows": [
+            {
+              "n": 265,
+              "from": "2023-06-01",
+              "to": "2024-08-08",
+              "counts": [
+                61,
+                107,
+                97
+              ],
+              "accuracy": 0.377358,
+              "baseline": 0.392453,
+              "brier": 0.653175,
+              "baselineBrier": 0.659467,
+              "mae": 0.551205
+            },
+            {
+              "n": 265,
+              "from": "2024-08-09",
+              "to": "2025-10-20",
+              "counts": [
+                67,
+                95,
+                103
+              ],
+              "accuracy": 0.354717,
+              "baseline": 0.343396,
+              "brier": 0.659562,
+              "baselineBrier": 0.660138,
+              "mae": 0.701206
+            },
+            {
+              "n": 266,
+              "from": "2025-10-21",
+              "to": "2026-12-15",
+              "counts": [
+                85,
+                88,
+                93
+              ],
+              "accuracy": 0.338346,
+              "baseline": 0.338346,
+              "brier": 0.675042,
+              "baselineBrier": 0.674191,
+              "mae": 0.677949
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "未同时改善方向和概率误差",
+            "改善不足两个窗口"
+          ],
+          "usableRows": 861,
+          "skipped": {
+            "quote": 115,
+            "nav": 3,
+            "early": 0,
+            "cold": 65
+          }
+        }
+      },
+      "000071": {
+        "name": "华夏恒生ETF联接A",
+        "group": "香港股票",
+        "keys": [
+          "hk",
+          "cnh",
+          "hkd"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 811,
+          "from": "2023-05-31",
+          "to": "2026-12-16",
+          "counts": [
+            325,
+            168,
+            318
+          ],
+          "accuracy": 0.958076,
+          "baseline": 0.418002,
+          "brier": 0.069791,
+          "baselineBrier": 0.644855,
+          "mae": 0.094024,
+          "proxyMae": 0.184674,
+          "proxyAccuracy": 0.918619,
+          "windows": [
+            {
+              "n": 270,
+              "from": "2023-05-31",
+              "to": "2024-08-09",
+              "counts": [
+                110,
+                60,
+                100
+              ],
+              "accuracy": 0.97037,
+              "baseline": 0.392593,
+              "brier": 0.061453,
+              "baselineBrier": 0.651611,
+              "mae": 0.100578,
+              "proxyMae": 0.20709,
+              "proxyAccuracy": 0.896296
+            },
+            {
+              "n": 270,
+              "from": "2024-08-12",
+              "to": "2025-10-16",
+              "counts": [
+                97,
+                54,
+                119
+              ],
+              "accuracy": 0.933333,
+              "baseline": 0.422222,
+              "brier": 0.09881,
+              "baselineBrier": 0.642395,
+              "mae": 0.120605,
+              "proxyMae": 0.212066,
+              "proxyAccuracy": 0.885185
+            },
+            {
+              "n": 271,
+              "from": "2025-10-17",
+              "to": "2026-12-16",
+              "counts": [
+                118,
+                54,
+                99
+              ],
+              "accuracy": 0.97048,
+              "baseline": 0.439114,
+              "brier": 0.049187,
+              "baselineBrier": 0.640575,
+              "mae": 0.061011,
+              "proxyMae": 0.135049,
+              "proxyAccuracy": 0.97417
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 874,
+          "skipped": {
+            "quote": 104,
+            "nav": 1,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 809,
+          "from": "2023-05-31",
+          "to": "2026-12-15",
+          "counts": [
+            317,
+            183,
+            309
+          ],
+          "accuracy": 0.393078,
+          "baseline": 0.398022,
+          "brier": 0.650893,
+          "baselineBrier": 0.651784,
+          "mae": 0.976481,
+          "windows": [
+            {
+              "n": 269,
+              "from": "2023-05-31",
+              "to": "2024-08-09",
+              "counts": [
+                110,
+                63,
+                96
+              ],
+              "accuracy": 0.371747,
+              "baseline": 0.379182,
+              "brier": 0.655989,
+              "baselineBrier": 0.654548,
+              "mae": 1.042329
+            },
+            {
+              "n": 270,
+              "from": "2024-08-12",
+              "to": "2025-10-16",
+              "counts": [
+                95,
+                57,
+                118
+              ],
+              "accuracy": 0.374074,
+              "baseline": 0.4,
+              "brier": 0.647647,
+              "baselineBrier": 0.647481,
+              "mae": 1.053058
+            },
+            {
+              "n": 270,
+              "from": "2025-10-17",
+              "to": "2026-12-15",
+              "counts": [
+                112,
+                63,
+                95
+              ],
+              "accuracy": 0.433333,
+              "baseline": 0.414815,
+              "brier": 0.649062,
+              "baselineBrier": 0.653334,
+              "mae": 0.8343
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "未同时改善方向和概率误差",
+            "改善不足两个窗口"
+          ],
+          "usableRows": 872,
+          "skipped": {
+            "quote": 104,
+            "nav": 3,
+            "early": 0,
+            "cold": 63
+          }
+        }
+      },
+      "001668": {
+        "name": "汇添富全球移动互联混合(QDII)人民币A",
+        "group": "全球股票",
+        "keys": [
+          "nd",
+          "sp",
+          "hk",
+          "jp",
+          "de",
+          "cnh",
+          "yen",
+          "euro",
+          "hkd"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 671,
+          "from": "2023-06-14",
+          "to": "2026-12-16",
+          "counts": [
+            233,
+            135,
+            303
+          ],
+          "accuracy": 0.812221,
+          "baseline": 0.448584,
+          "brier": 0.249771,
+          "baselineBrier": 0.638368,
+          "mae": 0.340543,
+          "proxyMae": 0.419966,
+          "proxyAccuracy": 0.797317,
+          "windows": [
+            {
+              "n": 223,
+              "from": "2023-06-14",
+              "to": "2024-08-09",
+              "counts": [
+                77,
+                50,
+                96
+              ],
+              "accuracy": 0.798206,
+              "baseline": 0.421525,
+              "brier": 0.270874,
+              "baselineBrier": 0.654444,
+              "mae": 0.30409,
+              "proxyMae": 0.359558,
+              "proxyAccuracy": 0.775785
+            },
+            {
+              "n": 224,
+              "from": "2024-08-12",
+              "to": "2025-10-24",
+              "counts": [
+                64,
+                53,
+                107
+              ],
+              "accuracy": 0.763393,
+              "baseline": 0.477679,
+              "brier": 0.301709,
+              "baselineBrier": 0.641594,
+              "mae": 0.356221,
+              "proxyMae": 0.419701,
+              "proxyAccuracy": 0.745536
+            },
+            {
+              "n": 224,
+              "from": "2025-10-27",
+              "to": "2026-12-16",
+              "counts": [
+                92,
+                32,
+                100
+              ],
+              "accuracy": 0.875,
+              "baseline": 0.446429,
+              "brier": 0.176824,
+              "baselineBrier": 0.61914,
+              "mae": 0.361156,
+              "proxyMae": 0.48037,
+              "proxyAccuracy": 0.870536
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 734,
+          "skipped": {
+            "quote": 245,
+            "nav": 0,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 666,
+          "from": "2023-06-16",
+          "to": "2026-12-15",
+          "counts": [
+            220,
+            146,
+            300
+          ],
+          "accuracy": 0.451952,
+          "baseline": 0.45045,
+          "brier": 0.644886,
+          "baselineBrier": 0.643684,
+          "mae": 1.141765,
+          "windows": [
+            {
+              "n": 222,
+              "from": "2023-06-16",
+              "to": "2024-08-16",
+              "counts": [
+                62,
+                52,
+                108
+              ],
+              "accuracy": 0.477477,
+              "baseline": 0.486486,
+              "brier": 0.646747,
+              "baselineBrier": 0.644837,
+              "mae": 0.887274
+            },
+            {
+              "n": 222,
+              "from": "2024-08-19",
+              "to": "2025-10-27",
+              "counts": [
+                71,
+                57,
+                94
+              ],
+              "accuracy": 0.423423,
+              "baseline": 0.423423,
+              "brier": 0.659016,
+              "baselineBrier": 0.65927,
+              "mae": 1.05236
+            },
+            {
+              "n": 222,
+              "from": "2025-10-28",
+              "to": "2026-12-15",
+              "counts": [
+                87,
+                37,
+                98
+              ],
+              "accuracy": 0.454955,
+              "baseline": 0.441441,
+              "brier": 0.628893,
+              "baselineBrier": 0.626945,
+              "mae": 1.48566
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "未同时改善方向和概率误差",
+            "改善不足两个窗口"
+          ],
+          "usableRows": 731,
+          "skipped": {
+            "quote": 245,
+            "nav": 3,
+            "early": 0,
+            "cold": 65
+          }
+        }
+      },
+      "000041": {
+        "name": "华夏全球股票(QDII)(人民币)",
+        "group": "全球股票",
+        "keys": [
+          "sp",
+          "nd",
+          "hk",
+          "jp",
+          "de",
+          "cnh",
+          "yen",
+          "euro",
+          "hkd"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 671,
+          "from": "2023-06-14",
+          "to": "2026-12-16",
+          "counts": [
+            218,
+            175,
+            278
+          ],
+          "accuracy": 0.831595,
+          "baseline": 0.393443,
+          "brier": 0.237898,
+          "baselineBrier": 0.653643,
+          "mae": 0.271294,
+          "proxyMae": 0.470284,
+          "proxyAccuracy": 0.697466,
+          "windows": [
+            {
+              "n": 223,
+              "from": "2023-06-14",
+              "to": "2024-08-09",
+              "counts": [
+                68,
+                69,
+                86
+              ],
+              "accuracy": 0.860987,
+              "baseline": 0.336323,
+              "brier": 0.212113,
+              "baselineBrier": 0.669104,
+              "mae": 0.187557,
+              "proxyMae": 0.349827,
+              "proxyAccuracy": 0.717489
+            },
+            {
+              "n": 224,
+              "from": "2024-08-12",
+              "to": "2025-10-24",
+              "counts": [
+                56,
+                71,
+                97
+              ],
+              "accuracy": 0.821429,
+              "baseline": 0.433036,
+              "brier": 0.268805,
+              "baselineBrier": 0.657123,
+              "mae": 0.218412,
+              "proxyMae": 0.385435,
+              "proxyAccuracy": 0.6875
+            },
+            {
+              "n": 224,
+              "from": "2025-10-27",
+              "to": "2026-12-16",
+              "counts": [
+                94,
+                35,
+                95
+              ],
+              "accuracy": 0.8125,
+              "baseline": 0.410714,
+              "brier": 0.232661,
+              "baselineBrier": 0.634772,
+              "mae": 0.407537,
+              "proxyMae": 0.675051,
+              "proxyAccuracy": 0.6875
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 734,
+          "skipped": {
+            "quote": 245,
+            "nav": 0,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 666,
+          "from": "2023-06-16",
+          "to": "2026-12-15",
+          "counts": [
+            206,
+            182,
+            278
+          ],
+          "accuracy": 0.402402,
+          "baseline": 0.399399,
+          "brier": 0.6539,
+          "baselineBrier": 0.654605,
+          "mae": 0.839206,
+          "windows": [
+            {
+              "n": 222,
+              "from": "2023-06-16",
+              "to": "2024-08-16",
+              "counts": [
+                55,
+                71,
+                96
+              ],
+              "accuracy": 0.423423,
+              "baseline": 0.427928,
+              "brier": 0.655928,
+              "baselineBrier": 0.656512,
+              "mae": 0.608476
+            },
+            {
+              "n": 222,
+              "from": "2024-08-19",
+              "to": "2025-10-27",
+              "counts": [
+                62,
+                74,
+                86
+              ],
+              "accuracy": 0.351351,
+              "baseline": 0.351351,
+              "brier": 0.671267,
+              "baselineBrier": 0.670823,
+              "mae": 0.710905
+            },
+            {
+              "n": 222,
+              "from": "2025-10-28",
+              "to": "2026-12-15",
+              "counts": [
+                89,
+                37,
+                96
+              ],
+              "accuracy": 0.432432,
+              "baseline": 0.418919,
+              "brier": 0.634506,
+              "baselineBrier": 0.63648,
+              "mae": 1.198238
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "改善不足两个窗口"
+          ],
+          "usableRows": 731,
+          "skipped": {
+            "quote": 245,
+            "nav": 3,
+            "early": 0,
+            "cold": 65
+          }
+        }
+      },
+      "000043": {
+        "name": "嘉实美国成长股票人民币",
+        "group": "美国股票",
+        "keys": [
+          "sp",
+          "nd",
+          "cnh"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 799,
+          "from": "2023-05-26",
+          "to": "2026-12-16",
+          "counts": [
+            270,
+            189,
+            340
+          ],
+          "accuracy": 0.857322,
+          "baseline": 0.430538,
+          "brier": 0.199421,
+          "baselineBrier": 0.649625,
+          "mae": 0.225435,
+          "proxyMae": 0.463232,
+          "proxyAccuracy": 0.742178,
+          "windows": [
+            {
+              "n": 266,
+              "from": "2023-05-26",
+              "to": "2024-08-07",
+              "counts": [
+                83,
+                77,
+                106
+              ],
+              "accuracy": 0.830827,
+              "baseline": 0.398496,
+              "brier": 0.228225,
+              "baselineBrier": 0.664862,
+              "mae": 0.196116,
+              "proxyMae": 0.419896,
+              "proxyAccuracy": 0.74812
+            },
+            {
+              "n": 266,
+              "from": "2024-08-08",
+              "to": "2025-10-20",
+              "counts": [
+                76,
+                64,
+                126
+              ],
+              "accuracy": 0.857143,
+              "baseline": 0.473684,
+              "brier": 0.202256,
+              "baselineBrier": 0.645698,
+              "mae": 0.222905,
+              "proxyMae": 0.42388,
+              "proxyAccuracy": 0.74812
+            },
+            {
+              "n": 267,
+              "from": "2025-10-21",
+              "to": "2026-12-16",
+              "counts": [
+                111,
+                48,
+                108
+              ],
+              "accuracy": 0.883895,
+              "baseline": 0.419476,
+              "brier": 0.167899,
+              "baselineBrier": 0.638358,
+              "mae": 0.257166,
+              "proxyMae": 0.545609,
+              "proxyAccuracy": 0.730337
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 862,
+          "skipped": {
+            "quote": 115,
+            "nav": 2,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 796,
+          "from": "2023-06-01",
+          "to": "2026-12-15",
+          "counts": [
+            257,
+            213,
+            326
+          ],
+          "accuracy": 0.41206,
+          "baseline": 0.410804,
+          "brier": 0.65815,
+          "baselineBrier": 0.656842,
+          "mae": 0.954811,
+          "windows": [
+            {
+              "n": 265,
+              "from": "2023-06-01",
+              "to": "2024-08-08",
+              "counts": [
+                73,
+                86,
+                106
+              ],
+              "accuracy": 0.396226,
+              "baseline": 0.377358,
+              "brier": 0.666328,
+              "baselineBrier": 0.665847,
+              "mae": 0.801419
+            },
+            {
+              "n": 265,
+              "from": "2024-08-09",
+              "to": "2025-10-20",
+              "counts": [
+                78,
+                71,
+                116
+              ],
+              "accuracy": 0.426415,
+              "baseline": 0.437736,
+              "brier": 0.656033,
+              "baselineBrier": 0.656333,
+              "mae": 0.963848
+            },
+            {
+              "n": 266,
+              "from": "2025-10-21",
+              "to": "2026-12-15",
+              "counts": [
+                106,
+                56,
+                104
+              ],
+              "accuracy": 0.413534,
+              "baseline": 0.417293,
+              "brier": 0.652113,
+              "baselineBrier": 0.648379,
+              "mae": 1.098624
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "未同时改善方向和概率误差",
+            "改善不足两个窗口"
+          ],
+          "usableRows": 861,
+          "skipped": {
+            "quote": 115,
+            "nav": 3,
+            "early": 0,
+            "cold": 65
+          }
+        }
+      }
+    }
+  },
+  "holdout": {
+    "version": "qdii-1",
+    "cohort": "holdout",
+    "through": "2026-12-16",
+    "sourceHash": "61fc053fd742e59ceeb593b813902d576b147c714aabbd7987a220bcff55aaf2",
+    "bands": {
+      "addBand": 0.3,
+      "cutBand": 0.3
+    },
+    "aggregate": {
+      "pendingNav": {
+        "n": 7365,
+        "from": "2023-05-26",
+        "to": "2026-12-16",
+        "counts": [
+          2676,
+          1772,
+          2917
+        ],
+        "accuracy": 0.736049,
+        "baseline": 0.402444,
+        "brier": 0.349251,
+        "baselineBrier": 0.648527,
+        "mae": 0.450894,
+        "proxyMae": 0.669804,
+        "proxyAccuracy": 0.636524,
+        "days": 847,
+        "difference95": [
+          0.318078,
+          0.348888
+        ],
+        "brierReduction95": [
+          0.288952,
+          0.310487
+        ],
+        "passed": 10,
+        "years": {
+          "2023": {
+            "n": 1210,
+            "from": "2023-05-26",
+            "to": "2023-12-29",
+            "counts": [
+              431,
+              306,
+              473
+            ],
+            "accuracy": 0.728926,
+            "baseline": 0.406612,
+            "brier": 0.348907,
+            "baselineBrier": 0.651404,
+            "mae": 0.387122,
+            "proxyMae": 0.628086,
+            "proxyAccuracy": 0.617355
+          },
+          "2024": {
+            "n": 2054,
+            "from": "2024-01-02",
+            "to": "2024-12-31",
+            "counts": [
+              732,
+              540,
+              782
+            ],
+            "accuracy": 0.736611,
+            "baseline": 0.391431,
+            "brier": 0.349406,
+            "baselineBrier": 0.651741,
+            "mae": 0.412221,
+            "proxyMae": 0.63862,
+            "proxyAccuracy": 0.639727
+          },
+          "2025": {
+            "n": 2060,
+            "from": "2025-01-02",
+            "to": "2025-12-31",
+            "counts": [
+              669,
+              492,
+              899
+            ],
+            "accuracy": 0.746117,
+            "baseline": 0.41068,
+            "brier": 0.341456,
+            "baselineBrier": 0.648749,
+            "mae": 0.437172,
+            "proxyMae": 0.665445,
+            "proxyAccuracy": 0.632039
+          },
+          "2026": {
+            "n": 2041,
+            "from": "2026-01-05",
+            "to": "2026-12-16",
+            "counts": [
+              844,
+              434,
+              763
+            ],
+            "accuracy": 0.729544,
+            "baseline": 0.402744,
+            "brier": 0.357165,
+            "baselineBrier": 0.643363,
+            "mae": 0.541469,
+            "proxyMae": 0.73032,
+            "proxyAccuracy": 0.649192
+          }
+        }
+      },
+      "nextNav": {
+        "n": 7327,
+        "from": "2023-05-31",
+        "to": "2026-12-15",
+        "counts": [
+          2571,
+          1898,
+          2858
+        ],
+        "accuracy": 0.396752,
+        "baseline": 0.389382,
+        "brier": 0.653175,
+        "baselineBrier": 0.653079,
+        "mae": 0.930646,
+        "days": 843,
+        "difference95": [
+          -0.000548,
+          0.014716
+        ],
+        "brierReduction95": [
+          -0.001595,
+          0.001345
+        ],
+        "passed": 2,
+        "years": {
+          "2023": {
+            "n": 1184,
+            "from": "2023-05-31",
+            "to": "2023-12-28",
+            "counts": [
+              371,
+              329,
+              484
+            ],
+            "accuracy": 0.403716,
+            "baseline": 0.400338,
+            "brier": 0.652952,
+            "baselineBrier": 0.651316,
+            "mae": 0.832874
+          },
+          "2024": {
+            "n": 2052,
+            "from": "2024-01-02",
+            "to": "2024-12-31",
+            "counts": [
+              701,
+              575,
+              776
+            ],
+            "accuracy": 0.389864,
+            "baseline": 0.380604,
+            "brier": 0.65459,
+            "baselineBrier": 0.654695,
+            "mae": 0.846953
+          },
+          "2025": {
+            "n": 2060,
+            "from": "2025-01-02",
+            "to": "2025-12-31",
+            "counts": [
+              680,
+              535,
+              845
+            ],
+            "accuracy": 0.399029,
+            "baseline": 0.390777,
+            "brier": 0.657016,
+            "baselineBrier": 0.657485,
+            "mae": 0.964751
+          },
+          "2026": {
+            "n": 2031,
+            "from": "2026-01-05",
+            "to": "2026-12-15",
+            "counts": [
+              819,
+              459,
+              753
+            ],
+            "accuracy": 0.397341,
+            "baseline": 0.390448,
+            "brier": 0.647978,
+            "baselineBrier": 0.648005,
+            "mae": 1.037612
+          }
+        }
+      }
+    },
+    "summary": {
+      "270023": {
+        "name": "广发全球精选股票(QDII)人民币A",
+        "group": "全球股票",
+        "keys": [
+          "sp",
+          "nd",
+          "hk",
+          "jp",
+          "de",
+          "cnh",
+          "yen",
+          "euro",
+          "hkd"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 671,
+          "from": "2023-06-14",
+          "to": "2026-12-16",
+          "counts": [
+            227,
+            147,
+            297
+          ],
+          "accuracy": 0.771982,
+          "baseline": 0.442623,
+          "brier": 0.308368,
+          "baselineBrier": 0.64325,
+          "mae": 0.475722,
+          "proxyMae": 0.736073,
+          "proxyAccuracy": 0.66617,
+          "windows": [
+            {
+              "n": 223,
+              "from": "2023-06-14",
+              "to": "2024-08-09",
+              "counts": [
+                79,
+                51,
+                93
+              ],
+              "accuracy": 0.784753,
+              "baseline": 0.41704,
+              "brier": 0.30023,
+              "baselineBrier": 0.65434,
+              "mae": 0.377227,
+              "proxyMae": 0.628562,
+              "proxyAccuracy": 0.636771
+            },
+            {
+              "n": 224,
+              "from": "2024-08-12",
+              "to": "2025-10-24",
+              "counts": [
+                59,
+                64,
+                101
+              ],
+              "accuracy": 0.78125,
+              "baseline": 0.450893,
+              "brier": 0.288098,
+              "baselineBrier": 0.654108,
+              "mae": 0.309245,
+              "proxyMae": 0.461997,
+              "proxyAccuracy": 0.727679
+            },
+            {
+              "n": 224,
+              "from": "2025-10-27",
+              "to": "2026-12-16",
+              "counts": [
+                89,
+                32,
+                103
+              ],
+              "accuracy": 0.75,
+              "baseline": 0.459821,
+              "brier": 0.336739,
+              "baselineBrier": 0.62135,
+              "mae": 0.740254,
+              "proxyMae": 1.117181,
+              "proxyAccuracy": 0.633929
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 734,
+          "skipped": {
+            "quote": 245,
+            "nav": 0,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 666,
+          "from": "2023-06-16",
+          "to": "2026-12-15",
+          "counts": [
+            218,
+            155,
+            293
+          ],
+          "accuracy": 0.436937,
+          "baseline": 0.43994,
+          "brier": 0.646126,
+          "baselineBrier": 0.644802,
+          "mae": 1.150336,
+          "windows": [
+            {
+              "n": 222,
+              "from": "2023-06-16",
+              "to": "2024-08-16",
+              "counts": [
+                63,
+                58,
+                101
+              ],
+              "accuracy": 0.454955,
+              "baseline": 0.454955,
+              "brier": 0.656211,
+              "baselineBrier": 0.655587,
+              "mae": 0.958925
+            },
+            {
+              "n": 222,
+              "from": "2024-08-19",
+              "to": "2025-10-27",
+              "counts": [
+                66,
+                67,
+                89
+              ],
+              "accuracy": 0.400901,
+              "baseline": 0.400901,
+              "brier": 0.668333,
+              "baselineBrier": 0.666159,
+              "mae": 0.941451
+            },
+            {
+              "n": 222,
+              "from": "2025-10-28",
+              "to": "2026-12-15",
+              "counts": [
+                89,
+                30,
+                103
+              ],
+              "accuracy": 0.454955,
+              "baseline": 0.463964,
+              "brier": 0.613836,
+              "baselineBrier": 0.61266,
+              "mae": 1.550632
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "未同时改善方向和概率误差",
+            "改善不足两个窗口"
+          ],
+          "usableRows": 731,
+          "skipped": {
+            "quote": 245,
+            "nav": 3,
+            "early": 0,
+            "cold": 65
+          }
+        }
+      },
+      "486001": {
+        "name": "工银全球股票(QDII)人民币",
+        "group": "全球股票",
+        "keys": [
+          "sp",
+          "nd",
+          "hk",
+          "jp",
+          "de",
+          "cnh",
+          "yen",
+          "euro",
+          "hkd"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 671,
+          "from": "2023-06-14",
+          "to": "2026-12-16",
+          "counts": [
+            237,
+            194,
+            240
+          ],
+          "accuracy": 0.795827,
+          "baseline": 0.38003,
+          "brier": 0.279202,
+          "baselineBrier": 0.665132,
+          "mae": 0.213181,
+          "proxyMae": 0.60777,
+          "proxyAccuracy": 0.52608,
+          "windows": [
+            {
+              "n": 223,
+              "from": "2023-06-14",
+              "to": "2024-08-09",
+              "counts": [
+                77,
+                68,
+                78
+              ],
+              "accuracy": 0.798206,
+              "baseline": 0.331839,
+              "brier": 0.261214,
+              "baselineBrier": 0.670479,
+              "mae": 0.183172,
+              "proxyMae": 0.530746,
+              "proxyAccuracy": 0.556054
+            },
+            {
+              "n": 224,
+              "from": "2024-08-12",
+              "to": "2025-10-24",
+              "counts": [
+                66,
+                60,
+                98
+              ],
+              "accuracy": 0.772321,
+              "baseline": 0.428571,
+              "brier": 0.306174,
+              "baselineBrier": 0.655686,
+              "mae": 0.252426,
+              "proxyMae": 0.707159,
+              "proxyAccuracy": 0.491071
+            },
+            {
+              "n": 224,
+              "from": "2025-10-27",
+              "to": "2026-12-16",
+              "counts": [
+                94,
+                66,
+                64
+              ],
+              "accuracy": 0.816964,
+              "baseline": 0.379464,
+              "brier": 0.270138,
+              "baselineBrier": 0.669255,
+              "mae": 0.203811,
+              "proxyMae": 0.585061,
+              "proxyAccuracy": 0.53125
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 734,
+          "skipped": {
+            "quote": 245,
+            "nav": 0,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 666,
+          "from": "2023-06-16",
+          "to": "2026-12-15",
+          "counts": [
+            221,
+            206,
+            239
+          ],
+          "accuracy": 0.366366,
+          "baseline": 0.348348,
+          "brier": 0.667765,
+          "baselineBrier": 0.669362,
+          "mae": 0.630913,
+          "windows": [
+            {
+              "n": 222,
+              "from": "2023-06-16",
+              "to": "2024-08-16",
+              "counts": [
+                60,
+                77,
+                85
+              ],
+              "accuracy": 0.364865,
+              "baseline": 0.315315,
+              "brier": 0.6649,
+              "baselineBrier": 0.66687,
+              "mae": 0.585421
+            },
+            {
+              "n": 222,
+              "from": "2024-08-19",
+              "to": "2025-10-27",
+              "counts": [
+                73,
+                58,
+                91
+              ],
+              "accuracy": 0.391892,
+              "baseline": 0.400901,
+              "brier": 0.659968,
+              "baselineBrier": 0.662942,
+              "mae": 0.686795
+            },
+            {
+              "n": 222,
+              "from": "2025-10-28",
+              "to": "2026-12-15",
+              "counts": [
+                88,
+                71,
+                63
+              ],
+              "accuracy": 0.342342,
+              "baseline": 0.328829,
+              "brier": 0.678428,
+              "baselineBrier": 0.678274,
+              "mae": 0.620523
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "改善不足两个窗口"
+          ],
+          "usableRows": 731,
+          "skipped": {
+            "quote": 245,
+            "nav": 3,
+            "early": 0,
+            "cold": 65
+          }
+        }
+      },
+      "519696": {
+        "name": "交银环球精选混合(QDII)A",
+        "group": "全球股票",
+        "keys": [
+          "sp",
+          "nd",
+          "hk",
+          "jp",
+          "de",
+          "cnh",
+          "yen",
+          "euro",
+          "hkd"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 671,
+          "from": "2023-06-14",
+          "to": "2026-12-16",
+          "counts": [
+            207,
+            222,
+            242
+          ],
+          "accuracy": 0.730253,
+          "baseline": 0.33234,
+          "brier": 0.359321,
+          "baselineBrier": 0.669558,
+          "mae": 0.283816,
+          "proxyMae": 0.499186,
+          "proxyAccuracy": 0.57228,
+          "windows": [
+            {
+              "n": 223,
+              "from": "2023-06-14",
+              "to": "2024-08-09",
+              "counts": [
+                76,
+                72,
+                75
+              ],
+              "accuracy": 0.73991,
+              "baseline": 0.295964,
+              "brier": 0.338653,
+              "baselineBrier": 0.672864,
+              "mae": 0.268553,
+              "proxyMae": 0.516993,
+              "proxyAccuracy": 0.524664
+            },
+            {
+              "n": 224,
+              "from": "2024-08-12",
+              "to": "2025-10-24",
+              "counts": [
+                57,
+                76,
+                91
+              ],
+              "accuracy": 0.723214,
+              "baseline": 0.370536,
+              "brier": 0.38148,
+              "baselineBrier": 0.661964,
+              "mae": 0.323475,
+              "proxyMae": 0.677366,
+              "proxyAccuracy": 0.473214
+            },
+            {
+              "n": 224,
+              "from": "2025-10-27",
+              "to": "2026-12-16",
+              "counts": [
+                74,
+                74,
+                76
+              ],
+              "accuracy": 0.727679,
+              "baseline": 0.330357,
+              "brier": 0.357738,
+              "baselineBrier": 0.673861,
+              "mae": 0.259352,
+              "proxyMae": 0.303279,
+              "proxyAccuracy": 0.71875
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 734,
+          "skipped": {
+            "quote": 245,
+            "nav": 0,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 666,
+          "from": "2023-06-16",
+          "to": "2026-12-15",
+          "counts": [
+            197,
+            234,
+            235
+          ],
+          "accuracy": 0.36036,
+          "baseline": 0.312312,
+          "brier": 0.669981,
+          "baselineBrier": 0.670763,
+          "mae": 0.614924,
+          "windows": [
+            {
+              "n": 222,
+              "from": "2023-06-16",
+              "to": "2024-08-16",
+              "counts": [
+                60,
+                82,
+                80
+              ],
+              "accuracy": 0.396396,
+              "baseline": 0.310811,
+              "brier": 0.662979,
+              "baselineBrier": 0.666543,
+              "mae": 0.556461
+            },
+            {
+              "n": 222,
+              "from": "2024-08-19",
+              "to": "2025-10-27",
+              "counts": [
+                67,
+                73,
+                82
+              ],
+              "accuracy": 0.337838,
+              "baseline": 0.315315,
+              "brier": 0.675882,
+              "baselineBrier": 0.67357,
+              "mae": 0.691126
+            },
+            {
+              "n": 222,
+              "from": "2025-10-28",
+              "to": "2026-12-15",
+              "counts": [
+                70,
+                79,
+                73
+              ],
+              "accuracy": 0.346847,
+              "baseline": 0.310811,
+              "brier": 0.671081,
+              "baselineBrier": 0.672177,
+              "mae": 0.597185
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 731,
+          "skipped": {
+            "quote": 245,
+            "nav": 3,
+            "early": 0,
+            "cold": 65
+          }
+        }
+      },
+      "000834": {
+        "name": "大成纳斯达克100ETF联接(QDII)A",
+        "group": "美国成长股",
+        "keys": [
+          "nd",
+          "sp",
+          "cnh"
+        ],
+        "from": "2023-01-04",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 798,
+          "from": "2023-05-29",
+          "to": "2026-12-16",
+          "counts": [
+            265,
+            197,
+            336
+          ],
+          "accuracy": 0.934837,
+          "baseline": 0.417293,
+          "brier": 0.096279,
+          "baselineBrier": 0.652513,
+          "mae": 0.095281,
+          "proxyMae": 0.170676,
+          "proxyAccuracy": 0.901003,
+          "windows": [
+            {
+              "n": 266,
+              "from": "2023-05-29",
+              "to": "2024-08-08",
+              "counts": [
+                84,
+                77,
+                105
+              ],
+              "accuracy": 0.93609,
+              "baseline": 0.394737,
+              "brier": 0.097407,
+              "baselineBrier": 0.667346,
+              "mae": 0.086564,
+              "proxyMae": 0.192476,
+              "proxyAccuracy": 0.864662
+            },
+            {
+              "n": 266,
+              "from": "2024-08-09",
+              "to": "2025-10-21",
+              "counts": [
+                75,
+                69,
+                122
+              ],
+              "accuracy": 0.924812,
+              "baseline": 0.458647,
+              "brier": 0.110234,
+              "baselineBrier": 0.650765,
+              "mae": 0.111569,
+              "proxyMae": 0.207597,
+              "proxyAccuracy": 0.890977
+            },
+            {
+              "n": 266,
+              "from": "2025-10-22",
+              "to": "2026-12-16",
+              "counts": [
+                106,
+                51,
+                109
+              ],
+              "accuracy": 0.943609,
+              "baseline": 0.398496,
+              "brier": 0.081194,
+              "baselineBrier": 0.639429,
+              "mae": 0.087709,
+              "proxyMae": 0.111956,
+              "proxyAccuracy": 0.947368
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 861,
+          "skipped": {
+            "quote": 115,
+            "nav": 3,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 796,
+          "from": "2023-06-01",
+          "to": "2026-12-15",
+          "counts": [
+            253,
+            219,
+            324
+          ],
+          "accuracy": 0.396985,
+          "baseline": 0.40201,
+          "brier": 0.656852,
+          "baselineBrier": 0.657984,
+          "mae": 0.946934,
+          "windows": [
+            {
+              "n": 265,
+              "from": "2023-06-01",
+              "to": "2024-08-08",
+              "counts": [
+                74,
+                85,
+                106
+              ],
+              "accuracy": 0.369811,
+              "baseline": 0.373585,
+              "brier": 0.666325,
+              "baselineBrier": 0.667612,
+              "mae": 0.800717
+            },
+            {
+              "n": 265,
+              "from": "2024-08-09",
+              "to": "2025-10-20",
+              "counts": [
+                77,
+                76,
+                112
+              ],
+              "accuracy": 0.415094,
+              "baseline": 0.422642,
+              "brier": 0.658275,
+              "baselineBrier": 0.658137,
+              "mae": 0.94917
+            },
+            {
+              "n": 266,
+              "from": "2025-10-21",
+              "to": "2026-12-15",
+              "counts": [
+                102,
+                58,
+                106
+              ],
+              "accuracy": 0.406015,
+              "baseline": 0.409774,
+              "brier": 0.645998,
+              "baselineBrier": 0.64824,
+              "mae": 1.090374
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "未同时改善方向和概率误差",
+            "改善不足两个窗口"
+          ],
+          "usableRows": 860,
+          "skipped": {
+            "quote": 115,
+            "nav": 4,
+            "early": 0,
+            "cold": 64
+          }
+        }
+      },
+      "001092": {
+        "name": "广发生物科技指数人民币(QDII)A",
+        "group": "美国成长股",
+        "keys": [
+          "nd",
+          "sp",
+          "cnh"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 799,
+          "from": "2023-05-26",
+          "to": "2026-12-16",
+          "counts": [
+            304,
+            161,
+            334
+          ],
+          "accuracy": 0.55194,
+          "baseline": 0.381727,
+          "brier": 0.551493,
+          "baselineBrier": 0.645086,
+          "mae": 0.815448,
+          "proxyMae": 1.078958,
+          "proxyAccuracy": 0.490613,
+          "windows": [
+            {
+              "n": 266,
+              "from": "2023-05-26",
+              "to": "2024-08-07",
+              "counts": [
+                98,
+                62,
+                106
+              ],
+              "accuracy": 0.533835,
+              "baseline": 0.398496,
+              "brier": 0.566611,
+              "baselineBrier": 0.655996,
+              "mae": 0.663054,
+              "proxyMae": 0.927862,
+              "proxyAccuracy": 0.492481
+            },
+            {
+              "n": 266,
+              "from": "2024-08-08",
+              "to": "2025-10-20",
+              "counts": [
+                100,
+                53,
+                113
+              ],
+              "accuracy": 0.571429,
+              "baseline": 0.360902,
+              "brier": 0.52823,
+              "baselineBrier": 0.645954,
+              "mae": 0.807541,
+              "proxyMae": 1.059613,
+              "proxyAccuracy": 0.481203
+            },
+            {
+              "n": 267,
+              "from": "2025-10-21",
+              "to": "2026-12-16",
+              "counts": [
+                106,
+                46,
+                115
+              ],
+              "accuracy": 0.550562,
+              "baseline": 0.385768,
+              "brier": 0.559606,
+              "baselineBrier": 0.633353,
+              "mae": 0.975148,
+              "proxyMae": 1.248761,
+              "proxyAccuracy": 0.498127
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 862,
+          "skipped": {
+            "quote": 115,
+            "nav": 2,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 796,
+          "from": "2023-06-01",
+          "to": "2026-12-15",
+          "counts": [
+            291,
+            187,
+            318
+          ],
+          "accuracy": 0.376884,
+          "baseline": 0.356784,
+          "brier": 0.6587,
+          "baselineBrier": 0.65715,
+          "mae": 0.958532,
+          "windows": [
+            {
+              "n": 265,
+              "from": "2023-06-01",
+              "to": "2024-08-08",
+              "counts": [
+                94,
+                69,
+                102
+              ],
+              "accuracy": 0.377358,
+              "baseline": 0.384906,
+              "brier": 0.666295,
+              "baselineBrier": 0.662855,
+              "mae": 0.777205
+            },
+            {
+              "n": 265,
+              "from": "2024-08-09",
+              "to": "2025-10-20",
+              "counts": [
+                96,
+                62,
+                107
+              ],
+              "accuracy": 0.377358,
+              "baseline": 0.328302,
+              "brier": 0.658149,
+              "baselineBrier": 0.658372,
+              "mae": 0.982633
+            },
+            {
+              "n": 266,
+              "from": "2025-10-21",
+              "to": "2026-12-15",
+              "counts": [
+                101,
+                56,
+                109
+              ],
+              "accuracy": 0.37594,
+              "baseline": 0.357143,
+              "brier": 0.651683,
+              "baselineBrier": 0.650249,
+              "mae": 1.115168
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "未同时改善方向和概率误差",
+            "改善不足两个窗口"
+          ],
+          "usableRows": 861,
+          "skipped": {
+            "quote": 115,
+            "nav": 3,
+            "early": 0,
+            "cold": 65
+          }
+        }
+      },
+      "000934": {
+        "name": "国富大中华精选混合",
+        "group": "香港股票",
+        "keys": [
+          "hk",
+          "cnh",
+          "hkd"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 811,
+          "from": "2023-05-31",
+          "to": "2026-12-16",
+          "counts": [
+            318,
+            140,
+            353
+          ],
+          "accuracy": 0.675709,
+          "baseline": 0.446363,
+          "brier": 0.417845,
+          "baselineBrier": 0.628457,
+          "mae": 0.678067,
+          "proxyMae": 0.764972,
+          "proxyAccuracy": 0.647349,
+          "windows": [
+            {
+              "n": 270,
+              "from": "2023-05-31",
+              "to": "2024-08-09",
+              "counts": [
+                118,
+                48,
+                104
+              ],
+              "accuracy": 0.688889,
+              "baseline": 0.437037,
+              "brier": 0.388389,
+              "baselineBrier": 0.636556,
+              "mae": 0.482508,
+              "proxyMae": 0.657538,
+              "proxyAccuracy": 0.685185
+            },
+            {
+              "n": 270,
+              "from": "2024-08-12",
+              "to": "2025-10-16",
+              "counts": [
+                90,
+                48,
+                132
+              ],
+              "accuracy": 0.685185,
+              "baseline": 0.462963,
+              "brier": 0.405487,
+              "baselineBrier": 0.62035,
+              "mae": 0.666863,
+              "proxyMae": 0.708088,
+              "proxyAccuracy": 0.651852
+            },
+            {
+              "n": 271,
+              "from": "2025-10-17",
+              "to": "2026-12-16",
+              "counts": [
+                110,
+                44,
+                117
+              ],
+              "accuracy": 0.653137,
+              "baseline": 0.439114,
+              "brier": 0.459504,
+              "baselineBrier": 0.628464,
+              "mae": 0.884068,
+              "proxyMae": 0.928684,
+              "proxyAccuracy": 0.605166
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 874,
+          "skipped": {
+            "quote": 104,
+            "nav": 1,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 809,
+          "from": "2023-05-31",
+          "to": "2026-12-15",
+          "counts": [
+            315,
+            141,
+            353
+          ],
+          "accuracy": 0.433869,
+          "baseline": 0.44623,
+          "brier": 0.629786,
+          "baselineBrier": 0.629176,
+          "mae": 1.050615,
+          "windows": [
+            {
+              "n": 269,
+              "from": "2023-05-31",
+              "to": "2024-08-09",
+              "counts": [
+                114,
+                50,
+                105
+              ],
+              "accuracy": 0.412639,
+              "baseline": 0.420074,
+              "brier": 0.643384,
+              "baselineBrier": 0.641708,
+              "mae": 0.855852
+            },
+            {
+              "n": 270,
+              "from": "2024-08-12",
+              "to": "2025-10-16",
+              "counts": [
+                94,
+                47,
+                129
+              ],
+              "accuracy": 0.448148,
+              "baseline": 0.485185,
+              "brier": 0.621535,
+              "baselineBrier": 0.620826,
+              "mae": 1.134283
+            },
+            {
+              "n": 270,
+              "from": "2025-10-17",
+              "to": "2026-12-15",
+              "counts": [
+                107,
+                44,
+                119
+              ],
+              "accuracy": 0.440741,
+              "baseline": 0.433333,
+              "brier": 0.624489,
+              "baselineBrier": 0.62504,
+              "mae": 1.160988
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "未同时改善方向和概率误差",
+            "改善不足两个窗口"
+          ],
+          "usableRows": 872,
+          "skipped": {
+            "quote": 104,
+            "nav": 3,
+            "early": 0,
+            "cold": 63
+          }
+        }
+      },
+      "006327": {
+        "name": "易方达中证海外互联网50ETF联接(QDII)A",
+        "group": "中概股票",
+        "keys": [
+          "tech",
+          "hk",
+          "nd",
+          "cnh",
+          "hkd"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 767,
+          "from": "2023-06-01",
+          "to": "2026-12-16",
+          "counts": [
+            345,
+            120,
+            302
+          ],
+          "accuracy": 0.816167,
+          "baseline": 0.445893,
+          "brier": 0.25793,
+          "baselineBrier": 0.622395,
+          "mae": 0.473249,
+          "proxyMae": 0.585655,
+          "proxyAccuracy": 0.801825,
+          "windows": [
+            {
+              "n": 255,
+              "from": "2023-06-01",
+              "to": "2024-08-12",
+              "counts": [
+                118,
+                38,
+                99
+              ],
+              "accuracy": 0.807843,
+              "baseline": 0.462745,
+              "brier": 0.246802,
+              "baselineBrier": 0.619308,
+              "mae": 0.400635,
+              "proxyMae": 0.560019,
+              "proxyAccuracy": 0.815686
+            },
+            {
+              "n": 256,
+              "from": "2024-08-13",
+              "to": "2025-10-23",
+              "counts": [
+                103,
+                39,
+                114
+              ],
+              "accuracy": 0.839844,
+              "baseline": 0.417969,
+              "brier": 0.2433,
+              "baselineBrier": 0.623997,
+              "mae": 0.464326,
+              "proxyMae": 0.596619,
+              "proxyAccuracy": 0.796875
+            },
+            {
+              "n": 256,
+              "from": "2025-10-24",
+              "to": "2026-12-16",
+              "counts": [
+                124,
+                43,
+                89
+              ],
+              "accuracy": 0.800781,
+              "baseline": 0.457031,
+              "brier": 0.283644,
+              "baselineBrier": 0.623869,
+              "mae": 0.554501,
+              "proxyMae": 0.600226,
+              "proxyAccuracy": 0.792969
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 828,
+          "skipped": {
+            "quote": 150,
+            "nav": 1,
+            "early": 0,
+            "cold": 61
+          }
+        },
+        "nextNav": {
+          "n": 764,
+          "from": "2023-06-02",
+          "to": "2026-12-15",
+          "counts": [
+            334,
+            133,
+            297
+          ],
+          "accuracy": 0.431937,
+          "baseline": 0.430628,
+          "brier": 0.632737,
+          "baselineBrier": 0.632393,
+          "mae": 1.39949,
+          "windows": [
+            {
+              "n": 254,
+              "from": "2023-06-02",
+              "to": "2024-08-13",
+              "counts": [
+                114,
+                42,
+                98
+              ],
+              "accuracy": 0.413386,
+              "baseline": 0.42126,
+              "brier": 0.629443,
+              "baselineBrier": 0.629431,
+              "mae": 1.340499
+            },
+            {
+              "n": 255,
+              "from": "2024-08-14",
+              "to": "2025-10-23",
+              "counts": [
+                99,
+                43,
+                113
+              ],
+              "accuracy": 0.431373,
+              "baseline": 0.419608,
+              "brier": 0.633338,
+              "baselineBrier": 0.631681,
+              "mae": 1.509837
+            },
+            {
+              "n": 255,
+              "from": "2025-10-24",
+              "to": "2026-12-15",
+              "counts": [
+                121,
+                48,
+                86
+              ],
+              "accuracy": 0.45098,
+              "baseline": 0.45098,
+              "brier": 0.635417,
+              "baselineBrier": 0.636055,
+              "mae": 1.347903
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "未同时改善方向和概率误差",
+            "改善不足两个窗口"
+          ],
+          "usableRows": 826,
+          "skipped": {
+            "quote": 150,
+            "nav": 3,
+            "early": 0,
+            "cold": 62
+          }
+        }
+      },
+      "000369": {
+        "name": "广发全球医疗保健指数人民币(QDII)A",
+        "group": "全球股票",
+        "keys": [
+          "sp",
+          "nd",
+          "hk",
+          "jp",
+          "de",
+          "cnh",
+          "yen",
+          "euro",
+          "hkd"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 671,
+          "from": "2023-06-14",
+          "to": "2026-12-16",
+          "counts": [
+            211,
+            234,
+            226
+          ],
+          "accuracy": 0.557377,
+          "baseline": 0.368107,
+          "brier": 0.555187,
+          "baselineBrier": 0.667187,
+          "mae": 0.477497,
+          "proxyMae": 0.734814,
+          "proxyAccuracy": 0.459016,
+          "windows": [
+            {
+              "n": 223,
+              "from": "2023-06-14",
+              "to": "2024-08-09",
+              "counts": [
+                55,
+                99,
+                69
+              ],
+              "accuracy": 0.58296,
+              "baseline": 0.421525,
+              "brier": 0.547704,
+              "baselineBrier": 0.654929,
+              "mae": 0.349578,
+              "proxyMae": 0.537729,
+              "proxyAccuracy": 0.565022
+            },
+            {
+              "n": 224,
+              "from": "2024-08-12",
+              "to": "2025-10-24",
+              "counts": [
+                69,
+                73,
+                82
+              ],
+              "accuracy": 0.566964,
+              "baseline": 0.325893,
+              "brier": 0.544955,
+              "baselineBrier": 0.675632,
+              "mae": 0.491795,
+              "proxyMae": 0.769344,
+              "proxyAccuracy": 0.477679
+            },
+            {
+              "n": 224,
+              "from": "2025-10-27",
+              "to": "2026-12-16",
+              "counts": [
+                87,
+                62,
+                75
+              ],
+              "accuracy": 0.522321,
+              "baseline": 0.357143,
+              "brier": 0.57287,
+              "baselineBrier": 0.670944,
+              "mae": 0.590546,
+              "proxyMae": 0.89649,
+              "proxyAccuracy": 0.334821
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 734,
+          "skipped": {
+            "quote": 245,
+            "nav": 0,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 666,
+          "from": "2023-06-16",
+          "to": "2026-12-15",
+          "counts": [
+            200,
+            248,
+            218
+          ],
+          "accuracy": 0.39039,
+          "baseline": 0.388889,
+          "brier": 0.665719,
+          "baselineBrier": 0.661914,
+          "mae": 0.581537,
+          "windows": [
+            {
+              "n": 222,
+              "from": "2023-06-16",
+              "to": "2024-08-16",
+              "counts": [
+                48,
+                100,
+                74
+              ],
+              "accuracy": 0.436937,
+              "baseline": 0.436937,
+              "brier": 0.653684,
+              "baselineBrier": 0.648659,
+              "mae": 0.424951
+            },
+            {
+              "n": 222,
+              "from": "2024-08-19",
+              "to": "2025-10-27",
+              "counts": [
+                68,
+                85,
+                69
+              ],
+              "accuracy": 0.369369,
+              "baseline": 0.382883,
+              "brier": 0.67323,
+              "baselineBrier": 0.667349,
+              "mae": 0.593778
+            },
+            {
+              "n": 222,
+              "from": "2025-10-28",
+              "to": "2026-12-15",
+              "counts": [
+                84,
+                63,
+                75
+              ],
+              "accuracy": 0.364865,
+              "baseline": 0.346847,
+              "brier": 0.670244,
+              "baselineBrier": 0.669734,
+              "mae": 0.725884
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "未同时改善方向和概率误差",
+            "改善不足两个窗口"
+          ],
+          "usableRows": 731,
+          "skipped": {
+            "quote": 245,
+            "nav": 3,
+            "early": 0,
+            "cold": 65
+          }
+        }
+      },
+      "000614": {
+        "name": "华安国际龙头(DAX)ETF联接A",
+        "group": "德国股票",
+        "keys": [
+          "de",
+          "cnh",
+          "euro"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 835,
+          "from": "2023-05-29",
+          "to": "2026-12-16",
+          "counts": [
+            268,
+            253,
+            314
+          ],
+          "accuracy": 0.811976,
+          "baseline": 0.373653,
+          "brier": 0.267792,
+          "baselineBrier": 0.672267,
+          "mae": 0.24111,
+          "proxyMae": 0.352107,
+          "proxyAccuracy": 0.747305,
+          "windows": [
+            {
+              "n": 278,
+              "from": "2023-05-29",
+              "to": "2024-08-02",
+              "counts": [
+                83,
+                93,
+                102
+              ],
+              "accuracy": 0.805755,
+              "baseline": 0.359712,
+              "brier": 0.285289,
+              "baselineBrier": 0.677177,
+              "mae": 0.235482,
+              "proxyMae": 0.369807,
+              "proxyAccuracy": 0.723022
+            },
+            {
+              "n": 278,
+              "from": "2024-08-05",
+              "to": "2025-10-14",
+              "counts": [
+                88,
+                77,
+                113
+              ],
+              "accuracy": 0.784173,
+              "baseline": 0.402878,
+              "brier": 0.286962,
+              "baselineBrier": 0.668986,
+              "mae": 0.291407,
+              "proxyMae": 0.408381,
+              "proxyAccuracy": 0.719424
+            },
+            {
+              "n": 279,
+              "from": "2025-10-15",
+              "to": "2026-12-16",
+              "counts": [
+                97,
+                83,
+                99
+              ],
+              "accuracy": 0.845878,
+              "baseline": 0.358423,
+              "brier": 0.231257,
+              "baselineBrier": 0.670643,
+              "mae": 0.196599,
+              "proxyMae": 0.278397,
+              "proxyAccuracy": 0.799283
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 898,
+          "skipped": {
+            "quote": 79,
+            "nav": 2,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 832,
+          "from": "2023-05-31",
+          "to": "2026-12-15",
+          "counts": [
+            268,
+            255,
+            309
+          ],
+          "accuracy": 0.373798,
+          "baseline": 0.36899,
+          "brier": 0.67085,
+          "baselineBrier": 0.673023,
+          "mae": 0.716124,
+          "windows": [
+            {
+              "n": 277,
+              "from": "2023-05-31",
+              "to": "2024-08-05",
+              "counts": [
+                84,
+                92,
+                101
+              ],
+              "accuracy": 0.357401,
+              "baseline": 0.350181,
+              "brier": 0.670595,
+              "baselineBrier": 0.676138,
+              "mae": 0.609954
+            },
+            {
+              "n": 277,
+              "from": "2024-08-06",
+              "to": "2025-10-14",
+              "counts": [
+                86,
+                80,
+                111
+              ],
+              "accuracy": 0.404332,
+              "baseline": 0.393502,
+              "brier": 0.671641,
+              "baselineBrier": 0.672496,
+              "mae": 0.789448
+            },
+            {
+              "n": 278,
+              "from": "2025-10-15",
+              "to": "2026-12-15",
+              "counts": [
+                98,
+                83,
+                97
+              ],
+              "accuracy": 0.359712,
+              "baseline": 0.363309,
+              "brier": 0.670317,
+              "baselineBrier": 0.670444,
+              "mae": 0.748851
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 897,
+          "skipped": {
+            "quote": 79,
+            "nav": 3,
+            "early": 0,
+            "cold": 65
+          }
+        }
+      },
+      "000988": {
+        "name": "嘉实全球互联网股票人民币",
+        "group": "全球股票",
+        "keys": [
+          "nd",
+          "sp",
+          "hk",
+          "jp",
+          "de",
+          "cnh",
+          "yen",
+          "euro",
+          "hkd"
+        ],
+        "from": "2023-01-03",
+        "to": "2026-12-16",
+        "pendingNav": {
+          "n": 671,
+          "from": "2023-06-14",
+          "to": "2026-12-16",
+          "counts": [
+            294,
+            104,
+            273
+          ],
+          "accuracy": 0.694486,
+          "baseline": 0.42921,
+          "brier": 0.427052,
+          "baselineBrier": 0.621451,
+          "mae": 0.754008,
+          "proxyMae": 1.254084,
+          "proxyAccuracy": 0.47839,
+          "windows": [
+            {
+              "n": 223,
+              "from": "2023-06-14",
+              "to": "2024-08-09",
+              "counts": [
+                101,
+                28,
+                94
+              ],
+              "accuracy": 0.699552,
+              "baseline": 0.430493,
+              "brier": 0.41206,
+              "baselineBrier": 0.607071,
+              "mae": 0.860858,
+              "proxyMae": 1.352638,
+              "proxyAccuracy": 0.461883
+            },
+            {
+              "n": 224,
+              "from": "2024-08-12",
+              "to": "2025-10-24",
+              "counts": [
+                88,
+                34,
+                102
+              ],
+              "accuracy": 0.714286,
+              "baseline": 0.433036,
+              "brier": 0.410307,
+              "baselineBrier": 0.621031,
+              "mae": 0.758587,
+              "proxyMae": 1.429199,
+              "proxyAccuracy": 0.433036
+            },
+            {
+              "n": 224,
+              "from": "2025-10-27",
+              "to": "2026-12-16",
+              "counts": [
+                105,
+                42,
+                77
+              ],
+              "accuracy": 0.669643,
+              "baseline": 0.424107,
+              "brier": 0.458723,
+              "baselineBrier": 0.636188,
+              "mae": 0.643055,
+              "proxyMae": 0.980854,
+              "proxyAccuracy": 0.540179
+            }
+          ],
+          "passed": true,
+          "reasons": [],
+          "usableRows": 734,
+          "skipped": {
+            "quote": 245,
+            "nav": 0,
+            "early": 0,
+            "cold": 63
+          }
+        },
+        "nextNav": {
+          "n": 666,
+          "from": "2023-06-16",
+          "to": "2026-12-15",
+          "counts": [
+            274,
+            120,
+            272
+          ],
+          "accuracy": 0.396396,
+          "baseline": 0.39039,
+          "brier": 0.635058,
+          "baselineBrier": 0.635674,
+          "mae": 1.207159,
+          "windows": [
+            {
+              "n": 222,
+              "from": "2023-06-16",
+              "to": "2024-08-16",
+              "counts": [
+                92,
+                29,
+                101
+              ],
+              "accuracy": 0.40991,
+              "baseline": 0.40991,
+              "brier": 0.612122,
+              "baselineBrier": 0.61092,
+              "mae": 1.399607
+            },
+            {
+              "n": 222,
+              "from": "2024-08-19",
+              "to": "2025-10-27",
+              "counts": [
+                85,
+                45,
+                92
+              ],
+              "accuracy": 0.378378,
+              "baseline": 0.369369,
+              "brier": 0.64333,
+              "baselineBrier": 0.646467,
+              "mae": 1.242008
+            },
+            {
+              "n": 222,
+              "from": "2025-10-28",
+              "to": "2026-12-15",
+              "counts": [
+                97,
+                46,
+                79
+              ],
+              "accuracy": 0.400901,
+              "baseline": 0.391892,
+              "brier": 0.649721,
+              "baselineBrier": 0.649635,
+              "mae": 0.979863
+            }
+          ],
+          "passed": false,
+          "reasons": [
+            "改善不足两个窗口"
+          ],
+          "usableRows": 731,
+          "skipped": {
+            "quote": 245,
+            "nav": 3,
+            "early": 0,
+            "cold": 65
+          }
+        }
+      }
+    }
+  }
+}

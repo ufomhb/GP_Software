@@ -3082,8 +3082,7 @@ const FUND_FALLBACK = [
 let etfUniverseCache = null;
 
 function isEtfLike(code, name = '') {
-  if (/ETF|LOF/i.test(String(name))) return true;
-  return /^(51|56|58|15|16|18)/.test(String(code));
+  return isExchangeTradedFund(code, name);
 }
 
 function fundSecid(code) {
@@ -5115,10 +5114,10 @@ function gmbdPeriodLabel(period) {
 
 function isExchangeTradedFund(code, name = '') {
   const s = String(name || '');
-  if (/LOF/i.test(s)) return true;
-  // ETF 联接基金是场外基金，名称里同样带 ETF，需要保留。
-  if (/ETF/i.test(s) && !/ETF\s*联接|联接基金|联接/i.test(s)) return true;
-  return /^(51|56|58|15|16|18)/.test(String(code));
+  // 519 开放式份额及 ETF 联接按基金净值核对，不能按交易所 ETF 收盘价估算。
+  if (/^519/.test(String(code)) || /联接/.test(s)) return false;
+  if (/LOF|ETF/i.test(s)) return true;
+  return /^(51(?!9)|56|58|15|16|18)/.test(String(code));
 }
 
 async function loadOpenFundFlowRaw() {

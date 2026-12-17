@@ -7,7 +7,7 @@ const { analyze, dayKey, clock, profileOf, MARKET, VERSION } = require('../../li
 const MAX_FUNDS = 16;
 const digest = v => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const universe = held => held
-  .filter(r => r.held && /^\d{6}$/.test(r.code) && r.type !== 'etf' && !/^(51|56|58|15|16|18)/.test(r.code))
+  .filter(r => r.held && /^\d{6}$/.test(r.code) && r.type !== 'etf' && !/^(51(?!9)|56|58|15|16|18)/.test(r.code))
   .map(r => ({ code:String(r.code), name:String(r.name || ''), ftype:String(r.ftype || '') }))
   .sort((a,b) => a.code.localeCompare(b.code));
 
