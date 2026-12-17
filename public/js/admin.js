@@ -2766,6 +2766,28 @@ function stNumText2(v, digits = 3) {
   return x === null ? '--' : Number(x).toFixed(digits);
 }
 
+function renderQuantSummary(cfg) {
+  const el = $('#stQuantSummary');
+  if (!el) return;
+  el.hidden = !cfg.trainedAt;
+  if (el.hidden) { el.replaceChildren(); return; }
+  const m = cfg.metrics || {};
+  const annotated = cfg.enabled && cfg.usable && (cfg.weight === 0 || cfg.vetoMode === 'off');
+  const active = cfg.enabled && cfg.usable && !annotated;
+  const title = active ? '量化可参与持仓判断' : annotated ? '仅标注概率，调仓由规则决定' : '当前使用持仓规则';
+  const note = !cfg.enabled ? '量化开关已关闭' : cfg.weight === 0 ? '量化权重为零' : '';
+  const reason = [note, cfg.reason].filter(Boolean).join('。');
+  const metric = (label, value, comparison) => `<div><span>${esc(label)}</span><b>${esc(value)}</b><small>${esc(comparison)}</small></div>`;
+  const cards = !m.predictions ? '' : `<div class="st-validation-stats">
+    ${metric('样本外预测', n(m.predictions) + ' 条', n(m.days) + ' 天 · ' + n(m.folds) + ' 折')}
+    ${metric('涨平跌准确率', stPctText2(m.directionAccuracy), '15 因子 ' + stPctText2(m.reference?.accuracy))}
+    ${metric('概率误差 ↓', stNumText2(m.multiBrier, 4), '单基金频率 ' + stNumText2(m.fundPrior?.multiBrier, 4))}
+    ${metric('涨 / 跌 AUC', stNumText2(m.auc, 3) + ' / ' + stNumText2(m.downAuc, 3), '均需 ≥ ' + (cfg.gate?.minAuc ?? 0.55))}
+  </div>`;
+  el.innerHTML = `<div class="st-model-result ${active ? 'active' : ''}"><b>${title}</b>
+    ${reason ? '<div class="st-quant-reason">'+esc(reason)+'</div>' : ''}</div>${cards}`;
+}
+
 function renderStrategyQuant(q) {
   const cfg = q || {};
   const en = $('#stQuantEnabled');
@@ -2787,6 +2809,7 @@ function renderStrategyQuant(q) {
       + esc(stEstimateCoverage(s.quality));
   }
 
+  renderQuantSummary(cfg);
   const body = $('#stQuantBody');
   if (!body) return;
   if (!cfg.trainedAt) {
@@ -2846,7 +2869,7 @@ function renderStrategyQuant(q) {
     const delta = (v) => (v === null || v === undefined ? '--' : `${v > 0 ? '+' : ''}${(Number(v) * 100).toFixed(1)} pp`);
     rows.push(kv('样本外对比区间', `${esc(cmp.from)} 至 ${esc(cmp.to)}`));
     rows.push(kv('可判定加减仓数', `${n(base.decided)} → ${n(qt.decided)}`));
-    const thin=base.decided<10 || qt.decided<10;
+    const thin=base.decided == null || qt.decided == null || base.decided<10 || qt.decided<10;
     const highlight=thin || cmp.hitRateDelta==null ? 'muted' : cmp.hitRateDelta>=0 ? 'ok' : 'bad';
     rows.push(kv('规则 → 量化（方向）', `${stPctText2(base.hitRate)} → ${stPctText2(qt.hitRate)} <span class="${highlight}">${delta(cmp.hitRateDelta)}${thin?' · 样本不足':''}</span>`));
     rows.push(kv('覆盖率（剔除集中度减仓）', `${stPctText2(base.coverageRate)} → ${stPctText2(qt.coverageRate)}`));
@@ -2865,7 +2888,7 @@ function renderStrategyQuant(q) {
       <td>${n(w.n)}</td><td>${stNumText2(w.auc)} / ${stNumText2(w.downAuc)}</td>
       <td>${stPctText2(w.accuracy)}</td><td>${stNumText2(w.baseline?.multiBrier)} / ${stNumText2(w.reference?.multiBrier)} /
       <b class="${w.improved ? 'ok' : 'bad'}">${stNumText2(w.multiBrier)}</b></td></tr>`).join('')}</tbody></table>`;
-  const funds = !m.funds?.length ? '' : `<details class="quant-notes"><summary>逐只基金验证 · 共 ${n(m.funds.length)} 只</summary>
+  const funds = !m.funds?.length ? '' : `<details id="stFundValidation" class="quant-notes"><summary>逐只基金验证 · 共 ${n(m.funds.length)} 只</summary>
     <p class="admin-note">只看样本外预测。误差降幅为负表示该基金的模型误差更高，少量样本可能有较大波动。</p>
     <table class="admin-table st-table st-windows st-fund-results"><thead><tr><th>基金代码 / 验证区间</th><th>预测数</th><th>准确率</th><th>三分类 Brier · 单基金频率 → 新版</th><th>误差降幅</th></tr></thead>
     <tbody>${m.funds.map(f=>`<tr><td>${esc(f.code)}<div class="t-sub">${esc(f.from)} 至 ${esc(f.to)}</div></td>
@@ -2873,6 +2896,7 @@ function renderStrategyQuant(q) {
       <td class="${f.skill>0?'ok':f.skill<0?'bad':''}">${stPctText2(f.skill)}</td></tr>`).join('')}</tbody></table></details>`;
   const actionDetail = !cmp?.windows?.length ? '' : `<h3 class="st-window-title">加减仓对照 · 纯规则 → 量化</h3>
     <p class="admin-note">仅统计有结果的方向建议。任一组不足 10 条时，不比较综合表现。集中度减仓单独计入风控。</p>
+    ${cmp.quant?.decided === 0 && cmp.baseline?.decided > 0 ? '<p class="st-quant-reason">加入量化后没有可判定的加减仓建议，无法证明改善。请结合下方各段的覆盖率查看。</p>' : ''}
     <table class="admin-table st-table st-windows st-decisions"><thead><tr><th>验证区间</th><th>可判定建议</th><th>命中率</th><th>覆盖率</th><th>命中率 × √覆盖率</th></tr></thead>
     <tbody>${cmp.windows.map(w=>{
       const a=w.baseline,b=w.quant;
@@ -2881,10 +2905,12 @@ function renderStrategyQuant(q) {
       <td>${stPctText2(a.coverageRate)} → ${stPctText2(b.coverageRate)}</td>
       <td>${Number.isFinite(w.objectiveDelta) ? stNumText2(a.objective)+' → '+stNumText2(b.objective) : '样本不足'}</td></tr>`;
     }).join('')}</tbody></table>`;
-  const reason = cfg.reason
-    ? `<p class="admin-note st-quant-reason">${esc(cfg.reason)}</p>`
-    : '';
-  body.innerHTML = `<div class="admin-kv-list">${rows.join('')}</div>${reason}${detail}${funds}${actionDetail}`;
+  const opened = new Set([...body.querySelectorAll('details[open]')].map(el => el.id));
+  const metrics = m.predictions ? `<details class="quant-notes" id="stQuantMetrics">
+      <summary>校准误差、权重与规则对照</summary><div class="admin-kv-list">${rows.join('')}</div>
+    </details>` : '';
+  body.innerHTML = `${detail}${funds}${metrics}${actionDetail}`;
+  for (const el of body.querySelectorAll('details')) el.open = opened.has(el.id);
   labelValidationRows(body);
 }
 

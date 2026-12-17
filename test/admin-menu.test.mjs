@@ -436,6 +436,11 @@ test('DOM：量化增强卡片显示状态 / 指标 / 与规则基线对比，�
     const meta = ui.d.querySelector('#stQuantMeta').textContent;
     assert.match(meta, /可用/, '已达标时状态标签应为「可用」');
     assert.match(meta, /512 行/, '要显示样本行数');
+    const summary = ui.d.querySelector('#stQuantSummary');
+    assert.match(summary.textContent, /量化可参与持仓判断/);
+    assert.match(summary.textContent, /300 条/);
+    assert.equal(summary.querySelectorAll('.st-validation-stats b').length, 4);
+    assert.equal(ui.d.querySelector('#stQuantMetrics').open, false);
 
     const body = ui.d.querySelector('#stQuantBody').textContent;
     assert.match(body, /0\.582/, '要显示样本外 AUC');

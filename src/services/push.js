@@ -652,7 +652,7 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
     // 绝不再拿「今日真实净值」参与决策——收盘后补记/覆盖重记也只用估值。
     const dp = r.decisionPct === undefined ? r.pct : r.decisionPct;
     const dk = r.decisionKind === undefined ? r.pctKind : r.decisionKind;
-    const decisionPct = dp === null || dp === undefined || !Number.isFinite(Number(dp)) ? null : Number(dp);
+    const decisionPct = dp == null || !String(dp).trim() || !Number.isFinite(Number(dp)) || Number(dp) <= -100 ? null : Number(dp);
     if (decisionPct === null || !r.price || dk === 'stale') {
       pendingList.push(r);
       continue;
@@ -667,7 +667,7 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
     // “只标注”或权重为零时，保持纯规则的评分、仓位、排序和放行结果。
     const qWeight = q && vetoMode !== 'off' ? Math.max(0, Math.min(1, Number.isFinite(Number(R.quantWeight)) ? Number(R.quantWeight) : 0)) : 0;
     const veto = qWeight > 0 ? vetoMode : 'off';
-    const qScore = q && Number.isFinite(Number(q.score)) ? Number(q.score) : null;
+    const qScore = q && q.score != null && String(q.score).trim() && Number.isFinite(Number(q.score)) ? Number(q.score) : null;
     const gateScore = q && qScore !== null && score !== null
       ? Math.max(0, Math.min(100, Math.round(((1 - qWeight) * score) + (qWeight * qScore))))
       : score;

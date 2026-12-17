@@ -475,8 +475,9 @@
             <h2>量化增强</h2>
             <span class="muted small" id="stQuantMeta">未训练</span>
           </div>
+          <div id="stQuantSummary" aria-live="polite" hidden></div>
           <div class="st-quant-grid">
-            <label class="st-quant-check"><input type="checkbox" id="stQuantEnabled"><span>启用量化（关闭即完全回到纯规则）</span></label>
+            <label class="st-quant-check"><input type="checkbox" id="stQuantEnabled"><span>验证通过后启用量化</span></label>
             <label class="st-quant-check"><input type="checkbox" id="stQuantAutoTrain"><span>每周自动重训</span></label>
             <label><span>训练窗口（交易日）</span><input type="number" id="stQuantDays" min="60" max="180" step="10"></label>
             <label><span>量化权重 β（0=纯规则）</span><input type="number" id="ruleQuantWeight" min="0" max="1" step="0.05"></label>
