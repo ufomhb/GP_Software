@@ -46,6 +46,27 @@ const STABLE_TABLES = [
   'user_extras', 'push_config', 'strategy_records', 'strategy_meta', 'paper_state',
 ];
 
+// 已能读取旧数据库并不代表可把它直接交给新版。旧版规则在库外，只读预检
+// 可以继续检查磁盘和守卫，但最终必须明确拒绝不具备切换条件的快照。
+async function inspectSwitchSource(file) {
+  const { inspect } = await import('../../scripts/recovery-check.mjs');
+  const store = require('../../lib/store.js');
+  const summary = inspect(file, require('../../lib/paper-state.js').validate);
+  if (summary.tables.users < 1) throw new Error('源端快照没有账号，已停止切换');
+  const version = summary.version;
+  if (version < 8) {
+    return '源端库为 v' + version + '，模拟盘规则和批次未随库保存。请先在源端备份并完成 v8 升级，再用新快照预检';
+  }
+  if (version > store.SCHEMA_VERSION) throw new Error('源端库版本高于本机，请先对齐版本');
+  if (!summary.paper.embedded) throw new Error('源端快照缺少随库模拟盘规则，已停止切换');
+  const {drift} = store.schemaStatus(file);
+  if (drift.missingTables.length || drift.missingColumns.length
+      || STABLE_TABLES.some(k=>!Number.isInteger(summary.tables[k]) || summary.tables[k]<0)) {
+    throw new Error('源端快照结构不完整，已停止切换');
+  }
+  return '';
+}
+
 const SCRIPT_FILES = [
   'scripts/role-agent.mjs',
   'scripts/standby-db.mjs',
@@ -852,25 +873,36 @@ function createSwitchover(options = {}) {
     const remote = `/tmp/gp-switch-${jobId}-${tag}.sqlite`;
     const cmd = `cd ${side.gpDir} && ${side.node} scripts/backup-sqlite.mjs ${remote} && echo SNAP_OK`;
     pushLog('info', `${side.label}：生成数据库快照（${tag}）…`);
-    const made = await ssh(sideName, cmd, { timeoutMs: 240000 });
-    if (!/SNAP_OK/.test(String(made.output || ''))) {
-      throw new Error(`${side.label} 生成数据库快照失败：${tailLines(made.output, 2).join(' / ') || '脚本退出异常'}`);
-    }
     const local = path.join(getTmpDir(), `${jobId}-${tag}.sqlite`);
-    try { fs.unlinkSync(local); } catch { /* 上次残留 */ }
-    const down = await scp(sideName, `${side.user}@${side.host}:${remote}`, local, {
-      onLine: (line) => { if (/%/.test(line)) pushLog('info', line); },
-    });
-    await ssh(sideName, `rm -f ${remote}`, { timeoutMs: 20000 });
-    if (!down.ok) throw new Error(`从 ${side.label} 拉取快照失败：${tailLines(down.output, 2).join(' / ')}`);
-    const size = fs.statSync(local).size;
-    if (!size) throw new Error('拉回来的快照是 0 字节');
-    const info = await verifyLocalDb(local);
-    if (!info.stable.users || STABLE_TABLES.some(k=>!Number.isInteger(info.stable[k]) || info.stable[k]<0)) {
-      throw new Error('源端快照缺少账号或关键表，已停止切换');
+    let keep = false;
+    try {
+      const made = await ssh(sideName, cmd, { timeoutMs: 240000 });
+      if (!/SNAP_OK/.test(String(made.output || ''))) {
+        throw new Error(`${side.label} 生成数据库快照失败：${tailLines(made.output, 2).join(' / ') || '脚本退出异常'}`);
+      }
+      const down = await scp(sideName, `${side.user}@${side.host}:${remote}`, local, {
+        onLine: (line) => { if (/%/.test(line)) pushLog('info', line); },
+      });
+      if (!down.ok) throw new Error(`从 ${side.label} 拉取快照失败：${tailLines(down.output, 2).join(' / ')}`);
+      const size = fs.statSync(local).size;
+      if (!size) throw new Error('拉回来的快照是 0 字节');
+      const info = await verifyLocalDb(local);
+      const blocker = await inspectSwitchSource(local);
+      if (blocker && tag !== 'dry') throw new Error(blocker);
+      pushLog('info', `${side.label} 快照完整性通过：${(size / 1024 / 1024).toFixed(2)} MB · schema v${info.userVersion} · users=${info.stable.users}`);
+      // 只有正式停写后的独立快照需要用于传输、留存。预检失败或成功都清除临时副本。
+      keep = tag === 'frozen';
+      return { local, size, info, remote, blocker };
+    } finally {
+      if (!keep) {
+        for (const suffix of ['','-shm','-wal','-journal']) {
+          try { fs.unlinkSync(local+suffix); } catch (err) {
+            if (err.code!=='ENOENT') pushLog('warn','请检查本机快照临时文件清理结果');
+          }
+        }
+      }
+      await ssh(sideName, `rm -f ${remote}`, { timeoutMs: 20000 }).catch(()=>{});
     }
-    pushLog('info', `${side.label} 快照校验通过：${(size / 1024 / 1024).toFixed(2)} MB · schema v${info.userVersion} · users=${info.stable.users ?? '?'}`);
-    return { local, size, info, remote };
   }
 
   /** 停应用（两侧语义不同） */
@@ -1165,6 +1197,12 @@ function createSwitchover(options = {}) {
       pushLog('warn', `公网由 ${pub.instance} 在服务（既不是源侧也不是目标侧），继续前请确认`);
     }
     pushLog('info', `公网：${pub.ok ? `正常 v${pub.version} · instance=${pub.instance || '未知（旧版本没有该字段）'} · ${pub.latencyMs}ms` : `不可用（${pub.error || '超时'}）`}`);
+    if (ctx.facts[ctx.src].role !== 'active' || ctx.facts[ctx.target].role !== 'standby'
+        || ctx.facts[ctx.target].tunnel.state !== 'stopped' || (pub.ok && pub.instance && pub.instance !== ctx.src)) {
+      throw new Error('当前主备身份或公网入口与切换方向不符，请先核对两端角色和隧道');
+    }
+    // 实切先核对规则是否随库，禁止旧源库在目标代码部署后才报错。
+    if (!ctx.dryRun) ctx.srcSnapshot = await takeSnapshot(ctx.src, 'pre');
     ctx.details.preflight = `${sides[ctx.src].label} v${ctx.facts[ctx.src].version} → ${sides[ctx.target].label} v${ctx.facts[ctx.target].version}`;
   }
 
@@ -1201,10 +1239,8 @@ function createSwitchover(options = {}) {
     if (!/STANDBY_DB_READY/.test(utility.output || '')) throw new Error('目标侧缺少安全换库脚本，请先对齐目标侧版本');
     const live=await probeSide(ctx.target,{force:true});
     if (!live.reachable || live.role!=='standby') throw new Error('目标侧备机角色未确认，源端继续服务');
-    // 先在源侧运行中做一次快照：完整性预检，早失败早退出
-    const pre = await takeSnapshot(ctx.src, 'pre');
+    const pre = ctx.srcSnapshot;
     ctx.details.snapshot = `${(pre.size / 1024 / 1024).toFixed(2)} MB · schema v${pre.info.userVersion}`;
-    ctx.srcSnapshot = pre;
   }
 
   async function stepStopActive(ctx) {
@@ -1270,12 +1306,12 @@ function createSwitchover(options = {}) {
       },
     });
     if (!(await startApp(ctx.target))) throw new Error(`${side.label} 装库后应用未能启动`);
-    ctx.details.installDb = installed.backupName ? `旧库备份 ${installed.backupName}` : '目标侧原先没有库';
+    ctx.details['install-db'] = installed.backupName ? `旧库备份 ${installed.backupName}` : '目标侧原先没有库';
   }
 
   async function stepVerifyDb(ctx) {
     const out = await verifyTarget(ctx.target, ctx.srcSnapshot.info.stable);
-    ctx.details.verifyDb = `v${out.health.version} · 行数一致`;
+    ctx.details['verify-db'] = `v${out.health.version} · 行数一致`;
   }
 
   async function stepPromote(ctx) {
@@ -1396,12 +1432,16 @@ function createSwitchover(options = {}) {
       // 真跑只读链路：源侧 VACUUM INTO → scp 回本机 → 校验完整性/schema/行数（看完删掉临时文件）
       const snap = await takeSnapshot(ctx.src, 'dry');
       ctx.srcSnapshot = snap;
-      try {
-        ctx.details.snapshot = `${(snap.size / 1024 / 1024).toFixed(2)} MB · 完整性 OK · schema v${snap.info.userVersion} · users=${snap.info.stable.users ?? '?'} · holdings=${snap.info.stable.portfolio_holdings ?? '?'}`;
-        pushLog('info', `快照校验通过：${ctx.details.snapshot}`);
-      } finally {
-        try { fs.unlinkSync(snap.local); } catch { /* 临时文件删不掉不影响 */ }
+      ctx.details.snapshot = `${(snap.size / 1024 / 1024).toFixed(2)} MB · 完整性 OK · schema v${snap.info.userVersion} · users=${snap.info.stable.users} · holdings=${snap.info.stable.portfolio_holdings}`;
+      if (snap.blocker) {
+        ctx.details.snapshot += ' · 需先升级源库';
+        pushLog('warn', snap.blocker);
       }
+    },
+
+    async finish(ctx) {
+      if (ctx.srcSnapshot?.blocker) throw new Error(ctx.srcSnapshot.blocker);
+      ctx.details.finish = '只读检查通过，未执行切换';
     },
 
     async 'stop-active'(ctx) {
@@ -1462,12 +1502,15 @@ function createSwitchover(options = {}) {
       const ver = /v(\d+\.\d+\.\d+)/.exec(out);
       const targetCounts = await ssh(ctx.target, `cd ${side.gpDir} && ${side.node} scripts/db-counts.mjs --db=${side.dataDir}/gp.sqlite`, { timeoutMs: 60000 });
       const parsed = extractJsonObject(targetCounts.output);
+      if (!parsed?.ok || parsed.integrity !== 'ok' || !Number.isInteger(parsed.user_version)) {
+        throw new Error('目标库结构或完整性检查不可用，不能确认切换条件');
+      }
       const srcSchema = ctx.srcSnapshot ? ctx.srcSnapshot.info.userVersion : null;
       const tgtSchema = parsed && Number.isFinite(Number(parsed.user_version)) ? Number(parsed.user_version) : null;
       if (srcSchema != null && tgtSchema != null && tgtSchema > srcSchema) {
         throw new Error(`目标库 schema v${tgtSchema} 比源侧快照 v${srcSchema} 新：装库后 migrate 不会降级，接口可能报错，请先对齐两侧代码`);
       }
-      ctx.details['verify-db'] = `脚本齐全（node ${ver ? ver[1] : '?'}）；源 schema v${srcSchema ?? '?'}、目标 v${tgtSchema ?? '?'}${tgtSchema === srcSchema ? '（一致，migrate 会跳过）' : '（不一致，真执行时会跑 migrate）'}`;
+      ctx.details['verify-db'] = `脚本齐全（node ${ver ? ver[1] : '?'}）；源 schema v${srcSchema ?? '?'}、目标 v${tgtSchema ?? '?'}${ctx.srcSnapshot?.blocker ? '（当前版本尚不支持随库规则）' : tgtSchema === srcSchema ? '（一致）' : '（安装后核对版本）'}`;
     },
 
     async promote(ctx) {
@@ -1590,7 +1633,10 @@ function createSwitchover(options = {}) {
       pushLog('error', `${ctx.dryRun ? '预检' : '切换'}失败：${job.error}`);
       appendJobLog({ at: Date.now(), kind: ctx.dryRun ? 'dry' : 'switch', ok: false, target: ctx.target, src: ctx.src, error: job.error });
       const failed = job.steps.find((s) => s.status === 'running');
-      if (failed) failed.status = 'failed';
+      if (failed) {
+        failed.status = 'failed';
+        if (!failed.detail) failed.detail = job.error.slice(0,200);
+      }
       try {
         await rollbackAll(ctx);
       } catch (rollbackErr) {
@@ -1964,7 +2010,7 @@ function createSwitchover(options = {}) {
     assertIdle,
     sides: { nas: { host: sides.nas.host, dir: sides.nas.gpDir }, imac: { host: sides.imac.host, dir: sides.imac.gpDir } },
     path: { configFile, stateFile, rootDir },
-    _internals: { probeSide, probePublic, verifyLocalDb, takeSnapshot, validate: () => true },
+    _internals: { probeSide, probePublic, verifyLocalDb, inspectSwitchSource, takeSnapshot, validate: () => true },
   };
 }
 

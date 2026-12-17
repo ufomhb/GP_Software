@@ -177,3 +177,19 @@ test('启动时快照恰好过期或文件变化，不允许升为主机，原�
     } finally { stage.close(); }
   }
 });
+
+test('手动切换提前区分旧源库、缺失的随库规则、缺少明细的未完成批次及可用 v8 快照',async t=>{
+  const {createSwitchover}=await import('../src/lib/switchover.js');
+  const {inspectSwitchSource}=createSwitchover({env:{GP_SWITCH_DISABLE:'1'}})._internals;
+  const {snapshot:{file}}=setup(t);
+  assert.equal(await inspectSwitchSource(file),'');
+  dbOpen(file,db=>db.prepare("UPDATE paper_state SET value_json=? WHERE key='config'")
+    .run(JSON.stringify({capitalBatches:[{batchId:'again',pending:true}]})));
+  await assert.rejects(inspectSwitchSource(file),/没有恢复清单/);
+  dbOpen(file,db=>db.exec('DELETE FROM paper_state'));
+  await assert.rejects(inspectSwitchSource(file),/缺少随库/);
+  dbOpen(file,db=>db.exec('DROP TABLE paper_state; PRAGMA user_version=7'));
+  assert.match(await inspectSwitchSource(file),/v7.*备份.*v8/);
+  dbOpen(file,db=>db.exec('DELETE FROM users'));
+  await assert.rejects(inspectSwitchSource(file),/没有账号/);
+});

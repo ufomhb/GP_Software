@@ -20,7 +20,7 @@ export function sha256(file) {
   } finally { fs.closeSync(fd); }
 }
 
-export function inspect(file) {
+export function inspect(file, validateState) {
   const db=new DatabaseSync(file,{readOnly:true});
   try {
     db.exec('PRAGMA trusted_schema=OFF');
@@ -35,6 +35,7 @@ export function inspect(file) {
       let config;
       for (const { key, value_json } of db.prepare('SELECT key,value_json FROM paper_state').iterate()) {
         const item=JSON.parse(value_json);
+        validateState?.(key,item);
         if (!item || typeof item!=='object' || Array.isArray(item)) throw new Error('模拟盘规则或批次不可用');
         if (key==='config') { config=item; continue; }
         if (typeof item.batchId!=='string' || key!=='batch:'+createHash('sha256').update(item.batchId).digest('hex')
