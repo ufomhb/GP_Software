@@ -16,6 +16,17 @@ function reply(res,status,text='') {
   res.end(text);
 }
 
+function clientCertificates(folder) {
+  const certs={nas:'nas.crt',imac:'imac.crt',health:'health/client.crt'};
+  const clients={}, ca=[];
+  for (const [name,file] of Object.entries(certs)) {
+    const cert=fs.readFileSync(path.join(folder,file));
+    clients[name]=protocol.verifyClient(cert,name);
+    ca.push(cert);
+  }
+  return {ca,clients};
+}
+
 export async function serveWitness({dir,host='127.0.0.1',port,cert,key,allowed=[]}) {
   const db=store.openWitness(dir);
   try {
@@ -24,14 +35,24 @@ export async function serveWitness({dir,host='127.0.0.1',port,cert,key,allowed=[
     if (!secure && !['127.0.0.1','::1'].includes(host)) throw new Error('远程仲裁必须使用 HTTPS');
     if (secure && (!key || !cert)) throw new Error('缺少 HTTPS 证书或私钥');
     const local=db.policy.nasDocker;
+    let clientTls={};
     if (local) {
       authority.check(allowed.length>=2 && allowed.every(protocol.privateIPv4)
         && allowed.includes(url.hostname),'缺少主备内网来源限制');
       authority.check(new crypto.X509Certificate(fs.readFileSync(cert)).toString()===local,'容器证书与策略不一致');
+      const {ca,clients}=clientCertificates(path.dirname(cert));
+      authority.check(Object.keys(clients).every(n=>clients[n]===db.policy.clients[n]),'客户端证书与策略不一致');
+      clientTls={ca,requestCert:true,rejectUnauthorized:true};
     }
     const handle=(req,res)=>{
-      if (local && !allowed.includes(req.socket.remoteAddress) && req.socket.remoteAddress!=='127.0.0.1')
-        return reply(res,403);
+      let client;
+      if (local) {
+        if (!req.socket.authorized) return reply(res,403);
+        const hash=protocol.sha(req.socket.getPeerCertificate().raw || '');
+        client=['nas','imac','health'].find(n=>hash===db.policy.clients[n]);
+        const addr=req.socket.remoteAddress;
+        if (!client || (client==='health' ? addr!=='127.0.0.1' : !allowed.includes(addr))) return reply(res,403);
+      }
       if (req.method!=='POST' || req.url!=='/v1/witness') return reply(res,404);
       const size=Number(req.headers['content-length']);
       if (req.headers['content-type']!=='application/json' || !Number.isInteger(size) || size<=0 || size>12288)
@@ -42,11 +63,11 @@ export async function serveWitness({dir,host='127.0.0.1',port,cert,key,allowed=[
       req.on('end',()=>{
         try {
           const request=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          reply(res,200,db.handle(request));
+          reply(res,200,db.handle(request,client));
         } catch { reply(res,409,'request refused'); }
       });
     };
-    const server=secure ? https.createServer({key:fs.readFileSync(key),cert:fs.readFileSync(cert),minVersion:'TLSv1.2'},handle)
+    const server=secure ? https.createServer({key:fs.readFileSync(key),cert:fs.readFileSync(cert),minVersion:'TLSv1.2',...clientTls},handle)
       : http.createServer(handle);
     if (local) server.on('connection',socket=>{
       if (!allowed.includes(socket.remoteAddress) && socket.remoteAddress!=='127.0.0.1') socket.destroy();
@@ -90,7 +111,8 @@ export async function run(args) {
   } else if (op==='init-nas') {
     const [nas,imac,url,cert]=opts;
     const nasDocker=new crypto.X509Certificate(read(cert)).toString();
-    const policy=store.initialize({dir,nas:read(nas),imac:read(imac),url,mode:'shadow',nasDocker,maxAge:1800000});
+    const {clients}=clientCertificates(path.dirname(cert));
+    const policy=store.initialize({dir,nas:read(nas),imac:read(imac),url,mode:'shadow',nasDocker,clients,maxAge:1800000});
     console.log(JSON.stringify({id:policy.id,pin:protocol.pin(policy)}));
   } else if (op==='health') {
     const policy=JSON.parse(read(path.join(dir,'policy.json')));

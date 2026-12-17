@@ -1,13 +1,13 @@
 #!/bin/sh
 # NAS 主机上离线构建同机观察容器。永不删除或覆盖已有实例，主机接入需分别预检。
-# sh scripts/install-nas-witness.sh install|rehearse <nas.writer.json> <imac.writer.json> <NAS IPv4> <iMac IPv4>
+# sh scripts/install-nas-witness.sh install|rehearse <nas.writer.json> <imac.writer.json> <NAS IPv4> <iMac IPv4> <nas.crt> <imac.crt>
 set -eu
 umask 077
 export PATH=/data/docker:/usr/bin:/bin
 NODE=/data/node24/bin/node
 D=/data/docker/docker
 ROOT=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
-[ "$#" = 5 ] && [ "$(id -u)" = 0 ] && [ "$(uname -m)" = aarch64 ] || { echo "需使用 NAS 宿主机和五个参数" >&2; exit 1; }
+[ "$#" = 7 ] && [ "$(id -u)" = 0 ] && [ "$(uname -m)" = aarch64 ] || { echo "需使用 NAS 宿主机和七个参数" >&2; exit 1; }
 case "$1" in
   install) BASE=/data/.gp-witness; NAME=gp-witness; PORT=19443; RESTART=unless-stopped
     cmp "$2" /data/.gp-writer/state/writer.json >/dev/null || exit 1 ;;
@@ -58,6 +58,13 @@ mkdir -m 700 "$BASE/tls"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 730 -subj '/CN=gp-witness' \
   -addext "subjectAltName=IP:$4" -addext 'basicConstraints=critical,CA:FALSE' -addext 'keyUsage=critical,digitalSignature' \
   -addext 'extendedKeyUsage=serverAuth' -out "$BASE/tls/service.crt" -keyout "$BASE/tls/service.key"
+cp "$6" "$BASE/tls/nas.crt"
+cp "$7" "$BASE/tls/imac.crt"
+"$NODE" --no-warnings --input-type=module - "$BASE" "$ROOT" <<'NODE'
+const [base,root]=process.argv.slice(2);
+const {prepareClient}=await import(root+'/scripts/witness-client.mjs');
+prepareClient(base+'/tls/health','health');
+NODE
 "$NODE" --no-warnings "$ROOT/scripts/witness.mjs" init-nas "$BASE/state" "$2" "$3" "https://$4:$PORT" "$BASE/tls/service.crt" > "$BUILD/pin"
 PIN=$("$NODE" -p "JSON.parse(require('node:fs').readFileSync(process.argv[1])).pin" "$BUILD/pin")
 cp "$BASE/state/policy.json" "$BASE/policy.json"
@@ -71,17 +78,17 @@ printf '{"pin":"%s","id":"%s","image":"%s"}\n' "$PIN" "$ID" "$IMAGE" > "$BASE/co
 "$D" start "$ID" >/dev/null
 # running 的时刻可能早于 Node 监听。等待服务的签名应答，失败保留现场。
 "$NODE" --no-warnings --input-type=module - "$BASE" "$ROOT" <<'NODE'
-import {createRequire} from 'node:module';
+import {execFileSync} from 'node:child_process';
 import {setTimeout as wait} from 'node:timers/promises';
-const [base,root]=process.argv.slice(2);
-const require=createRequire(root+'/scripts/witness.mjs');
-const w=require(root+'/src/lib/witness');
-const policy=require(base+'/policy.json');
-for (let i=0;i<8;i++) {
-  await wait(250+i*100);
-  const query={node:'check',op:'check',nonce:w.random(),id:policy.id};
-  const token=await w.exchange(policy,{query}).catch(()=>null);
-  if (token && w.freshReply(token,policy,query).granted===false) process.exit(0);
+import fs from 'node:fs';
+const ctl=JSON.parse(fs.readFileSync(process.argv[2]+'/control.json'));
+for (let i=0;i<6;i++) {
+  await wait(250+i*120);
+  try {
+    execFileSync('/data/docker/docker',['exec',ctl.id,'/node','--no-warnings','/scripts/witness.mjs','health','/state'],
+      {stdio:'ignore',timeout:7000});
+    process.exit(0);
+  } catch {}
 }
 throw Error('未确认容器启动，请核对镜像、网络与证书');
 NODE

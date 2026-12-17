@@ -29,18 +29,21 @@ const url='https://10.0.0.8:19443';
 function fixture(t) {
   const f=pair({mode:'shadow'});
   const dir=path.join(f.home,'observer');
-  const policy=store.initialize({dir,...f.raw,url,nasDocker:cert,maxAge:1800000,now:Date.now()-60000});
+  const clients={nas:w.random(),imac:w.random(),health:w.random()};
+  const policy=store.initialize({dir,...f.raw,url,nasDocker:cert,clients,maxAge:1800000,now:Date.now()-60000});
   for (const side of [f.nas,f.imac]) authority.transact({...side,policy},'attach');
   role(f.nas,'active');
   let db=store.openWitness(dir);
   t.after(()=>{db.close();f.clear();});
   const transport=async (endpoint,options)=>{
     assert.equal(endpoint,url+'/v1/witness');
-    const text=db.handle(JSON.parse(options.body));
+    const body=JSON.parse(options.body);
+    const source=body.msg ? authority.unseal(body.msg,m=>f.nas.state().keys[m.node]).node : 'nas';
+    const text=db.handle(body,source);
     return new Response(text,{headers:{'content-length':String(text.length)}});
   };
   const ctl={data:f.nas.data,states:f.nas.states,instance:'nas',host:true,transport,base:dir};
-  return {...f,dir,policy,transport,ctl,read:()=>db.read(),handle:msg=>db.handle(msg),
+  return {...f,dir,policy,transport,ctl,read:()=>db.read(),handle:(msg,client='nas')=>db.handle(msg,client),
     restart(){db.close();db=store.openWitness(dir);}};
 }
 function simulated(f) {
@@ -87,7 +90,11 @@ test('只允许指定内网地址和证书的 NAS 观察策略，任何同机强
   assert.notEqual(w.pin(other),w.pin(p));
   assert.throws(()=>f.handle({query:{op:'check',node:'check',nonce:w.random()}}));
   assert.ok(f.nas.status().owns && !f.imac.status().owns);
-  assert.throws(()=>f.handle({msg:w.request(p,f.imac.state(),f.imac.key,'takeover')}));
+  assert.throws(()=>f.handle({msg:w.request(p,f.imac.state(),f.imac.key,'takeover')},'imac'));
+  assert.throws(()=>f.handle({msg:w.request(p,f.imac.state(),f.imac.key,'probe')},'nas'),/TLS/);
+  assert.throws(()=>f.handle({msg:w.request(p,f.nas.state(),f.nas.key,'renew')},'health'),/TLS/);
+  assert.throws(()=>f.handle({query:{op:'check',node:'check',nonce:w.random(),id:p.id}},null),/TLS/);
+  assert.throws(()=>w.verifyPolicy({...p,clients:{...p.clients,imac:p.clients.nas}},s));
   assert.throws(()=>f.handle({msg:w.request(p,f.nas.state(),f.nas.key,'fence')}));
   for (const addr of ['127.0.0.1','192.169.1.1','172.15.0.1','172.32.1.2','10.0.0.999','::1']) assert.ok(!w.privateIPv4(addr));
 });
@@ -245,4 +252,3 @@ test('解除观察须核对当前策略指纹，不改变写入代次，不得�
   assert.throws(()=>authority.transact({...strict.imac,policyHash:w.pin(strict.policy)},op));
   assert.equal(strict.imac.status().witness.mode,'enforce');
 });
-

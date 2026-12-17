@@ -33,13 +33,24 @@ function origin(value) {
 function privateIPv4(ip) {
   return require('node:net').isIPv4(ip) && /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(ip);
 }
+function verifyClient(cert,node) {
+  const x=new crypto.X509Certificate(cert);
+  check(x.subject==='CN=gp-observer-'+node && x.verify(x.publicKey) && !x.ca
+    && x.keyUsage?.includes('1.3.6.1.5.5.7.3.2'),'客户端证书用途错误');
+  return sha(x.raw);
+}
 function dockerPolicy(p) {
-  if (!Object.hasOwn(p,'nasDocker')) return;
+  if (!Object.hasOwn(p,'nasDocker')) {
+    check(!Object.hasOwn(p,'clients'),'缺少 NAS 证书绑定');
+    return;
+  }
   const u=new URL(p.url);
   const cert=p.nasDocker;
   check(p.mode==='shadow' && p.fenceKey==='' && u.protocol==='https:' && privateIPv4(u.hostname)
     && Number(u.port)>=1024 && typeof cert==='string' && cert.length<2048,
   'NAS 同机容器仅支持内网 HTTPS 观察，不能启用强制仲裁或隔离授权');
+  const clients=['nas','imac','health'].map(node=>p.clients?.[node]);
+  check(clients.every(validHash) && new Set(clients).size===3,'缺少独立的主备与本地检查证书');
   const x=new crypto.X509Certificate(cert);
   check(cert===x.toString() && x.checkIP(u.hostname)===u.hostname && x.verify(x.publicKey),
     'NAS 仲裁证书与内网地址不符');
@@ -47,13 +58,19 @@ function dockerPolicy(p) {
 function postPinned(p,body,loopback=false) {
   dockerPolicy(p);
   return new Promise((resolve,reject)=>{
+    const home=loopback ? '/tls/health' : path.join(require('./writer-authority').stateDir(),'observer-tls');
+    const cert=fs.readFileSync(path.join(home,'client.crt'));
+    const key=fs.readFileSync(path.join(home,'client.key'));
+    const fingerprint=sha(new crypto.X509Certificate(cert).raw);
+    check((loopback ? [p.clients.health] : [p.clients.nas,p.clients.imac]).includes(fingerprint),
+      '本机客户端证书不属于此策略');
     const endpoint=new URL(origin(p.url)+'/v1/witness');
     const ip=endpoint.hostname;
     if (loopback) endpoint.hostname='127.0.0.1';
     const req=require('node:https').request(endpoint,{
       ...(loopback ? {checkServerIdentity:(_,certificate)=>require('node:tls').checkServerIdentity(ip,certificate)} : {}),
       method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)},
-      ca:p.nasDocker, rejectUnauthorized:true, minVersion:'TLSv1.2', agent:false, signal:AbortSignal.timeout(TIMEOUT)
+      ca:p.nasDocker, cert, key, rejectUnauthorized:true, minVersion:'TLSv1.2', agent:false, signal:AbortSignal.timeout(TIMEOUT)
     },res=>{
       const n=Number(res.headers['content-length']);
       res.on('error',reject);
@@ -93,7 +110,7 @@ function sameChannel(message,p) {
 }
 function pin(p) {
   const fields=[p.id,p.cluster,p.key,p.mode,p.url,p.fenceKey,p.maxAge];
-  if (Object.hasOwn(p,'nasDocker')) fields.push('nas-docker',p.nasDocker);
+  if (Object.hasOwn(p,'nasDocker')) fields.push('nas-docker',p.nasDocker,p.clients?.nas,p.clients?.imac,p.clients?.health);
   return sha(JSON.stringify(fields));
 }
 function marker(data) {
@@ -191,4 +208,4 @@ async function send(p,s,key,op,details,transport) {
   return {token,result};
 }
 module.exports={ TTL,SKEW,GUARD,TIMEOUT,MAX_AGE,sha,validHash,random,tuple,same,checkTuple,origin,
-  verifyPolicy,channel,sameChannel,pin,marker,policyFor,request,freshReply,lease,localStatus,preflight,confirm,send,exchange,observe,privateIPv4,dockerPolicy,postPinned };
+  verifyPolicy,channel,sameChannel,pin,marker,policyFor,request,freshReply,lease,localStatus,preflight,confirm,send,exchange,observe,privateIPv4,dockerPolicy,postPinned,verifyClient };

@@ -34,11 +34,11 @@ function verifyPair(nas,imac) {
   return a;
 }
 
-function initialize({dir,nas,imac,url,mode='shadow',fenceKey='',maxAge=w.MAX_AGE,nasDocker,now=Date.now()}) {
+function initialize({dir,nas,imac,url,mode='shadow',fenceKey='',maxAge=w.MAX_AGE,nasDocker,clients,now=Date.now()}) {
   const writer=verifyPair(nas,imac);
   const {privateKey}=crypto.generateKeyPairSync('ed25519');
   const policy=w.verifyPolicy({kind:'gp-witness-policy-v1',mode,id:w.random(),key:publicPart(privateKey),
-    cluster:writer.cluster,url:w.origin(url),fenceKey,maxAge,...(nasDocker===undefined?{}:{nasDocker})},writer);
+    cluster:writer.cluster,url:w.origin(url),fenceKey,maxAge,...(nasDocker===undefined?{}:{nasDocker,clients})},writer);
   check(mode==='enforce' || !fenceKey,'观察模式不接收隔离凭据');
   fs.mkdirSync(dir,{recursive:false,mode:0o700});
   const file=path.join(dir,'witness.sqlite');
@@ -202,7 +202,8 @@ function openWitness(dir,clock=Date.now) {
     }
     return seal(signed,key);
   }
-  function handle({msg,query}) {
+  function handle({msg,query},client) {
+    if (policy.nasDocker) check(['nas','imac','health'].includes(client),'未核验 TLS 客户端身份');
     if (!msg) {
       check(query?.node==='check' && query.op==='check' && w.validHash(query.nonce),'非法查询');
       check(!policy.nasDocker || query.id===policy.id,'查询未绑定到同机观察服务');
@@ -221,6 +222,7 @@ function openWitness(dir,clock=Date.now) {
         check(['nas','imac'].includes(v.node),'未知的申请方');
         return s.keys[v.node];
       });
+      if (policy.nasDocker) check(m.node===client,'TLS 身份与签名主机不符');
       w.sameChannel(m,policy);
       w.checkTuple(m);
       check(m.kind==='gp-witness-request-v1' && Number.isSafeInteger(m.at) && Math.abs(m.at-now)<=SKEW
