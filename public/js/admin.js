@@ -292,7 +292,7 @@ function showLogin(message = '', ok = false) {
   quantData = null;
   quantSeq++;
   $('#quantToggle').disabled = true;
-  for (const id of ['quantScope', 'quantStatus', 'quantRows', 'quantTrades', 'quantDays', 'quantCards', 'quantWarning', 'quantBudget', 'quantRisk', 'quantLastTune']) {
+  for (const id of ['quantScope', 'quantStatus', 'quantRows', 'quantTrades', 'quantDays', 'quantCards', 'quantWarning', 'quantBudget', 'quantRisk', 'quantLastTune', 'quantVersion', 'quantRuns']) {
     $('#' + id).textContent = '';
   }
   $('#quantRules').reset();
@@ -3145,10 +3145,10 @@ function renderQuant(d) {
   const reset = !quantData || quantData.version !== d.version || quantData.username !== d.username;
   quantData = d;
   const button = $('#quantToggle');
-  button.textContent = d.enabled ? '立即暂停' : '启动模拟交易';
+  button.textContent = d.enabled ? '立即暂停' : ((reset ? d.observeOnly : $('#quantObserve').checked)?'启动观察':'启动模拟交易');
   button.className = 'admin-btn ' + (d.enabled ? 'danger' : 'primary');
   button.disabled = !d.writable || (!d.enabled && !d.eligible);
-  $('#quantState').textContent = !d.enabled ? '未启用' : !d.writable ? '本机不执行' : d.today.halted || d.risk?.haltedAt || d.incomplete ? '仅卖出' : d.session.open ? '已启用' : '休市待机';
+  $('#quantState').textContent = !d.enabled ? '未启用' : !d.writable ? '本机不执行' : d.observeOnly ? '只观察' : d.today.halted || d.risk?.haltedAt || d.incomplete ? '仅卖出' : d.session.open ? '已启用' : '休市待机';
   $('#quantState').classList.toggle('on', d.enabled && d.writable);
   $('#quantScope').textContent = d.username + ' 的模拟盘 · 仅管理本账号自选中的沪深 A 股，包含已有和手动买入的持仓。不会触发跟单或实盘委托。';
   $('#quantStatus').textContent = [d.session.label, d.session.next && '下次开盘 ' + d.session.next,
@@ -3159,7 +3159,18 @@ function renderQuant(d) {
   $('#quantLastTune').textContent = d.lastTune ? '上次自动优化 ' + fmtClock(d.lastTune.at) + ' · ' + d.lastTune.reason
     + '（原买入 / 卖出 / 止盈 ' + [d.lastTune.previous.buyScore, d.lastTune.previous.sellScore, d.lastTune.previous.takeProfit].join(' / ') + '%）' : '';
   $('#quantRebase').hidden = d.enabled || !d.risk?.haltedAt;
-  $('#quantAutoTune').disabled = d.enabled || !d.writable;
+  $('#quantObserve').disabled = d.enabled || !d.writable;
+  if (reset) $('#quantObserve').checked = !!d.observeOnly;
+  $('#quantAutoTune').disabled = d.enabled || !d.writable || $('#quantObserve').checked;
+  const versions=d.versions || [];
+  const sel=$('#quantVersion');
+  const selected=sel.value;
+  sel.innerHTML=versions.map((v,i)=>'<option value="'+i+'">'+esc(fmtDateTime(v.at)+' · '+v.source+' · '+v.version.slice(0,8))+'</option>').reverse().join('');
+  if (!reset && selected) sel.value=selected;
+  $('#quantRestore').disabled=d.enabled || !d.writable || !versions.length;
+  $('#quantRuns').innerHTML=quantTable(['时间','版本','标的','已评分','跳过','拟成交 / 成交'],[...(d.scans||[])].reverse().map(r=>[
+    esc(fmtDateTime(r.at)),esc(r.version.slice(0,8)),n(r.count),n(r.scored),n(r.skipped),(r.observation?'拟成交 ':'成交 ')+n(r.signals)
+  ]),'暂无扫描记录');
   if (reset) {
     $('#quantResetRisk').checked = false;
     $('#quantAutoTune').checked = d.autoTune === true;
@@ -3173,7 +3184,7 @@ function renderQuant(d) {
     { label: '自选持仓浮盈亏', value: quantPnl(d.floating), sub: n(d.held) + ' 只持仓 · 含手动建仓' },
   ]);
   for (const field of $('#quantRules').elements) {
-    if (reset) field.value = d.rules[field.name] ?? (field.name === 'drawdownPct' ? 10 : '');
+    if (reset) field.value = d.rules[field.name] ?? (field.name === 'drawdownPct' ? 10 : ['exposurePct','industryPct'].includes(field.name) ? 100 : '');
     field.disabled = d.enabled || !d.writable;
   }
   $('#quantEditHint').textContent = d.enabled ? '暂停后可修改参数' : '启动时保存参数';
@@ -3211,6 +3222,18 @@ function bindQuant() {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && !$('#adminApp').hidden && state.section === 'quant') loadQuant();
   });
+  $('#quantObserve').onchange = () => {
+    $('#quantAutoTune').disabled=$('#quantObserve').checked;
+    if ($('#quantObserve').checked) $('#quantAutoTune').checked=false;
+    $('#quantToggle').textContent=$('#quantObserve').checked?'启动观察':'启动模拟交易';
+  };
+  $('#quantRestore').onclick=()=>{
+    const version=quantData?.versions?.[$('#quantVersion').value];
+    if (!version || quantData.enabled || !quantData.writable) return;
+    for (const field of $('#quantRules').elements) field.value=version.rules[field.name] ?? 100;
+    quantBudget();
+    toast('已恢复参数草稿，尚未启动');
+  };
   $('#quantFilter').addEventListener('change', quantRows);
   $('#quantRules').addEventListener('input', quantBudget);
   $('#quantRules').addEventListener('submit', e => e.preventDefault());
@@ -3222,9 +3245,10 @@ function bindQuant() {
       if (!form.reportValidity()) return;
       body.rules = Object.fromEntries([...form.elements].map(f => [f.name, f.valueAsNumber]));
       if (body.rules.sellScore >= body.rules.buyScore) return quantWarning('卖出分数必须低于买入分数。');
-      body.autoTune = $('#quantAutoTune').checked;
+      body.observeOnly = $('#quantObserve').checked;
+      body.autoTune = !body.observeOnly && $('#quantAutoTune').checked;
       body.resetRisk = !$('#quantRebase').hidden && $('#quantResetRisk').checked;
-      if (!window.confirm('启动「' + quantData.username + '」的模拟盘自动交易？\n会使用现有现金，也可能卖出自选中的已有持仓。以后新增的自选股也会参与。关闭页面后仍自动运行，可能产生亏损。'
+      if (!window.confirm(body.observeOnly ? '启动本人策略观察？只记录信号，不会买卖或应用调参。' : '启动「' + quantData.username + '」的模拟盘自动交易？\n会使用现有现金，也可能卖出自选中的已有持仓。以后新增的自选股也会参与。关闭页面后仍自动运行，可能产生亏损。'
         + (body.autoTune ? '\n将每周自动应用通过验证的参数。' : '') + (body.resetRisk ? '\n将重设回撤基准并解除回撤停买。' : ''))) return;
       body.confirm = true;
       body.version = quantData.version;

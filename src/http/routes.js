@@ -459,6 +459,9 @@ async function handleAdmin(req, res, url) {
   if (p === '/api/admin/users/role' && req.method === 'POST') {
     const body = req.body || {};
     const id = String(body.id || '');
+    if (!isSuperUser(actor) && Array.isArray(grantsFor(actor.id)) && grantsFor(actor.id).length<3) {
+      throw Object.assign(new Error('已限制业务权限的管理员不能修改其他账户角色'), {status:403});
+    }
     const nextRole = ['user', 'admin', 'super'].includes(String(body.role)) ? String(body.role) : 'user';
     const store = loadUsers();
     const target = store.users.find((u) => u.id === id);

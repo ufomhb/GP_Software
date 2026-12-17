@@ -86,3 +86,57 @@ test('云预警覆盖尾户及单户第 61 个标的，过时报价不能成交�
   assert.equal(read().orders.find(o=>o.secid==='1.600000').status,'pending');
   for (const id of ['1.600163','1.600364']) assert.ok(app.logs().includes(id),id);
 });
+
+test('预览不改变现金，名单变化拦截，未完批次按个人流水续跑且限制管理员权限', async t=>{
+  const app=await startApp({env:{...env, ALLOW_REGISTER:'1'}});
+  t.after(()=>app.stop());
+  const c=await bootstrapAdmin(app);
+  const path='/api/admin/paper/inject';
+  // 新注册首户默认为 admin。隔离实例明确设置一名超级管理员测试授权。
+  const fixture=JSON.parse(app.readData('users.json'));
+  fixture.users[0].role='super';
+  writeFileSync(join(app.dataDir,'users.json'),JSON.stringify(fixture));
+  const cmd={amount:1000,batchId:'recover-238'};
+  const before=(await c.get('/api/paper')).body.cash;
+  const preview=(await c.post(path,{...cmd,preview:true})).body;
+  assert.equal(preview.users,1);
+  assert.equal((await c.get('/api/paper')).body.cash,before);
+  const other=app.client();
+  const id=(await other.post('/api/auth/register',{username:'cashier',password:'testpass123'})).body.user.id;
+  assert.equal((await other.get('/api/admin/tasks')).status,403);
+  assert.equal((await c.post(path,{...cmd,signature:preview.signature})).status,409);
+  assert.equal((await c.post('/api/admin/users/role',{id,role:'admin'})).status,200);
+  assert.equal((await c.post('/api/admin/users/scopes',{id,scopes:['rules']})).status,200);
+  assert.equal((await other.post(path,cmd)).status,403);
+  assert.equal((await other.post('/api/admin/users/scopes',{id,scopes:['capital']})).status,403);
+  assert.equal((await other.get('/api/admin/paper/quant')).status,200);
+  const tasks=await other.get('/api/admin/tasks');
+  assert.equal(tasks.body.tasks.length,8);
+  const {createHash}=await import('node:crypto');
+  const key=createHash('sha256').update(cmd.batchId).digest('hex');
+  const dir=join(app.dataDir,'paper-capital');
+  mkdirSync(dir,{recursive:true});
+  const targets=(await c.post(path,{...cmd,preview:true})).body.targets;
+  const journal={targets,amount:1000,note:'',by:'testadmin',at:Date.now(),batchId:cmd.batchId,onlyTraded:false,done:[]};
+  writeFileSync(join(dir,key+'.json'),JSON.stringify(journal));
+  const userDir=join(app.dataDir,'userdata');
+  mkdirSync(userDir,{recursive:true});
+  const first=targets.find(x=>x.id!==id);
+  writeFileSync(join(userDir,first.id+'.extras.json'),JSON.stringify({paper:{initial:before,cash:before+1000,
+    capital:{injected:1000,events:[{at:journal.at,batchId:cmd.batchId,amount:1000}]}}}));
+  const saved=(await c.post(path,cmd)).body;
+  assert.equal(saved.users,2);
+  assert.equal((await c.get('/api/paper')).body.cash,before+1000);
+  assert.equal((await other.get('/api/paper')).body.cash,before+1000);
+  assert.equal((await c.get('/api/admin/paper/capital-details?batchId='+cmd.batchId)).body.done.length,2);
+});
+
+test('交易报价校验覆盖无时间、未来、前日、超时、午休和估值回退',()=>{
+  const now=Date.parse('2026-12-17T13:00:10+08:00');
+  const q={price:10,priceMode:'live',quoteDate:'2026-12-17',quoteAt:now};
+  assert.ok(A.executableQuote(q,now,[]));
+  for (const overrides of [{quoteAt:undefined},{quoteAt:now+1},{quoteAt:now-91000},{quoteAt:now-30000},
+    {quoteDate:'2026-12-16'},{stale:true},{priceMode:'prevClose'}]) {
+    assert.equal(A.executableQuote({...q,...overrides},now,[]),false);
+  }
+});

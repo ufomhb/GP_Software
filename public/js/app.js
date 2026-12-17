@@ -6045,11 +6045,48 @@ function startPaperQuotePoll() {
 }
 
 /** 选中标的后：更新标题、加载报价与分时 */
+function paperDraftKey(t) {
+  return scopedKey('paper-draft-'+t.side+'-'+t.target.secid);
+}
+function savePaperDraft(t, remove=false) {
+  if (!t?.target) return;
+  try {
+    if (remove) sessionStorage.removeItem(paperDraftKey(t));
+    else sessionStorage.setItem(paperDraftKey(t),JSON.stringify({ at:Date.now(), shares:$('#paperShares').value,
+      note:$('#paperNote').value, type:t.orderType, price:$('#paperLimitPrice').value, days:$('#paperValidDays').value }));
+  } catch { /* 浏览器禁用存储时仍保留弹窗内输入 */ }
+}
+function showPaperDraft(t) {
+  const restore=$('#paperDraft');
+  if (!restore) return;
+  restore.hidden=true;
+  let draft;
+  try { draft=JSON.parse(sessionStorage.getItem(paperDraftKey(t))); } catch { return; }
+  if (!draft || Date.now()-draft.at>3600000) return;
+  restore.hidden=false;
+  restore.textContent='恢复 '+timeText(draft.at)+' 的未提交草稿';
+  restore.onclick=()=>{
+    if (state.paperTrade!==t) return;
+    const type=draft.type==='limit'?'limit':'market';
+    const choice=$('#paperOrderTypeSeg [data-paper-order-type="'+type+'"]');
+    if (choice && !choice.disabled) choice.click();
+    for(const [id,value] of [['paperShares',draft.shares],['paperNote',draft.note],['paperLimitPrice',draft.price],['paperValidDays',draft.days]]) {
+      const el=$('#'+id);
+      if(!el || (id==='paperLimitPrice' && t.orderType!=='limit')) continue;
+      el.value=value || '';
+      el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));
+    }
+    restore.hidden=true;
+    renderPaperPreview();
+    toast('已恢复草稿，请核对数量、价格和委托类型。');
+  };
+}
 function pickPaperSymbol(item, { presetShares = 0 } = {}) {
   const t = state.paperTrade;
   if (!t || !item || !item.secid) return;
   resetPaperSymbol(t);
   t.target = { secid: String(item.secid), code: String(item.code || ''), name: String(item.name || '') };
+  showPaperDraft(t);
   t.ratio = null;
   t.presetShares = Number(presetShares) || 0;
   const input = $('#paperShares');
@@ -6269,6 +6306,7 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
         </div>
         <p class="muted small" id="paperRuleHint">规则：${esc(isSell ? (sellRuleHint || '') : (buyRuleHint || ''))}</p>
         <div class="paper-preview" id="paperPreview"><span class="muted small">选择标的并填写股数后，这里显示预计成交金额与费用</span></div>
+        <button type="button" class="text-link" id="paperDraft" hidden>恢复草稿</button>
         <label class="input-wrap"><span>备注</span><input id="paperNote" maxlength="40" placeholder="可选，如：回踩 MA20 买入"></label>
         <div class="modal-actions">
           <button type="button" class="btn" data-close>取消</button>
@@ -6280,6 +6318,14 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
   const ov = opts.stack ? pushOverlay(overlayHtml) : mountOverlay(overlayHtml);
   const form = ov ? $('#paperForm') : null;
   if (!form) return;
+  const editDraft=e=>{
+    if (['paperShares','paperNote','paperLimitPrice','paperValidDays'].includes(e.target.id)) {
+      savePaperDraft(state.paperTrade);
+      $('#paperDraft').hidden=true;
+    }
+  };
+  form.addEventListener('input',editDraft);
+  form.addEventListener('change',editDraft);
   // v2.27.0：弹窗开着的时候每 5 秒刷新一次报价（以前只在选标的时取一次，长开弹窗价格是旧的）
   startPaperQuotePoll();
   renderPaperQuote();
@@ -6583,8 +6629,15 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
         : `将卖出 ${nf(finalShares, 0)} 股（${finalShares >= paperTotalShares(t.target.secid) ? '清仓' : '全部可卖份额'}），预计 ${nf(estAmount, 2)} 元，确认提交？`;
       if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(tip)) return;
     }
+    if (navigator.onLine === false) {
+      savePaperDraft(t);
+      toast('当前离线，已保留草稿。恢复网络后请重新核对再提交。','warn');
+      return;
+    }
     const btn = $('#paperSubmit');
     t.submitting = true;
+    // 结果未知的订单不可变成新的草稿单，也不能因恢复联网而自动重放。
+    savePaperDraft(t,true);
     btn.disabled = true;
     btn.textContent = '提交中…';
     try {
@@ -6623,6 +6676,7 @@ function openPaperTrade(side = 'buy', preset = {}, opts = {}) {
         try { await loadPaper(true); } catch { /* 刷新失败不影响提示 */ }
         if (state.paperRankOpen) loadPaperRanking(true);
       } else {
+        if (state.paperTrade===t) savePaperDraft(t);
         toast(`下单失败：${err.message}`, 'err');
       }
       t.submitting = false;
@@ -7880,7 +7934,7 @@ async function loadFundIntradayCompare(force = false) {
     renderFundVsIndex();
     return;
   }
-  const codes = held.map((f) => f.code).slice(0, 8).join(',');
+  const codes = held.map((f) => f.code).join(',');
   if (!force && state.fundIntraday?.codes === codes && Date.now() - state.fundIntraday.at < 60000) {
     renderFundVsIndex();
     return;
@@ -7892,7 +7946,15 @@ async function loadFundIntradayCompare(force = false) {
   state.fundIntradayLoading = true;
   renderFundVsIndex();
   try {
-    const data = await api(`/api/funds/intraday-series?codes=${encodeURIComponent(codes)}&index=1.000001`, 90000);
+    const data={ funds:[],index:null };
+    for(let i=0;i<held.length;i+=8) {
+      const part=held.slice(i,i+8).map(f=>f.code).join(',');
+      const result=await api('/api/funds/intraday-series?codes='+encodeURIComponent(part)+'&index=1.000001',90000);
+      if(!current()) return;
+      data.funds.push(...(result.funds||[]));
+      data.index ||= result.index;
+      data.note=result.note;
+    }
     if (!current()) return;
     state.fundIntraday = { ...(data || {}), codes, at: Date.now() };
   } catch (err) {
@@ -13613,8 +13675,17 @@ function bindPullRefresh() {
 function bindOfflineBar() {
   const bar = $('#offlineBar');
   if (!bar) return;
-  const sync = () => { bar.hidden = navigator.onLine !== false; };
-  window.addEventListener('online', () => { sync(); toast('网络已恢复，正在刷新数据…', 'ok', 2600); refreshFast(); });
+  const sync = () => {
+    bar.hidden = navigator.onLine !== false;
+    const at = state.view==='stockwatch' ? state.watchData?.updatedAt : state.view==='paper' ? state.paperAt : state.overview?.updatedAt;
+    bar.textContent='离线 · '+(at?'上次更新 '+timeText(at):'数据可能过期')+(portfolioMeta().pending?' · 有修改待同步':'')+' · 不自动提交委托';
+  };
+  window.addEventListener('online', () => {
+    sync();
+    toast('网络已恢复，正在刷新数据…', 'ok', 2600);
+    if (!document.hidden) refreshFast();
+    if (portfolioMeta().pending) { clearTimeout(pushSyncTimer); syncPushWatchlist(); }
+  });
   window.addEventListener('offline', () => { sync(); toast('网络已断开，先看缓存数据', 'warn', 3000); });
   sync();
 }

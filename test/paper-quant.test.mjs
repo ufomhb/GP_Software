@@ -232,3 +232,33 @@ for (const mode of ['json', 'sqlite']) {
     assert.equal((await admin.get(path)).body.enabled, false);
   });
 }
+
+test('只观察记录拟成交，不写入持仓、订单、盈亏和日内计数，启用时自动排除周调参', async () => {
+  const e=environment();
+  const paused=await e.runner.change(user,{enabled:false});
+  await e.runner.change(user,{enabled:true,confirm:true,version:paused.version,observeOnly:true,autoTune:true,rules:paused.rules});
+  const before=structuredClone(e.account);
+  await e.runner.tick();
+  const d=e.runner.status(user);
+  assert.equal(d.observeOnly,true);
+  assert.equal(d.autoTune,false);
+  assert.equal(d.scans.at(-1).signals,1);
+  assert.match(d.items[0].reason,/拟买入/);
+  for (const key of ['cash','positions','trades','orders','realized']) assert.deepEqual(e.account[key],before[key]);
+  assert.equal(d.today.buys,0);
+});
+
+test('总仓位及行业仓位约束使用买入后权益，行业不明时不放行新开仓',()=>{
+  const account=makeAccount();
+  const quotes=new Map([[id,{price:10,industry:'银行'}],[id2,{price:10,industry:'银行'}]]);
+  account.cash=60000;
+  account.positions[id2]={shares:4000,cost:9};
+  const check=limits=>Q.exposureIssue(account,quotes,id,1000,10,cfg.fees,{...Q.DEFAULTS,...limits});
+  assert.match(check({exposurePct:45}),/总仓位/);
+  assert.match(check({industryPct:45}),/行业仓位/);
+  quotes.get(id2).industry='能源';
+  assert.equal(check({industryPct:45}),'');
+  quotes.get(id).industry='';
+  assert.match(check({industryPct:45}),/核对行业/);
+  assert.throws(()=>Q.settings({...Q.DEFAULTS,exposurePct:0}),/参数/);
+});

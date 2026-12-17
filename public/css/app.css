@@ -5041,3 +5041,11 @@ html[data-theme=light] .source-banner :is(strong, span, b, .sb-close) { color: #
   #watchTable .watch-stock-table:not(.is-sorting) .watch-actions {display:grid;grid-template-columns:repeat(2,44px);justify-content:end;}
   #watchTable .watch-stock-table:not(.is-sorting) .watch-actions .del {grid-column:1/-1;width:100%;}
 }
+
+@media (min-width:861px) and (max-width:1220px) {
+  .mainnav .nav-inner {gap:1px;padding-inline:8px;justify-content:space-between;}
+  .mainnav .nav-tab {padding-inline:6px;gap:3px;}
+  .mainnav .nav-tab svg {display:none;}
+}
+#paperDraft:not([hidden]) { display:block;min-height:44px;color:var(--accent); }
+@media (max-width:860px) { .paper-trade-overlay { max-height:100dvh; } }

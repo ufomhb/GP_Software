@@ -45,6 +45,16 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         ...row, held: shares, cost: shares ? pos.cost : null,
         floating: shares && row?.price > 0 ? L.round2((row.price - pos.cost) * shares) : null };
     });
+    const attribution = new Map();
+    for (const t of account.trades) {
+      const source=t.source || 'manual';
+      const entry=attribution.get(source)||{source,count:0,fees:0,realized:0,amount:0};
+      entry.count++;
+      entry.fees=L.round2(entry.fees+(Number(t.fee)||0));
+      entry.amount=L.round2(entry.amount+(Number(t.amount)||0));
+      if (t.side==='sell') entry.realized=L.round2(entry.realized+(Number(t.realized)||0));
+      attribution.set(source,entry);
+    }
     const held = items.filter(i => i.held);
     const floating = held.some(i => i.floating == null) ? null : L.round2(held.reduce((n, i) => n + i.floating, 0));
     return {
@@ -58,6 +68,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       principal: L.round2(account.initial + account.capital.injected),
       available: L.round2(Math.max(0, account.cash - frozen.cash)), floating, held: held.length,
       today, realized: state.realized || 0, count: state.count || 0, days: [...(state.days || [])].reverse(),
+      attribution:[...attribution.values()],
       trades: account.trades.filter(t => t.source === 'quant').slice(-100).reverse(),
     };
   }

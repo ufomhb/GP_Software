@@ -903,3 +903,14 @@ body.admin-modal-open { overflow: hidden; }
 #paperSearch { min-width:0;max-width:100%; }
 #opsContent .admin-table-wrap {margin-top:14px;}
 #opsContent .admin-btn { min-height:42px; }
+
+.quant-links { display:flex;gap:16px;align-items:center;margin:10px 0; }
+.quant-links a {color:var(--accent);padding:10px 4px;}
+#quantLab,#quantRows,#quantTrades {scroll-margin-top:175px;}
+#quantArchive,#quantVersion {max-width:100%;min-width:0;}
+@media(max-width:860px) {
+  #sec-quant .admin-filter {min-width:0;max-width:100%;flex-wrap:wrap;}
+  #quantLab .admin-filter {width:100%;}
+  #quantArchive {width:100%;}
+  #sec-quant .quant-links a {min-height:44px;}
+}

@@ -18,6 +18,8 @@ window.mountPaperResearch = function (ui) {
   function clear() {
     stop();
     report = null;
+    $('#quantArchive').innerHTML='<option value="">最近任务</option>';
+    $('#quantCancel').hidden=true;
     previous = '';
     $('#quantReport').hidden = true;
     for (const key of ['Metrics', 'Readout', 'Compare', 'Coverage', 'Tuning', 'Fills', 'Chart']) $('#quant' + key).replaceChildren();
@@ -89,6 +91,7 @@ window.mountPaperResearch = function (ui) {
     ]);
     $('#quantCoverage').textContent = [
       '报告参数 ' + label(r.rules) + '，止损 ' + r.rules.stopLoss + '%，预算 ' + r.rules.budgetPct + '%，每日 ' + r.rules.maxBuys + ' 笔，日亏 / 回撤 ' + r.rules.lossPct + '% / ' + r.rules.drawdownPct + '%',
+      '总仓位上限 '+(r.rules.exposurePct??100)+'%，单行业上限 '+(r.rules.industryPct??100)+'%',
       '本金 ' + ui.quantMoney(r.principal) + ' 元，盈亏 ' + ui.quantMoney(s.profit) + ' 元，双边成交额 / 本金 ' + pct(s.turnoverPct),
       '样本 ' + r.included + '/' + r.universe + '，缺数 ' + r.gaps + ' 股日，未成交信号 ' + s.blocked + ' 次',
       s.haltedAt && '回撤停买 ' + ui.fmtDateTime(s.haltedAt),
@@ -129,20 +132,32 @@ window.mountPaperResearch = function (ui) {
     pending = true;
     buttons(true);
     try {
-      const res = body ? await ui.apiPost(url, body) : await ui.api(url);
+      const archive=$('#quantArchive');
+      if (body) archive.value='';
+      const selected=archive.value;
+      const res = body ? await ui.apiPost(url, body) : await ui.api(url+(selected?'?run='+encodeURIComponent(selected):''));
       if (seq !== generation || !ui.active()) return;
+      $('#quantCancel').hidden = !['queued','loading'].includes(res.phase) || !!res.cancelled;
+      archive.disabled=false;
       if (['queued', 'loading', 'computing'].includes(res.phase)) {
+        archive.disabled=true;
         $('#quantReport').hidden = true;
         status(res.phase === 'loading' ? '加载日线 ' + res.done + '/' + res.total : res.phase === 'queued' ? '任务已排队' : '正在计算收益、回撤与对照结果…');
         timer = setTimeout(() => load(), 1800);
         return;
       }
+      if (res.phase === 'done' || res.history?.length) {
+        archive.innerHTML='<option value="">最近任务</option>'+(res.history || []).map(h=>
+          '<option value="'+ui.esc(h.id)+'">'+ui.esc(ui.fmtDateTime(h.at)+' · '+h.days+' 日 · '+pct(h.pct))+'</option>').join('');
+        if (selected) archive.value=selected;
+      }
       if (res.phase === 'done') {
         render(res);
-        status((res.scheduled ? '每周优化' : '最近回测') + ' · ' + res.report.strategy.from + ' 至 ' + res.report.strategy.to
+        status((selected ? '归档报告' : res.scheduled ? '每周优化' : '最近回测') + ' · ' + res.report.strategy.from + ' 至 ' + res.report.strategy.to
           + ' · ' + res.report.days + ' 个交易日 · 生成于 ' + ui.fmtDateTime(res.at));
       } else {
-        clear();
+        if (!res.history?.length) clear();
+        else { previous=''; report=null; $('#quantReport').hidden=true; }
         status(res.error || '选择周期后运行，结果仅保存到本管理员账号。');
       }
       buttons(false);
@@ -157,6 +172,12 @@ window.mountPaperResearch = function (ui) {
     if (current.buyScore <= current.sellScore) return status('卖出分数必须低于买入分数。');
     load({ rules: current, days: Number($('#quantPeriod').value), optimize });
   }
+  $('#quantArchive').onchange = () => { stop(); load(); };
+  $('#quantCancel').onclick = async () => {
+    $('#quantCancel').hidden=true;
+    try { await ui.apiPost('/api/admin/paper/quant/cancel',{}); status('已请求取消，等待已发出的取数结束。'); }
+    catch (err) { status(err.message); }
+  };
   $('#quantRun').addEventListener('click', () => submit(false));
   $('#quantOptimize').addEventListener('click', () => submit(true));
   $('#quantCursor').addEventListener('input', readPoint);

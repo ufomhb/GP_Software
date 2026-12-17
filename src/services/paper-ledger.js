@@ -16,7 +16,6 @@
 // v2.26.0：新增 transferRate（过户费，默认 0 = 不模拟，后台可开）
 const FEES = Object.freeze({ rate: 0.00025, min: 5, taxRate: 0.0005, slippageBps: 0, transferRate: 0 });
 const PAPER_TRADES_KEEP = 1000;
-const PAPER_PNL_MAX_SECIDS = 20;
 const PAPER_DAYS_MIN = 60;
 const PAPER_DAYS_MAX = 1500;
 const CASH_EPS = 0.005;
@@ -1091,7 +1090,6 @@ module.exports = {
   recordedTradeFee,
   FEES,
   PAPER_TRADES_KEEP,
-  PAPER_PNL_MAX_SECIDS,
   PAPER_DAYS_MIN,
   PAPER_DAYS_MAX,
   CASH_EPS,

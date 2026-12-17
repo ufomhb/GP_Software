@@ -196,3 +196,20 @@ test('历史回测接口仅本人管理员可用，拒绝外部股票池、非�
   assert.equal((await admin.post(p, { ...body, rules: { ...rules, drawdownPct: 0 } })).status, 400);
   assert.equal((await admin.post(p, { ...body, days: 10000 })).status, 400);
 });
+
+test('回测归档可按本人任务号读取，取消等待的任务不会写入策略',async()=>{
+  const e=runner();
+  const cmd={days:120,optimize:true,rules};
+  e.worker.start(e.user,cmd);
+  await e.worker.idle();
+  const first=e.worker.status(e.user);
+  assert.equal(first.history.length,1);
+  e.worker.start(e.user,cmd);
+  e.worker.cancel(e.user);
+  await e.worker.idle();
+  assert.equal(e.worker.status(e.user).phase,'failed');
+  assert.equal(e.worker.status(e.user,first.runId).phase,'done');
+  assert.equal(e.attempts,1);
+  assert.equal(e.account.adminAuto.rules.buyScore,rules.buyScore);
+  assert.throws(()=>e.worker.status({id:'other'},first.runId),/管理员/);
+});
