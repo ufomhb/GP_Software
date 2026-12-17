@@ -322,7 +322,18 @@
         1976,
         1976
       ],
-      "rows390x844": 9
+      "rows390x844": 9,
+      "replay": {
+        "runs": 2,
+        "pagesAndWidthsPerRun": 84,
+        "scroll": [
+          1976,
+          1976
+        ],
+        "pageErrors": 0,
+        "cardClipping": false,
+        "jumpToTop": true
+      }
     }
   },
   "quant": {
@@ -346,5 +357,17 @@
         "down": 58
       }
     }
+  },
+  "scheduledReplication": {
+    "sourceSnapshot": "gp-20261217T172823Z.sqlite",
+    "digest": "c8f87c186d1a4e4f242fff4431cddff6475bab050a6ab8832ac02890ec022adf",
+    "generatedLocal": "2026-12-18 01:28:23",
+    "pulledLocal": "2026-12-18 01:36:32",
+    "ageSecWhenPulled": 489,
+    "pullIntervalSec": 900,
+    "exitCode": 0,
+    "integrity": "ok",
+    "matchingDigest": true,
+    "rollbackVerified": true
   }
 }
