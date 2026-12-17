@@ -4,7 +4,15 @@ const { Worker, isMainThread, parentPort, workerData } = require('node:worker_th
 const { createHash } = require('node:crypto');
 const { analyze, dayKey, clock, profileOf, MARKET, VERSION } = require('../../lib/quant/qdii');
 
-const MAX_FUNDS = 16;
+// 与自选基金列表的 30 只上限一致。历史导入的更多持仓按代码轮转，避免尾部永远不验证。
+const MAX_FUNDS = 30;
+function batch(held,cursor) {
+  const first = held.length > MAX_FUNDS && cursor ? held.findIndex(f => f.code > cursor) : 0;
+  const list = first > 0 ? held.slice(first) : held;
+  const selected = list.slice(0,MAX_FUNDS);
+  return { selected, cursor:list.length>MAX_FUNDS ? selected.at(-1).code : '',
+    remaining:Math.max(0,list.length-selected.length) };
+}
 const digest = v => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const universe = held => held
   .filter(r => r.held && /^\d{6}$/.test(r.code) && r.type !== 'etf' && !/^(51(?!9)|56|58|15|16|18)/.test(r.code))
@@ -98,12 +106,20 @@ function createQdiiService(deps, getBands) {
     running = true;
     lastAttempt = capturedAt;
     try {
-      const meta = await mapTwo(held, f => getQdiiBasic(f.code));
-      const detected = held.map((f,i) => profileOf(f, meta[i])).filter(Boolean);
-      const available = detected.filter(p => !p.reason);
-      const selected = available.slice(0, MAX_FUNDS);
+      const sameSet=saved.key===key;
+      const round=batch(held,sameSet ? saved.cursor : '');
+      const meta = await mapTwo(round.selected, async f => {
+        const info=await getQdiiBasic(f.code);
+        return !info?.stale && String(info?.FCODE)===f.code && (info.FTYPE || info.SHORTNAME) ? info : null;
+      });
+      const detected = round.selected.map((f,i) => meta[i] && profileOf(f,meta[i])).filter(Boolean);
+      const selected = detected.filter(p => !p.reason);
       const other = detected.filter(p => p.reason);
-      const missing = held.filter((f,i) => !meta[i] && !profileOf(f)).length;
+      const unknown = round.selected.filter((f,i) => !meta[i]);
+      const missing = unknown.length;
+      // 接口离线、份额不匹配时，不凭持仓简称猜币种和市场。保留已认定的 QDII 隔离标识。
+      const unresolved = unknown.filter(f => profileOf(f) || saved.funds?.[f.code] ||
+        saved.items?.some(r=>r.code===f.code)).map(f=>({code:f.code,name:f.name,reason:'未核实基金类别或份额，等待资料恢复'}));
       const keys = selected.length ? [...new Set(['cn', ...selected.flatMap(p => p.keys)])] : [];
       const data = await mapTwo(keys, k => getKline(MARKET[k][0], 101, 320, 0));
       const quotes = {};
@@ -116,7 +132,7 @@ function createQdiiService(deps, getBands) {
       const points = await mapTwo(selected, p => getQdiiNav(p.code));
       const at = nowQdii();
       const entries = [];
-      const failed = [];
+      const failed = [...unresolved];
       for (let i = 0; i < selected.length; i++) {
         const profile = selected[i], previous = saved.funds?.[profile.code] || {};
         const series = points[i];
@@ -128,6 +144,10 @@ function createQdiiService(deps, getBands) {
         entries.push({ profile, points:series, previous:{ ledger:previous.ledger, observations:previous.observations } });
       }
       const updated = entries.length ? await trainInWorker({ entries, quotes, at, bands, capturedAt }) : {};
+      const finished=nowQdii();
+      if (finished<at || dayKey(finished)!==dayKey(at) ||
+        (at<clock(dayKey(at),'14:55') && finished>=clock(dayKey(at),'14:55')))
+        return {ok:false,reason:'采集期间跨过留存截止时刻或本机时钟异常，请重新验证'};
       if (key !== keyOf()) return {ok:false,reason:'持仓或判定阈值已变，本轮未写入'};
       const latest = strategyStore.loadMeta() || {};
       if (auto && !(latest.quant?.enabled && latest.quant?.autoTrain !== false))
@@ -140,9 +160,12 @@ function createQdiiService(deps, getBands) {
         saved.funds[b].summary.at - saved.funds[a].summary.at)];
       for (const code of keep) if (!funds[code] && saved.funds?.[code] && Object.keys(funds).length < MAX_FUNDS * 2)
         funds[code] = saved.funds[code];
-      const items = [...Object.values(updated).map(r => r.summary), ...failed, ...other];
-      const qdii = { version:VERSION, at, key, funds, items, missing, limited:available.length - selected.length,
-        partial:Boolean(failed.length || missing || available.length > MAX_FUNDS) };
+      const handled = new Set(round.selected.map(f=>f.code));
+      const carried = sameSet ? (saved.items || []).filter(r=>!handled.has(r.code)) : [];
+      const items = [...Object.values(updated).map(r => r.summary), ...failed, ...other, ...carried]
+        .sort((a,b)=>a.code.localeCompare(b.code));
+      const qdii = { version:VERSION, at, key, funds, items, missing, cursor:round.cursor, limited:round.remaining,
+        partial:Boolean(failed.length || missing || round.remaining) };
       strategyStore.saveMeta({ ...latest, qdii });
       return { ok:true, qdii:{ ...state(), running:false } };
     } finally { running = false; }
@@ -164,4 +187,4 @@ function createQdiiService(deps, getBands) {
   return { state, refresh, tick };
 }
 
-module.exports = { createQdiiService, trainInWorker, universe };
+module.exports = { createQdiiService, trainInWorker, universe, batch };

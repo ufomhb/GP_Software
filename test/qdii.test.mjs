@@ -281,6 +281,35 @@ test('训练中持仓变化、失去写权限和净值源故障均不能篡改�
   }
 });
 
+test('完整持仓单批覆盖 30 只，超量持仓轮转且资料错误不按简称猜测，不丢掉以前的记录',async()=>{
+  const held=Array.from({length:74},(_,i)=>({code:String(100000+i)}));
+  const a=service.batch(held),b=service.batch(held,a.cursor),c=service.batch(held,b.cursor);
+  assert.deepEqual([a.remaining,b.remaining,c.remaining,c.cursor],[44,14,0,'']);
+  assert.deepEqual([...a.selected,...b.selected,...c.selected],held);
+  const {state,deps}=setup();
+  const svc=service.createQdiiService(deps,()=>bands);
+  await svc.refresh();
+  const previous=structuredClone(state.meta.qdii.funds);
+  for (const raw of [null,{FCODE:'888888',FTYPE:'QDII'}, {FCODE:profile.code,SHORTNAME:profile.name,stale:true}]) {
+    const fail=service.createQdiiService({...deps,getQdiiBasic:async()=>raw},()=>bands);
+    const out=await fail.refresh();
+    assert.equal(out.qdii.missing,1);
+    assert.match(out.qdii.items[0].reason,/未核实/);
+    assert.deepEqual(state.meta.qdii.funds,previous);
+  }
+});
+
+test('取数和训练期间跨过留存截止时间，禁止倒签预测',async()=>{
+  const {state,deps,today}=setup();
+  const end=q.clock(today,'14:55');
+  let i=0;
+  const svc=service.createQdiiService({...deps,nowQdii:()=>++i<=2?end-100:end},()=>bands);
+  const result=await svc.refresh();
+  assert.equal(result.ok,false);
+  assert.match(result.reason,/截止/);
+  assert.equal(state.meta.qdii,undefined);
+});
+
 test('自动留存遵循双开关、分时段防重和最终写权限检查',async()=>{
   const {state,deps,series,today}=setup();
   let count=0;

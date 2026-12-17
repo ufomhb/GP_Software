@@ -3048,13 +3048,14 @@ function renderStrategyQdii(q = {}) {
     const heading = '<h3>' + esc(item.name || item.code) + ' <small>' + esc(item.code) + '</small></h3>';
     if (item.reason) return '<div class="qdii-item">' + heading + '<p>' + esc(item.reason) + '</p></div>';
     const hint = [item.group, item.currency + (item.hedged ? ' · 对冲' : ''), '最新净值日 ' + (item.navDate || '未知')];
+    if (item.at && item.at!==q.at) hint.push('上批验证 ' + fmtDateTime(item.at));
     if (item.bands) hint.push('涨跌阈值 +' + item.bands.addBand + '% / −' + item.bands.cutBand + '%');
     return '<div class="qdii-item">' + heading + '<p class="muted">' + esc(hint.join(' · ')) +
       '</p><p class="muted">参考 ' + esc(item.markets.join('、')) +
       '</p><div class="qdii-runs">' + panel(item.pendingNav,false) + panel(item.nextNav,true) + '</div></div>';
   });
   if (q.missing) items.push('<p>有 ' + esc(String(q.missing)) + ' 只场外基金资料缺失，暂无法完整识别。</p>');
-  if (q.limited) items.push('<p>本轮另有 ' + esc(String(q.limited)) + ' 只超过每轮 16 只的上限。</p>');
+  if (q.limited) items.push('<p>本轮另有 ' + esc(String(q.limited)) + ' 只场外持仓待核对，再次验证将从下一批继续。</p>');
   const empty = q.changed ? '请按当前持仓和涨跌阈值重新验证。' : q.at ? '当前未识别到场外 QDII 持仓。' : '运行验证后可查看主账号持有的场外 QDII。';
   root.innerHTML = items.join('') || '<div class="admin-empty">' + empty + '</div>';
 }
@@ -3067,7 +3068,7 @@ async function trainStrategyQdii() {
     const data = await apiPost('/api/admin/strategy/qdii/train', { confirm:true }, 180000);
     if (!data.ok) throw new Error(data.reason || '验证未完成');
     renderStrategyQdii(data.qdii);
-    toast(data.qdii.partial ? '部分基金数据不齐，已标出缺口' : 'QDII 验证完成', data.qdii.partial ? 'warn' : 'ok');
+    toast(data.qdii.limited ? '本批完成，可继续验证下一批' : data.qdii.partial ? '部分基金数据不齐，已标出缺口' : 'QDII 验证完成', data.qdii.partial ? 'warn' : 'ok');
   } catch (err) {
     toast('QDII 验证失败，' + err.message, 'err', 8000);
   } finally { button.disabled = false; button.textContent = '验证 QDII'; }
