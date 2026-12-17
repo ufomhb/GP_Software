@@ -9,7 +9,7 @@
  *
  * 说明：
  * - 只读 data/*.json，**不修改**任何源文件，所以随时可以 STORE=json 回退。
- * - 导入的是：账号、会话、自选/持仓/自选股、推送配置（不含 funds/holdings）、使用统计。
+ * - 导入的是：账号、会话、自选/持仓/自选股、推送配置（不含 funds/holdings）、使用统计、持仓策略记录和 QDII 账本。
  * - changelog.json / boards.json / sector-members.json / us-sessions.json / auction-*.json
  *   属于内容或可再生缓存，不进数据库。
  */
@@ -67,7 +67,7 @@ function printReport(report) {
 const dbFile = store.DB_FILE;
 if (!dryRun && existsSync(dbFile) && !force) {
   console.error(`目标数据库已存在：${dbFile}`);
-  console.error('如果只是要复核，请用 --verify；确认要重新导入请加 --force。');
+  console.error('复核可在隔离目录用 --verify 导入新副本。确认要向现有库重复导入时才使用 --force。');
   process.exit(1);
 }
 
