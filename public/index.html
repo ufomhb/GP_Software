@@ -684,8 +684,13 @@
               <button type="button" data-heat-count="60">前60</button>
             </div>
           </div>
-          <div class="heat-key chart-caption"><span>面积按成交额</span><span>跌 <i></i> 涨</span><span>灰色为平盘或缺报</span></div>
-          <div class="tall-chart" id="sectorTreemap"></div>
+          <div class="heat-key chart-caption"><span>面积按当日成交额</span><span>跌 <i></i> 涨</span><span>灰色为平盘或缺报</span></div>
+          <div class="tall-chart" id="sectorTreemap" role="img" aria-label="板块热力图，可点选色块或使用下方列表查看详情"></div>
+          <div class="heat-detail" id="heatDetail" hidden>
+            <select id="heatChoice" aria-label="查看热力图中的板块"></select>
+            <span class="chart-caption" id="heatValues" aria-live="polite"></span>
+            <button type="button" class="text-link" id="heatOpen">板块详情 →</button>
+          </div>
         </article>
         <article class="panel">
           <div class="panel-head">
@@ -1648,8 +1653,10 @@
             <option value="rising">上涨</option><option value="falling">下跌</option><option value="flat">平盘</option>
           </select>
           <button type="button" id="desktopWatchGroups" class="btn">管理分组</button>
-          <span id="watchBreadth" aria-label="当前列表涨跌分布"></span>
-          <span id="watchSyncInfo" class="muted small" role="status"></span>
+          <div class="watch-summary">
+            <span id="watchBreadth" aria-label="当前列表涨跌分布"></span>
+            <span id="watchSyncInfo" class="muted small" role="status"></span>
+          </div>
         </div>
         <div class="watch-workspace"><div id="watchTable"></div><aside id="watchInspector" hidden></aside></div>
       </article>

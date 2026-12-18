@@ -67,7 +67,7 @@ function setOption(el, option) {
       if (!el.isConnected || waitingCharts.get(el)!==option) return;
       waitingCharts.delete(el);
       setOption(el,option);
-      if (el.closest('.quote-workbench')) el.dispatchEvent(new Event('chartready'));
+      if (el.closest('.quote-workbench') || el.id === 'sectorTreemap') el.dispatchEvent(new Event('chartready'));
     }).catch(()=>{
       if (!el.isConnected || waitingCharts.get(el)!==option) return;
       el.innerHTML='<button class="btn small">图表未能加载，点击重试</button>';
@@ -765,89 +765,44 @@ export function distributionChart(el, buckets, total = null) {
 }
 
 export function sectorFlowBar(el, sectors, options = {}) {
-  const items = Array.isArray(sectors) ? sectors : [];
-  if (!items.length) {
-    el.innerHTML = '<div class="empty">暂无板块资金数据</div>';
-    return null;
-  }
+  const items = (Array.isArray(sectors) ? sectors : []).filter(s => Number.isFinite(s.main));
   const n = Math.max(1, Math.min(12, Number(options.limit) || 7));
-  // 流入：净流入从大到小（保持现状）
-  const topIn = items.filter((s) => s.main > 0).sort((a, b) => b.main - a.main).slice(0, n);
-  // 流出：先取流出金额最大的 n 个板块，再按流出绝对额从小到大排列
-  const topOut = items
-    .filter((s) => s.main < 0)
-    .sort((a, b) => a.main - b.main)
-    .slice(0, n)
-    .sort((a, b) => Math.abs(a.main) - Math.abs(b.main));
+  const topIn = items.filter(s => s.main > 0).sort((a,b) => b.main - a.main).slice(0,n);
+  const topOut = items.filter(s => s.main < 0).sort((a,b) => a.main - b.main).slice(0,n).reverse();
   const rows = [...topIn, ...topOut];
-  const names = rows.map((s) => s.name.length > 7 ? `${s.name.slice(0, 7)}…` : s.name);
-  const values = rows.map((s) => s.main);
+  if (!rows.length) { clearPlot(el, '暂无板块资金净流入或净流出'); return null; }
+  // 零轴居中，数值另列，避免负数标签侵占左边的板块名称。
+  const bound = Math.max(...rows.map(s => Math.abs(s.main)));
+  const names = rows.map(s => s.name || '—');
+  const light = document.documentElement.dataset.theme === 'light';
+  const text = light ? '#445571' : '#b4c5da';
+  const fmt = v => (v > 0 ? '+' : '') + v.toFixed(2);
+  const axis = { type:'category', data:names, inverse:true, axisTick:{show:false}, axisLine:{show:false} };
   return setOption(el, {
-    animation: false,
-    tooltip: {
-      ...TOOLTIP,
-      trigger: 'axis',
-      axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(56,189,248,.04)' } },
-      formatter: (ps) => {
-        const p = ps[0];
-        const row = rows[p.dataIndex];
-        return `<div style="font-size:11px;color:#dbe7f6">${esc(row.name)}</div><div style="font-size:10px;color:#7f8fa8;margin-top:3px">主力净流入 <b style="color:${row.main >= 0 ? C.up : C.down};font-family:Bahnschrift">${row.main >= 0 ? '+' : ''}${row.main.toFixed(2)} 亿</b></div><div style="font-size:10px;color:#7f8fa8">板块涨跌 <b style="color:${row.pct >= 0 ? C.up : C.down}">${row.pct >= 0 ? '+' : ''}${Number(row.pct).toFixed(2)}%</b></div>`;
+    animation:false,
+    tooltip:{
+      ...TOOLTIP, trigger:'axis', axisPointer:{type:'shadow', shadowStyle:{color:'rgba(56,189,248,.06)'}},
+      formatter:ps => {
+        const s = rows[ps[0].dataIndex];
+        const pct = Number.isFinite(s.pct) ? fmt(s.pct) + '%' : '—';
+        return '<b>' + esc(s.name) + '</b>　' + pct + '<br>主力净流入 <b style="color:' +
+          (s.main > 0 ? C.up : C.down) + '">' + fmt(s.main) + ' 亿</b>';
       },
     },
-    grid: { left: 78, right: 58, top: 5, bottom: 5 },
-    xAxis: {
-      type: 'value',
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: { color: C.muted, fontSize: 8, formatter: (v) => `${v}亿` },
-      splitLine: { lineStyle: { color: C.split } },
-    },
-    yAxis: {
-      type: 'category',
-      data: names,
-      inverse: true,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: { color: '#9fb2c9', fontSize: 9 },
-    },
-    series: [
-      {
-        name: '净流入',
-        type: 'bar',
-        stack: 'flow',
-        barWidth: 9,
-        data: rows.map((s) => (s.main >= 0 ? {
-          value: s.main,
-          itemStyle: { color: 'rgba(255,77,94,.72)', borderRadius: [0, 3, 3, 0] },
-          label: { color: '#ff9aa3' },
-        } : null)),
-        label: {
-          show: true,
-          position: 'right',
-          formatter: (p) => `+${Number(p.value).toFixed(1)}`,
-          fontFamily: 'Bahnschrift',
-          fontSize: 8,
-        },
-      },
-      {
-        name: '净流出',
-        type: 'bar',
-        stack: 'flow',
-        barWidth: 9,
-        data: rows.map((s) => (s.main < 0 ? {
-          value: s.main,
-          itemStyle: { color: 'rgba(22,199,132,.72)', borderRadius: [3, 0, 0, 3] },
-          label: { color: '#68ddb4' },
-        } : null)),
-        label: {
-          show: true,
-          position: 'left',
-          formatter: (p) => `${Number(p.value).toFixed(1)}`,
-          fontFamily: 'Bahnschrift',
-          fontSize: 8,
-        },
-      },
+    grid:{left:2, right:2, top:4, bottom:4, containLabel:true},
+    xAxis:{type:'value', min:-bound, max:bound, show:false},
+    yAxis:[
+      {...axis, position:'left', axisLabel:{interval:0, color:text, fontSize:11, width:el.clientWidth < 440 ? 70 : 104, overflow:'truncate'}},
+      {...axis, position:'right', axisLabel:{interval:0, fontSize:11, color:text, formatter:(_,i) => fmt(rows[i].main)}},
     ],
+    series:[{
+      name:'主力净流入', type:'bar', barMaxWidth:13, barWidth:'56%',
+      markLine:{silent:true, symbol:'none', label:{show:false}, lineStyle:{color:C.muted, type:'solid', opacity:0.5}, data:[{xAxis:0}]},
+      data:rows.map(s => ({value:s.main, itemStyle:{
+        color:s.main > 0 ? 'rgba(255,77,94,.82)' : 'rgba(22,199,132,.82)',
+        borderRadius:s.main > 0 ? [0,3,3,0] : [3,0,0,3],
+      }})),
+    }],
   });
 }
 
@@ -920,12 +875,17 @@ function heatColor(pct) {
   return 'rgb(' + base.map((v,i) => Math.round(v+(strong[i]-v)*t)).join(',') + ')';
 }
 
-export function sectorTreemap(el, sectors, limit = 60) {
-  const items = (Array.isArray(sectors) ? sectors : [])
+export function rankHeatSectors(sectors, limit) {
+  return (Array.isArray(sectors) ? sectors : [])
     .filter(s => Number.isFinite(s.amountYi) && s.amountYi > 0)
     .sort((a,b) => b.amountYi - a.amountYi)
     .slice(0, limit);
+}
+
+export function sectorTreemap(el, items) {
   if (!items.length) { clearPlot(el, '暂无成交额数据'); return null; }
+  const compact = el.clientWidth < 500;
+  const dense = items.length > (compact ? 12 : 30);
   const fmt = (v, unit) => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + unit : '—';
   return setOption(el, {
     animation:false,
@@ -935,16 +895,16 @@ export function sectorTreemap(el, sectors, limit = 60) {
         '<br>主力净流入 '+fmt(d.main,' 亿')+'<br>成交额 '+d.value.toFixed(1)+' 亿',
     },
     series:[{
-      type:'treemap', animation:false, animationDurationUpdate:0, width:'100%', height:'100%', roam:false, nodeClick:false, breadcrumb:{show:false},
+      type:'treemap', squareRatio:1.12, animation:false, animationDurationUpdate:0, width:'100%', height:'100%', roam:false, nodeClick:false, breadcrumb:{show:false},
       label:{
-        show:true, color:'#fff', fontSize:limit <= 12 ? 13 : 11, lineHeight:17,
+        show:true, color:'#fff', fontSize:dense ? 11 : compact ? 12 : 13, lineHeight:17,
         overflow:'truncate', ellipsis:'…', padding:[1,2],
-        formatter:({data:d}) => d.name+'\n'+fmt(d.pct,'%'),
+        formatter:({data:d}) => dense ? d.name : d.name+'\n'+fmt(d.pct,'%'),
       },
       labelLayout:{hideOverlap:true},
       itemStyle:{ borderColor:document.documentElement.dataset.theme === 'light' ? '#fff' : '#0a111d', borderWidth:1, gapWidth:1 },
       data:items.map(s => ({
-        name:s.name, value:s.amountYi, pct:s.pct, main:s.main, itemStyle:{color:heatColor(s.pct)},
+        name:s.name, code:s.code, value:s.amountYi, pct:s.pct, main:s.main, itemStyle:{color:heatColor(s.pct)},
       })),
     }],
   });
@@ -1590,12 +1550,12 @@ export function usMiniChart(el, points, options = {}) {
    data: { inflow: [{name,current,previous}], outflow: [...], currentLabel, previousLabel }
    ========================================================= */
 export function sectorCompareBar(el, data, options = {}) {
-  const inflow = (data && data.inflow ? data.inflow : []).filter((x) => Number.isFinite(Number(x.current)));
-  const outflow = (data && data.outflow ? data.outflow : []).filter((x) => Number.isFinite(Number(x.current)));
+  const inflow = (data?.inflow || []).filter(x => Number.isFinite(x.current));
+  const outflow = (data?.outflow || []).filter(x => Number.isFinite(x.current));
   const rows = [...inflow, ...outflow];
   if (!el) return null;
   if (!rows.length) {
-    el.innerHTML = '<div class="empty">暂无可对比的历史资金数据</div>';
+    clearPlot(el, '暂无可对比的历史资金数据');
     return null;
   }
   const names = rows.map((x) => (x.name && x.name.length > 8 ? `${x.name.slice(0, 8)}…` : x.name || ''));
@@ -1632,7 +1592,7 @@ export function sectorCompareBar(el, data, options = {}) {
         type: 'bar',
         barWidth: 7,
         itemStyle: { color: 'rgba(148,163,184,.5)' },
-        data: rows.map((x) => ({ value: Number.isFinite(Number(x.previous)) ? Number(x.previous) : null, itemStyle: { color: 'rgba(148,163,184,.5)', borderRadius: 3 } })),
+        data: rows.map((x) => ({ value: Number.isFinite(x.previous) ? x.previous : null, itemStyle: { color: 'rgba(148,163,184,.5)', borderRadius: 3 } })),
       },
     ],
   });
