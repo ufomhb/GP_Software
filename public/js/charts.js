@@ -125,7 +125,7 @@ export function resizeCharts() {
 
 export function areaChart(el, candles, color = C.accent, options = {}) {
   if (!candles || candles.length < 2) {
-    el.innerHTML = '<div class="empty">暂无走势数据</div>';
+    clearPlot(el, '暂无走势数据');
     return null;
   }
   const dates = candles.map((c) => c.d);
@@ -392,6 +392,7 @@ export function candleChart(el, kline, options = {}) {
       : [];
 
   const volumeLabel = v => !Number.isFinite(v) ? '--' : v >= 1e8 ? +(v/1e8).toFixed(1)+'亿' : v >= 1e4 ? +(v/1e4).toFixed(1)+'万' : String(Math.round(v));
+  const compact = el.clientWidth > 0 && el.clientWidth < 420;
   const legendNames = [
     ...maSeries.map((s) => s.name),
     ...bollSeries.map((s) => s.name),
@@ -402,8 +403,8 @@ export function candleChart(el, kline, options = {}) {
     animation: false,
     legend: {
       type: 'scroll', left: 0, right: 4, top: 0,
-      itemWidth: 12, itemHeight: 3, itemGap: 10,
-      textStyle: { color: ink, fontSize: 11 },
+      itemWidth:compact ? 8 : 12, itemHeight:3, itemGap:compact ? 5 : 10,
+      textStyle: { color:ink, fontSize:compact ? 10 : 11 },
       pageTextStyle: { color: ink }, pageIconColor: ink,
       data: legendNames,
     },
@@ -601,7 +602,7 @@ export function indexCompareChart(el, items) {
 export function indexMiniChart(el, item) {
   const rows = Array.isArray(item?.data) ? item.data.filter(([, v]) => Number.isFinite(v) && v > 0) : [];
   if (!el || rows.length < 2) {
-    if (el) el.innerHTML = '<div class="empty">暂无走势</div>';
+    clearPlot(el, '暂无走势');
     return null;
   }
   const up = Number(item.changePct) >= 0;
@@ -1268,31 +1269,35 @@ const CN_INTRADAY_MARKS = new Set(['09:30', '10:00', '10:30', '11:00', '11:30', 
 export function intradayChart(el, options = {}) {
   const candles = Array.isArray(options.candles) ? options.candles : [];
   if (!el) return null;
-  if (candles.length < 2) {
+  const prices = candles.map(c => c?.c != null && c.c !== '' && Number.isFinite(Number(c.c)) ? Number(c.c) : null);
+  const validPrices = prices.filter(Number.isFinite);
+  if (validPrices.length < 2) {
     clearPlot(el, '暂无当天分时数据');
     return null;
   }
   const preClose = Number(options.preClose) > 0 ? Number(options.preClose) : NaN;
-  const times = candles.map((c) => String(c.d).slice(11, 16));
-  const prices = candles.map((c) => Number(c.c));
-  const volumes = candles.map((c) => Number(c.v) || 0);
-  // 完整交易时段模式（A 股指数分时）：把实际分钟点对齐到 241 个标准标签，空缺留 null，
+  const times = candles.map(c => String(c?.d).slice(11,16));
+  const volumes = candles.map(c => Number.isFinite(c?.v) ? c.v : null);
+  // 完整交易时段模式（A 股指数分时）：按交易时段对齐分钟标签，空缺留 null，
   // 这样 X 轴总是从 09:30 铺到 15:00，盘中右边缘停在当前时刻而不是把当前时刻当成终点。
   const fullSession = Boolean(options.fullSession);
   let cumAmount = 0;
   let cumVolume = 0;
-  const hasAmount = candles.some((c) => Number(c.a) > 0);
+  const hasAmount = candles.some(c => Number(c?.a) > 0);
   let cumPrice = 0;
+  let count = 0;
   const computedAvg = candles.map((c, i) => {
-    const a = Number(c.a);
-    const v = Number(c.v) || 0;
-    if (Number.isFinite(a) && a > 0) cumAmount += a;
-    cumVolume += v;
-    cumPrice += Number(c.c);
-    if (i < 1) return null;
-    if (!options.index && hasAmount && cumVolume && cumAmount) return cumAmount / cumVolume;
-    // 指数分时常常没有成交额，用累计均价近似「均价线」。
-    return cumPrice / (i + 1);
+    if (prices[i] == null) return null;
+    const a = Number(c.a), v = volumes[i];
+    if (Number.isFinite(a) && a > 0 && v > 0) {
+      cumAmount += a;
+      cumVolume += v;
+    }
+    cumPrice += prices[i];
+    if (++count < 2) return null;
+    if (!options.index && hasAmount && cumVolume) return cumAmount / cumVolume;
+    // 指数点位与交易额、成交量没有可直接相除的单位关系。
+    return cumPrice / count;
   });
   // 期货/贵金属的分时接口自带官方均价，优先用源端均价而不是近似值。
   const srcAvg = Array.isArray(options.avgLine) ? options.avgLine : null;
@@ -1329,9 +1334,9 @@ export function intradayChart(el, options = {}) {
       };
     });
   }
-  const last = prices[prices.length - 1];
+  const last = validPrices.at(-1);
   // 没有可靠的昨收时，用当日开盘（第一根分钟线）作为基准，避免默认画成红色。
-  const up = Number.isFinite(preClose) ? last >= preClose : last >= prices[0];
+  const up = Number.isFinite(preClose) ? last >= preClose : last >= validPrices[0];
   const main = up ? C.up : C.down;
   const rgb = up ? '255,77,94' : '22,199,132';
   // v2.17.0：模拟盘未结委托的委托价横线（与 X 轴平行，挂在价格轴上）
@@ -1343,7 +1348,7 @@ export function intradayChart(el, options = {}) {
     }))
     .filter((o) => Number.isFinite(o.price) && o.price > 0);
   const extent = [
-    ...prices,
+    ...validPrices,
     ...(Number.isFinite(preClose) ? [preClose] : []),
     ...orderLines.map((o) => o.price),
   ];
@@ -1386,7 +1391,7 @@ export function intradayChart(el, options = {}) {
         const lb = axisLabels[i];
         const ci = labelToCandle ? labelToCandle.get(lb) : i;
         const c = ci === undefined ? null : candles[ci];
-        if (!c) return esc(lb || '') + '　暂无该分钟行情';
+        if (!c || prices[ci] == null) return esc(lb || '') + '　暂无该分钟行情';
         const pct = Number.isFinite(preClose) ? ((Number(c.c) - preClose) / preClose) * 100 : null;
         const color = !pct ? C.flat : pct > 0 ? C.up : C.down;
         const avgNow = avg[ci];
@@ -1416,7 +1421,7 @@ export function intradayChart(el, options = {}) {
         name: '价格',
         type: 'line',
         data: priceData,
-        connectNulls: true,
+        connectNulls: false,
         showSymbol: false,
         smooth: false,
         lineStyle: { width: 1.6, color: main },
@@ -1472,8 +1477,8 @@ export function intradayChart(el, options = {}) {
         type: 'line',
         data: avgData,
         showSymbol: false,
-        smooth: true,
-        connectNulls: true,
+        smooth: false,
+        connectNulls: false,
         lineStyle: { width: 1.1, color: '#f5c451', opacity: 0.9 },
         itemStyle: { color: '#f5c451' },
       },

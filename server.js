@@ -2370,7 +2370,7 @@ async function getIndexCompare(days = 250) {
         name,
         first: round(base, 2),
         last: round(Number(lastCandle.c), 2),
-        dayPct: round(Number(lastCandle.pct) || 0, 2),
+        dayPct: Number.isFinite(lastCandle.pct) ? round(lastCandle.pct, 2) : null,
         changePct: round(((Number(lastCandle.c) - base) / base) * 100, 2),
         high: round(Math.max(...closes), 2),
         low: round(Math.min(...closes), 2),
@@ -2611,8 +2611,8 @@ async function getKline(secid, klt = 101, limit = 160, fqt = 0) {
     if (sameSessionDay) {
       preClose = await resolveIntradayPreClose(secid, String(last.d).slice(0, 10));
       if (!Number.isFinite(Number(preClose)) || Number(preClose) <= 0) {
-        // 兜底：用当日开盘价当作基准，避免整条曲线被误判成「上涨」。
-        preClose = Number(last.o) || null;
+        // 当前分钟开盘价不能充当昨收。留空让图表优先使用快照中的昨收，仍缺报时省略百分比。
+        preClose = null;
       }
     } else {
       preClose = candles.length > 1 ? candles[candles.length - 2].c : last.o;

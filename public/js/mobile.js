@@ -116,22 +116,12 @@ export function mobileShell(ctx) {
     state.searchItems=[];
     state.searchIndex=-1;
     $('#searchInput').value='';
-    $('#searchPop').hidden=true;
-    $('#searchInput').setAttribute('aria-expanded','false');
-    $('#searchInput').removeAttribute('aria-activedescendant');
+    ctx.dismissSearch();
   }
   function search() {
     header.classList.add('is-searching');
     $('#mobileFind').setAttribute('aria-expanded','true');
-    const input=$('#searchInput');
-    input.focus();
-    if (!input.value.trim() && state.watchlist.length) {
-      state.searchItems=state.watchlist.slice(0,8);
-      state.searchIndex=0;
-      const pop=$('#searchPop');
-      ctx.renderSearchPop('我的自选');
-      pop.hidden=false;
-    }
+    $('#searchInput').focus();
   }
   $('#mobileFind').addEventListener('click',search);
   $('#mobileFindClose').addEventListener('click',()=>{endSearch();$('#mobileFind').focus();});

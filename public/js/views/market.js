@@ -78,7 +78,7 @@ export function dataStamp(session) {
   const short = d ? d.slice(5) : '';
   const why = s ? s.label : '休市';
   return {
-    label: short ? `上交易日 ${short} 收盘 · ${why}` : `上交易日收盘 · ${why}`,
+    label: (short ? `上交易日 ${short} 收盘` : '上交易日收盘') + (why === '已收盘' ? '' : ' · ' + why),
     cls: 'is-closed',
     tip: d
       ? `当前${why}，显示的是 ${d} 收盘数据；下一个交易日开盘后自动切回实时`
