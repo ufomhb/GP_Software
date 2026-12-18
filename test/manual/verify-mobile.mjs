@@ -16,7 +16,7 @@ try {
     addedAt:Date.now()-70*86400000,updatedAt:Date.now()}]));
   const r=await admin.post('/api/portfolio',{watchlist,funds,holdings});
   if (r.status!==200||r.body?.conflict) throw Error('写入本地测试数据失败');
-  const script=fileURLToPath(new URL('verify-mobile.py',import.meta.url));
+  const script=fileURLToPath(new URL(process.argv.includes('--quotes')?'verify-quotes.py':'verify-mobile.py',import.meta.url));
   await new Promise((resolve,reject)=>{
     const child=spawn(process.env.PYTHON||'python',['-B',script],{
       windowsHide:true,stdio:['pipe','inherit','inherit'],timeout:260000,env:{...process.env,PYTHONUTF8:'1'},
@@ -24,7 +24,7 @@ try {
     child.once('error',reject);
     child.once('close',code=>code===0?resolve():reject(new Error('手机布局或交互检查失败，请核对上方提示及 Python Playwright 环境')));
     child.stdin.once('error',reject);
-    child.stdin.end(JSON.stringify({base:app.base,cookie:admin.cookie}));
+    child.stdin.end(JSON.stringify({base:app.base,cookie:admin.cookie,watchlist}));
   });
 } finally {
   await app.stop();

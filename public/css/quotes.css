@@ -280,7 +280,8 @@ body:has(.plot-dialog[open]) { overflow:hidden; }
   .plot-controls,.plot-options,.plot-range { gap:4px; }
   .plot-controls .seg { flex:1; }
   .plot-controls .seg button { flex:1; }
-  .plot-range .seg { flex:1; }
+  .plot-range .seg { flex:1 1 192px; }
+  .plot-range .chart-caption { white-space:nowrap; }
   .plot-range .seg button { flex:1; }
   .plot-range .chart-caption { font-size:11px; margin-left:auto; }
   .expand-plot,.day-detail { min-height:44px; padding:4px 8px; }

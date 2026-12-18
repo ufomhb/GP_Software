@@ -115,3 +115,99 @@ test('图表：disposeChartsIn 能销毁子树里的实例', async () => {
   assert.equal(n, 1);
   assert.equal(disposed, 1, '实例必须真的被 dispose');
 });
+
+test('分时昨收缺报时不压低价格轴、不显示涨跌百分比；缺失分钟保留空档', async () => {
+  const {mod, echarts, el} = await mount();
+  const minute = [101, null, 99].map((c,i) => ({d:'2026-12-15 09:3'+i, c, a:1000000, v:10}));
+  mod.intradayChart(el, {candles:minute, preClose:null, index:true, fullSession:true, volume:false});
+  const opt = echarts.calls[0];
+  assert.ok(opt.yAxis[0].min > 90 && opt.yAxis[0].max < 110);
+  assert.equal(opt.yAxis[1].axisLabel.formatter(101),'');
+  assert.equal(opt.series[0].markLine,undefined);
+  assert.equal(opt.xAxis[0].data[0],'09:30');
+  assert.equal(opt.xAxis[0].data.at(-1),'15:00');
+  assert.ok(!opt.xAxis[0].data.includes('12:00'));
+  assert.deepEqual(opt.series[0].data.slice(0,4),[101,null,99,null]);
+  assert.equal(opt.series[0].connectNulls,false);
+  assert.equal(opt.series[1].data[2],100);
+  assert.equal(opt.series.length,2);
+  assert.match(opt.tooltip.formatter([{dataIndex:1}]),/暂无/);
+  assert.doesNotMatch(opt.tooltip.formatter([{dataIndex:2}]),/NaN|%/);
+  mod.intradayChart(el, {candles:minute, preClose:100, index:true, fullSession:true});
+  const live = echarts.calls[1];
+  assert.match(live.tooltip.formatter([{dataIndex:0}]),/\+1\.00%/);
+  assert.match(live.tooltip.formatter([{dataIndex:2}]),/-1\.00%/);
+  assert.equal(live.series.at(-1).type,'bar');
+});
+
+test('叠加图使用百分比坐标，缺失位置断线，提示文字转义', async () => {
+  const {mod,echarts,el} = await mount();
+  const dates = ['2026-12-11','2026-12-14','2026-12-15'];
+  mod.indexCompareChart(el,[{name:'甲',color:'#123456',data:dates.map((d,i)=>[d,[0,null,1.2][i]])}]);
+  const opt = echarts.calls[0];
+  assert.deepEqual(opt.xAxis.data,dates);
+  assert.equal(opt.yAxis.axisLabel.formatter(2.5),'2.5%');
+  assert.equal(opt.series[0].connectNulls,false);
+  assert.deepEqual(opt.series[0].data,[0,null,1.2]);
+  const title = opt.tooltip.formatter([{axisValue:dates[1],marker:'',seriesName:'<img>',value:null}]);
+  assert.match(title,/&lt;img&gt;.*—/);
+  assert.doesNotMatch(title,/0\.00%|<img>/);
+});
+
+test('板块热力图仅取成交额最大的有效记录，原排行不变，缺报不显示为 0%', async () => {
+  const {mod,echarts,el} = await mount();
+  const input = [0,2,4,null,6,-1].map((amountYi,i) => ({code:'A'+i,amountYi,pct:null,name:'<金融>',main:null}));
+  const items = mod.rankHeatSectors(input,2);
+  assert.deepEqual(items.map(s=>s.code),['A4','A2']);
+  assert.equal(input[0].code,'A0');
+  mod.sectorTreemap(el,items);
+  const opt = echarts.calls[0];
+  const data = opt.series[0].data[0];
+  assert.equal(data.value,6);
+  assert.equal(data.code,'A4');
+  const tip = opt.tooltip.formatter({data});
+  assert.match(tip,/&lt;金融&gt;.*—/);
+  assert.doesNotMatch(tip,/0\.00%|<金融>|NaN/);
+});
+
+test('资金条两边使用同一量尺，净流出保留符号，上期缺报不画成零值', async () => {
+  const {mod,echarts,el} = await mount();
+  mod.sectorFlowBar(el,[5,-30,-10,4,0,null].map((main,i)=>({name:'板块'+i,main,pct:null})),{limit:1});
+  const bar = echarts.calls[0];
+  assert.equal(bar.xAxis.min,-30);
+  assert.equal(bar.xAxis.max,30);
+  assert.deepEqual(bar.series[0].data.map(x=>x.value),[5,-30]);
+  assert.match(bar.yAxis[1].axisLabel.formatter('',1),/^-30/);
+  assert.doesNotMatch(bar.tooltip.formatter([{dataIndex:1}]),/0\.00%|NaN/);
+  mod.sectorCompareBar(el,{inflow:[{name:'甲',current:1,previous:null},{name:'乙',current:null,previous:3}]});
+  assert.deepEqual(echarts.calls[1].series[1].data.map(x=>x.value),[null]);
+});
+
+test('K 线起点为 0 时首根可见，指标与成交量同步，缺涨幅不补零', async () => {
+  const {mod,echarts,el} = await mount();
+  const rows = candles.map(c=>({...c,pct:null}));
+  const values = rows.map(c=>c.c);
+  mod.candleChart(el,{candles:rows,series:{kdjK:values,kdjD:values,kdjJ:values}},
+    {indicator:'kdj',zoomStartValue:0,zoomEndValue:29});
+  const opt = echarts.calls[0];
+  for (const z of opt.dataZoom) {
+    assert.equal(z.startValue,0);
+    assert.equal(z.endValue,29);
+    assert.deepEqual(z.xAxisIndex,[0,1,2]);
+  }
+  assert.match(opt.tooltip.formatter([{dataIndex:0}]),/--/);
+  assert.doesNotMatch(opt.tooltip.formatter([{dataIndex:0}]),/0\.00%|NaN/);
+});
+
+test('清空图表同时释放实例、点击操作与旧图层，错误信息按文本处理', async () => {
+  const {mod,echarts,el} = await mount();
+  let count=0;
+  echarts.getInstanceByDom=()=>({dispose(){count++;}});
+  el.innerHTML='<canvas></canvas>';
+  el.onclick=()=>{};
+  mod.clearPlot(el,'<i>数据暂缺</i>');
+  assert.equal(count,1);
+  assert.equal(el.onclick,null);
+  assert.equal(el.querySelector('i,canvas'),null);
+  assert.equal(el.textContent,'<i>数据暂缺</i>');
+});

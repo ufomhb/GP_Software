@@ -4020,3 +4020,58 @@ test('系统持仓表现以实际记录为主，回放和集中度减仓不抬�
   assert.doesNotMatch(body, /97\.0%|100\.0%/);
   assert.match(document.querySelector('#fundStrategyMeta').textContent, /2026-12-09/);
 });
+
+test('DOM：自选涨跌分布与筛选使用可见行，缺报不参与平盘统计', () => {
+  const scope = document.querySelector('#watchScope');
+  const query = document.querySelector('#watchQuery');
+  const old = {scope:scope.value, query:query.value};
+  const saved = Object.fromEntries(['watchlist','watchData','watchSelected','watchOrder','watchSortMode'].map(k=>[k,app.state[k]]));
+  try {
+    const list = [1,0,-1,0].map((pct,i)=>({name:'样本'+i,secid:'1.60000'+i,code:'60000'+i,pct}));
+    app.state.watchlist = list;
+    app.state.watchSortMode = false;
+    app.state.watchOrder = null;
+    app.state.watchData = {items:list.slice(0,3).map(quote=>({quote,advice:null}))};
+    query.value = '';
+    scope.value = 'all';
+    app.renderWatchTable();
+    assert.match(document.querySelector('#watchBreadth').textContent,/涨 1\s+平 1\s+跌 1/);
+    for (const [i,filter] of ['rising','flat','falling','missing'].entries()) {
+      scope.value = filter;
+      app.renderWatchTable();
+      const rows = document.querySelectorAll('#watchTable tbody tr[data-stock-secid]');
+      assert.equal(rows.length,1,filter);
+      assert.equal(rows[0].dataset.stockSecid,list[i].secid);
+    }
+    scope.value = 'rising';
+    query.value = list[1].name;
+    app.renderWatchTable();
+    assert.equal(document.querySelectorAll('#watchTable tbody tr[data-stock-secid]').length,0);
+    assert.ok(document.querySelector('#watchBreadth').hidden);
+  } finally {
+    Object.assign(app.state,saved);
+    scope.value = old.scope;
+    query.value = old.query;
+  }
+});
+
+test('DOM：全景板块资金按实际展示的两端定标，不受热度排序与缺报影响', () => {
+  const before = {sectors:app.state.sectors, sectorType:app.state.sectorType};
+  try {
+    const items = [5,4,3,2,1,0,-1,-2,-3,-4,-5,-6,-50,null].map((main,i) =>
+      ({name:'<板块'+i+'>',code:'BK'+i,main,pct:null}));
+    app.state.sectorType = 'industry';
+    app.state.sectors = {industry:{type:'industry',items,total:items.length,updatedAt:Date.now()}};
+    app.renderSectorPanel();
+    const rows = document.querySelectorAll('#sectorFlowList .flow-row');
+    assert.equal(rows.length,11);
+    assert.equal(rows[0].querySelector('i').style.width,'5%');
+    assert.equal(rows[10].querySelector('i').style.width,'50%');
+    assert.equal(rows[10].querySelector('i').style.right,'50%');
+    assert.equal(rows[10].dataset.sectorCode,'BK12');
+    assert.ok(rows[10].textContent.includes('<板块12>'));
+    assert.equal(rows[0].tagName,'BUTTON');
+  } finally {
+    Object.assign(app.state,before);
+  }
+});
