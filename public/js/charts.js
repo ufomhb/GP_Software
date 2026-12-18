@@ -30,11 +30,32 @@ function esc(v) {
   }[s]));
 }
 
+// 滚动条、侧栏和弹窗会改变绘图区尺寸，即使浏览器窗口本身没有 resize。
+let plotObserver;
+function observePlot(el) {
+  if (!window.ResizeObserver || !el.matches('.main-chart,.modal-chart,.hero-chart,.index-compare-chart,#sectorTreemap,#sectorBar')) return;
+  plotObserver ??= new window.ResizeObserver(entries => {
+    for (const {target, contentRect} of entries) {
+      const inst = window.echarts?.getInstanceByDom(target);
+      if (!inst || !target.isConnected) {
+        plotObserver.unobserve(target);
+        continue;
+      }
+      const {width,height} = contentRect;
+      if (width > 0 && height > 0 && (Math.abs(inst.getWidth()-width) > 1 || Math.abs(inst.getHeight()-height) > 1)) {
+        inst.resize();
+      }
+    }
+  });
+  plotObserver.observe(el);
+}
+
 function getChart(el) {
   if (!el || !window.echarts) return null;
   let inst = window.echarts.getInstanceByDom(el);
   if (!inst) {
     inst = window.echarts.init(el, null, { renderer: 'canvas' });
+    observePlot(el);
   }
   return inst;
 }
@@ -94,6 +115,7 @@ export function disposeChartsIn(root) {
   for (const el of nodes) {
     const inst = window.echarts.getInstanceByDom(el);
     if (inst) {
+      plotObserver?.unobserve(el);
       try { inst.dispose(); n += 1; } catch { /* 单个实例销毁失败不影响其它 */ }
     }
   }
@@ -104,6 +126,7 @@ export function disposeChartsIn(root) {
 export function clearPlot(el, message = '') {
   if (!el) return;
   waitingCharts.delete(el);
+  plotObserver?.unobserve(el);
   window.echarts?.getInstanceByDom(el)?.dispose();
   el.onclick = null;
   el.replaceChildren();

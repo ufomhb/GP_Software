@@ -211,3 +211,29 @@ test('清空图表同时释放实例、点击操作与旧图层，错误信息�
   assert.equal(el.querySelector('i,canvas'),null);
   assert.equal(el.textContent,'<i>数据暂缺</i>');
 });
+
+test('图表跟随容器尺寸变化，忽略不可见或未变的尺寸，弹窗关闭时停止监听', async () => {
+  const {mod,echarts,el} = await mount();
+  el.className = 'modal-chart';
+  const instance = echarts.getInstanceByDom(el);
+  let active = false, callback, watched, resized = 0;
+  echarts.getInstanceByDom = target => target === el && active ? instance : null;
+  echarts.init = () => { active = true; return instance; };
+  instance.resize = () => { resized++; };
+  window.ResizeObserver = class {
+    constructor(fn) { callback = fn; }
+    observe(target) { watched = target; }
+    unobserve(target) { if (watched === target) watched = null; }
+  };
+  mod.areaChart(el, candles);
+  assert.equal(watched,el);
+  const notify = (width,height) => callback([{target:el, contentRect:{width,height}}]);
+  notify(0,0);
+  notify(600,320);
+  assert.equal(resized,0);
+  notify(592,320);
+  notify(600,296);
+  assert.equal(resized,2);
+  mod.disposeChartsIn(el.parentNode);
+  assert.equal(watched,null);
+});

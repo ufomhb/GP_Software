@@ -125,7 +125,14 @@ def scenario(browser, info, width, height):
 
     def chart(selector):
         find(selector+' canvas').first.wait_for()
-        assert find(selector).evaluate('e=>Math.abs(e.clientWidth-echarts.getInstanceByDom(e).getWidth())<2')
+        # 滚动条出现与图表初始化可能相隔一帧，等待尺寸监听完成，再核对宽高。
+        p.wait_for_function("""selector => {
+            const el = document.querySelector(selector);
+            const chart = el && echarts.getInstanceByDom(el);
+            return chart && el.clientWidth && el.clientHeight &&
+                Math.abs(el.clientWidth - chart.getWidth()) < 2 &&
+                Math.abs(el.clientHeight - chart.getHeight()) < 2;
+        }""",arg=selector,timeout=2500)
 
     try:
         p.goto(base+'/#stockwatch', wait_until='domcontentloaded')
