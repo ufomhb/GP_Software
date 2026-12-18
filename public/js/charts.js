@@ -37,6 +37,29 @@ const plotLayouts = new WeakMap();
 function axisFont() {
   return ({s:10, m:11, l:12, xl:13})[document.documentElement.dataset.font] || 11;
 }
+// 只调整已经显示的文字。保留各图的 formatter、彩色涨跌刻度、图例选择和数据缩放。
+function chartText(option, initial = false) {
+  const font = axisFont();
+  const ink = document.documentElement.dataset.theme === 'light' ? '#50647f' : '#9eafc6';
+  const patch = {};
+  for (const key of ['xAxis','yAxis','legend','tooltip']) {
+    if (!option[key]) continue;
+    const isAxis = key === 'xAxis' || key === 'yAxis';
+    const field = isAxis ? 'axisLabel' : 'textStyle';
+    const parts = Array.isArray(option[key]) ? option[key] : [option[key]];
+    patch[key] = parts.map(part => {
+      const label = part?.[field];
+      if (!label || label.show === false || !Number.isFinite(label.fontSize)) return {};
+      const style = { fontSize:font + (key === 'tooltip' ? 1 : 0) };
+      if (isAxis) style.hideOverlap = true;
+      if ([C.muted,'#9fb2c9','#50647f','#9eafc6'].includes(label.color)) style.color = ink;
+      if (initial) part[field] = { ...label,...style };
+      return { [field]:style };
+    });
+  }
+  return patch;
+}
+
 function fitChart(el, inst) {
   const fit = plotLayouts.get(el);
   if (!fit || !el.clientWidth || !el.clientHeight) return;
@@ -132,6 +155,7 @@ function setOption(el, option, layout = null) {
     plotLayouts.set(el,{layout,size:el.clientWidth + 'x' + el.clientHeight});
     Object.assign(option,layout());
   } else plotLayouts.delete(el);
+  chartText(option,true);
   inst.setOption(option, true);
   return inst;
 }
@@ -171,10 +195,11 @@ export function clearPlot(el, message = '') {
   }
 }
 
-export function resizeCharts() {
+export function resizeCharts(refreshText = false) {
   if (!window.echarts) return;
   document.querySelectorAll('.chart-host').forEach((el) => {
     const inst = window.echarts.getInstanceByDom(el);
+    if (inst && refreshText) inst.setOption(chartText(inst.getOption()), {silent:true});
     if (inst && el.clientWidth && el.clientHeight) {
       fitChart(el,inst);
       inst.resize();
@@ -207,7 +232,7 @@ export function areaChart(el, candles, color = C.accent, options = {}) {
       axisPointer: { type: 'line', lineStyle: { color: 'rgba(56,189,248,.35)' } },
       formatter: (ps) => {
         const p = ps[0];
-        return `<div style="color:#7f8fa8;font-size:10px">${esc(p.axisValue)}</div><div style="font-family:Bahnschrift;font-size:15px;margin-top:3px">${Number(p.value).toLocaleString('zh-CN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}</div>`;
+        return `<div style="color:#b3c4da;font-size:inherit">${esc(p.axisValue)}</div><div style="font-family:Bahnschrift;font-size:15px;margin-top:3px">${Number(p.value).toLocaleString('zh-CN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}</div>`;
       },
     },
     grid: axes
@@ -692,7 +717,7 @@ export function indexMiniChart(el, item) {
       formatter: (ps) => {
         const p = ps && ps[0];
         if (!p) return '';
-        return `<div style="color:#7f8fa8;font-size:10px">${esc(p.axisValue)}</div><div style="font-family:Bahnschrift;font-size:13px;margin-top:3px">${Number(p.value).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}</div>`;
+        return `<div style="color:#b3c4da;font-size:inherit">${esc(p.axisValue)}</div><div style="font-family:Bahnschrift;font-size:13px;margin-top:3px">${Number(p.value).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}</div>`;
       },
     },
     grid: { left: 4, right: 4, top: 8, bottom: 22 },
@@ -748,15 +773,15 @@ export function csi300RatioLine(el, history) {
   const max = Math.ceil((Math.max(...values) + 0.08) * 10) / 10;
   return setOption(el, {
     animation: false,
-    grid: { left: 46, right: 18, top: 22, bottom: 28 },
+    grid: { left: 5, right: 18, top: 22, bottom: 6, containLabel:true },
     tooltip: {
       ...TOOLTIP,
       trigger: 'axis',
       formatter: (ps) => {
         const row = rows[ps[0].dataIndex];
-        return `<div style="color:#7f8fa8;font-size:10px;margin-bottom:4px">${esc(row.d)}</div>
-          <div style="font-size:11px;color:#dbe7f6">占比 <b style="color:${C.accent};font-family:Bahnschrift">${Number(row.ratio).toFixed(2)}%</b></div>
-          <div style="font-size:10px;color:#7f8fa8;margin-top:2px">沪深300 ${Number(row.close).toFixed(2)}</div>`;
+        return `<div style="color:#b3c4da;font-size:inherit;margin-bottom:4px">${esc(row.d)}</div>
+          <div style="font-size:inherit;color:#dbe7f6">占比 <b style="color:${C.accent};font-family:Bahnschrift">${Number(row.ratio).toFixed(2)}%</b></div>
+          <div style="font-size:inherit;color:#b3c4da;margin-top:2px">沪深300 ${Number(row.close).toFixed(2)}</div>`;
       },
     },
     xAxis: {
@@ -804,7 +829,7 @@ export function distributionChart(el, buckets, total = null) {
   const colors = buckets.map((b) => (b.tone === 'up' ? C.up : b.tone === 'down' ? C.down : C.flat));
   return setOption(el, {
     animationDuration: 500,
-    grid: { left: 42, right: 16, top: 28, bottom: 30 },
+    grid: { left: 5, right: 18, top: 28, bottom: 6, containLabel:true },
     tooltip: {
       ...TOOLTIP,
       trigger: 'axis',
@@ -913,7 +938,7 @@ export function allocationPie(el, slices) {
     tooltip: {
       ...TOOLTIP,
       trigger: 'item',
-      formatter: (p) => `<div style="font-size:11px;color:#dbe7f6">${esc(p.name)}</div><div style="font-size:10px;color:#7f8fa8;margin-top:3px">建议比例 <b style="color:${p.color};font-family:Bahnschrift">${p.percent}%</b></div>`,
+      formatter: (p) => `<div style="font-size:inherit;color:#dbe7f6">${esc(p.name)}</div><div style="font-size:inherit;color:#b3c4da;margin-top:3px">建议比例 <b style="color:${p.color};font-family:Bahnschrift">${p.percent}%</b></div>`,
     },
     series: [{
       type: 'pie',
@@ -1035,10 +1060,10 @@ export function flowLine(el, flow) {
       trigger: 'axis',
       formatter: (ps) => {
         const p = ps[0];
-        return `<div style="font-size:10px;color:#7f8fa8">${esc(p.axisValue)}</div><div style="margin-top:3px;font-size:10px;color:#9fb2c9">主力净流入 <b style="font-family:Bahnschrift;color:${Number(p.value) >= 0 ? C.up : C.down}">${Number(p.value).toFixed(2)} 亿</b></div>`;
+        return `<div style="font-size:inherit;color:#b3c4da">${esc(p.axisValue)}</div><div style="margin-top:3px;font-size:inherit;color:#9fb2c9">主力净流入 <b style="font-family:Bahnschrift;color:${Number(p.value) >= 0 ? C.up : C.down}">${Number(p.value).toFixed(2)} 亿</b></div>`;
       },
     },
-    grid: { left: 48, right: 12, top: 12, bottom: 22 },
+    grid: { left: 5, right: 18, top: 12, bottom: 6, containLabel:true },
     xAxis: {
       type: 'category',
       data: points.map((p) => p.t),
@@ -1131,11 +1156,11 @@ export function sealHistogram(el, bins) {
       formatter: (ps) => {
         const row = rows[ps[0] && ps[0].dataIndex];
         if (!row) return '';
-        return `<div style="font-size:11px;color:#dbe7f6">${esc(row.label)}</div>
-          <div style="font-size:10px;color:#9fb2c9;margin-top:3px">封板 <b style="color:${C.up};font-family:Bahnschrift">${row.sealed}</b> · 炸板 <b style="color:${C.down};font-family:Bahnschrift">${row.broken}</b></div>`;
+        return `<div style="font-size:inherit;color:#dbe7f6">${esc(row.label)}</div>
+          <div style="font-size:inherit;color:#9fb2c9;margin-top:3px">封板 <b style="color:${C.up};font-family:Bahnschrift">${row.sealed}</b> · 炸板 <b style="color:${C.down};font-family:Bahnschrift">${row.broken}</b></div>`;
       },
     },
-    grid: { left: 32, right: 8, top: 26, bottom: 24 },
+    grid: { left: 5, right: 18, top: 26, bottom: 6, containLabel:true },
     xAxis: {
       type: 'category',
       data: rows.map((r) => r.label),
@@ -1188,7 +1213,7 @@ export function auctionBars(el, buckets, total = 0) {
         const row = rows[ps[0] && ps[0].dataIndex];
         if (!row) return '';
         const pct = total ? ((row.count / total) * 100).toFixed(1) : '--';
-        return `<div style="font-size:11px;color:#dbe7f6">开盘 ${esc(row.label)}</div><div style="font-size:10px;color:#9fb2c9;margin-top:3px">${row.count} 家 · 占比 <b style="color:${row.tone === 'up' ? C.up : row.tone === 'down' ? C.down : C.flat};font-family:Bahnschrift">${pct}%</b></div>`;
+        return `<div style="font-size:inherit;color:#dbe7f6">开盘 ${esc(row.label)}</div><div style="font-size:inherit;color:#9fb2c9;margin-top:3px">${row.count} 家 · 占比 <b style="color:${row.tone === 'up' ? C.up : row.tone === 'down' ? C.down : C.flat};font-family:Bahnschrift">${pct}%</b></div>`;
       },
     },
     grid: { left: 52, right: 38, top: 4, bottom: 4 },
@@ -1277,11 +1302,11 @@ export function timelineCumulative(el, events, playhead = null) {
       axisPointer: { type: 'line', lineStyle: { color: 'rgba(56,189,248,.3)' } },
       formatter: (ps) => {
         if (!ps || !ps.length) return '';
-        return `<div style="font-size:10px;color:#7f8fa8">${minuteLabel(ps[0].axisValue)}</div>` +
-          ps.map((p) => `<div style="font-size:10px;color:#9fb2c9;margin-top:2px">${esc(p.seriesName)} <b style="color:${p.color};font-family:Bahnschrift">${p.value[1]}</b></div>`).join('');
+        return `<div style="font-size:inherit;color:#b3c4da">${minuteLabel(ps[0].axisValue)}</div>` +
+          ps.map((p) => `<div style="font-size:inherit;color:#9fb2c9;margin-top:2px">${esc(p.seriesName)} <b style="color:${p.color};font-family:Bahnschrift">${p.value[1]}</b></div>`).join('');
       },
     },
-    grid: { left: 30, right: 12, top: 26, bottom: 22 },
+    grid: { left: 5, right: 18, top: 26, bottom: 6, containLabel:true },
     xAxis: {
       type: 'value',
       min: 565,
@@ -1610,7 +1635,7 @@ export function usMiniChart(el, points, options = {}) {
         const i = ps[0] && ps[0].dataIndex;
         if (i == null) return '';
         const pct = base ? ((values[i] - base) / base) * 100 : 0;
-        return `<div style="font-size:10px;color:#7f8fa8">${esc(times[i])} 美东</div><div style="font-size:11px;color:${color};font-family:Bahnschrift">${values[i].toFixed(2)} <span style="font-size:10px">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span></div>`;
+        return `<div style="font-size:inherit;color:#b3c4da">${esc(times[i])} 美东</div><div style="font-size:inherit;color:${color};font-family:Bahnschrift">${values[i].toFixed(2)} <span style="font-size:inherit">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span></div>`;
       },
     },
     grid: { left: 4, right: 4, top: 6, bottom: 4 },
@@ -1662,9 +1687,9 @@ export function sectorCompareBar(el, data, options = {}) {
       formatter: (ps) => {
         const row = rows[ps[0].dataIndex];
         const fmt = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '--' : `${v >= 0 ? '+' : ''}${Number(v).toFixed(2)} 亿`);
-        return `<div style="font-size:11px;color:#dbe7f6">${esc(row.name)}</div>
-          <div style="font-size:10px;color:#9fb2c9;margin-top:3px">${esc(currentLabel)} <b style="color:${row.current >= 0 ? C.up : C.down};font-family:Bahnschrift">${fmt(row.current)}</b></div>
-          <div style="font-size:10px;color:#9fb2c9">${esc(previousLabel)} <b style="color:#94a3b8;font-family:Bahnschrift">${fmt(row.previous)}</b></div>`;
+        return `<div style="font-size:inherit;color:#dbe7f6">${esc(row.name)}</div>
+          <div style="font-size:inherit;color:#9fb2c9;margin-top:3px">${esc(currentLabel)} <b style="color:${row.current >= 0 ? C.up : C.down};font-family:Bahnschrift">${fmt(row.current)}</b></div>
+          <div style="font-size:inherit;color:#9fb2c9">${esc(previousLabel)} <b style="color:#94a3b8;font-family:Bahnschrift">${fmt(row.previous)}</b></div>`;
       },
     },
     grid: { left: 92, right: 46, top: 18, bottom: 6 },
@@ -1708,10 +1733,10 @@ export function usSectorFlowBar(el, items) {
       axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(56,189,248,.05)' } },
       formatter: (ps) => {
         const row = sorted[ps[0].dataIndex];
-        return `<div style="font-size:11px;color:#dbe7f6">${esc(row.name)}</div>
-          <div style="font-size:10px;color:#9fb2c9;margin-top:3px">资金流估算 <b style="color:${row.flowYi >= 0 ? C.up : C.down};font-family:Bahnschrift">${row.flowYi >= 0 ? '+' : ''}${Number(row.flowYi).toFixed(2)} 亿</b></div>
-          <div style="font-size:10px;color:#9fb2c9">板块涨跌 <b style="color:${row.pct >= 0 ? C.up : C.down}">${row.pct >= 0 ? '+' : ''}${Number(row.pct).toFixed(2)}%</b> · 成交额 ${Number(row.amountYi).toFixed(0)} 亿</div>
-          <div style="font-size:10px;color:#7f8fa8">${row.up} 涨 / ${row.down} 跌 / 共 ${row.count} 只</div>`;
+        return `<div style="font-size:inherit;color:#dbe7f6">${esc(row.name)}</div>
+          <div style="font-size:inherit;color:#9fb2c9;margin-top:3px">资金流估算 <b style="color:${row.flowYi >= 0 ? C.up : C.down};font-family:Bahnschrift">${row.flowYi >= 0 ? '+' : ''}${Number(row.flowYi).toFixed(2)} 亿</b></div>
+          <div style="font-size:inherit;color:#9fb2c9">板块涨跌 <b style="color:${row.pct >= 0 ? C.up : C.down}">${row.pct >= 0 ? '+' : ''}${Number(row.pct).toFixed(2)}%</b> · 成交额 ${Number(row.amountYi).toFixed(0)} 亿</div>
+          <div style="font-size:inherit;color:#b3c4da">${row.up} 涨 / ${row.down} 跌 / 共 ${row.count} 只</div>`;
       },
     },
     grid: { left: 76, right: 56, top: 4, bottom: 4 },
@@ -1789,14 +1814,14 @@ export function usIntradayChart(el, points, options = {}) {
         const i = p.dataIndex;
         const diff = values[i] - base;
         const tone = diff >= 0 ? C.up : C.down;
-        return `<div style="color:#7f8fa8;font-size:10px;margin-bottom:3px">${esc(times[i])} 美东</div>
+        return `<div style="color:#b3c4da;font-size:inherit;margin-bottom:3px">${esc(times[i])} 美东</div>
           <div style="font-family:Bahnschrift;font-size:15px;color:${tone}">${values[i].toFixed(2)}
-            <span style="font-size:10px">${diff >= 0 ? '+' : ''}${diff.toFixed(2)} (${diff >= 0 ? '+' : ''}${pctOf(values[i]).toFixed(2)}%)</span>
+            <span style="font-size:inherit">${diff >= 0 ? '+' : ''}${diff.toFixed(2)} (${diff >= 0 ? '+' : ''}${pctOf(values[i]).toFixed(2)}%)</span>
           </div>
-          <div style="color:#7f8fa8;font-size:9px;margin-top:2px">昨收 ${base.toFixed(2)}</div>`;
+          <div style="color:#b3c4da;font-size:inherit;margin-top:2px">昨收 ${base.toFixed(2)}</div>`;
       },
     },
-    grid: { left: 52, right: 56, top: 18, bottom: 26 },
+    grid: { left: 5, right: 5, top: 18, bottom: 6, containLabel:true },
     xAxis: {
       type: 'category',
       data: times,
@@ -1884,13 +1909,13 @@ export function fundPnlAreaChart(el, points, options = {}) {
         const idx = p.dataIndex;
         const v = values[idx];
         const pnl = cost ? v - cost : null;
-        return `<div style="color:#7f8fa8;font-size:10px">${esc(dates[idx])}</div>
-          <div style="font-size:11px;color:#dbe7f6;margin-top:3px">${valueLabel} <b style="font-family:Bahnschrift">${v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}</b></div>
-          ${pnl === null ? '' : `<div style="font-size:10px;color:${pnl >= 0 ? C.up : C.down};margin-top:2px">对成本 ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}</div>`}`;
+        return `<div style="color:#b3c4da;font-size:inherit">${esc(dates[idx])}</div>
+          <div style="font-size:inherit;color:#dbe7f6;margin-top:3px">${valueLabel} <b style="font-family:Bahnschrift">${v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}</b></div>
+          ${pnl === null ? '' : `<div style="font-size:inherit;color:${pnl >= 0 ? C.up : C.down};margin-top:2px">对成本 ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}</div>`}`;
       },
     },
     // v2.32.0：右侧留出 30px，最后一个日期刻度不会被容器裁掉（手机端尤其明显）
-    grid: { left: 60, right: 30, top: 14, bottom: 30 },
+    grid: { left: 5, right: 18, top: 14, bottom: 6, containLabel:true },
     xAxis: {
       type: 'category',
       data: dates,
@@ -1958,11 +1983,11 @@ export function fundPnlMonthlyBars(el, months) {
       formatter: (ps) => {
         const row = rows[ps[0] && ps[0].dataIndex];
         if (!row) return '';
-        return `<div style="font-size:11px;color:#dbe7f6">${esc(row.label)}</div>
-          <div style="font-size:10px;color:${row.pnl >= 0 ? C.up : C.down};margin-top:3px">盈亏 <b style="font-family:Bahnschrift">${row.pnl >= 0 ? '+' : ''}${Number(row.pnl).toFixed(2)}</b></div>`;
+        return `<div style="font-size:inherit;color:#dbe7f6">${esc(row.label)}</div>
+          <div style="font-size:inherit;color:${row.pnl >= 0 ? C.up : C.down};margin-top:3px">盈亏 <b style="font-family:Bahnschrift">${row.pnl >= 0 ? '+' : ''}${Number(row.pnl).toFixed(2)}</b></div>`;
       },
     },
-    grid: { left: 56, right: 14, top: 14, bottom: 26 },
+    grid: { left: 5, right: 18, top: 14, bottom: 6, containLabel:true },
     xAxis: {
       type: 'category',
       data: rows.map((m) => m.label),
@@ -2039,11 +2064,11 @@ export function themeHistoryChart(el, points) {
       formatter: (ps) => {
         const p = ps && ps[0];
         if (!p) return '';
-        return `<div style="color:#7f8fa8;font-size:10px">${esc(dates[p.dataIndex])}</div>
-          <div style="font-size:11px;color:#dbe7f6;margin-top:3px">等权指数 <b style="font-family:Bahnschrift">${Number(values[p.dataIndex]).toFixed(2)}</b></div>`;
+        return `<div style="color:#b3c4da;font-size:inherit">${esc(dates[p.dataIndex])}</div>
+          <div style="font-size:inherit;color:#dbe7f6;margin-top:3px">等权指数 <b style="font-family:Bahnschrift">${Number(values[p.dataIndex]).toFixed(2)}</b></div>`;
       },
     },
-    grid: { left: 48, right: 16, top: 14, bottom: 26 },
+    grid: { left: 5, right: 18, top: 14, bottom: 6, containLabel:true },
     xAxis: {
       type: 'category',
       data: dates,
@@ -2110,11 +2135,11 @@ export function dualSeriesChart(el, options = {}) {
       formatter: (ps) => {
         if (!ps || !ps.length) return '';
         const idx = ps[0].dataIndex;
-        const lines = ps.map((p) => `<div style="font-size:10px;color:${p.color};margin-top:2px">${esc(p.seriesName)} <b style="font-family:Bahnschrift">${Number(p.value).toFixed(2)}%</b></div>`);
-        return `<div style="color:#7f8fa8;font-size:10px">${esc(dates[idx])}</div>${lines.join('')}`;
+        const lines = ps.map((p) => `<div style="font-size:inherit;color:${p.color};margin-top:2px">${esc(p.seriesName)} <b style="font-family:Bahnschrift">${Number(p.value).toFixed(2)}%</b></div>`);
+        return `<div style="color:#b3c4da;font-size:inherit">${esc(dates[idx])}</div>${lines.join('')}`;
       },
     },
-    grid: { left: 48, right: 16, top: 24, bottom: 26 },
+    grid: { left: 5, right: 18, top: 24, bottom: 6, containLabel:true },
     xAxis: {
       type: 'category',
       data: dates,
@@ -2197,11 +2222,11 @@ export function intradayCompareChart(el, options = {}) {
       formatter: (ps) => {
         if (!ps || !ps.length) return '';
         const t = keys[ps[0].dataIndex];
-        const lines = ps.map((p) => `<div style="font-size:10px;color:${p.color};margin-top:2px">${esc(p.seriesName)} <b style="font-family:Bahnschrift">${Number(p.value).toFixed(2)}%</b></div>`);
-        return `<div style="color:#7f8fa8;font-size:10px">${esc(t)}</div>${lines.join('')}`;
+        const lines = ps.map((p) => `<div style="font-size:inherit;color:${p.color};margin-top:2px">${esc(p.seriesName)} <b style="font-family:Bahnschrift">${Number(p.value).toFixed(2)}%</b></div>`);
+        return `<div style="color:#b3c4da;font-size:inherit">${esc(t)}</div>${lines.join('')}`;
       },
     },
-    grid: { left: 48, right: 16, top: 24, bottom: 26 },
+    grid: { left: 5, right: 18, top: 24, bottom: 6, containLabel:true },
     xAxis: {
       type: 'category',
       data: keys,
@@ -2266,11 +2291,11 @@ export function compareTrendChart(el, seriesList) {
       trigger: 'axis',
       formatter: (ps) => {
         if (!ps || !ps.length) return '';
-        const lines = ps.map((p) => `<div style="font-size:10px;color:${p.color};margin-top:2px">${esc(p.seriesName)} <b style="font-family:Bahnschrift">${Number(p.value).toFixed(2)}</b></div>`);
-        return `<div style="color:#7f8fa8;font-size:10px">${esc(keys[ps[0].dataIndex])}</div>${lines.join('')}`;
+        const lines = ps.map((p) => `<div style="font-size:inherit;color:${p.color};margin-top:2px">${esc(p.seriesName)} <b style="font-family:Bahnschrift">${Number(p.value).toFixed(2)}</b></div>`);
+        return `<div style="color:#b3c4da;font-size:inherit">${esc(keys[ps[0].dataIndex])}</div>${lines.join('')}`;
       },
     },
-    grid: { left: 46, right: 14, top: 26, bottom: 24 },
+    grid: { left: 5, right: 18, top: 26, bottom: 6, containLabel:true },
     xAxis: {
       type: 'category',
       data: keys,

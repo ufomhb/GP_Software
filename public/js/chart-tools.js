@@ -1,5 +1,5 @@
 /* 沪深指数和个股共用的图表操作。只维护当前图表的视窗，不修改原始行情。 */
-import { esc, pctFmt } from './util.js?v=2.42.0';
+import { esc, pctFmt } from './util.js?v=2.43.0';
 
 export function selectButton(group, selected) {
   if (!group) return;

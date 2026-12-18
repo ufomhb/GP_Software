@@ -1,7 +1,7 @@
 // 手机导航和自选交互。行情排序只改变可见行，手动调序才会改变账号的自选列表。
-import { esc, cleanName, pctFmt, stockFmt, toneClass } from './util.js?v=2.42.0';
-import { mountOverlay } from './overlay.js?v=2.42.0';
-import { toast } from './dom.js?v=2.42.0';
+import { esc, cleanName, pctFmt, stockFmt, toneClass } from './util.js?v=2.43.0';
+import { mountOverlay } from './overlay.js?v=2.43.0';
+import { toast } from './dom.js?v=2.43.0';
 const titles = {
   dashboard:'寰球智投', china:'A股行情', global:'全球市场', us:'美股', commodities:'期货金银',
   sectors:'板块资金', funds:'基金行情', data:'数据中心', strategy:'智能策略',
@@ -96,15 +96,17 @@ export function bindStockStepper(overlay,stock,openNextStock,quotesForList) {
   }
   if (stepper && shelf && toggle) {
     const prefs = stock.listPrefs ??= {};
-    const layout = () => !window.matchMedia('(min-width:740px)').matches ? 'narrow'
+    const layout = () => !window.matchMedia('(min-width:740px)').matches || bench.clientWidth < 675 ? 'narrow'
       : bench.closest('.plot-dialog') ? 'expanded' : 'split';
     function sync() {
       const mode = layout();
       const landscape = window.matchMedia('(orientation:landscape) and (max-height:520px) and (max-width:1000px)').matches;
       const open = landscape && (prefs[mode] ?? mode==='split');
+      bench.classList.toggle('list-overlay',mode==='narrow');
       bench.classList.toggle('list-open',open);
       toggle.setAttribute('aria-expanded',String(open));
       toggle.textContent = open ? '收起' : '列表';
+      toggle.setAttribute('aria-label',open ? '收起股票列表' : '打开股票列表');
       if (!open) return;
       if (!shelf.childElementCount) {
         const quotes=quotesForList();
