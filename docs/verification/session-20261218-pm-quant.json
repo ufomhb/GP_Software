@@ -1,0 +1,294 @@
+{
+  "version": "2.41.1",
+  "isolated": true,
+  "sampleSha256": "084e97646d65ca1856e42d5355466c52c367ed1285940c4a6a01ec24a60c4ea0",
+  "startedAt": "2026-12-18T05:12:31.000Z",
+  "upstream": "live",
+  "store": "temporary SQLite",
+  "observeOnly": true,
+  "autoTune": false,
+  "manualTick": false,
+  "rounds": [
+    {
+      "at": 1797570812009,
+      "elapsedMs": 60430,
+      "gapMs": null,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 19,
+      "skipped": 186,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "等待日线或评分": 174,
+        "跳过新股、风险警示及退市股": 2
+      },
+      "ageMs": {
+        "n": 19,
+        "p50": 4009,
+        "p95": 8009,
+        "max": 8009
+      },
+      "providers": {
+        "tencent": 19
+      },
+      "incomplete": false
+    },
+    {
+      "at": 1797570872092,
+      "elapsedMs": 120513,
+      "gapMs": 60083,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 39,
+      "skipped": 175,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "等待日线或评分": 154,
+        "跳过新股、风险警示及退市股": 2
+      },
+      "ageMs": {
+        "n": 39,
+        "p50": 5092,
+        "p95": 11092,
+        "max": 11092
+      },
+      "providers": {
+        "tencent": 39
+      },
+      "incomplete": false
+    },
+    {
+      "at": 1797570932089,
+      "elapsedMs": 180510,
+      "gapMs": 59997,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 56,
+      "skipped": 163,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "跳过新股、风险警示及退市股": 2,
+        "等待日线或评分": 137
+      },
+      "ageMs": {
+        "n": 56,
+        "p50": 5089,
+        "p95": 14089,
+        "max": 26089
+      },
+      "providers": {
+        "tencent": 56
+      },
+      "incomplete": false
+    },
+    {
+      "at": 1797570992111,
+      "elapsedMs": 240532,
+      "gapMs": 60022,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 76,
+      "skipped": 149,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "跳过新股、风险警示及退市股": 2,
+        "等待日线或评分": 117
+      },
+      "ageMs": {
+        "n": 76,
+        "p50": 2111,
+        "p95": 8111,
+        "max": 14111
+      },
+      "providers": {
+        "tencent": 76
+      },
+      "incomplete": false
+    },
+    {
+      "at": 1797571052139,
+      "elapsedMs": 300560,
+      "gapMs": 60028,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 96,
+      "skipped": 132,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "跳过新股、风险警示及退市股": 2,
+        "等待日线或评分": 97
+      },
+      "ageMs": {
+        "n": 96,
+        "p50": 3139,
+        "p95": 8139,
+        "max": 23139
+      },
+      "providers": {
+        "tencent": 96
+      },
+      "incomplete": false
+    },
+    {
+      "at": 1797571111983,
+      "elapsedMs": 360404,
+      "gapMs": 59844,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 115,
+      "skipped": 116,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "跳过新股、风险警示及退市股": 2,
+        "等待日线或评分": 78
+      },
+      "ageMs": {
+        "n": 115,
+        "p50": 3983,
+        "p95": 10983,
+        "max": 16983
+      },
+      "providers": {
+        "tencent": 115
+      },
+      "incomplete": false
+    },
+    {
+      "at": 1797571172147,
+      "elapsedMs": 420568,
+      "gapMs": 60164,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 134,
+      "skipped": 102,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "跳过新股、风险警示及退市股": 2,
+        "等待日线或评分": 59
+      },
+      "ageMs": {
+        "n": 134,
+        "p50": 5147,
+        "p95": 8147,
+        "max": 17147
+      },
+      "providers": {
+        "tencent": 134
+      },
+      "incomplete": false
+    },
+    {
+      "at": 1797571232148,
+      "elapsedMs": 480569,
+      "gapMs": 60001,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 153,
+      "skipped": 86,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "跳过新股、风险警示及退市股": 2,
+        "等待日线或评分": 40
+      },
+      "ageMs": {
+        "n": 153,
+        "p50": 3148,
+        "p95": 8148,
+        "max": 20148
+      },
+      "providers": {
+        "tencent": 153
+      },
+      "incomplete": false
+    },
+    {
+      "at": 1797571292132,
+      "elapsedMs": 540553,
+      "gapMs": 59984,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 173,
+      "skipped": 73,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "跳过新股、风险警示及退市股": 2,
+        "等待日线或评分": 20
+      },
+      "ageMs": {
+        "n": 173,
+        "p50": 3132,
+        "p95": 8132,
+        "max": 20132
+      },
+      "providers": {
+        "tencent": 173
+      },
+      "incomplete": false
+    },
+    {
+      "at": 1797571352154,
+      "elapsedMs": 600575,
+      "gapMs": 60022,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 193,
+      "skipped": 59,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "跳过新股、风险警示及退市股": 2
+      },
+      "ageMs": {
+        "n": 193,
+        "p50": 3154,
+        "p95": 11154,
+        "max": 28154
+      },
+      "providers": {
+        "tencent": 193
+      },
+      "incomplete": false
+    },
+    {
+      "at": 1797571411796,
+      "elapsedMs": 660217,
+      "gapMs": 59642,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 193,
+      "skipped": 59,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "跳过新股、风险警示及退市股": 2
+      },
+      "ageMs": {
+        "n": 193,
+        "p50": 4796,
+        "p95": 10796,
+        "max": 22796
+      },
+      "providers": {
+        "tencent": 193
+      },
+      "incomplete": false
+    }
+  ],
+  "enabledAt": "2026-12-18T05:12:31.579Z",
+  "adminGateVerified": true,
+  "paused": true,
+  "orders": 0,
+  "fills": 0,
+  "cashUnchanged": true,
+  "finishedAt": "2026-12-18T05:23:32.232Z",
+  "temporaryAppRemoved": true
+}
