@@ -1,0 +1,60 @@
+{
+  "version": "2.41.0",
+  "startedAt": "2026-12-18T01:33:41.608Z",
+  "isolated": true,
+  "upstream": "live",
+  "node": "v24.14.1",
+  "sampleSha256": "084e97646d65ca1856e42d5355466c52c367ed1285940c4a6a01ec24a60c4ea0",
+  "browser": {
+    "browser": "147.0.7727.15",
+    "rounds": [
+      {
+        "longTasks": 5,
+        "blockingMs": 270,
+        "longestMs": 182,
+        "updates": 18,
+        "longTasksSupported": true,
+        "scored": 195,
+        "size": 200,
+        "quotesMs": 1430,
+        "firstScoresMs": 1430,
+        "completeMs": 7609,
+        "rows": 200,
+        "visible": true,
+        "viewportOverflowPx": 0,
+        "tableOverflowPx": 0,
+        "priceCalls": 1,
+        "scoreCalls": 17,
+        "width": 1440,
+        "height": 960,
+        "mobile": false,
+        "pageErrors": 0,
+        "serverCache": "cold"
+      },
+      {
+        "longTasks": 4,
+        "blockingMs": 136,
+        "longestMs": 115,
+        "updates": 18,
+        "longTasksSupported": true,
+        "scored": 195,
+        "size": 200,
+        "quotesMs": 936,
+        "firstScoresMs": 936,
+        "completeMs": 1395,
+        "rows": 200,
+        "visible": true,
+        "viewportOverflowPx": 0,
+        "tableOverflowPx": 0,
+        "priceCalls": 1,
+        "scoreCalls": 17,
+        "width": 390,
+        "height": 844,
+        "mobile": true,
+        "pageErrors": 0,
+        "serverCache": "warm"
+      }
+    ]
+  },
+  "finishedAt": "2026-12-18T01:33:57.115Z"
+}
