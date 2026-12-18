@@ -14178,17 +14178,25 @@ function applyTheme(theme) {
   if (meta) meta.setAttribute('content', light ? '#f4f7fb' : '#070b12');
   const scheme = document.querySelector('meta[name="color-scheme"]');
   if (scheme) scheme.setAttribute('content', light ? 'light' : 'dark');
-  if (previous && previous !== root.dataset.theme && document.querySelector('.view.is-active canvas')) {
-    redrawCandles();
-    if (state.view === 'china') renderIndexCompare();
-    if (state.view === 'dashboard') renderHero();
-    if (state.view === 'sectors') renderSectorPage();
-    if (state.view === 'funds' && state.fundView === 'sector') renderFundSectorView();
-  }
+  if (previous && previous !== root.dataset.theme) refreshQuoteAppearance();
 }
 
 function applyFontSize(size) {
-  document.documentElement.dataset.font = shellFontOf(size);
+  const root = document.documentElement;
+  const previous = root.dataset.font;
+  root.dataset.font = shellFontOf(size);
+  if (previous && previous !== root.dataset.font) refreshQuoteAppearance();
+}
+
+// 设置面板关闭前直接用已有行情重绘，避免画布仍保留之前的字号和颜色。
+function refreshQuoteAppearance() {
+  if (!document.querySelector('.view.is-active canvas, .modal-stock canvas')) return;
+  redrawCandles();
+  if (state.view === 'china') renderIndexCompare();
+  if (state.view === 'dashboard') renderHero();
+  if (state.view === 'sectors') renderSectorPage();
+  if (state.view === 'funds' && state.fundView === 'sector') renderFundSectorView();
+  resizeCharts();
 }
 
 /** 启动时应用外观（并监听系统主题变化） */
