@@ -1,5 +1,5 @@
 // 手机导航和自选交互。行情排序只改变可见行，手动调序才会改变账号的自选列表。
-import { esc } from './util.js?v=2.42.0';
+import { esc, cleanName, pctFmt, stockFmt, toneClass } from './util.js?v=2.42.0';
 import { mountOverlay } from './overlay.js?v=2.42.0';
 import { toast } from './dom.js?v=2.42.0';
 const titles = {
@@ -70,16 +70,20 @@ export function stockStepper(stock) {
   const list=stock?.browse||[], index=list.indexOf(stock?.secid);
   if (index<0 || list.length<2) return '';
   return '<div class="stock-stepper" aria-label="连续看股">'+
-    '<button type="button" data-step="-1" '+(index?'':'disabled')+'>‹ 上一只</button>'+
+    '<button type="button" aria-label="上一只" data-step="-1" '+(index?'':'disabled')+'>‹ 上一只</button>'+
     '<span>'+(index+1)+' / '+list.length+'</span>'+
-    '<button type="button" data-step="1" '+(index===list.length-1?'disabled':'')+'>下一只 ›</button></div>';
+    '<button type="button" aria-label="下一只" data-step="1" '+(index===list.length-1?'disabled':'')+'>下一只 ›</button></div>';
 }
-export function bindStockStepper(overlay,stock,openNextStock) {
+// 侧栏取本次打开详情时的可见顺序。价格来自自选快照，切换时才请求相应股票的完整行情。
+export function bindStockStepper(overlay,stock,openNextStock,quotesForList) {
   const stepper=overlay.querySelector('.stock-stepper');
+  const bench=overlay.querySelector('#stockWorkbench');
+  const shelf=bench?.querySelector('.stock-shelf');
+  const toggle=bench?.querySelector('[data-stock-list]');
   function go(delta) {
-    const i=stock.browse.indexOf(stock.secid);
+    const i=stock.browse.indexOf(stock.pendingSecid || stock.secid);
     const next=stock.browse[i+delta];
-    if (i>=0 && next && overlay.isConnected) openNextStock(next,'','',{browse:stock.browse,replace:true});
+    if (i>=0 && next && overlay.isConnected) openNextStock(next);
   }
   if (stepper) {
     stepper.title='方向键 ↑ ↓ 切换股票';
@@ -89,6 +93,46 @@ export function bindStockStepper(overlay,stock,openNextStock) {
     });
     swipe(overlay.querySelector('.modal-price-row'),go);
     swipe(stepper,go);
+  }
+  if (stepper && shelf && toggle) {
+    const prefs = stock.listPrefs ??= {};
+    const layout = () => !window.matchMedia('(min-width:740px)').matches ? 'narrow'
+      : bench.closest('.plot-dialog') ? 'expanded' : 'split';
+    function sync() {
+      const mode = layout();
+      const landscape = window.matchMedia('(orientation:landscape) and (max-height:520px) and (max-width:1000px)').matches;
+      const open = landscape && (prefs[mode] ?? mode==='split');
+      bench.classList.toggle('list-open',open);
+      toggle.setAttribute('aria-expanded',String(open));
+      toggle.textContent = open ? '收起' : '列表';
+      if (!open) return;
+      if (!shelf.childElementCount) {
+        const quotes=quotesForList();
+        shelf.innerHTML=stock.browse.map(secid=>{
+          const q=quotes.get(secid) || {code:secid.split('.').at(-1)};
+          const priced=q.priceMode!=='missing';
+          const name=cleanName(q.name) || q.code;
+          return `<button type="button" data-shelf-id="${esc(secid)}" ${secid===stock.secid?'aria-current="true"':''}>
+            <b>${esc(name)}</b><small>${esc(q.code)}</small>
+            <strong class="${toneClass(priced?q.pct:null)}">${priced?pctFmt(q.pct):'--'}</strong>
+            <span>${priced?stockFmt(q.price):'缺报'}</span></button>`;
+        }).join('');
+      }
+      requestAnimationFrame(()=>{
+        if (!shelf.isConnected || !shelf.clientHeight) return;
+        const current=shelf.querySelector('[aria-current]');
+        if (current) shelf.scrollTop=current.offsetTop-(shelf.clientHeight-current.offsetHeight)/2;
+      });
+    }
+    toggle.onclick=()=>{ prefs[layout()]=!bench.classList.contains('list-open'); sync(); };
+    shelf.onclick=e=>{
+      const row=e.target.closest('[data-shelf-id]');
+      if (!row) return;
+      if (layout()==='narrow') { prefs.narrow=false; sync(); }
+      openNextStock(row.dataset.shelfId);
+    };
+    bench.addEventListener('stocklayout',sync);
+    sync();
   }
   if(stock?.alert) {
     stock.alert=false;

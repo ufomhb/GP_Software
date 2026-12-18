@@ -9146,19 +9146,22 @@ function openFundComparePicker() {
   });
 }
 
-function openStockFund(code, name) {  if (!code) return;
+async function openStockFund(code, name) {
+  if (!code) return;
   if (!routeOpening) pushDetailRoute('fund', code);
-  mountOverlay(`
+  const overlay = mountOverlay(`
     <div class="modal">
       <div class="modal-head"><div class="modal-title"><h2>${esc(cleanName(name) || code)}</h2><span class="code">${esc(code)}</span></div><button class="modal-close" data-close>×</button></div>
       <div class="empty">正在加载基金情报…</div>
     </div>`);
-  api(`/api/funds/stock-detail?code=${encodeURIComponent(code)}`).then((data) => {
-    renderStockFundModal(data, name);
-  }).catch((err) => {
+  try {
+    const data = await api(`/api/funds/stock-detail?code=${encodeURIComponent(code)}`);
+    if (overlay?.isConnected) renderStockFundModal(data, name);
+  } catch (err) {
+    if (!overlay?.isConnected) return;
     toast(`基金情报加载失败：${err.message}`, 'err');
     closeOverlay();
-  });
+  }
 }
 
 function renderStockFundModal(data, fallbackName) {
@@ -9175,13 +9178,13 @@ function renderStockFundModal(data, fallbackName) {
   const perfRows = [
     ['日涨幅', info.dayPct, 'day'],
     ['盘中估值', estimatePct, 'estimate'],
-    ['夏普(1年3年', basic.sharpe1, 'ratio'],
-    ['最大回撤', basic.maxDrawdown === null ? null : -Math.abs(basic.maxDrawdown), 'drawdown'],
+    ['近 1 年夏普', basic.sharpe1, 'ratio'],
+    ['最大回撤', isNum(basic.maxDrawdown) ? -Math.abs(basic.maxDrawdown) : null, 'drawdown'],
   ];
-  overlay.innerHTML = `<div class="modal">
+  overlay.innerHTML = `<div class="modal fund-intel" role="dialog" aria-modal="true" aria-label="基金详情" tabindex="-1">
     <div class="modal-head">
-      <div class="modal-title"><h2>${esc(cleanName(name))}</h2><span class="code">${esc(data.code)}</span><span class="fund-tag open">${esc(basic.ftype || '股票型')}</span></div>
-      <button class="modal-close" data-close>×</button>
+      <div class="modal-title"><h2>${esc(cleanName(name))}</h2><span class="code">${esc(data.code)}</span><span class="fund-tag open">${esc(basic.ftype || '基金')}</span></div>
+      <button type="button" class="modal-close" data-close aria-label="关闭基金详情">×</button>
     </div>
     <div class="modal-price-row">
       <span class="modal-price ${toneClass(estimatePct ?? info.dayPct)}">${estimate !== null ? nf(estimate, 4) : nf(info.nav, 4)}</span>
@@ -9190,22 +9193,29 @@ function renderStockFundModal(data, fallbackName) {
       <span class="badge">净值 ${nf(info.nav, 4)} · ${esc(info.date || '--')}</span>
     </div>
     <div class="modal-body-grid">
-      <div>
-        <div id="stockFundChart" style="height:330px"></div>
-        <div class="panel-head" style="margin-top:10px"><div><h3>前十大重仓股</h3><span class="muted small">${basic.theme ? `主题：${esc(basic.theme)}` : ''}</span></div><span class="badge">${holdings.length} 只</span></div>
-        <div class="table-scroll"><table class="holding-table">
-          <thead><tr><th>股票</th><th>占净值</th><th>今日涨跌</th><th>较上期</th></tr></thead>
+      <div class="fund-intel-main">
+        <section class="fund-nav-panel">
+          <div class="panel-head"><h3>单位净值</h3><div class="seg" id="stockFundPeriods" role="group" aria-label="净值图区间"></div></div>
+          <div id="stockFundRange" class="chart-caption" aria-live="polite"></div>
+          <div id="stockFundChart"></div>
+        </section>
+        <section class="fund-intel-positions">
+        <div class="panel-head"><div><h3>前十大重仓股</h3><span class="muted small">${basic.theme ? `主题：${esc(basic.theme)}` : ''}</span></div><span class="badge">${holdings.length} 只</span></div>
+        <div class="table-scroll"><table class="holding-table" aria-label="前十大重仓股">
+          <thead><tr><th scope="col">股票</th><th scope="col">今日涨跌</th><th scope="col">占净值</th><th scope="col">较上期</th></tr></thead>
           <tbody>${holdings.map((h) => {
             const cls = h.changeType === '增持' || h.changeType === '新增' ? 'add' : h.changeType === '减持' ? 'cut' : 'flat';
             return `<tr>
-              <td><span class="t-name">${esc(cleanName(h.name))}</span><span class="t-code">${esc(h.code)} · ${esc(h.industry || '')}</span></td>
-              <td>${isNum(h.weight) ? `${nf(h.weight, 2)}%` : '--'}</td>
+              <td><span class="t-name">${esc(cleanName(h.name) || '--')}</span><span class="t-code">${esc(h.code)}${h.industry ? ' · ' + esc(h.industry) : ''}</span></td>
               <td class="${toneClass(h.pct)}">${pctFmt(h.pct)}</td>
-              <td><span class="holding-change ${cls}">${esc(h.changeType || '--')}${isNum(h.change) && h.change !== 0 ? ` ${signedFmt(h.change, 2)}%` : ''}</span></td>
+              <td>${isNum(h.weight) ? `${nf(h.weight, 2)}%` : '--'}</td>
+              <td><span class="holding-change ${cls}">${esc(h.changeType || '--')}${isNum(h.change) && h.change !== 0 ? ` <span>${signedFmt(h.change, 2)}%</span>` : ''}</span></td>
             </tr>`;
           }).join('') || '<tr><td colspan="4"><div class="empty">暂无重仓股数据</div></td></tr>'}</tbody>
         </table></div>
-        <div class="panel-head" style="margin-top:12px"><div><h3>持仓变动历史</h3><span class="muted small">最近 ${Math.min(6, holdingsHistory.length)} 个季度</span></div><span class="badge">较上期</span></div>
+        </section>
+        <section class="fund-intel-history">
+        <div class="panel-head"><div><h3>持仓变动历史</h3><span class="muted small">最近 ${Math.min(6, holdingsHistory.length)} 个季度</span></div><span class="badge">较上期</span></div>
         <div class="table-scroll"><table class="holding-history">
           <thead><tr><th>季度</th><th>前三大重仓</th><th>新进</th><th>退出</th><th>增持</th><th>减持</th></tr></thead>
           <tbody>${holdingsHistory.slice(0, 6).map((q) => {
@@ -9222,6 +9232,7 @@ function renderStockFundModal(data, fallbackName) {
             </tr>`;
           }).join('') || '<tr><td colspan="6"><div class="empty">暂无历史持仓数据</div></td></tr>'}</tbody>
         </table></div>
+        </section>
       </div>
       <div class="modal-side">
         <div class="fund-intel-estimate">
@@ -9250,8 +9261,31 @@ function renderStockFundModal(data, fallbackName) {
       </div>
     </div>
   </div>`;
-  const history = (data.history || []).map((x) => ({ d: x.d, c: x.c, o: x.c, h: x.c, l: x.c, v: 0, pct: x.pct }));
-  if (history.length) areaChart($('#stockFundChart'), history, (history.at(-1).c >= history[0].c) ? COLORS.up : COLORS.down);
+  const nav = (data.history || []).filter(x => x?.d && isNum(x.c) && x.c > 0);
+  const periods = $('#stockFundPeriods');
+  const chart = $('#stockFundChart');
+  const caption = $('#stockFundRange');
+  if (nav.length < 2) {
+    periods.hidden = true;
+    clearPlot(chart, '暂无可展示的净值走势');
+  } else {
+    const choices = [20,60,0].filter(count => count < nav.length);
+    periods.hidden = choices.length < 2;
+    periods.innerHTML = choices.map(n => `<button type="button" data-nav-count="${n}">${n ? '近' + n + '日' : '全部'}</button>`).join('');
+    const draw = count => {
+      const slice = nav.slice(-count);
+      selectButton(periods, periods.querySelector('[data-nav-count="' + count + '"]'));
+      caption.textContent = slice[0].d + ' – ' + slice.at(-1).d + ' · ' + slice.length + ' 个净值日';
+      const color = slice.at(-1).c >= slice[0].c ? COLORS.up : COLORS.down;
+      areaChart(chart, slice, color, {axes:true, decimals:4});
+    };
+    periods.onclick = e => {
+      const button = e.target.closest('[data-nav-count]');
+      if (button) draw(Number(button.dataset.navCount));
+    };
+    draw(choices.includes(60) ? 60 : 0);
+  }
+  overlay.querySelector('.fund-intel').focus({preventScroll:true});
   const btn = $('#stockFundWatch');
   if (btn) btn.addEventListener('click', () => {
     if (addFund({ code: data.code, name, type: 'open' })) {
@@ -10290,21 +10324,19 @@ function bindFundDrag(container) {
 
 async function openFund(code, name, type) {
   if (!code) return;
+  const kind = type || fundTypeOf(code, name);
+  if (kind === 'open') return openStockFund(code, name);
   if (!routeOpening) pushDetailRoute('fund', code);
-  mountOverlay(`
+  const overlay = mountOverlay(`
     <div class="modal">
       <div class="modal-head"><div class="modal-title"><h2>${esc(cleanName(name) || code)}</h2><span class="code">${esc(code)}</span></div><button class="modal-close" data-close>×</button></div>
       <div class="empty">正在加载基金数据…</div>
     </div>`);
   try {
-    const kind = type || fundTypeOf(code, name);
-    if (kind === 'open') {
-      openStockFund(code, name);
-      return;
-    }
     const data = await api(`/api/funds/detail?code=${encodeURIComponent(code)}&type=${kind}`);
-    renderFundModal(data, name);
+    if (overlay?.isConnected) renderFundModal(data, name);
   } catch (err) {
+    if (!overlay?.isConnected) return;
     toast(`基金详情加载失败：${err.message}`, 'err');
     closeOverlay();
   }
@@ -10656,16 +10688,62 @@ function chooseSearchItem(item) {
 /* =========================================================
    个股详情弹窗
    ========================================================= */
+// 连续看股只替换一条历史记录。加载期间原图、标题和数据成套保留，失败时可直接重试。
+async function switchStock(current, secid) {
+  const panel = $('#stockWorkbench');
+  if (state.stockModal !== current || !panel || !current.browse.includes(secid)) return;
+  const status = panel.querySelector('.stock-switch-status');
+  const request = current.switchRequest = (current.switchRequest || 0) + 1;
+  const active = () => state.stockModal === current && panel.isConnected && request === current.switchRequest;
+  const finish = text => {
+    current.pendingSecid = null;
+    panel.removeAttribute('aria-busy');
+    status.textContent = text;
+  };
+  if (secid === current.secid) { finish(''); return; }
+  current.pendingSecid = secid;
+  panel.setAttribute('aria-busy','true');
+  const target = state.watchlist.find(w => w.secid === secid);
+  const label = cleanName(target?.name) || secid;
+  status.textContent = '正在加载 ' + label + '…';
+  const fqt = currentFqt();
+  let data;
+  try {
+    data = await api(`/api/stock?secid=${encodeURIComponent(secid)}&risk=${state.settings.risk}&fqt=${fqt}`);
+    if (!active()) return;
+    if (fqt !== currentFqt()) { finish('复权口径已变更，请重新选择'); return; }
+    if (data?.quote?.secid !== secid) throw Error('行情不匹配');
+  } catch {
+    if (active()) finish(label + ' 暂不可用，可再次点选');
+    return;
+  }
+  const expanded = panel.closest('.plot-dialog');
+  const drafts = current.drafts || new Map();
+  drafts.set(current.secid, {kind:$('#modalAlertKind').value, op:$('#modalAlertOp .is-active')?.dataset.alertOp, value:$('#modalAlertValue').value});
+  expanded?.querySelector('[data-plot-close]')?.click();
+  disposeChartsIn($('.modal-stock'));
+  const {browse, period, zoom, returnFocus, listPrefs} = current;
+  state.stockModal = {secid, browse, period, zoom, returnFocus, listPrefs, drafts};
+  if (state.view === 'stockwatch') selectWatchRow(secid,false);
+  history.replaceState({view:state.view,detail:{kind:'stock',key:secid}},'',detailHash('stock',secid));
+  renderStockModal(data);
+  const draft = drafts.get(secid);
+  if (draft) {
+    $('#modalAlertKind').value = draft.kind;
+    $('#modalAlertKind').dispatchEvent(new Event('change'));
+    $$('#modalAlertOp button').find(b => b.dataset.alertOp === draft.op)?.click();
+    $('#modalAlertValue').value = draft.value;
+  }
+  if (expanded) expandChart($('#stockWorkbench [data-expand-chart]'));
+}
+
 async function openStock(secid, code, name, opts={}) {
   if (!secid) return;
-  const previous = opts.replace ? state.stockModal : null;
   const ticket = { secid, code:code||'', name:name||'', browse:opts.browse||phoneUI?.browse(secid)||[],
-    alert:opts.alert, period:previous?.period || 101, returnFocus:previous?.returnFocus || document.activeElement };
+    alert:opts.alert, period:101, returnFocus:document.activeElement };
   state.stockModal=ticket;
   if (state.view === 'stockwatch' && ticket.browse.includes(secid)) selectWatchRow(secid, false);
-  // 连续看股共用一条历史记录，返回一次回到原来的列表。
-  if (opts.replace) history.replaceState({view:state.view,detail:{kind:'stock',key:secid}},'',detailHash('stock',secid));
-  else if (!routeOpening) pushDetailRoute('stock', secid);
+  if (!routeOpening) pushDetailRoute('stock', secid);
   disposeChartsIn($('#overlayRoot'));
   const overlay = mountOverlay(`
     <div class="modal">
@@ -10880,7 +10958,12 @@ function renderStockModal(data) {
     </div>
   </div>`;
 
-  bindStockStepper(overlay,model,openStock);
+  bindStockStepper(overlay, model, next => switchStock(model,next), () => {
+    const quotes = new Map(state.watchlist.map(item => [item.secid,item]));
+    for (const it of state.watchData?.items || []) if (it?.quote) quotes.set(it.quote.secid,it.quote);
+    quotes.set(q.secid,q);
+    return quotes;
+  });
   {
     const modal=overlay.querySelector('.modal-stock');
     const shortcuts=document.createElement('nav');

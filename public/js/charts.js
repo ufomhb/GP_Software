@@ -33,7 +33,7 @@ function esc(v) {
 // 滚动条、侧栏和弹窗会改变绘图区尺寸，即使浏览器窗口本身没有 resize。
 let plotObserver;
 function observePlot(el) {
-  if (!window.ResizeObserver || !el.matches('.main-chart,.modal-chart,.hero-chart,.index-compare-chart,#sectorTreemap,#sectorBar')) return;
+  if (!window.ResizeObserver || !el.matches('.main-chart,.modal-chart,.hero-chart,.index-compare-chart,#sectorTreemap,#sectorBar,#stockFundChart')) return;
   plotObserver ??= new window.ResizeObserver(entries => {
     for (const {target, contentRect} of entries) {
       const inst = window.echarts?.getInstanceByDom(target);
@@ -155,6 +155,7 @@ export function areaChart(el, candles, color = C.accent, options = {}) {
   const values = candles.map((c) => c.c);
   const rgb = color === C.up ? '255,77,94' : color === C.down ? '22,199,132' : '56,189,248';
   const axes = options.axes === true;
+  const decimals = options.decimals === 4 ? 4 : 2;
   const ink = document.documentElement.dataset.theme === 'light' ? '#50647f' : '#9eafc6';
   const timeLabel = (v) => {
     const s = String(v == null ? '' : v);
@@ -169,7 +170,7 @@ export function areaChart(el, candles, color = C.accent, options = {}) {
       axisPointer: { type: 'line', lineStyle: { color: 'rgba(56,189,248,.35)' } },
       formatter: (ps) => {
         const p = ps[0];
-        return `<div style="color:#7f8fa8;font-size:10px">${esc(p.axisValue)}</div><div style="font-family:Bahnschrift;font-size:15px;margin-top:3px">${Number(p.value).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}</div>`;
+        return `<div style="color:#7f8fa8;font-size:10px">${esc(p.axisValue)}</div><div style="font-family:Bahnschrift;font-size:15px;margin-top:3px">${Number(p.value).toLocaleString('zh-CN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}</div>`;
       },
     },
     grid: axes
@@ -193,7 +194,7 @@ export function areaChart(el, candles, color = C.accent, options = {}) {
           axisLine: { show: false },
           axisTick: { show: false },
           splitNumber:4,
-          axisLabel:{ color:ink, fontSize:10, hideOverlap:true, formatter:v => Number(v).toFixed(2) },
+          axisLabel:{ color:ink, fontSize:10, hideOverlap:true, formatter:v => Number(v).toFixed(decimals) },
           splitLine:{ lineStyle:{color:'rgba(128,150,173,.15)'} },
         }
       : { type: 'value', scale: true, show: false },

@@ -1,0 +1,92 @@
+/* 表格内容与图表共享字号。中号保持原来的密度，大号优先为数值留出完整列宽。 */
+:root {
+  --read-caption:12px;
+  --read-label:13px;
+  --read-body:14px;
+  --read-title:16px;
+  --read-number:18px;
+}
+html[data-font=l] {
+  --read-caption:13px; --read-label:14px; --read-body:15px; --read-title:17px; --read-number:20px;
+}
+html[data-font=xl] {
+  --read-caption:14px; --read-label:15px; --read-body:16px; --read-title:18px; --read-number:21px;
+}
+
+/* 开放式基金详情。限制的是表格所在网格，不让图表或历史长列撑大整个对话框。 */
+.fund-intel :is(.modal-body-grid,.fund-intel-main,.modal-side,section,.table-scroll,.modal-title,.modal-head > div) { min-width:0; }
+.fund-intel-main { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; align-content:start; }
+.fund-intel .panel-head { display:flex; flex-flow:row wrap; gap:6px 10px; align-items:center; justify-content:space-between; margin-bottom:6px; }
+.fund-intel .panel-head h3 { font-size:var(--read-title); margin:0; }
+.fund-intel .panel-head .small:empty { display:none; }
+.fund-intel .modal-title h2,.fund-intel .manager-box b { overflow-wrap:anywhere; }
+.fund-intel .modal-close { flex:none; }
+.fund-intel #stockFundChart { width:100%; height:clamp(200px,29dvh,320px); }
+.fund-intel .chart-caption,.fund-intel .panel-head .small,.fund-intel .fund-tag,.fund-intel .badge { font-size:var(--read-caption); }
+#stockFundPeriods button { font-size:var(--read-label); padding:4px 10px; min-height:32px; }
+.fund-intel .holding-table { table-layout:fixed; }
+.fund-intel :is(.holding-table,.holding-history) :is(td,th) {
+  padding:9px 6px; border-bottom:1px solid var(--line);
+  font-size:var(--read-body); font-variant-numeric:tabular-nums; line-height:1.4;
+}
+.fund-intel :is(.holding-table,.holding-history) th { font-size:var(--read-label); color:var(--text-2); white-space:nowrap; }
+.fund-intel :is(.holding-table,.holding-history) td:not(.tone-up,.tone-down,.tone-flat) { color:var(--text); }
+.fund-intel .holding-table th:first-child { width:34%; }
+.fund-intel .holding-table th:last-child { width:28%; }
+.fund-intel :is(.holding-history,.holding-table) :is(.t-name,.t-code) { display:block; white-space:normal; overflow-wrap:anywhere; }
+.fund-intel .holding-table .t-name { font-weight:600; }
+.fund-intel :is(.holding-history,.holding-table) .t-code { color:var(--muted); font-size:var(--read-caption); margin-top:1px; }
+.fund-intel :is(.holding-change,.hh-badge) { color:var(--text-2); font-size:var(--read-label); }
+.fund-intel .holding-change { display:inline-flex; flex-wrap:wrap; gap:0 4px; justify-content:flex-end; }
+.fund-intel .holding-change span { white-space:nowrap; }
+.fund-intel :is(.holding-change,.hh-badge).add { color:var(--up); }
+.fund-intel :is(.holding-change,.hh-badge).cut { color:var(--down); }
+.fund-intel .holding-history { min-width:490px; }
+.fund-intel .holding-history .hh-top { white-space:normal; min-width:140px; }
+.fund-intel .holding-history :is(th,td):first-child { width:105px; }
+.fund-intel :is(.fi-label,.fi-sub,.perf-item span,.manager-box .mb-row,.modal-side .small) { font-size:var(--read-label); line-height:1.55; }
+.fund-intel .manager-box b { color:var(--text); }
+.fund-intel .perf-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.fund-intel .perf-item b { font-size:var(--read-number); }
+.fund-intel .modal-actions button { font-size:var(--read-body); min-height:40px; }
+@media (max-width:1000px) {
+  .fund-intel .modal-body-grid { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:780px), (orientation:landscape) and (max-height:520px) and (max-width:1000px) {
+  .overlay:has(.fund-intel) { padding:0; }
+  .overlay .modal.fund-intel {
+    width:100%; height:100dvh; max-height:100dvh; background:var(--panel); border:0; border-radius:0;
+    overscroll-behavior:contain; padding:0 max(12px,env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+    scroll-padding-top:calc(90px + env(safe-area-inset-top));
+  }
+  .fund-intel .modal-head { background:var(--panel); border-bottom:1px solid var(--line); margin-bottom:10px; gap:6px;
+    position:sticky; top:0; z-index:6; padding:calc(6px + env(safe-area-inset-top)) 0 6px; }
+  .fund-intel .modal-head .modal-title { gap:4px 8px; }
+  .fund-intel .modal-title h2 { font-size:var(--read-title); line-height:1.4; }
+  .fund-intel .modal-title .code { font-size:var(--read-caption); }
+  .fund-intel .modal-close { width:42px; height:42px; }
+  .fund-intel .modal-price-row { gap:6px 10px; align-items:center; margin-bottom:10px; }
+  .fund-intel .modal-price { font-size:calc(var(--read-number) + 10px); }
+  .fund-intel .modal-chg { font-size:var(--read-body); }
+  .fund-intel :is(.modal-price-row,.panel-head) .badge { white-space:normal; }
+  #stockFundPeriods button { min-height:38px; padding:4px 7px; }
+  .fund-intel .holding-table :is(th,td) { padding:8px 2px; }
+  .fund-intel .holding-table th:first-child { width:auto; }
+  .fund-intel .holding-table th:nth-child(2) { width:4.65em; }
+  .fund-intel .holding-table th:nth-child(3) { width:4em; }
+  .fund-intel .holding-table th:last-child { width:4.65em; }
+  .fund-intel .holding-table .holding-change { padding-inline:2px; font-size:var(--read-caption); }
+  .fund-intel .holding-table .t-code { font-family:var(--num); }
+  .fund-intel-history .table-scroll { overflow-x:auto; overscroll-behavior-inline:contain; }
+  .fund-intel-history tr > :first-child:not([colspan]) { position:sticky; left:0; background:var(--panel); box-shadow:1px 0 var(--line); }
+}
+@media (orientation:landscape) and (min-width:690px) and (max-width:1000px) and (max-height:520px) {
+  .fund-intel .modal-head { align-items:center; padding-block:env(safe-area-inset-top) 2px; margin-bottom:4px; }
+  .fund-intel .modal-price-row { margin-bottom:6px; }
+  .fund-intel .fund-intel-main { grid-template-columns:minmax(270px,.96fr) minmax(310px,1.04fr); gap:10px 16px; }
+  .fund-intel .fund-intel-history { grid-column:1/-1; }
+  .fund-intel .fund-intel-positions .table-scroll { max-height:clamp(195px,calc(100dvh - 140px),380px); }
+  .fund-intel .holding-table th { position:sticky; top:0; z-index:2; background:var(--panel); }
+  .fund-intel #stockFundChart { height:clamp(158px,calc(100dvh - 168px),335px); }
+  .fund-intel .fund-nav-panel .panel-head { gap:4px; }
+}
