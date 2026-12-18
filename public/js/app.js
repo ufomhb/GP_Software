@@ -9,6 +9,8 @@ import {
   distributionChart,
   csi300RatioLine,
   indexMiniChart,
+  indexCompareChart,
+  clearPlot,
   allocationPie,
   resizeCharts,
   sealHistogram,
@@ -28,6 +30,10 @@ import {
   disposeChartsIn,
   COLORS,
 } from './charts.js?v=2.41.1';
+
+import {
+  selectButton, compareReturns, compareLegend, initialWindow, bindWindow, expandChart,
+} from './chart-tools.js?v=2.41.1';
 
 // 纯格式化/转义工具（见 util.js）
 import {
@@ -240,7 +246,7 @@ function redrawCandles() {
   if (state.view === 'global') loadGlobalChart(false);
   if (state.view === 'us') renderUSChart();
   if (state.view === 'commodities') renderCommodityChart();
-  if (state.stockModal) renderStockModalAgain();
+  if (state.stockModal?.kline) drawStockChart(state.stockModal);
 }
 
 /** 复权切换后的重新取数 */
@@ -529,12 +535,9 @@ async function loadOverview() {
   }
 }
 
-async function loadHeroSeries() {
-  if (state.heroSeries) return;
-  try {
-    const k = await getKlineCached('1.000001', 101, 90);
-    state.heroSeries = k.candles;
-  } catch { /* 忽略，主图留白 */ }
+function breadthMeter({ up, flat, down }) {
+  if (![up,flat,down].every(v => Number.isFinite(v) && v >= 0) || up+flat+down === 0) return '';
+  return `<span class="breadth-meter" aria-hidden="true"><i style="flex:${up}"></i><i style="flex:${flat}"></i><i style="flex:${down}"></i></span>`;
 }
 
 /* v2.32.0：两市成交额较上一交易日的变化（主力净流入下面一行）
@@ -608,7 +611,11 @@ function renderDashboard() {
 function renderHero() {
   const o = state.overview && state.overview.cn && state.overview.cn.find((q) => q.code === '000001');
   if (!o) {
-    if (state.overview?.partial?.includes('cn')) {
+    if (state.overview) {
+      heroRequest++;
+      clearPlot($('#heroChart'), '暂无上证指数行情');
+      $('#heroRange').textContent = '';
+      $('#heroStamp').hidden = false;
       for (const id of ['heroPrice', 'heroChange', 'heroStats']) if ($('#' + id)) $('#' + id).textContent = '--';
       if ($('#heroStamp')) $('#heroStamp').textContent = 'A 股行情暂缺';
     }
@@ -632,7 +639,7 @@ function renderHero() {
     const info = dataStamp(cnSess);
     stamp.hidden = false;
     stamp.className = `data-stamp ${info.cls}`;
-    stamp.textContent = o.stale ? '缓存 · ' + timeText(o.cachedAt) : info.label;
+    stamp.textContent = o.stale || state.overview.stale ? '缓存 · ' + timeText(o.cachedAt || state.overview.updatedAt) : info.label;
     stamp.title = info.tip || info.label;
   }
   const breadth = state.overview.breadth || {};
@@ -647,38 +654,59 @@ function renderHero() {
   if (stats) {
     stats.innerHTML = `
       <div class="stat"><div class="s-label">两市成交额</div><div class="s-value">${compactAmount(totalAmount)}</div><div class="s-sub">沪市 ${compactAmount(sseQ.amount)} / 深市 ${compactAmount(szseQ.amount)}</div></div>
-      <div class="stat"><div class="s-label">涨跌家数</div><div class="s-value"><span class="tone-up">${breadth.up ?? '--'}</span> / <span class="tone-down">${breadth.down ?? '--'}</span></div><div class="s-sub">平盘 ${breadth.flat ?? '--'}</div></div>
+      <div class="stat"><div class="s-label">涨跌家数</div><div class="s-value"><span class="tone-up">涨 ${esc(breadth.up ?? '--')}</span> <span class="tone-down">跌 ${esc(breadth.down ?? '--')}</span></div><div class="s-sub">平盘 ${esc(breadth.flat ?? '--')}</div>${breadthMeter(breadth)}</div>
       <div class="stat"><div class="s-label">主力净流入</div><div class="s-value ${toneClass(flow.last)}">${yiFmt(flow.last)}</div><div class="s-sub" id="heroFlowSub">${turnoverSubHtml()}</div></div>
       <div class="stat"><div class="s-label">日内振幅</div><div class="s-value">${isNum(amplitude) ? `${nf(amplitude, 2)}%` : '--'}</div><div class="s-sub">最高 ${stockFmt(o.high)} / 最低 ${stockFmt(o.low)}</div></div>`;
   }
-  // 交易时段展示当日分时（完整交易时段轴）；休市时展示近 90 日收盘走势。
-  paintHeroChart(o, cnSess);
+  if (state.view === 'dashboard') paintHeroChart(o, cnSess);
 }
 
+let heroRequest = 0;
 async function paintHeroChart(o, cnSess) {
-  const isOpen = cnSess && cnSess.state === 'open';
-  const paintDaily = () => {
-    if (!state.heroSeries) return false;
-    areaChart($('#heroChart'), state.heroSeries, o.pct >= 0 ? COLORS.up : COLORS.down, { axes: true });
-    return true;
-  };
-  if (isOpen) {
-    try {
-      const k = await getKlineCached('1.000001', 1, 260);
-      if (state.overview) {
-        const preClose = Number(k.preClose) || Number(o.prevClose) || null;
-        intradayChart($('#heroChart'), { candles: k.candles || [], preClose, fullSession: true });
-        return;
-      }
-    } catch { /* 分时不可用时退回日线收盘走势 */ }
+  const el = $('#heroChart');
+  const range = $('#heroRange');
+  const period = state.heroPeriod || (cnSess?.state === 'open' ? 1 : 90);
+  const ticket = ++heroRequest;
+  const active = () => ticket === heroRequest && state.view === 'dashboard';
+  const showPeriod = n => selectButton($('#heroPeriods'), $('#heroPeriods [data-hero-period="' + n + '"]'));
+  showPeriod(period);
+  if (el.dataset.period !== String(period)) {
+    clearPlot(el, '正在加载走势…');
+    range.textContent = '';
+    el.dataset.period = String(period);
   }
-  // 图表库异常不应把整页刷新打断（异步链抛出会成为未捕获 rejection）。
+  const paintDaily = async (n, fallback = false) => {
+    const k = await getKlineCached('1.000001', 101, 90, 0);
+    if (!active()) return;
+    const data = k.candles?.slice(-n);
+    if (!data || data.length < 2 || !(data[0].c > 0)) throw Error('暂无历史走势');
+    state.heroSeries = k.candles;
+    const last = data.at(-1);
+    const pct = (last.c / data[0].c - 1) * 100;
+    const prefix = fallback ? '分时暂缺 · ' : k.stale ? '缓存 · ' : '';
+    showPeriod(n);
+    range.innerHTML = `${prefix}${esc(data[0].d.slice(5,10))} – ${esc(last.d.slice(5,10))}　区间 <b class="${toneClass(pct)}">${pctFmt(pct)}</b>`;
+    areaChart(el, data, pct > 0 ? COLORS.up : pct < 0 ? COLORS.down : COLORS.accent, {axes:true});
+  };
   try {
-    if (paintDaily()) return;
-    loadHeroSeries().then(() => {
-      try { paintDaily(); } catch { /* 忽略绘图失败 */ }
-    }).catch(() => { /* 历史走势取不到时保留上一帧 */ });
-  } catch { /* 忽略绘图失败 */ }
+    if (period !== 1) await paintDaily(period);
+    else {
+      const k = await getKlineCached('1.000001', 1, 260, 0);
+      if (!active()) return;
+      if (!(k.candles?.length > 1)) throw Error('暂无分时');
+      const preClose = Number(k.preClose) || Number(o.prevClose) || null;
+      range.textContent = (k.stale ? '缓存 · ' : '') + k.candles.at(-1).d.slice(5,16) + '　昨收 ' + stockFmt(preClose);
+      intradayChart(el, {candles:k.candles, preClose, fullSession:true, index:true, volume:false});
+    }
+  } catch {
+    if (!active()) return;
+    if (period === 1 && !state.heroPeriod) {
+      try { await paintDaily(90,true); return; } catch { /* 两种周期均不可用 */ }
+    }
+    if (!active()) return;
+    range.textContent = '';
+    clearPlot(el, '暂无该周期走势，可切换周期或刷新重试');
+  }
 }
 
 /* =========================================================
@@ -880,10 +908,7 @@ function renderChinaPeriods() {
   <p class="note-tip muted small mt8">${hintIcon('区间涨跌 = 最新收盘 ÷ N 个交易日前的收盘 −1，与行情软件的「阶段涨幅」口径一致；点击任意一行可把该指数切到上方主图。', '区间涨跌说明')}<span class="hint-label">区间涨跌说明</span></p>`;
   $$('[data-cn-period-secid]', el).forEach((row) => {
     row.onclick = () => {
-      state.cnIndex = row.dataset.cnPeriodSecid;
-      $$('#cnIndexSeg button').forEach((b) => b.classList.toggle('is-active', b.dataset.secid === state.cnIndex));
-      loadChinaChart(true);
-      loadChinaStock();
+      chooseIndex(row.dataset.cnPeriodSecid);
     };
   });
 }
@@ -891,6 +916,21 @@ function renderChinaPeriods() {
 /* =========================================================
    指数 K 线/ 快照
    ========================================================= */
+function chooseIndex(secid) {
+  if (secid !== state.cnIndex) {
+    state.cnIndex = secid;
+    state.cnStock = state.cnKline = state.cnZoom = null;
+    renderChinaSnapshot();
+  }
+  selectButton($('#cnIndexSeg'), $('#cnIndexSeg [data-secid="'+CSS.escape(secid)+'"]'));
+  if (state.view !== 'china') navigate('china');
+  else {
+    loadChinaStock();
+    loadChinaChart();
+  }
+  document.querySelector('#view-china .view-head').scrollIntoView({block:'start'});
+}
+
 function renderChinaHeader() {
   if (!state.overview) return;
   const q = getBySecid(state.cnIndex);
@@ -903,17 +943,33 @@ function renderChinaHeader() {
 async function loadChinaChart(force = false) {
   const secid = state.cnIndex;
   const klt = state.cnKlt;
-  const limit = klt === 101 ? 2600 : klt === 102 ? 600 : klt === 103 ? 132 : 240;
+  const limit = klt === 101 ? 2600 : klt === 102 ? 600 : klt === 103 ? 132 : klt === 1 ? 260 : 240;
+  const ticket = state.cnRequest = (state.cnRequest || 0) + 1;
+  if (!state.cnKline) {
+    const q = getBySecid(secid);
+    $('#cnChartTitle').textContent = cleanName(q?.name) || secid;
+    $('#cnChartSub').textContent = klt === 1 ? '分时' : kltLabel(klt);
+    $('#cnQuote').textContent = '--';
+    renderChinaHeader();
+    $('#cnWorkbench .plot-options').hidden = klt === 1;
+    $('#cnWorkbench .plot-range').hidden = true;
+    $('#cnDayDetail').hidden = true;
+    clearPlot($('#cnChart'), '正在加载走势…');
+  }
   try {
-    const k = await getKlineCached(secid, klt, limit);
-    if (secid !== state.cnIndex || klt !== state.cnKlt) return;
+    const k = await getKlineCached(secid, klt, limit, 0);
+    if (ticket !== state.cnRequest || secid !== state.cnIndex || klt !== state.cnKlt) return;
+    if (state.cnKline === k && !force && $('#cnChart canvas')) return;
     state.cnKline = k;
     if (klt !== 101) state.cnAdvice = null;
     else if (state.cnStock) state.cnAdvice = state.cnStock.advice;
     renderChinaChart();
     if (klt === 101) renderChinaSnapshot();
   } catch (err) {
-    if (secid === state.cnIndex && klt === state.cnKlt) handleLoadError('指数 K 线', err);
+    if (ticket !== state.cnRequest) return;
+    if (!state.cnKline) clearPlot($('#cnChart'), '走势暂不可用，请切换周期或重试');
+    else $('#cnChartSub').textContent = kltLabel(klt) + ' · 刷新失败，保留上次走势';
+    handleLoadError('指数 K 线', err);
   }
 }
 
@@ -932,77 +988,70 @@ async function loadChinaStock(force = false) {
     state.cnAdvice = data.advice;
     renderChinaSnapshot();
   } catch (err) {
-    if (secid === state.cnIndex) handleLoadError('指数详情', err);
+    if (secid !== state.cnIndex) return;
+    if (!state.cnStock) $('#cnSnapshot').innerHTML = '<div class="empty">指数详情暂不可用</div>';
+    handleLoadError('指数详情', err);
   }
 }
 
 function renderChinaChart() {
   const k = state.cnKline;
   if (!k) return;
-  const title = $('#cnChartTitle');
-  const sub = $('#cnChartSub');
-  if (title) title.textContent = cleanName(k.name) || '指数';
-  const pill = $('#cnQuote');
-  const q = getBySecid(state.cnIndex) || (state.cnStock && state.cnStock.quote) || {};
-  if (pill) pill.innerHTML = `${stockFmt(q.price)} <small class="${toneClass(q.pct)}">${pctFmt(q.pct)}</small>`;
-  // 分时：价格线 + 均价线 + 昨收基准，直接跟着自动刷新走。
-  if (state.cnKlt === 1) {
-    const preClose = Number(k.preClose) || Number(q.prevClose) || null;
-    // fullSession：X 轴始终按 A 股完整交易时段（09:30–11:30 / 13:00–15:00）铺开，
-    // 盘中右边缘固定是 15:00，不会随「现在几点」缩短。
-    intradayChart($('#cnChart'), { candles: k.candles || [], preClose, fullSession: true });
-    if (sub) {
-      const session = (state.overview && state.overview.sessions && state.overview.sessions.cn) || {};
-      sub.textContent = `${k.code || state.cnIndex} · 今日分时 09:30–11:30 / 13:00–15:00${session.state === 'open' ? ' · 实时更新' : ` · ${session.label || '休市'}`}`;
-    }
+  const q = getBySecid(state.cnIndex) || state.cnStock?.quote || {};
+  const title = cleanName(k.name || q.name) || state.cnIndex;
+  const el = $('#cnChart');
+  const bench = $('#cnWorkbench');
+  const dayDetail = $('#cnDayDetail');
+  const period = state.cnKlt;
+  const minute = period === 1;
+  const candles = k.candles || [];
+  bench.dataset.title = title + ' · ' + state.cnIndex;
+  $('#cnChartTitle').textContent = title;
+  $('#cnQuote').innerHTML = `${stockFmt(q.price)} <small class="${toneClass(q.pct)}">${pctFmt(q.pct)}</small>`;
+  $('#cnChartSub').textContent = [k.code || state.cnIndex, minute ? '分时' : kltLabel(period),
+    candles.at(-1)?.d, k.stale ? '缓存' : sessionOf(state.cnIndex)?.label].filter(Boolean).join(' · ');
+  bench.querySelector('.plot-options').hidden = minute;
+  dayDetail.hidden = true;
+  if (minute) {
+    intradayChart(el, {candles, preClose:Number(k.preClose) || Number(q.prevClose), fullSession:true, index:true});
     return;
   }
-  if (sub) sub.textContent = `${k.code || state.cnIndex} · ${kltLabel(state.cnKlt)}${fqtHint(k)}`;
-  const intraday = [5, 15, 30, 60].includes(state.cnKlt);
-  const saved = state.cnZoom && state.cnZoom.secid === state.cnIndex && state.cnZoom.klt === state.cnKlt ? state.cnZoom : null;
-  const defaultStart = intraday ? 0 : k.candles.length > 1500 ? 80 : k.candles.length > 500 ? 70 : 30;
-  const chart = candleChart($('#cnChart'), k, {
-    intraday,
-    indicator: currentIndicator(),
-    zoomStart: saved ? undefined : defaultStart,
-    zoomStartValue: saved?.startValue,
-    zoomEndValue: saved?.endValue,
+  const dates = candles.map(c => c.d);
+  const saved = state.cnZoom?.secid === state.cnIndex && state.cnZoom.klt === period ? state.cnZoom : null;
+  const {start, end} = initialWindow(dates, el.clientWidth, saved);
+  const chart = candleChart(el, k, {
+    intraday:period === 60, indicator:currentIndicator(), zoomStartValue:start, zoomEndValue:end,
   });
-  if (chart && window.echarts) {
-    chart.off('dataZoom');
-    chart.on('dataZoom', () => {
-      const dz = chart.getOption().dataZoom && chart.getOption().dataZoom[0];
-      if (!dz) return;
-      const dates = k.candles.map((c) => c.d);
-      const n = dates.length;
-      let startValue = dz.startValue;
-      let endValue = dz.endValue;
-      if (typeof startValue === 'number') startValue = dates[Math.max(0, Math.min(n - 1, startValue))];
-      if (typeof endValue === 'number') endValue = dates[Math.max(0, Math.min(n - 1, endValue))];
-      if (!startValue || !endValue) {
-        startValue = dates[Math.max(0, Math.floor(((dz.start ?? 0) / 100) * (n - 1)))];
-        endValue = dates[Math.min(n - 1, Math.ceil(((dz.end ?? 100) / 100) * (n - 1)))];
-      }
-      state.cnZoom = { secid: state.cnIndex, klt: state.cnKlt, startValue, endValue, start: dz.start, end: dz.end };
-    });
-    chart.off('click');
-    const chartEl = $('#cnChart');
-    if (chartEl) {
-      chartEl.onclick = (e) => {
-        if (intraday) return;
-        const rect = chartEl.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-        if (y > chart.getHeight() - 28) return;
-        const point = chart.convertFromPixel({ seriesIndex: 0 }, [x, y]);
-        const idx = Array.isArray(point) ? Math.round(point[0]) : Math.round(point);
-        if (!Number.isFinite(idx)) return;
-        const candle = k.candles[idx];
-        if (!candle) return;
-        openIntradayChart(state.cnIndex, String(candle.d).slice(0, 10), k.name);
-      };
-    }
-  }
+  if (!chart) return;
+  bindWindow(el, chart, dates, zoom => { state.cnZoom = {...zoom, secid:state.cnIndex, klt:period}; });
+  if (period === 60) return;
+  // 手机点按只读数。由明确的按钮进入当天分时，拖动、缩放和点击图例不打开弹层。
+  const inspectDay = index => {
+    const date = dates[index]?.slice(0,10);
+    if (!date) return;
+    dayDetail.hidden = false;
+    dayDetail.textContent = date.slice(5) + ' 分时 ›';
+    dayDetail.onclick = () => {
+      $('.plot-dialog header button')?.click();
+      openIntradayChart(state.cnIndex,date,title);
+    };
+  };
+  inspectDay(end);
+  chart.off('updateAxisPointer');
+  chart.on('updateAxisPointer', e => {
+    const pos = e.axesInfo?.find(axis => axis.axisDim === 'x' && axis.axisIndex === 0);
+    if (pos) inspectDay(pos.value);
+  });
+  el.onclick = e => {
+    if (paperPhone?.matches || e.pointerType === 'touch') return;
+    const rect = el.getBoundingClientRect();
+    const point = [e.clientX - rect.left, e.clientY - rect.top];
+    if (!chart.containPixel({gridIndex:0}, point)) return;
+    const index = Math.round(chart.convertFromPixel({seriesIndex:0}, point)[0]);
+    if (!dates[index]) return;
+    inspectDay(index);
+    dayDetail.click();
+  };
 }
 
 function openIntradayChart(secid, date, name) {
@@ -12276,17 +12325,7 @@ function bindEvents() {
         state.globalIndex = secid;
         navigate('global');
       } else {
-        const changed = state.cnIndex !== secid;
-        state.cnIndex = secid;
-        $$('#cnIndexSeg button').forEach((b) => b.classList.toggle('is-active', b.dataset.secid === secid));
-        navigate('china');
-        if (changed) {
-          state.cnStock = null;
-          state.cnKline = null;
-          state.cnZoom = null;
-          loadChinaStock(true);
-          loadChinaChart(true);
-        }
+        chooseIndex(secid);
       }
       return;
     }
@@ -12848,13 +12887,7 @@ function bindEvents() {
   $('#cnIndexSeg') && $('#cnIndexSeg').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-secid]');
     if (!btn) return;
-    state.cnIndex = btn.dataset.secid;
-    state.cnStock = null;
-    state.cnKline = null;
-    state.cnZoom = null;
-    $$('#cnIndexSeg button').forEach((b) => b.classList.toggle('is-active', b === btn));
-    loadChinaStock(true);
-    loadChinaChart(true);
+    chooseIndex(btn.dataset.secid);
   });
 
   $('#cnKltSeg') && $('#cnKltSeg').addEventListener('click', (e) => {
@@ -13936,7 +13969,6 @@ async function init() {
     loadNews();
     loadAdvice();
     loadWatchData();
-    loadHeroSeries().then(() => renderHero());
     setTimeout(loadMiniSeries, 1600);
   } else if (!watchFirst && !state.cloudAlerts?.enabled && state.alerts.some((a) => a.active)) {
     loadWatchData();

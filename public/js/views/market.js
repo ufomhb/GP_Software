@@ -13,7 +13,7 @@ import {
   isNum, nf, yiFmt, compactAmount, safeUrl,
 } from '../util.js?v=2.41.1';
 import { $ } from '../dom.js?v=2.41.1';
-import { sparkline, sectorFlowBar, gaugeChart, COLORS } from '../charts.js?v=2.41.1';
+import { sparkline, gaugeChart, COLORS } from '../charts.js?v=2.41.1';
 
 
 /* =========================================================
@@ -122,7 +122,7 @@ export function renderTicker() {
       <span class="t-price">${priceFmt(q.price)}</span>
       <span class="t-chg ${toneClass(q.pct)}">${pctFmt(q.pct)}</span>
     </span>`).join('');
-  el.innerHTML = html + html;
+  el.innerHTML = html + '<span aria-hidden="true">' + html + '</span>';
 }
 
 export function renderIndexGrid() {
@@ -136,20 +136,24 @@ export function renderIndexGrid() {
     { secid: '0.899050', name: '北证50', code: '899050', view: 'china', mini: 'bse50' },
     { secid: '100.HSI', name: '恒生指数', code: 'HSI', view: 'global', mini: 'hsi' },
   ];
+  const focus = el.contains(document.activeElement) && document.activeElement.dataset.indexSecid;
   el.innerHTML = cards.map((card) => {
     const q = getBySecid(card.secid) || {};
     const series = state.miniSeries[card.mini] || [];
     const info = dataStamp(sessionOf(card.secid));
-    return `<div class="index-card" data-index-secid="${card.secid}" data-index-view="${card.view}" title="查看 ${esc(card.name)}">
+    const stamp = !isNum(q.price) ? '暂无报价' : q.stale ? '缓存 · ' + timeText(q.cachedAt)
+      : info.cls === 'is-live' ? info.label : [String(q.quoteDate || lastTradeDateText()).slice(5),sessionOf(card.secid)?.label].filter(Boolean).join(' · ');
+    return `<button type="button" class="index-card" data-index-secid="${card.secid}" data-index-view="${card.view}" title="查看 ${esc(card.name)} · 小图为近40个交易日走势">
       <div class="idx-head"><span class="idx-name">${esc(card.name)}</span><span class="idx-code">${esc(card.code)}</span></div>
       <div class="idx-price ${toneClass(q.pct)}">${priceFmt(q.price)}</div>
       <div class="idx-foot">
         <span class="idx-chg ${toneClass(q.pct)}">${pctFmt(q.pct)}</span>
         ${sparkline(series, Number(q.pct) >= 0 ? COLORS.up : COLORS.down)}
       </div>
-      <div class="idx-stamp ${info.cls}" title="${esc(info.tip || info.label)}">${esc(info.label)}</div>
-    </div>`;
+      <div class="idx-stamp ${info.cls}">${esc(stamp)}</div>
+    </button>`;
   }).join('');
+  if (focus) el.querySelector('[data-index-secid="'+focus+'"]')?.focus({preventScroll:true});
 }
 
 export function renderAssetRibbon() {
@@ -164,17 +168,19 @@ export function renderAssetRibbon() {
     { code: 'NDX100', secid: '100.NDX100', name: '纳指100', mini: 'ndx', cls: '' },
     { code: 'CN00Y', secid: '104.CN00Y', name: '富时A50期货', mini: 'a50', cls: '' },
   ];
+  const focus = el.contains(document.activeElement) && document.activeElement.dataset.assetSecid;
   el.innerHTML = specs.map((spec) => {
     const q = getQuote(spec.code) || {};
-    return `<div class="asset-card ${spec.cls}" data-asset-secid="${spec.secid}" title="${esc(spec.name)}">
+    return `<button type="button" class="asset-card ${spec.cls}" data-asset-secid="${spec.secid}" title="${esc(spec.name)}">
       <div class="asset-top"><span class="asset-name">${esc(spec.name)}</span><span class="asset-code">${esc(spec.code)}</span></div>
       <div class="asset-price">${priceFmt(q.price)}</div>
       <div class="asset-bottom">
         <span class="asset-chg ${toneClass(q.pct)}">${pctFmt(q.pct)}</span>
         ${sparkline(state.miniSeries[spec.mini] || [], Number(q.pct) >= 0 ? COLORS.up : COLORS.down)}
       </div>
-    </div>`;
+    </button>`;
   }).join('');
+  if (focus) el.querySelector('[data-asset-secid="'+focus+'"]')?.focus({preventScroll:true});
 }
 
 
@@ -205,7 +211,7 @@ export function renderSectorPanel() {
       kpis.innerHTML = '<div class="kpi"><span class="k-label">加载中</span><span class="k-value">--</span></div>';
     } else {
       const topPct = data.items.filter((s) => isNum(s.pct)).sort((a, b) => b.pct - a.pct)[0];
-      const topMain = data.items.find((s) => isNum(s.main));
+      const topMain = data.items.filter(s => isNum(s.main)).sort((a,b) => b.main - a.main)[0];
       kpis.innerHTML = `
         <div class="kpi"><span class="k-label">板块合计净流入</span><span class="k-value ${toneClass(data.netInflow)}">${yiFmt(data.netInflow)}</span></div>
         <div class="kpi"><span class="k-label">净流入板块</span><span class="k-value">${topMain ? data.inflowCount : '--'}<span class="muted small"> / ${data.flowCount ?? data.total}</span></span></div>
@@ -214,31 +220,21 @@ export function renderSectorPanel() {
     }
   }
   if (data) {
-    const items = data.items;
-    const maxAbs = Math.max(...items.slice(0, 30).map((s) => Math.abs(s.main)), 1);
-    const topIn = items.filter((s) => s.main > 0).slice(0, 6);
-    // 流出：先取流出最多的 6 个板块，再按流出绝对额从小到大排
-    const topOut = items
-      .filter((s) => s.main < 0)
-      .sort((a, b) => a.main - b.main)
-      .slice(0, 6)
-      .sort((a, b) => Math.abs(a.main) - Math.abs(b.main));
-    const rows = [...topIn, ...topOut];
+    const items = data.items.filter(s => isNum(s.main)).sort((a,b) => b.main - a.main);
+    const rows = [...items.filter(s => s.main > 0).slice(0,6), ...items.filter(s => s.main < 0).slice(-6)];
+    const maxAbs = Math.max(...rows.map(s => Math.abs(s.main)), Number.EPSILON);
     if (list) {
-      list.innerHTML = rows.map((s) => {
-        const width = Math.max(4, (Math.abs(s.main) / maxAbs) * 100);
-        const color = s.main >= 0 ? COLORS.up : COLORS.down;
-        return `<div class="flow-row" data-sector-code="${esc(s.code)}" data-sector-name="${esc(s.name)}">
+      list.innerHTML = rows.map(s => {
+        const width = 50 * Math.abs(s.main) / maxAbs;
+        return `<button type="button" class="flow-row" data-sector-code="${esc(s.code)}" data-sector-name="${esc(s.name)}">
           <span class="f-name">${esc(s.name)}</span>
-          <span class="f-bar"><i style="width:${width}%;background:${color}"></i></span>
+          <span class="f-bar" aria-hidden="true"><i class="${toneClass(s.main)}" style="width:${width}%;${s.main > 0 ? 'left' : 'right'}:50%"></i></span>
           <span class="f-val ${toneClass(s.main)}">${yiFmt(s.main)}</span>
           <span class="f-val ${toneClass(s.pct)}">${pctFmt(s.pct)}</span>
-        </div>`;
-      }).join('');
+        </button>`;
+      }).join('') || '<div class="empty">暂无板块资金净流入数据</div>';
     }
-    sectorFlowBar($('#sectorFlowChart'), items);
   } else {
-    sectorFlowBar($('#sectorFlowChart'), []);
     if (list) list.innerHTML = '<div class="empty">正在获取板块资金流…</div>';
   }
 }
@@ -332,11 +328,11 @@ export function renderDashWatch() {
   const sorted = [...items].sort((a, b) => (order.get(a.quote.secid) ?? 999) - (order.get(b.quote.secid) ?? 999));
   el.innerHTML = `<div class="watch-list">${sorted.slice(0, 5).map(({ quote, advice }) => {
     const q = quote || {};
-    return `<div class="watch-row" data-stock-secid="${esc(q.secid)}">
+    return `<button type="button" class="watch-row" data-stock-secid="${esc(q.secid)}">
       <div><div class="w-name">${esc(cleanName(q.name))}</div><div class="w-code">${esc(q.code)}</div></div>
       <div class="w-price">${stockFmt(q.price)}</div>
       <div class="w-chg ${toneClass(q.pct)}">${pctFmt(q.pct)}${advice ? `<div class="small muted">${advice.score}分</div>` : ''}</div>
-    </div>`;
+    </button>`;
   }).join('')}</div>`;
 }
 

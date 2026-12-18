@@ -132,6 +132,7 @@ export function areaChart(el, candles, color = C.accent, options = {}) {
   const values = candles.map((c) => c.c);
   const rgb = color === C.up ? '255,77,94' : color === C.down ? '22,199,132' : '56,189,248';
   const axes = options.axes === true;
+  const ink = document.documentElement.dataset.theme === 'light' ? '#50647f' : '#9eafc6';
   const timeLabel = (v) => {
     const s = String(v == null ? '' : v);
     if (s.includes(' ')) return s.slice(11, 16);
@@ -158,7 +159,7 @@ export function areaChart(el, candles, color = C.accent, options = {}) {
           boundaryGap: false,
           axisLine: { lineStyle: { color: C.line } },
           axisTick: { show: false },
-          axisLabel: { color: C.muted, fontSize: 9, formatter: timeLabel, hideOverlap: true },
+          axisLabel: { color:ink, fontSize:10, formatter:timeLabel, hideOverlap:true },
           splitLine: { show: false },
         }
       : { type: 'category', data: dates, boundaryGap: false, show: false },
@@ -168,16 +169,19 @@ export function areaChart(el, candles, color = C.accent, options = {}) {
           scale: true,
           axisLine: { show: false },
           axisTick: { show: false },
-          axisLabel: { color: C.muted, fontSize: 9, formatter: (v) => Number(v).toFixed(2) },
-          splitLine: { lineStyle: { color: C.split } },
+          splitNumber:4,
+          axisLabel:{ color:ink, fontSize:10, hideOverlap:true, formatter:v => Number(v).toFixed(2) },
+          splitLine:{ lineStyle:{color:'rgba(128,150,173,.15)'} },
         }
       : { type: 'value', scale: true, show: false },
     series: [{
       type: 'line',
-      data: values,
-      smooth: 0.25,
-      showSymbol: false,
-      lineStyle: { width: 1.7, color },
+      data:values,
+      smooth:false,
+      showSymbol:false,
+      lineStyle:{width:2,color},
+      itemStyle:{color},
+      ...(axes ? { markPoint:{symbol:'circle',symbolSize:7,silent:true,data:[{coord:[dates.length-1,values.at(-1)]}]} } : {}),
       areaStyle: {
         color: shade(0, 0, 0, 1, [
           { offset: 0, color: `rgba(${rgb},.30)` },
@@ -562,66 +566,34 @@ export function csi300RatioGauge(el, ratio) {
   });
 }
 
-export function indexCompareChart(el, series) {
-  const items = Array.isArray(series) ? series.filter((s) => Array.isArray(s.data) && s.data.length) : [];
-  if (!items.length) {
-    if (el) el.innerHTML = '<div class="empty">暂无指数对比数据</div>';
-    return null;
-  }
-  const colors = [C.up, C.accent, C.gold, '#c084fc', C.down];
-  const dates = [...new Set(items.flatMap((s) => s.data.map((x) => x[0])))].sort();
-  const seriesData = items.map((s) => {
-    const map = new Map(s.data.map(([d, v]) => [d, v]));
-    return dates.map((d) => (map.has(d) ? map.get(d) : null));
-  });
+export function indexCompareChart(el, items) {
+  if (!items.length) { clearPlot(el, '共同交易日不足，暂不能比较'); return null; }
+  const ink = document.documentElement.dataset.theme === 'light' ? '#50647f' : '#9eafc6';
+  const pct = v => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '—';
   return setOption(el, {
-    animation: false,
-    legend: {
-      top: 0,
-      right: 8,
-      itemWidth: 10,
-      itemHeight: 2,
-      itemGap: 12,
-      textStyle: { color: C.muted, fontSize: 9 },
-      data: items.map((s) => s.name),
-    },
+    animation:false,
     tooltip: {
-      ...TOOLTIP,
-      trigger: 'axis',
-      axisPointer: { type: 'cross', lineStyle: { color: 'rgba(56,189,248,.25)' } },
-      formatter: (ps) => {
-        if (!ps || !ps.length) return '';
-        const date = ps[0].axisValue;
-        return `<div style="color:#7f8fa8;font-size:10px;margin-bottom:4px">${esc(date)}</div>` +
-          ps.map((p) => `<div style="font-size:10px;color:#9fb2c9">${esc(p.seriesName)} <b style="color:${p.color};font-family:Bahnschrift">${Number(p.value).toFixed(2)}</b></div>`).join('');
-      },
+      ...TOOLTIP, trigger:'axis', axisPointer:{type:'line'},
+      formatter:ps => !ps.length ? '' : '<strong>'+esc(ps[0].axisValue)+'</strong><br>' +
+        ps.map(p => p.marker + esc(p.seriesName)+'　'+pct(p.value)).join('<br>'),
     },
-    grid: { left: 48, right: 18, top: 26, bottom: 30 },
+    grid:{ left:52, right:22, top:16, bottom:27 },
     xAxis: {
-      type: 'category',
-      data: dates,
-      axisLine: { lineStyle: { color: C.line } },
-      axisTick: { show: false },
-      axisLabel: { color: C.muted, fontSize: 8, hideOverlap: true, formatter: (v) => String(v).slice(5) },
-      splitLine: { show: false },
+      type:'category', data:items[0].data.map(([d]) => d), boundaryGap:false,
+      axisLine:{ onZero:false, lineStyle:{color:C.line} }, axisTick:{show:false},
+      axisLabel:{ color:ink, fontSize:10, hideOverlap:true, formatter:v => v.slice(5) },
     },
     yAxis: {
-      type: 'value',
-      scale: true,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: { color: C.muted, fontSize: 8, formatter: (v) => `${Number(v).toFixed(0)}` },
-      splitLine: { lineStyle: { color: C.split } },
+      type:'value', splitNumber:4, axisLabel:{ color:ink, fontSize:10, hideOverlap:true, formatter:v => +v.toFixed(2)+'%' },
+      splitLine:{ lineStyle:{ color:'rgba(128,150,173,.17)' } },
     },
-    series: items.map((s, i) => ({
-      name: s.name,
-      type: 'line',
-      data: seriesData[i],
-      smooth: false,
-      showSymbol: false,
-      connectNulls: true,
-      lineStyle: { width: 1.4, color: colors[i % colors.length] },
-      itemStyle: { color: colors[i % colors.length] },
+    series:items.map((s,i) => ({
+      name:s.name, type:'line', data:s.data.map(([,v]) => v),
+      smooth:false, showSymbol:false, connectNulls:false,
+      lineStyle:{ width:2, color:s.color }, itemStyle:{color:s.color},
+      emphasis:{focus:'series'},
+      ...(i ? {} : { markLine:{ silent:true, symbol:'none', label:{show:false},
+        lineStyle:{color:ink,width:1,type:'dashed'}, data:[{yAxis:0}] } }),
     })),
   });
 }
@@ -941,58 +913,38 @@ export function allocationPie(el, slices) {
 }
 
 function heatColor(pct) {
-  const p = Math.max(-8, Math.min(8, Number(pct) || 0));
-  if (p >= 0) {
-    const a = 0.14 + Math.min(0.46, (p / 8) * 0.46);
-    return `rgba(255,77,94,${a.toFixed(3)})`;
-  }
-  const a = 0.14 + Math.min(0.46, (-p / 8) * 0.46);
-  return `rgba(22,199,132,${a.toFixed(3)})`;
+  if (!Number.isFinite(pct) || !pct) return '#465366';
+  const base = pct > 0 ? [107,46,65] : [20,74,72];
+  const strong = pct > 0 ? [201,43,65] : [1,129,88];
+  const t = Math.min(1, Math.abs(pct) / 4);
+  return 'rgb(' + base.map((v,i) => Math.round(v+(strong[i]-v)*t)).join(',') + ')';
 }
 
-export function sectorTreemap(el, sectors) {
+export function sectorTreemap(el, sectors, limit = 60) {
   const items = (Array.isArray(sectors) ? sectors : [])
-    .filter((s) => Number.isFinite(s.amountYi) && s.amountYi > 0)
-    .slice(0, 60);
-  if (!items.length) {
-    el.innerHTML = '<div class="empty">暂无热力图数据</div>';
-    return null;
-  }
+    .filter(s => Number.isFinite(s.amountYi) && s.amountYi > 0)
+    .sort((a,b) => b.amountYi - a.amountYi)
+    .slice(0, limit);
+  if (!items.length) { clearPlot(el, '暂无成交额数据'); return null; }
+  const fmt = (v, unit) => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + unit : '—';
   return setOption(el, {
-    animation: false,
+    animation:false,
     tooltip: {
       ...TOOLTIP,
-      formatter: (p) => {
-        const d = p.data;
-        return `<div style="font-size:12px;color:#dbe7f6">${esc(d.name)}</div><div style="font-size:10px;color:#7f8fa8;margin-top:4px;line-height:1.7">涨跌幅 <b style="color:${d.pct >= 0 ? C.up : C.down}">${d.pct >= 0 ? '+' : ''}${Number(d.pct).toFixed(2)}%</b><br>主力净流入 <b style="color:${d.main >= 0 ? C.up : C.down}">${d.main >= 0 ? '+' : ''}${Number(d.main).toFixed(2)} 亿</b><br>成交额 ${Number(d.amount).toFixed(1)} 亿</div>`;
-      },
+      formatter:({data:d}) => '<b>'+esc(d.name)+'</b>　'+fmt(d.pct,'%')+
+        '<br>主力净流入 '+fmt(d.main,' 亿')+'<br>成交额 '+d.value.toFixed(1)+' 亿',
     },
-    series: [{
-      type: 'treemap',
-      width: '100%',
-      height: '100%',
-      roam: false,
-      nodeClick: false,
-      breadcrumb: { show: false },
-      label: {
-        show: true,
-        color: '#fff',
-        fontSize: 10,
-        lineHeight: 15,
-        overflow: 'truncate',
-        ellipsis: '…',
-        formatter: (p) => `${p.data.name}\n${p.data.pct >= 0 ? '+' : ''}${Number(p.data.pct).toFixed(2)}%`,
+    series:[{
+      type:'treemap', width:'100%', height:'100%', roam:false, nodeClick:false, breadcrumb:{show:false},
+      label:{
+        show:true, color:'#fff', fontSize:limit <= 12 ? 13 : 11, lineHeight:17,
+        overflow:'truncate', ellipsis:'…', padding:[1,2],
+        formatter:({data:d}) => d.name+'\\n'+fmt(d.pct,'%'),
       },
-      itemStyle: { borderColor: '#0a111d', borderWidth: 1, gapWidth: 1 },
-      data: items.map((s) => ({
-        name: s.name,
-        value: Math.max(1, s.amountYi),
-        pct: s.pct,
-        main: s.main,
-        amount: s.amountYi,
-        itemStyle: { color: heatColor(s.pct) },
-        // 小面积色块隐藏文字，避免标签互相覆盖；悬浮仍可查看详情。
-        label: { show: s.amountYi >= 120 },
+      labelLayout:({rect}) => ({hideOverlap:true, width:Math.max(0,rect.width-6), height:Math.max(0,rect.height-4)}),
+      itemStyle:{ borderColor:document.documentElement.dataset.theme === 'light' ? '#fff' : '#0a111d', borderWidth:1, gapWidth:1 },
+      data:items.map(s => ({
+        name:s.name, value:s.amountYi, pct:s.pct, main:s.main, itemStyle:{color:heatColor(s.pct)},
       })),
     }],
   });
@@ -1378,13 +1330,7 @@ export function intradayChart(el, options = {}) {
     cumVolume += v;
     cumPrice += Number(c.c);
     if (i < 1) return null;
-    if (hasAmount && cumVolume && cumAmount && !options.index) {
-      // 不同数据源按手或按股计量。非同量纲时不能将百倍价格画入主图。
-      const price = cumAmount / cumVolume;
-      const ratio = price / prices[i];
-      if (ratio > 70 && ratio < 130) return price / 100;
-      if (ratio > 0.7 && ratio < 1.3) return price;
-    }
+    if (!options.index && hasAmount && cumVolume && cumAmount) return cumAmount / cumVolume;
     // 指数分时常常没有成交额，用累计均价近似「均价线」。
     return cumPrice / (i + 1);
   });
@@ -1463,6 +1409,11 @@ export function intradayChart(el, options = {}) {
   const tradeMarks = (Array.isArray(options.marks) ? options.marks : [])
     .map((m) => ({ at: String((m && m.at) || ''), price: Number(m && m.price), side: m && m.side === 'sell' ? 'sell' : 'buy' }))
     .filter((m) => m.at && axisLabels.includes(m.at) && Number.isFinite(m.price) && m.price > 0);
+  const ink = document.documentElement.dataset.theme === 'light' ? '#50647f' : '#9eafc6';
+  const tick = { color:ink, fontSize:10, hideOverlap:true };
+  const bounds = { left:hi >= 10000 ? 59 : 49, right:Number.isFinite(preClose) ? 48 : 22 };
+  const priceAxis = { min:yMin, max:yMax, splitNumber:el.clientHeight < 230 ? 3 : 5,
+    axisLine:{show:false}, axisTick:{show:false} };
 
   return setOption(el, {
     animation: false,
@@ -1475,34 +1426,31 @@ export function intradayChart(el, options = {}) {
         const lb = axisLabels[i];
         const ci = labelToCandle ? labelToCandle.get(lb) : i;
         const c = ci === undefined ? null : candles[ci];
-        if (!c) return `<div style="color:#7f8fa8;font-size:10px">${esc(lb || '')}</div><div style="font-size:10px;color:#5e6d84">该分钟暂无数据（交易时段未到）</div>`;
-        const pct = Number.isFinite(preClose) && preClose ? ((Number(c.c) - preClose) / preClose) * 100 : null;
+        if (!c) return esc(lb || '') + '　暂无该分钟行情';
+        const pct = Number.isFinite(preClose) ? ((Number(c.c) - preClose) / preClose) * 100 : null;
+        const color = !pct ? C.flat : pct > 0 ? C.up : C.down;
         const avgNow = avg[ci];
-        return `<div style="color:#7f8fa8;font-size:10px;margin-bottom:3px">${esc(lb || times[ci])}</div>
-          <div style="font-size:10px;color:#9fb2c9">价格 <b style="color:${main};font-family:Bahnschrift">${Number(c.c).toFixed(2)}</b>${pct === null ? '' : ` <b style="color:${main}">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</b>`}</div>
-          ${avgNow ? `<div style="font-size:10px;color:#9fb2c9">均价 <b style="color:#f5c451;font-family:Bahnschrift">${Number(avgNow).toFixed(2)}</b></div>` : ''}
-          <div style="font-size:10px;color:#7f8fa8">成交 <b style="color:#dbe7f6">${(Number(c.v) / 1e4).toFixed(0)} 万</b></div>`;
+        return `<b>${esc(c.d)}</b><br>价格 <b style="color:${color}">${Number(c.c).toFixed(2)}${pct === null ? '' : '　' + (pct > 0 ? '+' : '') + pct.toFixed(2) + '%'}</b>
+          ${avgNow ? `<br>${options.index || !hasAmount && !srcAvg ? '分钟均值' : '均价'} <b style="color:#f5c451">${Number(avgNow).toFixed(2)}</b>` : ''}
+          ${Number.isFinite(c.v) ? '<br>成交量 '+Number(c.v).toLocaleString('zh-CN') : ''}`;
       },
     },
+    axisPointer: { link:[{xAxisIndex:'all'}] },
     grid: hasVolume
-      ? [{ left: 52, right: 56, top: 12, height: '62%' }, { left: 52, right: 56, top: '78%', height: '16%' }]
-      : [{ left: 52, right: 56, top: 12, height: '76%' }],
-    xAxis: hasVolume
-      ? [
-          { type: 'category', data: axisLabels, boundaryGap: false, axisLine: { lineStyle: { color: C.line } }, axisTick: { show: false }, axisLabel: fullSession ? { color: C.muted, fontSize: 9, interval: 0, hideOverlap: true, formatter: (v) => (markSet.has(v) ? v : '') } : { color: C.muted, fontSize: 9, interval: Math.max(1, Math.floor(times.length / 7)), hideOverlap: true }, splitLine: { show: false } },
-          { type: 'category', data: axisLabels, gridIndex: 1, boundaryGap: false, axisLine: { lineStyle: { color: C.line } }, axisTick: { show: false }, axisLabel: { show: false }, splitLine: { show: false } },
-        ]
-      : [{ type: 'category', data: axisLabels, boundaryGap: false, axisLine: { lineStyle: { color: C.line } }, axisTick: { show: false }, axisLabel: fullSession ? { color: C.muted, fontSize: 9, interval: 0, hideOverlap: true, formatter: (v) => (markSet.has(v) ? v : '') } : { color: C.muted, fontSize: 9, interval: Math.max(1, Math.floor(times.length / 7)), hideOverlap: true }, splitLine: { show: false } }],
-    yAxis: hasVolume
-      ? [
-          { min: yMin, max: yMax, scale: false, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: C.muted, fontSize: 9, showMinLabel: false, formatter: (v) => Number(v).toFixed(2) }, splitLine: { lineStyle: { color: C.split } } },
-          { min: yMin, max: yMax, position: 'right', axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: C.muted, fontSize: 8, formatter: pctLabel }, splitLine: { show: false } },
-          { gridIndex: 1, scale: true, splitNumber: 1, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { show: false }, splitLine: { show: false } },
-        ]
-      : [
-          { min: yMin, max: yMax, scale: false, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: C.muted, fontSize: 9, showMinLabel: false, formatter: (v) => Number(v).toFixed(2) }, splitLine: { lineStyle: { color: C.split } } },
-          { min: yMin, max: yMax, position: 'right', axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: C.muted, fontSize: 8, formatter: pctLabel }, splitLine: { show: false } },
-        ],
+      ? [{ ...bounds, top:12, bottom:'29%' }, { ...bounds, top:'81%', bottom:8 }]
+      : [{ ...bounds, top:12, bottom:26 }],
+    xAxis: [
+      { type:'category', data:axisLabels, boundaryGap:false, axisLine:{lineStyle:{color:C.line}}, axisTick:{show:false},
+        axisLabel:{ color:ink, fontSize:10, hideOverlap:true, ...(fullSession
+          ? { interval:0, formatter:v => markSet.has(v) ? v : '' }
+          : { interval:Math.max(1,Math.floor(times.length/7)) }) }, splitLine:{show:false} },
+      ...(hasVolume ? [{ type:'category', data:axisLabels, gridIndex:1, boundaryGap:false, show:false }] : []),
+    ],
+    yAxis: [
+      { ...priceAxis, axisLabel:{ ...tick, formatter:v => Number(v).toFixed(2) }, splitLine:{ lineStyle:{color:'rgba(128,150,173,.16)'} } },
+      { ...priceAxis, position:'right', axisLabel:{ ...tick, formatter:pctLabel, color:v => v > preClose ? C.up : v < preClose ? C.down : ink }, splitLine:{show:false} },
+      ...(hasVolume ? [{ gridIndex:1, min:0, show:false }] : []),
+    ],
     series: [
       {
         name: '价格',
@@ -1527,7 +1475,7 @@ export function intradayChart(el, options = {}) {
                 ...(Number.isFinite(preClose) && preClose
                   ? [{
                       yAxis: preClose,
-                      label: { show: true, position: 'insideEndTop', formatter: `昨收 ${preClose.toFixed(2)}`, color: C.muted, fontSize: 8 },
+                      label: { show:chartWidth >= 450, position:'insideEndTop', formatter:`昨收 ${preClose.toFixed(2)}`, color:ink, fontSize:10 },
                       lineStyle: { color: 'rgba(148,163,184,.55)', width: 1, type: 'dashed' },
                     }]
                   : []),
