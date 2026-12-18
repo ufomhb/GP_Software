@@ -1,0 +1,289 @@
+{
+  "version": "2.43.0",
+  "date": "2026-12-19",
+  "node": "v24.14.1",
+  "pythonPlaywright": "1.60.0",
+  "hardware": false,
+  "productionTraffic": false,
+  "scope": "隔离 SQLite 实例与临时用户。布局测试使用公开行情和固定样例，交互测试对主要行情接口模拟慢响应、缺报和重试。未进行 iOS 或 Android 真机测试。",
+  "commands": [
+    "node --no-warnings --test test/*.test.mjs test/manual/trace-watch-session.spec.mjs test/manual/qdii-rolling.spec.mjs",
+    "node --no-warnings scripts/selfcheck-p0.mjs",
+    "node --no-warnings scripts/selfcheck-store.mjs --fixture",
+    "node scripts/check-frontend-modules.mjs",
+    "node scripts/check-cross-module-calls.mjs",
+    "node --no-warnings test/manual/verify-mobile.mjs",
+    "node --no-warnings test/manual/verify-mobile.mjs --quotes"
+  ],
+  "browserRequirements": "最后两项在 GP_MOBILE_ENGINE=chromium 和 webkit 下各执行一次。布局测试还分别设置 GP_MOBILE_FONT=l 及 GP_MOBILE_FONT=xl 各执行一轮，验证每个可见图表的画布尺寸。需要 Python Playwright 和已安装的浏览器，非默认安装位置可用 GP_CHROMIUM_PATH 与 PLAYWRIGHT_BROWSERS_PATH 指定。",
+  "tests": {
+    "tests": 827,
+    "pass": 827,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0,
+    "duration_ms": 106431.6623
+  },
+  "checks": {
+    "p0Passed": 39,
+    "storeFixturePassed": 24,
+    "moduleImports": true,
+    "crossModuleCalls": true,
+    "jsSyntaxFiles": 17,
+    "versionedAssetReferences": 68
+  },
+  "layoutPages": [
+    "dashboard",
+    "china",
+    "global",
+    "us",
+    "commodities",
+    "sectors",
+    "funds",
+    "strategy",
+    "data",
+    "fundwatch",
+    "stockwatch",
+    "paper"
+  ],
+  "layoutViewports": [
+    [
+      320,
+      700
+    ],
+    [
+      360,
+      740
+    ],
+    [
+      390,
+      844
+    ],
+    [
+      430,
+      932
+    ],
+    [
+      768,
+      1024
+    ],
+    [
+      844,
+      390
+    ],
+    [
+      1440,
+      900
+    ]
+  ],
+  "readingViewports": [
+    [
+      844,
+      390
+    ],
+    [
+      320,
+      700
+    ],
+    [
+      568,
+      320
+    ],
+    [
+      360,
+      740
+    ],
+    [
+      667,
+      375
+    ],
+    [
+      390,
+      844
+    ],
+    [
+      739,
+      360
+    ],
+    [
+      740,
+      360
+    ],
+    [
+      932,
+      430
+    ],
+    [
+      430,
+      932
+    ]
+  ],
+  "stockInsetsSimulation": {
+    "left": 47,
+    "right": 47,
+    "unit": "CSS px",
+    "sizes": [
+      [
+        568,
+        320
+      ],
+      [
+        740,
+        360
+      ],
+      [
+        844,
+        390
+      ],
+      [
+        1000,
+        520
+      ]
+    ]
+  },
+  "coverage": [
+    "每个引擎共 324 个页面布局组合，另有管理页标签检查和 4 套交互流程。",
+    "检查搜索、分组、排序、放大、按列表切股、重复选择、网络失败后重试、乱序响应、保留周期和根数、预警草稿隔离、返回焦点。",
+    "模拟报价区左右滑动、竖滑、长按、多指和图内滑动。仅检验事件处理，未使用实体手机。",
+    "从自选基金名称打开详情，校验今日涨跌与占净值的表头、正负值、缺报和零值，切换三个净值区间后反复旋转屏幕。"
+  ],
+  "interactionViewports": [
+    [
+      1440,
+      900
+    ],
+    [
+      390,
+      844
+    ],
+    [
+      320,
+      700
+    ],
+    [
+      1024,
+      768
+    ]
+  ],
+  "watchlistResizeSequence": [
+    [
+      1024,
+      768
+    ],
+    [
+      1280,
+      800
+    ],
+    [
+      1320,
+      800
+    ],
+    [
+      1024,
+      768
+    ]
+  ],
+  "engines": [
+    {
+      "engine": "chromium",
+      "layout": {
+        "engine": "chromium",
+        "deploymentTabLayouts": 10,
+        "hardware": false,
+        "font": "mixed",
+        "passed": 84,
+        "pageErrors": 0,
+        "fundScroll": [
+          2018,
+          2018
+        ],
+        "cardClipping": false,
+        "jumpToTop": true
+      },
+      "large": {
+        "engine": "chromium",
+        "deploymentTabLayouts": 10,
+        "hardware": false,
+        "font": "l",
+        "passed": 120,
+        "pageErrors": 0,
+        "fundScroll": [
+          2189,
+          2189
+        ],
+        "cardClipping": false,
+        "jumpToTop": true
+      },
+      "extraLarge": {
+        "engine": "chromium",
+        "deploymentTabLayouts": 10,
+        "hardware": false,
+        "font": "xl",
+        "passed": 120,
+        "pageErrors": 0,
+        "fundScroll": [
+          2240,
+          2240
+        ],
+        "cardClipping": false,
+        "jumpToTop": true
+      },
+      "interactions": {
+        "engine": "chromium",
+        "passed": 4,
+        "hardware": false
+      }
+    },
+    {
+      "engine": "webkit",
+      "layout": {
+        "engine": "webkit",
+        "deploymentTabLayouts": 10,
+        "hardware": false,
+        "font": "mixed",
+        "passed": 84,
+        "pageErrors": 0,
+        "fundScroll": [
+          2018,
+          2018
+        ],
+        "cardClipping": false,
+        "jumpToTop": true
+      },
+      "large": {
+        "engine": "webkit",
+        "deploymentTabLayouts": 10,
+        "hardware": false,
+        "font": "l",
+        "passed": 120,
+        "pageErrors": 0,
+        "fundScroll": [
+          2190,
+          2190
+        ],
+        "cardClipping": false,
+        "jumpToTop": true
+      },
+      "extraLarge": {
+        "engine": "webkit",
+        "deploymentTabLayouts": 10,
+        "hardware": false,
+        "font": "xl",
+        "passed": 120,
+        "pageErrors": 0,
+        "fundScroll": [
+          2239,
+          2239
+        ],
+        "cardClipping": false,
+        "jumpToTop": true
+      },
+      "interactions": {
+        "engine": "webkit",
+        "passed": 4,
+        "hardware": false
+      }
+    }
+  ]
+}
