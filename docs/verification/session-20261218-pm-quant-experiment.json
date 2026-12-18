@@ -1,0 +1,104 @@
+{
+  "version": "2.41.1",
+  "isolated": true,
+  "sampleSha256": "084e97646d65ca1856e42d5355466c52c367ed1285940c4a6a01ec24a60c4ea0",
+  "startedAt": "2026-12-18T05:25:11.787Z",
+  "upstream": "live",
+  "store": "temporary SQLite",
+  "observeOnly": true,
+  "autoTune": false,
+  "manualTick": false,
+  "rounds": [
+    {
+      "at": 1797571572443,
+      "elapsedMs": 60049,
+      "gapMs": null,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 193,
+      "skipped": 58,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "跳过新股、风险警示及退市股": 2
+      },
+      "ageMs": {
+        "n": 193,
+        "p50": 3443,
+        "p95": 6443,
+        "max": 30443
+      },
+      "providers": {
+        "tencent": 193
+      },
+      "incomplete": false
+    },
+    {
+      "at": 1797571632530,
+      "elapsedMs": 120136,
+      "gapMs": 60087,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 193,
+      "skipped": 58,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "跳过新股、风险警示及退市股": 2
+      },
+      "ageMs": {
+        "n": 193,
+        "p50": 3530,
+        "p95": 8530,
+        "max": 16530
+      },
+      "providers": {
+        "tencent": 193
+      },
+      "incomplete": false
+    },
+    {
+      "at": 1797571692459,
+      "elapsedMs": 180065,
+      "gapMs": 59929,
+      "watch": 200,
+      "eligible": 200,
+      "scored": 193,
+      "skipped": 58,
+      "signals": 3,
+      "unscored": {
+        "报价时间缺失或过期": 5,
+        "跳过新股、风险警示及退市股": 2
+      },
+      "ageMs": {
+        "n": 193,
+        "p50": 3459,
+        "p95": 9459,
+        "max": 18459
+      },
+      "providers": {
+        "tencent": 193
+      },
+      "incomplete": false
+    }
+  ],
+  "enabledAt": "2026-12-18T05:25:12.394Z",
+  "adminGateVerified": true,
+  "experiment": {
+    "baseHash": "aaaac5f0f60aecbc0c189b808c6f50896d17ad0f241b8d52063c8e21a470163a",
+    "copyHash": "6d751fc83f08b1045d08bb5ec4ff1cd32a80de4c6a54ec6b7102a31006869d0b",
+    "productionChange": false,
+    "oneTestAccount": true,
+    "delayPerWorkerMs": 500,
+    "requested": 200,
+    "peak": 4,
+    "ms": 29098,
+    "cache": 195
+  },
+  "paused": true,
+  "orders": 0,
+  "fills": 0,
+  "cashUnchanged": true,
+  "finishedAt": "2026-12-18T05:28:12.595Z",
+  "temporaryAppRemoved": true
+}

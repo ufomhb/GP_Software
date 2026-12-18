@@ -15,7 +15,7 @@ const hash=createHash('sha256').update(JSON.stringify(sample)).digest('hex');
 assert.equal(new Set(sample).size,200);
 const total=obj=>Object.values(obj).reduce((a,b)=>a+b,0);
 const date=day.slice(0,4)+'-'+day.slice(4,6)+'-'+day.slice(6);
-const files=[],summary={quoteRounds:0,alertSweeps:0,browserRounds:0,mobileRounds:0,diagnostics:0,paperChecks:0,quantScans:0};
+const files=[],summary={quoteRounds:0,alertSweeps:0,browserRounds:0,mobileRounds:0,diagnostics:0,paperChecks:0,quantScans:0,experimentScans:0};
 
 function verifyTime(v){
   const ms=new Date(v).getTime();
@@ -55,7 +55,7 @@ function ui(rows){
     else assert.ok(r.longTasks===null && r.blockingMs===null);
   }
 }
-const names=['open-quotes','morning-quotes','afternoon-quotes','late-quotes','nas-quotes','pm-paper','pm-quant',
+const names=['open-quotes','morning-quotes','afternoon-quotes','late-quotes','nas-quotes','pm-paper','pm-quant','pm-quant-experiment',
   ...['open','afternoon'].flatMap(t=>[t+'-alerts',t+'-browser']),
   ...['am','pm'].flatMap(t=>[t+'-timing',t+'-mobile'])];
 for(const name of names){
@@ -73,18 +73,25 @@ for(const name of names){
     assert.equal(obj.skipped+obj.productionOrders+obj.brokerOrders,0);
     assert.ok(obj.tests.length===7 && obj.passed===7 && obj.tests.every(t=>t.passed && t.durationMs>0));
     summary.paperChecks+=obj.tests.length;
-  }else if(name==='pm-quant'){
+  }else if(name==='pm-quant' || name==='pm-quant-experiment'){
     assert.ok(obj.observeOnly && !obj.autoTune && !obj.manualTick && obj.temporaryAppRemoved);
     assert.ok(obj.cashUnchanged && obj.paused && obj.adminGateVerified && obj.orders+obj.fills===0);
     const enabled=verifyTime(obj.enabledAt);
-    assert.equal(obj.rounds.length,11);
+    const experiment=name==='pm-quant-experiment';
+    assert.equal(obj.rounds.length,experiment?3:11);
+    if(experiment){
+      const e=obj.experiment;
+      assert.ok(e.oneTestAccount && !e.productionChange && e.requested<=200 && e.peak<=4 && e.delayPerWorkerMs===500);
+      assert.ok(e.baseHash!==e.copyHash && e.ms>0);
+    }else assert.ok(!obj.experiment);
     for(const [index,r] of obj.rounds.entries()){
       assert.equal(verifyTime(r.at)-enabled,r.elapsedMs);
       assert.ok(r.watch===200 && r.ageMs.n===r.scored && r.scored===total(r.providers));
       assert.equal(r.scored+total(r.unscored),r.watch);
       assert.ok(r.ageMs.max<=90000 && r.eligible<=200 && r.scored<=r.eligible);
       if(index)assert.equal(r.at-obj.rounds[index-1].at,r.gapMs);
-      summary.quantScans++;
+      if(experiment)summary.experimentScans++;
+      else summary.quantScans++;
     }
   }else if (name.endsWith('-quotes')){
     assert.deepEqual(obj.rounds.map(r=>[r.size,r.cache]),[20,60,200].flatMap(n=>[[n,'cold'],[n,'warm']]));

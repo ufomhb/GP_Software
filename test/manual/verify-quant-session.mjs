@@ -9,12 +9,16 @@ import { startApp, bootstrapAdmin } from '../helpers/app.mjs';
 import { timings } from '../../scripts/session-profile.mjs';
 import Q from '../../src/services/paper-quant.js';
 
-const rounds=11;
+import { warmupFixture } from './quant-warmup-fixture.mjs';
+
+assert.ok(process.argv.length===2 || (process.argv.length===3 && process.argv[2]==='--paced-experiment'));
+const fixture=process.argv[2]?warmupFixture():null;
+const rounds=fixture?3:11;
 const initial=Date.now();
 assert.ok([initial,initial+12*60000].every(at=>Q.session(at,[]).open),'至少需要连续 12 分钟盘中时间');
 const sample=JSON.parse(fs.readFileSync(new URL('../../scripts/fixtures/session-universe.json',import.meta.url)));
 assert.equal(new Set(sample).size,200);
-const app=await startApp({mode:'sqlite',env:{ALLOW_REGISTER:'1',GP_SWITCH_DISABLE:'1',GP_IMAC_DISABLE:'1',
+const app=await startApp({mode:'sqlite',beforeStart:fixture?.beforeStart,env:{ALLOW_REGISTER:'1',GP_SWITCH_DISABLE:'1',GP_IMAC_DISABLE:'1',
   GP_NAS_DISABLE:'1',GP_WRITER_DIR:'',GP_WRITER_HOME:'',GP_REQUIRE_WRITER:'',GP_REQUIRE_WITNESS:'',
   GP_ROLE_FILE:'',GP_DATA_DIR:'',GP_INSTANCE:'',GP_PAPER_CLOCK:'',GP_PAPER_HOURS_DISABLE:'0',GP_PAPER_INDUSTRY_DISABLE:'0'}});
 const result={version:JSON.parse(fs.readFileSync(new URL('../../package.json',import.meta.url))).version,isolated:true,
@@ -79,6 +83,7 @@ try {
     console.error('observed '+result.rounds.length+' | scored '+s.scored+'/'+s.count+' | mock signals '+s.signals);
   }
   assert.equal(result.rounds.length,rounds);
+  if(fixture)result.experiment=fixture.report(app.logs());
   const paused=await admin.post(route,{enabled:false});
   assert.ok(paused.status===200&&!paused.body.enabled);
   const after=(await admin.get('/api/paper')).body;
