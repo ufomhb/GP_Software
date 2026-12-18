@@ -10696,6 +10696,24 @@ function chooseSearchItem(item) {
 /* =========================================================
    个股详情弹窗
    ========================================================= */
+// 草稿仅随本次看股会话保留。按股票分开，切换复权时也复用相同的读取和还原逻辑。
+function stockAlertDraft() {
+  return {
+    kind: $('#modalAlertKind').value,
+    op: $('#modalAlertOp .is-active')?.dataset.alertOp,
+    value: $('#modalAlertValue').value,
+  };
+}
+
+function restoreStockAlert(draft) {
+  if (!draft) return;
+  const kind = $('#modalAlertKind');
+  kind.value = draft.kind;
+  kind.dispatchEvent(new Event('change'));
+  if (draft.op) $$('#modalAlertOp button').find(b => b.dataset.alertOp === draft.op)?.click();
+  $('#modalAlertValue').value = draft.value;
+}
+
 // 连续看股只替换一条历史记录。加载期间原图、标题和数据成套保留，失败时可直接重试。
 async function switchStock(current, secid) {
   const panel = $('#stockWorkbench');
@@ -10727,7 +10745,7 @@ async function switchStock(current, secid) {
   }
   const expanded = panel.closest('.plot-dialog');
   const drafts = current.drafts || new Map();
-  drafts.set(current.secid, {kind:$('#modalAlertKind').value, op:$('#modalAlertOp .is-active')?.dataset.alertOp, value:$('#modalAlertValue').value});
+  drafts.set(current.secid, stockAlertDraft());
   expanded?.querySelector('[data-plot-close]')?.click();
   disposeChartsIn($('.modal-stock'));
   const {browse, period, zoom, returnFocus, listPrefs} = current;
@@ -10735,13 +10753,7 @@ async function switchStock(current, secid) {
   if (state.view === 'stockwatch') selectWatchRow(secid,false);
   history.replaceState({view:state.view,detail:{kind:'stock',key:secid}},'',detailHash('stock',secid));
   renderStockModal(data);
-  const draft = drafts.get(secid);
-  if (draft) {
-    $('#modalAlertKind').value = draft.kind;
-    $('#modalAlertKind').dispatchEvent(new Event('change'));
-    $$('#modalAlertOp button').find(b => b.dataset.alertOp === draft.op)?.click();
-    $('#modalAlertValue').value = draft.value;
-  }
+  restoreStockAlert(drafts.get(secid));
   if (expanded) expandChart($('#stockWorkbench [data-expand-chart]'));
 }
 
@@ -10843,6 +10855,7 @@ async function renderStockModalAgain() {
   m.kline = null;
   clearPlot($('#stockKline'), '正在切换复权口径…');
   $('#stockChartCaption').textContent = '正在更新日线评分…';
+  $('#stockBrief').textContent = '';
   $('#stockWorkbench .plot-range').hidden = true;
   $('#stockPeriods').inert = true;
   $('#stockStudy').disabled = true;
@@ -10852,17 +10865,12 @@ async function renderStockModalAgain() {
     const data = await api(`/api/stock?secid=${encodeURIComponent(m.secid)}&risk=${state.settings.risk}&fqt=${fqt}`);
     if (!active()) return;
     const position = modal.scrollTop;
-    const kind = $('#modalAlertKind').value;
-    const op = $('#modalAlertOp .is-active')?.dataset.alertOp;
-    const value = $('#modalAlertValue').value;
+    const draft = stockAlertDraft();
     const expanded = !!$('.plot-dialog');
     if (expanded) $('.plot-dialog [data-plot-close]').click();
     disposeChartsIn(modal);
     renderStockModal(data);
-    $('#modalAlertKind').value = kind;
-    $('#modalAlertKind').dispatchEvent(new Event('change'));
-    if (op) $$('#modalAlertOp button').find(b => b.dataset.alertOp === op)?.click();
-    $('#modalAlertValue').value = value;
+    restoreStockAlert(draft);
     $('.modal-stock').scrollTop = position;
     if (expanded) expandChart($('#stockWorkbench [data-expand-chart]'));
   } catch (err) {

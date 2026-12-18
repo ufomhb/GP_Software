@@ -4,7 +4,7 @@ import os
 import re
 import sys
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError
 
 
 SCREENS = [(320, 700), (360, 740), (390, 844), (430, 932), (768, 1024), (844, 390), (1440, 900)]
@@ -69,6 +69,19 @@ def check_cards(page, view, width):
 
 
 def check_reading(page, view, width):
+    # 转屏后同时验证画布实际尺寸。只限制父容器溢出不能证明 ECharts 已经重排。
+    measure = """() => [...document.querySelectorAll('.view.is-active .chart-host')]
+      .filter(el=>el.clientWidth && el.clientHeight && el.querySelector('canvas'))
+      .map(el=>{
+        const c=window.echarts?.getInstanceByDom(el), style=getComputedStyle(el);
+        const w=el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+        const h=el.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);
+        return [el.id||el.className,w,h,c?.getWidth(),c?.getHeight()];
+      }).filter(([,w,h,cw,ch])=>!cw || !ch || Math.abs(w-cw)>2 || Math.abs(h-ch)>2)"""
+    try:
+        page.wait_for_function("() => (" + measure + ")().length===0", timeout=2500)
+    except TimeoutError as exc:
+        raise AssertionError(("chart-size",view,width,page.evaluate(measure)[:4])) from exc
     problems = page.evaluate("""() => {
       const targets = ['.panel','.plot-controls','.plot-options','.plot-range','.plot-range .seg',
         '.quote-workbench .seg','.hero-heading','#heroPeriods','#cnIndexSeg','.summary-card',

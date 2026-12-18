@@ -140,6 +140,23 @@ def scenario(browser, info, width, height):
         else:
             el.click()
 
+    def swipe(selector, dx, dy=0, fingers=1, hold=False):
+        # 合成触控事件，只验证应用的手势分流，不能代替真机手势验收。
+        target = find(selector).first
+        start = target.evaluate("""(el,n) => {
+            const r=el.getBoundingClientRect();
+            const x=Math.max(35,Math.min(innerWidth-35,r.left+r.width/2)), y=r.top+r.height/2;
+            const touches=Array.from({length:n},(_,i)=>({clientX:x+i*5,clientY:y}));
+            el.dispatchEvent(Object.assign(new Event('touchstart',{bubbles:true}),{touches}));
+            return [x,y];
+        }""",fingers)
+        if hold:
+            p.wait_for_timeout(760)
+        target.evaluate("""(el,[x,y]) => {
+            const point={clientX:x,clientY:y};
+            el.dispatchEvent(Object.assign(new Event('touchend',{bubbles:true}),{touches:[],changedTouches:[point]}));
+        }""",[start[0]+dx,start[1]+dy])
+
     def view(key):
         find('.nav-tab[data-view="'+key+'"]').evaluate('b=>b.click()')
         expect(find('#view-'+key)).to_be_visible()
@@ -303,10 +320,18 @@ def scenario(browser, info, width, height):
                 expect(find('#stockShelf [aria-current]')).to_have_attribute('data-shelf-id',order[2])
                 hit('[data-stock-list]')
                 chart('#stockKline')
-            for step in (1, 0):
-                hit('.plot-dialog [data-step="-1"]')
-                expect(find('.modal-title')).to_contain_text(order[step])
-                chart('#stockKline')
+            # 报价区短滑切股，竖滑、长按、多指和图表内拖动都不能改变当前标的。
+            for dx,dy,n,hold in [(-25,2,1,False),(-90,88,1,False),(-90,0,2,False),(-90,0,1,True)]:
+                swipe('.plot-dialog .expanded-price',dx,dy,n,hold)
+            swipe('#stockKline',-92)
+            p.wait_for_timeout(100)
+            expect(find('.modal-title')).to_contain_text(order[2])
+            swipe('.plot-dialog .expanded-price',90)
+            expect(find('.modal-title')).to_contain_text(order[1])
+            chart('#stockKline')
+            hit('.plot-dialog [data-step="-1"]')
+            expect(find('.modal-title')).to_contain_text(order[0])
+            chart('#stockKline')
             expect(find('#modalAlertValue')).to_have_value('123.45')
             expect(find('.plot-dialog')).to_be_visible()
             p.set_viewport_size(dict(width=width,height=height))

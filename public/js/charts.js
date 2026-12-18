@@ -64,14 +64,22 @@ function plotSize(el) {
   const {font,theme} = document.documentElement.dataset;
   return [el.clientWidth, el.clientHeight, font, theme].join('/');
 }
-function fitChart(el, inst) {
+function fitChart(el, inst, resizing) {
   const fit = plotLayouts.get(el);
   if (!fit || !el.clientWidth || !el.clientHeight) return;
   const key = plotSize(el);
   if (key === fit.size) return;
   fit.size = key;
   // K 线仅更新网格和图例，让 ECharts 保留缩放、游标及用户隐藏的均线。
-  inst.setOption(fit.layout(), {silent:true});
+  inst.setOption(fit.layout(), {silent:true, lazyUpdate:resizing});
+}
+
+function syncPlotSize(el, inst, width, height) {
+  if (width <= 0 || height <= 0) return;
+  const resizing = Math.abs(inst.getWidth()-width) > 1 || Math.abs(inst.getHeight()-height) > 1;
+  // 尺寸变化时把几何选项合进同一次 resize，避免先按旧宽度画一次，再按新宽度画一次。
+  fitChart(el,inst,resizing);
+  if (resizing) inst.resize();
 }
 function flushPlotSizes() {
   plotFrame = 0;
@@ -81,9 +89,7 @@ function flushPlotSizes() {
       plotObserver.unobserve(target);
       continue;
     }
-    if (width <= 0 || height <= 0) continue;
-    fitChart(target,inst);
-    if (Math.abs(inst.getWidth()-width) > 1 || Math.abs(inst.getHeight()-height) > 1) inst.resize();
+    syncPlotSize(target,inst,width,height);
   }
   resizedPlots.clear();
 }
@@ -211,10 +217,7 @@ export function resizeCharts(refreshText = false) {
   document.querySelectorAll('.chart-host').forEach((el) => {
     const inst = window.echarts.getInstanceByDom(el);
     if (inst && refreshText) inst.setOption(chartText(inst.getOption()), {silent:true});
-    if (inst && el.clientWidth && el.clientHeight) {
-      fitChart(el,inst);
-      inst.resize();
-    }
+    if (inst) syncPlotSize(el,inst,el.clientWidth,el.clientHeight);
   });
 }
 
