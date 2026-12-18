@@ -46,6 +46,11 @@ export function compareLegend(series, hidden) {
 
 export function initialWindow(dates, width, saved) {
   const last = dates.length - 1;
+  // 紧贴右端的视窗跟随新 K 线。向前翻看的历史区间则按日期定位。
+  if (Number.isInteger(saved?.followBars) && saved.followBars >= 0) {
+    const count = saved.followBars || dates.length;
+    return { start: Math.max(0, dates.length - count), end: last };
+  }
   const start = saved ? dates.indexOf(saved.startValue) : -1;
   const end = saved ? dates.indexOf(saved.endValue) : -1;
   if (start >= 0 && end > start) return { start, end };
@@ -84,7 +89,11 @@ export function bindWindow(el, chart, dates, rememberWindow) {
     else selectButton(row, row.querySelector('[data-bars="' + key + '"]'));
     const first = dates[start], last = dates[end];
     row.querySelector('span').textContent = first.slice(0,10) + ' – ' + last.slice(0,10);
-    if (changed) rememberWindow({startValue:first, endValue:last});
+    if (changed) {
+      const window = {startValue:first, endValue:last};
+      if (end === n - 1) window.followBars = count === n ? 0 : count;
+      rememberWindow(window);
+    }
   }
   row.onclick = e => {
     const control = e.target.closest('[data-bars]');

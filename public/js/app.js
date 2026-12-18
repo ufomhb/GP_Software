@@ -2453,6 +2453,7 @@ function renderSectorPage() {
   const data = currentSectorData();
   const summary = $('#sectorSummaryGrid');
   const label = SECTOR_PERIOD_LABEL[state.sectorPeriod] || '今日';
+  selectButton($('#sectorPageSeg'), $('#sectorPageSeg [data-sector-page="' + state.sectorPageType + '"]'));
   selectButton($('#sectorPeriodSeg'), $('#sectorPeriodSeg [data-sector-period="' + state.sectorPeriod + '"]'));
   if ($('#sectorHotBadge')) $('#sectorHotBadge').textContent = label;
   if ($('#sectorBarMeta')) $('#sectorBarMeta').textContent = `亿元 · ${label}主力净额`;
@@ -12677,6 +12678,10 @@ function bindEvents() {
       if (goto.hasAttribute('data-close')) closeOverlay();
       // 带 data-fund-pane 的跳转要同时切到基金页指定子页（板块资金 ↔ 基金板块资金互相跳）
       if (goto.dataset.fundPane) state.fundView = goto.dataset.fundPane;
+      if (goto.dataset.goto === 'sectors' && goto.closest('#view-dashboard .sector-panel')) {
+        state.sectorPageType = state.sectorType;
+        state.sectorPeriod = 'today';
+      }
       navigate(goto.dataset.goto);
       return;
     }
@@ -12818,9 +12823,7 @@ function bindEvents() {
   $('#sectorPageSeg') && $('#sectorPageSeg').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-sector-page]');
     if (!btn) return;
-    state.sectorPageType = btn.dataset.sectorPage;
-    selectButton($('#sectorPageSeg'), btn);
-    loadSectorPage(state.sectorPageType);
+    loadSectorPage(btn.dataset.sectorPage);
   });
 
   $('#sectorPeriodSeg') && $('#sectorPeriodSeg').addEventListener('click', (e) => {

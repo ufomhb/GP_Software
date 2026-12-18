@@ -70,11 +70,15 @@ test('拖动与快捷区间双向联动，全部包含首条，缩放后保存�
   assert.equal(active(),'60');
   root.querySelector('[data-bars="30"]').click();
   assert.equal(active(),'30');
-  assert.deepEqual(updated,{startValue:days[221],endValue:days[250]});
+  assert.deepEqual(updated,{startValue:days[221],endValue:days[250],followBars:30});
+  const next = [...days,'2025-09-09'];
+  assert.deepEqual(initialWindow(next,390,updated),{start:222,end:251});
   root.querySelector('[data-bars="0"]').click();
   assert.equal(active(),'0');
   assert.equal(updated.startValue,days[0]);
+  assert.deepEqual(initialWindow(next,390,updated),{start:0,end:251});
   chart.dispatchAction({startValue:0,endValue:29});
   assert.equal(active(),undefined);
   assert.equal(updated.endValue,days[29]);
+  assert.deepEqual(initialWindow(next,390,updated),{start:0,end:29});
 });
