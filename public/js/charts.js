@@ -67,7 +67,7 @@ function setOption(el, option) {
       if (!el.isConnected || waitingCharts.get(el)!==option) return;
       waitingCharts.delete(el);
       setOption(el,option);
-      if (el.id==='cnChart') el.dispatchEvent(new Event('chartready'));
+      if (el.closest('.quote-workbench')) el.dispatchEvent(new Event('chartready'));
     }).catch(()=>{
       if (!el.isConnected || waitingCharts.get(el)!==option) return;
       el.innerHTML='<button class="btn small">图表未能加载，点击重试</button>';
@@ -599,7 +599,7 @@ export function indexCompareChart(el, items) {
 }
 
 export function indexMiniChart(el, item) {
-  const rows = Array.isArray(item?.data) ? item.data.map(([d, v]) => [d, Number(v)]).filter(([, v]) => Number.isFinite(v)) : [];
+  const rows = Array.isArray(item?.data) ? item.data.filter(([, v]) => Number.isFinite(v) && v > 0) : [];
   if (!el || rows.length < 2) {
     if (el) el.innerHTML = '<div class="empty">暂无走势</div>';
     return null;
@@ -935,7 +935,7 @@ export function sectorTreemap(el, sectors, limit = 60) {
         '<br>主力净流入 '+fmt(d.main,' 亿')+'<br>成交额 '+d.value.toFixed(1)+' 亿',
     },
     series:[{
-      type:'treemap', width:'100%', height:'100%', roam:false, nodeClick:false, breadcrumb:{show:false},
+      type:'treemap', animation:false, animationDurationUpdate:0, width:'100%', height:'100%', roam:false, nodeClick:false, breadcrumb:{show:false},
       label:{
         show:true, color:'#fff', fontSize:limit <= 12 ? 13 : 11, lineHeight:17,
         overflow:'truncate', ellipsis:'…', padding:[1,2],

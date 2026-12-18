@@ -436,17 +436,22 @@
               <h3 id="globalChartTitle">恒生指数</h3>
               <span class="muted small" id="globalChartSub">100.HSI</span>
             </div>
-            <div class="head-actions">
-              <div class="seg seg-sm global-ind-seg" title="K 线副图指标">
+            <div class="quote-pill" id="globalQuote">--</div>
+          </div>
+          <div class="quote-workbench" id="globalWorkbench">
+            <div class="plot-controls">
+              <div class="seg seg-sm global-ind-seg" role="group" aria-label="技术指标">
                 <button data-ind="macd" class="is-active">MACD</button>
                 <button data-ind="kdj">KDJ</button>
                 <button data-ind="boll">BOLL</button>
                 <button data-ind="none">关</button>
               </div>
-              <div class="quote-pill" id="globalQuote">--</div>
+              <button type="button" class="text-link" id="globalJump">回列表</button>
+              <button type="button" class="expand-plot" data-expand-chart>放大</button>
             </div>
+            <div class="main-chart" id="globalChart"></div>
+            <div class="plot-range" hidden></div>
           </div>
-          <div class="main-chart" id="globalChart"></div>
         </article>
       </div>
 

@@ -26,7 +26,8 @@ export function compareReturns(items, days) {
   const dates = [...new Set(series.flatMap(s => [...s.points.keys()]))].sort();
   const shared = d => series.every(s => s.points.has(d));
   const end = dates.findLastIndex(shared);
-  const start = dates.findIndex((d, i) => i >= end - days + 1 && shared(d));
+  // 与多周期表一致，N 日收益需要 N+1 个收盘点。遇到端点缺报则缩短至实际共同区间。
+  const start = dates.findIndex((d, i) => i >= end - days && shared(d));
   if (start < 0 || start >= end) return [];
   const range = dates.slice(start, end + 1);
   return series.map(({ item, points }) => {
@@ -103,11 +104,16 @@ export function expandChart(button) {
   dialog.innerHTML = '<header><b></b><button class="btn" type="button" autofocus>退出放大</button></header>';
   dialog.querySelector('b').textContent = panel.dataset.title || '行情走势';
   const chart = panel.querySelector('.main-chart,.modal-chart');
+  // 节点移出后原页面可能暂时变短，保住位置避免退出时上下跳动。
+  const holder = panel.parentElement;
+  const priorHeight = holder.style.minHeight;
+  holder.style.minHeight = holder.offsetHeight + 'px';
   const resize = () => window.echarts?.getInstanceByDom(chart)?.resize();
   const dismiss = () => {
     if (!dialog.isConnected) return;
     if (dialog.open) dialog.close();
     anchor.replaceWith(panel);
+    holder.style.minHeight = priorHeight;
     dialog.remove();
     resize();
     button.focus({preventScroll:true});
