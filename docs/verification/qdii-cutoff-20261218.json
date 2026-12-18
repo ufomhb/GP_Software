@@ -1,0 +1,160 @@
+{
+  "timezone": "UTC+08:00",
+  "before": {
+    "localTime": "2026-12-18T14:54:02",
+    "at": 1797576842455,
+    "fresh": true,
+    "isolated": true,
+    "removed": true,
+    "version": "qdii-1",
+    "missing": 0,
+    "partial": false,
+    "durationMs": 1860,
+    "counts": {
+      "existing": 0,
+      "new": 11,
+      "open": 11,
+      "settled": 0,
+      "excluded": 0
+    },
+    "rows": [
+      {
+        "code": "000041",
+        "navDate": "2026-12-16",
+        "session": "2026-12-18",
+        "retained": 2,
+        "released": 1,
+        "pending": "",
+        "next": "未通过历史对照，仅留存验证"
+      },
+      {
+        "code": "000043",
+        "navDate": "2026-12-16",
+        "session": "2026-12-18",
+        "retained": 2,
+        "released": 1,
+        "pending": "",
+        "next": "未通过历史对照，仅留存验证"
+      },
+      {
+        "code": "000071",
+        "navDate": "2026-12-17",
+        "session": "2026-12-18",
+        "retained": 1,
+        "released": 1,
+        "pending": "上期净值已披露",
+        "next": ""
+      },
+      {
+        "code": "001668",
+        "navDate": "2026-12-16",
+        "session": "2026-12-18",
+        "retained": 2,
+        "released": 0,
+        "pending": "未通过历史对照，仅留存验证",
+        "next": "未通过历史对照，仅留存验证"
+      },
+      {
+        "code": "050025",
+        "navDate": "2026-12-16",
+        "session": "2026-12-18",
+        "retained": 2,
+        "released": 1,
+        "pending": "",
+        "next": "未通过历史对照，仅留存验证"
+      },
+      {
+        "code": "270042",
+        "navDate": "2026-12-16",
+        "session": "2026-12-18",
+        "retained": 2,
+        "released": 1,
+        "pending": "",
+        "next": "未通过历史对照，仅留存验证"
+      }
+    ]
+  },
+  "after": {
+    "localTime": "2026-12-18T14:55:22",
+    "at": 1797576922930,
+    "fresh": true,
+    "isolated": true,
+    "removed": true,
+    "version": "qdii-1",
+    "missing": 0,
+    "partial": false,
+    "durationMs": 1474,
+    "counts": {
+      "existing": 0,
+      "new": 0,
+      "open": 0,
+      "settled": 0,
+      "excluded": 0
+    },
+    "rows": [
+      {
+        "code": "000041",
+        "navDate": "2026-12-16",
+        "session": "2026-12-17",
+        "retained": 0,
+        "released": 0,
+        "pending": "交易日 10:05 至 14:55 前留存",
+        "next": "交易日 10:05 至 14:55 前留存"
+      },
+      {
+        "code": "000043",
+        "navDate": "2026-12-16",
+        "session": "2026-12-17",
+        "retained": 0,
+        "released": 0,
+        "pending": "交易日 10:05 至 14:55 前留存",
+        "next": "交易日 10:05 至 14:55 前留存"
+      },
+      {
+        "code": "000071",
+        "navDate": "2026-12-17",
+        "session": "2026-12-17",
+        "retained": 0,
+        "released": 0,
+        "pending": "交易日 10:05 至 14:55 前留存",
+        "next": "交易日 10:05 至 14:55 前留存"
+      },
+      {
+        "code": "001668",
+        "navDate": "2026-12-16",
+        "session": "2026-12-17",
+        "retained": 0,
+        "released": 0,
+        "pending": "交易日 10:05 至 14:55 前留存",
+        "next": "交易日 10:05 至 14:55 前留存"
+      },
+      {
+        "code": "050025",
+        "navDate": "2026-12-16",
+        "session": "2026-12-17",
+        "retained": 0,
+        "released": 0,
+        "pending": "交易日 10:05 至 14:55 前留存",
+        "next": "交易日 10:05 至 14:55 前留存"
+      },
+      {
+        "code": "270042",
+        "navDate": "2026-12-16",
+        "session": "2026-12-17",
+        "retained": 0,
+        "released": 0,
+        "pending": "交易日 10:05 至 14:55 前留存",
+        "next": "交易日 10:05 至 14:55 前留存"
+      }
+    ]
+  },
+  "resumeOriginalAt": 1797576925738,
+  "original": {
+    "existing": 11,
+    "new": 0,
+    "open": 11,
+    "settled": 0,
+    "excluded": 0
+  },
+  "unchanged": true
+}
