@@ -1,0 +1,54 @@
+{
+  "version": "2.41.1",
+  "upstream": "live",
+  "syntheticAccounts": true,
+  "productionOrders": 0,
+  "brokerOrders": 0,
+  "isolated": true,
+  "localStore": "temporary JSON",
+  "fixedClock": false,
+  "launcher": "GP_TEST_LIVE_QUOTES=1",
+  "startedAt": "2026-12-18T05:10:41.409Z",
+  "finishedAt": "2026-12-18T05:10:51.5354631Z",
+  "tests": [
+    {
+      "name": "模拟交易：有效报价下买入会扣钱建仓，卖出后仓位归零",
+      "durationMs": 1489.8251,
+      "passed": true
+    },
+    {
+      "name": "模拟交易：按比例买入成交在整手，按「全部」能一次卖光",
+      "durationMs": 1350.1545,
+      "passed": true
+    },
+    {
+      "name": "v2.11.0 同一 clientOrderId 并发重试只成交一次",
+      "durationMs": 1235.1242,
+      "passed": true
+    },
+    {
+      "name": "限价委托：挂单 → 出现在委托列表 → 撤单成功",
+      "durationMs": 1264.613,
+      "passed": true
+    },
+    {
+      "name": "限价委托：卖价高于现价时挂着不成交；限价超出涨停价被拒",
+      "durationMs": 1513.6306,
+      "passed": true
+    },
+    {
+      "name": "T+1：默认开，当日买入当日卖出被拒；关掉后可以卖",
+      "durationMs": 1468.1847,
+      "passed": true
+    },
+    {
+      "name": "v2.27.0 改单：限价委托改价改量走 /api/paper/order/replace，撤单后不能再改",
+      "durationMs": 1542.16,
+      "passed": true
+    }
+  ],
+  "exit": 0,
+  "passed": 7,
+  "skipped": 0,
+  "totalMs": 10033.3199
+}

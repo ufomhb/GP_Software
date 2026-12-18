@@ -257,10 +257,78 @@
     {
       "report": "session-20261218-am-mobile.json",
       "version": "2.41.0"
+    },
+    {
+      "report": "session-20261218-pm-mobile.json",
+      "version": "2.41.1"
     }
   ],
   "simulationNotes": [
     "First session driver tried to tap a collapsed search field. Corrected the driver to open 筛选 before typing. The successful reports are from fresh isolated applications.",
     "Long task API unavailable in WebKit. No hardware benchmarks."
-  ]
+  ],
+  "adminWitnessPatch": {
+    "isolatedUser": true,
+    "isolatedDatabase": true,
+    "readSignedStatusFromNAS": true,
+    "productionControlActions": 0,
+    "productionTrafficThroughDemoApp": false,
+    "ordinaryAdminControlsAbsent": true,
+    "signatureAndDigestChecked": true,
+    "viewports": [
+      [
+        320,
+        680
+      ],
+      [
+        360,
+        720
+      ],
+      [
+        375,
+        812
+      ],
+      [
+        390,
+        844
+      ],
+      [
+        412,
+        915
+      ],
+      [
+        768,
+        1024
+      ],
+      [
+        844,
+        390
+      ],
+      [
+        320,
+        680
+      ],
+      [
+        1024,
+        768
+      ],
+      [
+        1440,
+        900
+      ]
+    ],
+    "engines": [
+      "Chromium",
+      "WebKit"
+    ],
+    "clippedTabs": 0,
+    "horizontalOverflow": 0,
+    "pageErrors": 0,
+    "narrowTabMinHeight": 44,
+    "observedAt": "2026-12-18T11:38:42+08:00",
+    "version": "2.41.1",
+    "actionRolesTested": [
+      "admin (read-only)"
+    ]
+  }
 }
