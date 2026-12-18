@@ -349,6 +349,40 @@
         "excluded": 0
       },
       "firstSignalUnchanged": true
+    },
+    {
+      "side": "nas",
+      "utc": "2026-12-18T07:37:04.836Z",
+      "immutable": true,
+      "snapshot": "2026-12-18T07:33:39.000Z",
+      "train": true,
+      "enabled": true,
+      "version": "qdii-1",
+      "at": "2026-12-18T05:20:14.890Z",
+      "partial": false,
+      "missing": 0,
+      "eligibleCalendar": 1,
+      "unique": true,
+      "inputsPriorDay": true,
+      "pending": {
+        "monitored": 1,
+        "displayed": 1,
+        "qualified": 1,
+        "retained": 1,
+        "open": 1,
+        "settled": 0,
+        "excluded": 0
+      },
+      "next": {
+        "monitored": 1,
+        "displayed": 0,
+        "qualified": 0,
+        "retained": 1,
+        "open": 1,
+        "settled": 0,
+        "excluded": 0
+      },
+      "firstSignalUnchanged": true
     }
   ]
 }
