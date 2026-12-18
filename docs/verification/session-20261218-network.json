@@ -1,0 +1,35 @@
+{
+  "day": "2026-12-18",
+  "target": "public quote for a single fixture entry",
+  "elapsedIncludesDns": true,
+  "nas": {
+    "normalNetwork": {
+      "resolvedInMs": 38,
+      "elapsedMs": 423,
+      "httpStatus": 200
+    },
+    "isolatedDockerBridge": {
+      "probeTimedOutDuringLookup": true,
+      "timeoutMs": 11500,
+      "assessment": "No successful measurements in bridge-mode sample",
+      "evidence": "session-20261218-nas-bridge-unavailable.json"
+    },
+    "isolatedDockerHost": {
+      "resolvedInMs": 85,
+      "elapsedMs": 868,
+      "httpStatus": 200,
+      "loopbackOnly": true,
+      "publicServiceChanged": false
+    }
+  },
+  "imac": {
+    "coldContainerStatus": "stopped",
+    "isolatedDefaultDocker": {
+      "resolvedInMs": 261,
+      "elapsedMs": 583,
+      "httpStatus": 200,
+      "at": "2026-12-18T05:44:15.200Z"
+    }
+  },
+  "globalNetworkChanged": false
+}

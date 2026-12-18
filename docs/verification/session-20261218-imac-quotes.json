@@ -1,0 +1,457 @@
+{
+  "version": "2.41.1",
+  "startedAt": "2026-12-18T05:45:46.826Z",
+  "isolated": true,
+  "upstream": "live",
+  "node": "v24.23.0",
+  "sampleSha256": "084e97646d65ca1856e42d5355466c52c367ed1285940c4a6a01ec24a60c4ea0",
+  "rounds": [
+    {
+      "at": "2026-12-18T05:45:47.644Z",
+      "cache": "cold",
+      "size": 20,
+      "quoteMs": 493,
+      "quoteStatus": 200,
+      "session": true,
+      "received": 20,
+      "live": 20,
+      "executable": 19,
+      "stale": 0,
+      "undated": 0,
+      "future": 0,
+      "sources": {
+        "tencent": 20
+      },
+      "dates": {
+        "2026-12-18": 20
+      },
+      "ageMs": {
+        "n": 20,
+        "p50": 3137,
+        "p95": 7137,
+        "max": 16548137
+      },
+      "missing": 0,
+      "scored": 19,
+      "deferred": 0,
+      "retried": 0,
+      "scoreMissing": 1,
+      "firstScoresMs": 1004,
+      "scoreSources": {
+        "sina": 19
+      },
+      "scoreDates": {
+        "2026-12-18": 19
+      },
+      "scoreModes": {
+        "intraday": 19
+      },
+      "historyDates": {
+        "2026-12-17": 19,
+        "2013-07-18": 1
+      },
+      "missingReasons": {
+        "日线未更新": 1
+      },
+      "errors": [],
+      "scoreBatchesMs": [
+        431,
+        183
+      ],
+      "batchMs": {
+        "n": 2,
+        "p50": 183,
+        "p95": 431,
+        "max": 431
+      },
+      "totalMs": 1187,
+      "finishedAt": "2026-12-18T05:45:48.831Z"
+    },
+    {
+      "at": "2026-12-18T05:45:48.831Z",
+      "cache": "warm",
+      "size": 20,
+      "quoteMs": 45,
+      "quoteStatus": 200,
+      "session": true,
+      "received": 20,
+      "live": 20,
+      "executable": 19,
+      "stale": 0,
+      "undated": 0,
+      "future": 0,
+      "sources": {
+        "tencent": 20
+      },
+      "dates": {
+        "2026-12-18": 20
+      },
+      "ageMs": {
+        "n": 20,
+        "p50": 3876,
+        "p95": 7876,
+        "max": 17148876
+      },
+      "missing": 0,
+      "scored": 19,
+      "deferred": 0,
+      "retried": 0,
+      "scoreMissing": 1,
+      "firstScoresMs": 103,
+      "scoreSources": {
+        "sina": 19
+      },
+      "scoreDates": {
+        "2026-12-18": 19
+      },
+      "scoreModes": {
+        "intraday": 19
+      },
+      "historyDates": {
+        "2026-12-17": 19,
+        "2013-07-18": 1
+      },
+      "missingReasons": {
+        "日线未更新": 1
+      },
+      "errors": [],
+      "scoreBatchesMs": [
+        56,
+        51
+      ],
+      "batchMs": {
+        "n": 2,
+        "p50": 51,
+        "p95": 56,
+        "max": 56
+      },
+      "totalMs": 155,
+      "finishedAt": "2026-12-18T05:45:48.986Z"
+    },
+    {
+      "at": "2026-12-18T05:45:49.709Z",
+      "cache": "cold",
+      "size": 60,
+      "quoteMs": 295,
+      "quoteStatus": 200,
+      "session": true,
+      "received": 60,
+      "live": 60,
+      "executable": 57,
+      "stale": 0,
+      "undated": 0,
+      "future": 0,
+      "sources": {
+        "tencent": 60
+      },
+      "dates": {
+        "2026-12-18": 60
+      },
+      "ageMs": {
+        "n": 60,
+        "p50": 4005,
+        "p95": 20005,
+        "max": 17150005
+      },
+      "missing": 0,
+      "scored": 57,
+      "deferred": 0,
+      "retried": 0,
+      "scoreMissing": 3,
+      "firstScoresMs": 994,
+      "scoreSources": {
+        "sina": 56,
+        "sohu": 1
+      },
+      "scoreDates": {
+        "2026-12-18": 57
+      },
+      "scoreModes": {
+        "intraday": 57
+      },
+      "historyDates": {
+        "2026-12-17": 57,
+        "2013-07-18": 1,
+        "2024-07-17": 1,
+        "2024-08-05": 1
+      },
+      "missingReasons": {
+        "日线未更新": 3
+      },
+      "errors": [],
+      "scoreBatchesMs": [
+        693,
+        192,
+        197,
+        193,
+        185
+      ],
+      "batchMs": {
+        "n": 5,
+        "p50": 193,
+        "p95": 693,
+        "max": 693
+      },
+      "totalMs": 1761,
+      "finishedAt": "2026-12-18T05:45:51.470Z"
+    },
+    {
+      "at": "2026-12-18T05:45:51.470Z",
+      "cache": "warm",
+      "size": 60,
+      "quoteMs": 75,
+      "quoteStatus": 200,
+      "session": true,
+      "received": 60,
+      "live": 60,
+      "executable": 57,
+      "stale": 0,
+      "undated": 0,
+      "future": 0,
+      "sources": {
+        "tencent": 60
+      },
+      "dates": {
+        "2026-12-18": 60
+      },
+      "ageMs": {
+        "n": 60,
+        "p50": 3546,
+        "p95": 18546,
+        "max": 17151546
+      },
+      "missing": 0,
+      "scored": 57,
+      "deferred": 0,
+      "retried": 0,
+      "scoreMissing": 3,
+      "firstScoresMs": 145,
+      "scoreSources": {
+        "sina": 56,
+        "sohu": 1
+      },
+      "scoreDates": {
+        "2026-12-18": 57
+      },
+      "scoreModes": {
+        "intraday": 57
+      },
+      "historyDates": {
+        "2026-12-17": 57,
+        "2013-07-18": 1,
+        "2024-07-17": 1,
+        "2024-08-05": 1
+      },
+      "missingReasons": {
+        "日线未更新": 3
+      },
+      "errors": [],
+      "scoreBatchesMs": [
+        62,
+        75,
+        45,
+        52,
+        46
+      ],
+      "batchMs": {
+        "n": 5,
+        "p50": 52,
+        "p95": 75,
+        "max": 75
+      },
+      "totalMs": 363,
+      "finishedAt": "2026-12-18T05:45:51.833Z"
+    },
+    {
+      "at": "2026-12-18T05:45:52.454Z",
+      "cache": "cold",
+      "size": 200,
+      "quoteMs": 378,
+      "quoteStatus": 200,
+      "session": true,
+      "received": 200,
+      "live": 200,
+      "executable": 195,
+      "stale": 0,
+      "undated": 0,
+      "future": 0,
+      "sources": {
+        "tencent": 200
+      },
+      "dates": {
+        "2026-12-18": 200
+      },
+      "ageMs": {
+        "n": 200,
+        "p50": 4832,
+        "p95": 16832,
+        "max": 17152832
+      },
+      "missing": 0,
+      "scored": 195,
+      "deferred": 0,
+      "retried": 0,
+      "scoreMissing": 5,
+      "firstScoresMs": 896,
+      "scoreSources": {
+        "sina": 195
+      },
+      "scoreDates": {
+        "2026-12-18": 195
+      },
+      "scoreModes": {
+        "intraday": 195
+      },
+      "historyDates": {
+        "2026-12-17": 195,
+        "2013-07-18": 1,
+        "2024-07-17": 1,
+        "2024-08-05": 1,
+        "2011-02-01": 1,
+        "2015-12-07": 1
+      },
+      "missingReasons": {
+        "日线未更新": 5
+      },
+      "errors": [],
+      "scoreBatchesMs": [
+        441,
+        401,
+        248,
+        203,
+        176,
+        208,
+        209,
+        279,
+        215,
+        185,
+        190,
+        203,
+        240,
+        201,
+        201,
+        279,
+        193
+      ],
+      "batchMs": {
+        "n": 17,
+        "p50": 208,
+        "p95": 441,
+        "max": 441
+      },
+      "totalMs": 4527,
+      "finishedAt": "2026-12-18T05:45:56.981Z"
+    },
+    {
+      "at": "2026-12-18T05:45:56.981Z",
+      "cache": "warm",
+      "size": 200,
+      "quoteMs": 144,
+      "quoteStatus": 200,
+      "session": true,
+      "received": 200,
+      "live": 200,
+      "executable": 195,
+      "stale": 0,
+      "undated": 0,
+      "future": 0,
+      "sources": {
+        "tencent": 200
+      },
+      "dates": {
+        "2026-12-18": 200
+      },
+      "ageMs": {
+        "n": 200,
+        "p50": 3125,
+        "p95": 13125,
+        "max": 17157125
+      },
+      "missing": 0,
+      "scored": 195,
+      "deferred": 0,
+      "retried": 0,
+      "scoreMissing": 5,
+      "firstScoresMs": 219,
+      "scoreSources": {
+        "sina": 195
+      },
+      "scoreDates": {
+        "2026-12-18": 195
+      },
+      "scoreModes": {
+        "intraday": 195
+      },
+      "historyDates": {
+        "2026-12-17": 195,
+        "2013-07-18": 1,
+        "2024-07-17": 1,
+        "2024-08-05": 1,
+        "2011-02-01": 1,
+        "2015-12-07": 1
+      },
+      "missingReasons": {
+        "日线未更新": 5
+      },
+      "errors": [],
+      "scoreBatchesMs": [
+        55,
+        54,
+        49,
+        60,
+        48,
+        48,
+        56,
+        54,
+        51,
+        46,
+        54,
+        44,
+        45,
+        45,
+        44,
+        43,
+        44
+      ],
+      "batchMs": {
+        "n": 17,
+        "p50": 48,
+        "p95": 60,
+        "max": 60
+      },
+      "totalMs": 1005,
+      "finishedAt": "2026-12-18T05:45:57.986Z"
+    }
+  ],
+  "finishedAt": "2026-12-18T05:45:58.241Z",
+  "container": {
+    "node": "v24.23.0",
+    "arch": "x64",
+    "readOnly": true,
+    "nonRoot": true,
+    "tmpfs": true,
+    "memoryLimitMiB": 384,
+    "live": true,
+    "startedAt": "2026-12-18T05:45:46.825Z",
+    "cpus": 0.75,
+    "pidsMax": 64,
+    "network": "bridge",
+    "standbyUntouched": true,
+    "loopbackOnly": true,
+    "publishedPorts": 0,
+    "noHealthcheckInherited": true,
+    "smoke": {
+      "node": "v24.23.0",
+      "arch": "x64",
+      "readOnly": true,
+      "nonRoot": true,
+      "tmpfs": true,
+      "memoryLimitMiB": 384,
+      "live": false,
+      "startedAt": "2026-12-18T05:45:10.899Z",
+      "version": "2.41.1",
+      "smoke": true
+    },
+    "stagingAndContainerRemoved": true
+  }
+}

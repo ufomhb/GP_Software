@@ -55,7 +55,7 @@ function ui(rows){
     else assert.ok(r.longTasks===null && r.blockingMs===null);
   }
 }
-const names=['open-quotes','morning-quotes','afternoon-quotes','late-quotes','nas-quotes','pm-paper','pm-quant','pm-quant-experiment',
+const names=['open-quotes','morning-quotes','afternoon-quotes','late-quotes','nas-quotes','imac-quotes','pm-paper','pm-quant','pm-quant-experiment',
   ...['open','afternoon'].flatMap(t=>[t+'-alerts',t+'-browser']),
   ...['am','pm'].flatMap(t=>[t+'-timing',t+'-mobile'])];
 for(const name of names){
@@ -97,8 +97,10 @@ for(const name of names){
     assert.deepEqual(obj.rounds.map(r=>[r.size,r.cache]),[20,60,200].flatMap(n=>[[n,'cold'],[n,'warm']]));
     obj.rounds.forEach(scores);
     summary.quoteRounds+=obj.rounds.length;
-    if(name==='nas-quotes'){
+    if(name==='nas-quotes' || name==='imac-quotes'){
       const c=obj.container;
+      assert.ok(c.loopbackOnly && c.memoryLimitMiB===384 && c.cpus===0.75);
+      if(name==='imac-quotes')assert.ok(c.standbyUntouched);
       assert.ok(c.readOnly && c.nonRoot && c.tmpfs && c.live && c.publishedPorts===0 &&
         c.smoke.smoke && !c.smoke.live && c.smoke.version===obj.version && c.stagingAndContainerRemoved);
     }

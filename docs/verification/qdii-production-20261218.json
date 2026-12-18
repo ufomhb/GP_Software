@@ -213,6 +213,74 @@
         "excluded": 0
       },
       "firstSignalUnchanged": null
+    },
+    {
+      "side": "nas",
+      "utc": "2026-12-18T05:38:29.551Z",
+      "immutable": true,
+      "snapshot": "2026-12-18T05:33:01.000Z",
+      "train": true,
+      "enabled": true,
+      "version": "qdii-1",
+      "at": "2026-12-18T05:20:14.890Z",
+      "partial": false,
+      "missing": 0,
+      "eligibleCalendar": 1,
+      "unique": true,
+      "inputsPriorDay": true,
+      "pending": {
+        "monitored": 1,
+        "displayed": 1,
+        "qualified": 1,
+        "retained": 1,
+        "open": 1,
+        "settled": 0,
+        "excluded": 0
+      },
+      "next": {
+        "monitored": 1,
+        "displayed": 0,
+        "qualified": 0,
+        "retained": 1,
+        "open": 1,
+        "settled": 0,
+        "excluded": 0
+      },
+      "firstSignalUnchanged": true
+    },
+    {
+      "side": "imac",
+      "utc": "2026-12-18T05:38:30.508Z",
+      "immutable": true,
+      "snapshot": "2026-12-18T05:33:01.000Z",
+      "train": true,
+      "enabled": true,
+      "version": "qdii-1",
+      "at": "2026-12-18T05:20:14.890Z",
+      "partial": false,
+      "missing": 0,
+      "eligibleCalendar": 1,
+      "unique": true,
+      "inputsPriorDay": true,
+      "pending": {
+        "monitored": 1,
+        "displayed": 1,
+        "qualified": 1,
+        "retained": 1,
+        "open": 1,
+        "settled": 0,
+        "excluded": 0
+      },
+      "next": {
+        "monitored": 1,
+        "displayed": 0,
+        "qualified": 0,
+        "retained": 1,
+        "open": 1,
+        "settled": 0,
+        "excluded": 0
+      },
+      "firstSignalUnchanged": true
     }
   ]
 }
