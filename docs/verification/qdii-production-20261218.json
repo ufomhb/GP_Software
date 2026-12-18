@@ -383,6 +383,236 @@
         "excluded": 0
       },
       "firstSignalUnchanged": true
+    },
+    {
+      "side": "nas",
+      "utc": "2026-12-18T12:31:59.680Z",
+      "immutable": true,
+      "snapshot": "2026-12-18T12:25:00.000Z",
+      "train": true,
+      "enabled": true,
+      "version": "qdii-1",
+      "at": "2026-12-18T05:20:14.890Z",
+      "partial": false,
+      "missing": 0,
+      "eligibleCalendar": 1,
+      "unique": true,
+      "inputsPriorDay": true,
+      "pending": {
+        "monitored": 1,
+        "displayed": 1,
+        "qualified": 1,
+        "retained": 1,
+        "open": 1,
+        "settled": 0,
+        "excluded": 0
+      },
+      "next": {
+        "monitored": 1,
+        "displayed": 0,
+        "qualified": 0,
+        "retained": 1,
+        "open": 1,
+        "settled": 0,
+        "excluded": 0
+      },
+      "firstSignalUnchanged": true
+    },
+    {
+      "side": "nas",
+      "utc": "2026-12-18T12:35:31.302Z",
+      "immutable": true,
+      "snapshot": "2026-12-18T12:35:01.000Z",
+      "train": true,
+      "enabled": true,
+      "version": "qdii-1",
+      "at": "2026-12-18T12:30:14.616Z",
+      "partial": false,
+      "missing": 0,
+      "eligibleCalendar": 1,
+      "unique": true,
+      "inputsPriorDay": true,
+      "pending": {
+        "matched": 1,
+        "verifiedSettlement": true,
+        "monitored": 1,
+        "displayed": 0,
+        "qualified": 1,
+        "retained": 1,
+        "open": 0,
+        "settled": 1,
+        "excluded": 0
+      },
+      "next": {
+        "matched": 0,
+        "verifiedSettlement": null,
+        "monitored": 1,
+        "displayed": 0,
+        "qualified": 0,
+        "retained": 1,
+        "open": 1,
+        "settled": 0,
+        "excluded": 0
+      },
+      "firstSignalUnchanged": true
+    },
+    {
+      "side": "imac",
+      "utc": "2026-12-18T12:38:29.211Z",
+      "immutable": true,
+      "snapshot": "2026-12-18T12:35:01.000Z",
+      "train": true,
+      "enabled": true,
+      "version": "qdii-1",
+      "at": "2026-12-18T12:30:14.616Z",
+      "partial": false,
+      "missing": 0,
+      "eligibleCalendar": 1,
+      "unique": true,
+      "inputsPriorDay": true,
+      "pending": {
+        "matched": 1,
+        "verifiedSettlement": true,
+        "monitored": 1,
+        "displayed": 0,
+        "qualified": 1,
+        "retained": 1,
+        "open": 0,
+        "settled": 1,
+        "excluded": 0
+      },
+      "next": {
+        "matched": 0,
+        "verifiedSettlement": null,
+        "monitored": 1,
+        "displayed": 0,
+        "qualified": 0,
+        "retained": 1,
+        "open": 1,
+        "settled": 0,
+        "excluded": 0
+      },
+      "firstSignalUnchanged": true
     }
-  ]
+  ],
+  "lastChecks": {
+    "pair": {
+      "at": "2026-12-18T12:38:30.414Z",
+      "sameHash": true,
+      "sameHead": true,
+      "currentAge": 209,
+      "backupAge": 209,
+      "ttl": 1800,
+      "checkBoth": true
+    },
+    "status": {
+      "at": "2026-12-18T12:38:33.370Z",
+      "public": {
+        "ok": true,
+        "instance": "nas",
+        "version": "2.41.1",
+        "role": "active"
+      },
+      "conflicts": [],
+      "imac": {
+        "guard": [
+          true,
+          "nas",
+          1,
+          true
+        ],
+        "reachable": true,
+        "role": "standby",
+        "app": "stopped",
+        "tunnel": "stopped",
+        "guards": {
+          "tunnel": true,
+          "watchdog": true,
+          "agent": true
+        },
+        "version": "2.41.1",
+        "backupTimer": "n/a",
+        "snapshotAge": 211,
+        "dbAge": 70777
+      },
+      "nas": {
+        "guard": [
+          true,
+          "nas",
+          1,
+          false
+        ],
+        "reachable": true,
+        "role": "active",
+        "app": "up",
+        "tunnel": "running",
+        "guards": {
+          "tunnel": true,
+          "watchdog": true,
+          "agent": true
+        },
+        "version": "2.41.1",
+        "backupTimer": "active",
+        "snapshotAge": 211,
+        "dbAge": 1143
+      }
+    },
+    "arbiter": {
+      "configured": true,
+      "at": 1797597511617,
+      "mode": "shadow",
+      "placement": "nas-docker",
+      "instance": "nas",
+      "holder": "nas",
+      "epoch": 1,
+      "stable": true,
+      "maxAge": 1800000,
+      "autoCapable": false,
+      "certUntil": 1860609608000,
+      "check": {
+        "reachable": true,
+        "match": true,
+        "epoch": 1,
+        "holder": "nas",
+        "until": 1797597676192,
+        "fenced": false,
+        "observedAt": 1797597511600,
+        "agents": {
+          "nas": {
+            "at": 1797597496002,
+            "online": true,
+            "role": "active",
+            "aligned": true,
+            "offset": 127,
+            "epoch": 1,
+            "copyAt": 0,
+            "identical": null
+          },
+          "imac": {
+            "at": 1797597501500,
+            "online": true,
+            "role": "standby",
+            "aligned": true,
+            "offset": 104,
+            "epoch": 1,
+            "copyAt": 1797597301000,
+            "identical": true
+          }
+        },
+        "registered": 1797597301000,
+        "fresh": true
+      },
+      "canInspect": true,
+      "container": {
+        "status": "running",
+        "health": "healthy",
+        "started": 1797537610725,
+        "restarts": 0,
+        "actions": [
+          "restart",
+          "stop"
+        ]
+      }
+    }
+  }
 }
