@@ -210,6 +210,14 @@ function fqtHint(k) {
 function syncKlineSegs() {
   const ind = currentIndicator();
   const fq = currentFqt();
+  const study = $('#stockStudy');
+  if (study) {
+    study.value = ind;
+    for (const opt of study.querySelectorAll('option[value^="fq"]')) {
+      const n = Number(opt.value.slice(2));
+      opt.textContent = (fq === n ? '✓ ' : '') + FQT_NAME[n];
+    }
+  }
   for (const btn of $$('[data-ind],[data-fqt]')) {
     const on = btn.hasAttribute('data-ind') ? btn.dataset.ind === ind : Number(btn.dataset.fqt) === fq;
     btn.classList.toggle('is-active', on);
@@ -1049,7 +1057,7 @@ function renderChinaChart() {
     dayDetail.hidden = false;
     dayDetail.textContent = date.slice(5) + ' 分时 ›';
     dayDetail.onclick = () => {
-      $('.plot-dialog header button')?.click();
+      $('.plot-dialog [data-plot-close]')?.click();
       openIntradayChart(state.cnIndex,date,title);
     };
   }
@@ -10776,13 +10784,21 @@ function drawStockChart(m) {
   const current = [kltLabel(m.period), dates.at(-1), k.stale && '缓存',
     daily && k.fqtApplicable !== false && (fqtHintText(k) || '不复权')].filter(Boolean);
   $('#stockChartCaption').textContent = current.join(' · ');
+  const compact = $('#stockBrief');
+  if (compact) compact.textContent = [k.stale && '缓存',dates.at(-1)?.slice(5,16),daily && k.fqtApplicable !== false && (k.fqtApplied === false ? '未复权' : FQT_NAME[currentFqt()])].filter(Boolean).join(' · ');
   bench.querySelector('.plot-options').hidden = minute;
   bench.querySelector('.modal-fqt-seg').hidden = !daily || k.fqtApplicable === false;
+  const study = bench.querySelector('#stockStudy');
+  study.hidden = minute;
+  study.querySelector('optgroup:last-child').disabled = !daily || k.fqtApplicable === false;
+  study.querySelector('optgroup:last-child').hidden = !daily || k.fqtApplicable === false;
   if (minute) {
     intradayChart(el, { candles:k.candles, fullSession:true, index:k.fqtApplicable === false,
       preClose:Number(k.preClose) || Number(m.quote.prevClose) });
     return;
   }
+  // 首次打开也记下可见根数，避免手机转横屏后切到下一只时从 60 根跳成 120 根。
+  m.zoom ??= {followBars:paperPhone?.matches || el.clientWidth < 560 ? 60 : 120};
   const {start,end} = initialWindow(dates, el.clientWidth, m.zoom);
   const chart = candleChart(el,k,{ intraday:m.period === 60, indicator:currentIndicator(), zoomStartValue:start, zoomEndValue:end });
   bindWindow(el,chart,dates,zoom => { m.zoom = zoom; });
@@ -10797,10 +10813,13 @@ async function changeStockPeriod(m, period) {
   selectButton($('#stockPeriods'), $('#stockPeriods [data-stock-period="'+period+'"]'));
   bench.querySelector('.plot-options').hidden = period === 1;
   bench.querySelector('.modal-fqt-seg').hidden = period < 101 || m.daily?.fqtApplicable === false;
+  bench.querySelector('#stockWindow').hidden = true;
+  bench.querySelector('#stockStudy').hidden = period === 1;
   bench.querySelector('.plot-range').hidden = true;
   m.kline = null;
   clearPlot($('#stockKline'));
   $('#stockChartCaption').textContent = '正在加载' + kltLabel(period) + '…';
+  $('#stockBrief').textContent = '';
   try {
     const k = period === 101 ? m.daily : await getKlineCached(m.secid,period,period === 1 ? 260 : period === 103 ? 132 : 240, period < 101 ? 0 : currentFqt());
     if (!bench.isConnected || m.request !== request) return;
@@ -10826,6 +10845,8 @@ async function renderStockModalAgain() {
   $('#stockChartCaption').textContent = '正在更新日线评分…';
   $('#stockWorkbench .plot-range').hidden = true;
   $('#stockPeriods').inert = true;
+  $('#stockStudy').disabled = true;
+  $('#stockWindow').hidden = true;
   const active = () => modal.isConnected && m === state.stockModal && m.reload === request;
   try {
     const data = await api(`/api/stock?secid=${encodeURIComponent(m.secid)}&risk=${state.settings.risk}&fqt=${fqt}`);
@@ -10835,7 +10856,7 @@ async function renderStockModalAgain() {
     const op = $('#modalAlertOp .is-active')?.dataset.alertOp;
     const value = $('#modalAlertValue').value;
     const expanded = !!$('.plot-dialog');
-    if (expanded) $('.plot-dialog header button').click();
+    if (expanded) $('.plot-dialog [data-plot-close]').click();
     disposeChartsIn(modal);
     renderStockModal(data);
     $('#modalAlertKind').value = kind;
@@ -10847,6 +10868,7 @@ async function renderStockModalAgain() {
   } catch (err) {
     if (!active()) return;
     $('#stockPeriods').inert = false;
+    $('#stockStudy').disabled = false;
     state.settings.fqt = m.fqt;
     saveSettings();
     syncKlineSegs();
@@ -10862,30 +10884,42 @@ function renderStockModal(data) {
   const inWatch = state.watchlist.some((w) => w.secid === q.secid);
   const model = state.stockModal?.secid === q.secid ? state.stockModal : {secid:q.secid, period:101};
   Object.assign(model, {quote:q, daily:kline, fqt:currentFqt()});
+  const stepper = stockStepper(model);
   overlay.innerHTML = `<div class="modal modal-stock" role="dialog" aria-modal="true" aria-label="${esc(q.name)}详情" tabindex="-1">
+    <div class="stock-context">
     <div class="modal-head">
       <div>
-        <div class="modal-title"><h2>${esc(cleanName(q.name))}</h2><span class="code">${esc(q.code)} · ${esc(q.secid)}</span>${a ? `<span class="badge tone-${a.rating.tone}">${esc(a.rating.label)}</span>` : ''}</div>
+        <div class="modal-title"><h2 title="${esc(cleanName(q.name))}">${esc(cleanName(q.name))}</h2><span class="code">${esc(q.code)}<span> · ${esc(q.secid)}</span></span>${a ? `<span class="badge tone-${a.rating.tone}">${esc(a.rating.label)}</span>` : ''}</div>
         <div class="muted small mt8">${esc(q.industry || '')} ${q.market === 1 ? '· 沪市' : q.market === 0 ? '· 深市' : ''}</div>
       </div>
       <button class="modal-close" data-close aria-label="关闭个股详情">×</button>
     </div>
     <div class="stock-quote-line">
-      ${stockStepper(model)}
+      ${stepper}
       <div class="modal-price-row">
         <span class="modal-price ${toneClass(q.pct)}">${stockFmt(q.price)}</span>
-        <span class="modal-chg ${toneClass(q.pct)}">${pctFmt(q.pct)} ${signedFmt(q.change)}</span>
+        <span class="modal-chg ${toneClass(q.pct)}">${pctFmt(q.pct)} <span>${signedFmt(q.change)}</span></span>
+        <span id="stockBrief"></span>
         ${a ? `<span class="badge">评分 ${a.score} / 100</span>
         <span class="badge">参考仓位 ${esc(a.position.text)}</span>` : '<span class="badge">暂无评分</span>'}
       </div>
     </div>
+    </div>
     <div class="modal-body-grid">
       <div>
         <div class="quote-workbench" id="stockWorkbench" data-title="${esc(q.name)} · ${esc(q.code)}">
+          <span class="stock-switch-status" role="status"></span>
+          ${stepper ? '<nav class="stock-shelf" id="stockShelf" aria-label="当前股票列表"></nav>' : ''}
           <div class="plot-controls">
+            ${stepper ? '<button type="button" class="stock-compact" data-stock-list aria-expanded="false" aria-controls="stockShelf">列表</button>' : ''}
             <div class="seg" id="stockPeriods" role="group" aria-label="个股周期">
               ${[1,101,102,103,60].map(k => `<button type="button" data-stock-period="${k}">${kltLabel(k)}</button>`).join('')}
             </div>
+            <select class="stock-compact" id="stockStudy" aria-label="横屏指标和复权">
+              <optgroup label="技术指标">${INDICATOR_OPTIONS.map(o=>`<option value="${o.key}">${o.label}</option>`).join('')}</optgroup>
+              <optgroup label="复权口径">${FQT_OPTIONS.map(o=>`<option value="fq${o.v}">${o.label}</option>`).join('')}</optgroup>
+            </select>
+            <select class="stock-compact" id="stockWindow" aria-label="横屏可见 K 线根数" hidden></select>
             <button type="button" class="expand-plot" data-expand-chart>放大</button>
           </div>
           <div class="plot-options">
@@ -10983,6 +11017,12 @@ function renderStockModal(data) {
     modal.append(shortcuts);
   }
   $('#stockKline').addEventListener('chartready', () => drawStockChart(model));
+  $('#stockStudy').onchange = e => {
+    const key = e.currentTarget.value;
+    if (key.startsWith('fq')) applyFqt(Number(key.slice(2)));
+    else applyIndicator(key);
+    e.currentTarget.value = currentIndicator();
+  };
   $('#stockPeriods').onclick = e => {
     const button = e.target.closest('[data-stock-period]');
     if (!button) return;
@@ -13614,7 +13654,10 @@ function bindEvents() {
     calcConverter();
   }));
 
-  window.addEventListener('resize', debounce(resizeCharts, 180));
+  window.addEventListener('resize', debounce(() => {
+    $('#stockWorkbench')?.dispatchEvent(new Event('stocklayout'));
+    resizeCharts();
+  }, 140));
   // 切到分屏或重新放宽窗口时同步更新行操作和预览，无须等待行情刷新。
   const syncWatchLayout = debounce(() => {
     if (state.view !== 'stockwatch') return;
@@ -13636,7 +13679,7 @@ function bindEvents() {
   window.visualViewport?.addEventListener('resize', syncPaperViewport);
   window.visualViewport?.addEventListener('scroll', syncPaperViewport);
   window.addEventListener('popstate', () => {
-    $('.plot-dialog header button')?.click();
+    $('.plot-dialog [data-plot-close]')?.click();
     const route = parseHashRoute();
     if (route.detail) {
       openDetailRoute(route.detail);

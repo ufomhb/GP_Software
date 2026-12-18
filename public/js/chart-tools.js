@@ -79,6 +79,13 @@ export function bindWindow(el, chart, dates, rememberWindow) {
     [30,60,120,0].filter(count => count < n).map(count =>
       '<button type="button" data-bars="' + count + '">' + (count ? count + '根' : '全部') + '</button>'
     ).join('') + '</div><span class="chart-caption"></span>';
+  const compact = el.closest('.quote-workbench')?.querySelector('#stockWindow');
+  if (compact) {
+    compact.hidden = false;
+    compact.innerHTML = '<option value="" disabled>区间</option>' + Array.from(row.querySelectorAll('[data-bars]'),
+      btn => '<option value="' + btn.dataset.bars + '">' + btn.textContent + '</option>').join('');
+    compact.onchange = () => row.querySelector('[data-bars="' + compact.value + '"]')?.click();
+  }
   function update(changed) {
     const dz = chart.getOption().dataZoom?.[0];
     if (!dz) return;
@@ -87,6 +94,11 @@ export function bindWindow(el, chart, dates, rememberWindow) {
     const key = end !== n - 1 ? -1 : count === n ? 0 : count;
     if (row.hasAttribute('data-period-window')) row.querySelector('button').disabled = key === 0;
     else selectButton(row, row.querySelector('[data-bars="' + key + '"]'));
+    if (compact) {
+      const matched = row.querySelector('[data-bars="' + key + '"]');
+      compact.options[0].textContent = count + '根';
+      compact.value = matched ? String(key) : '';
+    }
     const first = dates[start], last = dates[end];
     row.querySelector('span').textContent = first.slice(0,10) + ' – ' + last.slice(0,10);
     if (changed) {
@@ -113,7 +125,22 @@ export function expandChart(button) {
   const dialog = document.createElement('dialog');
   dialog.className = 'plot-dialog';
   dialog.setAttribute('aria-label', '放大看图');
-  dialog.innerHTML = '<header><b></b><button class="btn" type="button" autofocus>退出放大</button></header>';
+  dialog.innerHTML = '<header><b></b><button class="btn" data-plot-close type="button" autofocus>退出放大</button></header>';
+  const exit = dialog.querySelector('[data-plot-close]');
+  const stock = panel.closest('.modal-stock');
+  const stepper = stock?.querySelector('.stock-stepper');
+  const slot = document.createComment('stock-stepper');
+  if (stock) {
+    dialog.classList.add('stock-plot-dialog');
+    const quote = document.createElement('span');
+    quote.className = 'expanded-price';
+    for (const part of stock.querySelectorAll('.modal-price-row > :is(.modal-price,.modal-chg)')) quote.append(part.cloneNode(true));
+    exit.before(quote);
+    if (stepper) {
+      stepper.before(slot);
+      exit.before(stepper);
+    }
+  }
   dialog.querySelector('b').textContent = panel.dataset.title || '行情走势';
   const chart = panel.querySelector('.main-chart,.modal-chart');
   // 节点移出后原页面可能暂时变短，保住位置避免退出时上下跳动。
@@ -125,6 +152,8 @@ export function expandChart(button) {
     if (!dialog.isConnected) return;
     if (dialog.open) dialog.close();
     anchor.replaceWith(panel);
+    if (stepper) slot.replaceWith(stepper);
+    panel.dispatchEvent(new Event('stocklayout'));
     holder.style.minHeight = priorHeight;
     dialog.remove();
     resize();
@@ -133,11 +162,17 @@ export function expandChart(button) {
   panel.before(anchor);
   dialog.append(panel);
   document.body.append(dialog);
-  dialog.querySelector('button').onclick = closeExpandedChart;
+  exit.onclick = closeExpandedChart;
   dialog.addEventListener('cancel', e => { e.preventDefault(); closeExpandedChart(); });
   dialog.addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeExpandedChart(); }
+    if (stepper && !e.target.closest('select,input,textarea') && ['ArrowUp','ArrowDown'].includes(e.key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      stepper.querySelector(e.key === 'ArrowUp' ? '[data-step="-1"]' : '[data-step="1"]')?.click();
+    }
   });
   dialog.showModal();
+  panel.dispatchEvent(new Event('stocklayout'));
   resize();
 }

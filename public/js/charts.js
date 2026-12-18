@@ -32,6 +32,19 @@ function esc(v) {
 
 // 滚动条、侧栏和弹窗会改变绘图区尺寸，即使浏览器窗口本身没有 resize。
 let plotObserver;
+const plotLayouts = new WeakMap();
+function axisFont() {
+  return ({s:10, m:11, l:12, xl:13})[document.documentElement.dataset.font] || 11;
+}
+function fitChart(el, inst) {
+  const fit = plotLayouts.get(el);
+  if (!fit || !el.clientWidth || !el.clientHeight) return;
+  const key = el.clientWidth + 'x' + el.clientHeight;
+  if (key === fit.size) return;
+  fit.size = key;
+  // 只更新几何和图例，让 ECharts 保留缩放、游标及用户隐藏的均线。
+  inst.setOption(fit.layout(), {silent:true});
+}
 function observePlot(el) {
   if (!window.ResizeObserver || !el.matches('.main-chart,.modal-chart,.hero-chart,.index-compare-chart,#sectorTreemap,#sectorBar,#stockFundChart')) return;
   plotObserver ??= new window.ResizeObserver(entries => {
@@ -42,6 +55,7 @@ function observePlot(el) {
         continue;
       }
       const {width,height} = contentRect;
+      fitChart(target,inst);
       if (width > 0 && height > 0 && (Math.abs(inst.getWidth()-width) > 1 || Math.abs(inst.getHeight()-height) > 1)) {
         inst.resize();
       }
@@ -79,7 +93,7 @@ function loadChartLibrary() {
   return libraryLoading;
 }
 
-function setOption(el, option) {
+function setOption(el, option, layout = null) {
   if (!el) return null;
   if (!window.echarts) {
     if (!el.isConnected || el.closest('.view:not(.is-active)')) return null;
@@ -87,18 +101,22 @@ function setOption(el, option) {
     loadChartLibrary().then(()=>{
       if (!el.isConnected || waitingCharts.get(el)!==option) return;
       waitingCharts.delete(el);
-      setOption(el,option);
+      setOption(el,option,layout);
       if (el.closest('.quote-workbench') || el.id === 'sectorTreemap') el.dispatchEvent(new Event('chartready'));
     }).catch(()=>{
       if (!el.isConnected || waitingCharts.get(el)!==option) return;
       el.innerHTML='<button class="btn small">图表未能加载，点击重试</button>';
-      el.firstChild.onclick=()=>{el.replaceChildren();setOption(el,option);};
+      el.firstChild.onclick=()=>{el.replaceChildren();setOption(el,option,layout);};
     });
     return null;
   }
   waitingCharts.delete(el);
   const inst = getChart(el);
   if (!inst) return null;
+  if (layout) {
+    plotLayouts.set(el,{layout,size:el.clientWidth + 'x' + el.clientHeight});
+    Object.assign(option,layout());
+  } else plotLayouts.delete(el);
   inst.setOption(option, true);
   return inst;
 }
@@ -116,6 +134,7 @@ export function disposeChartsIn(root) {
     const inst = window.echarts.getInstanceByDom(el);
     if (inst) {
       plotObserver?.unobserve(el);
+      plotLayouts.delete(el);
       try { inst.dispose(); n += 1; } catch { /* 单个实例销毁失败不影响其它 */ }
     }
   }
@@ -127,6 +146,7 @@ export function clearPlot(el, message = '') {
   if (!el) return;
   waitingCharts.delete(el);
   plotObserver?.unobserve(el);
+  plotLayouts.delete(el);
   window.echarts?.getInstanceByDom(el)?.dispose();
   el.onclick = null;
   el.replaceChildren();
@@ -142,7 +162,10 @@ export function resizeCharts() {
   if (!window.echarts) return;
   document.querySelectorAll('.hero-chart,.main-chart,.modal-chart,.tall-chart,.gauge-chart,.pulse-gauge,.flow-chart,.distribution-chart,.fund-sector-chart,.csi300-ratio-chart,.csi300-ratio-line,.index-compare-chart,.index-mini-chart,.pa-pie,.umi-chart,.us-sector-chart,.pnl-chart,.paper-intraday,.paper-pnl-chart').forEach((el) => {
     const inst = window.echarts.getInstanceByDom(el);
-    if (inst && el.clientWidth && el.clientHeight) inst.resize();
+    if (inst && el.clientWidth && el.clientHeight) {
+      fitChart(el,inst);
+      inst.resize();
+    }
   });
 }
 
@@ -156,6 +179,7 @@ export function areaChart(el, candles, color = C.accent, options = {}) {
   const rgb = color === C.up ? '255,77,94' : color === C.down ? '22,199,132' : '56,189,248';
   const axes = options.axes === true;
   const decimals = options.decimals === 4 ? 4 : 2;
+  const font = axisFont();
   const ink = document.documentElement.dataset.theme === 'light' ? '#50647f' : '#9eafc6';
   const timeLabel = (v) => {
     const s = String(v == null ? '' : v);
@@ -174,7 +198,7 @@ export function areaChart(el, candles, color = C.accent, options = {}) {
       },
     },
     grid: axes
-      ? { left: 52, right: 20, top: 16, bottom: 28 }
+      ? { left: Math.ceil(4*font)+10, right: 22, top: 16, bottom: font+18 }
       : { left: 0, right: 0, top: 8, bottom: 0 },
     xAxis: axes
       ? {
@@ -183,7 +207,7 @@ export function areaChart(el, candles, color = C.accent, options = {}) {
           boundaryGap: false,
           axisLine: { lineStyle: { color: C.line } },
           axisTick: { show: false },
-          axisLabel: { color:ink, fontSize:10, formatter:timeLabel, hideOverlap:true },
+          axisLabel: { color:ink, fontSize:font, formatter:timeLabel, hideOverlap:true },
           splitLine: { show: false },
         }
       : { type: 'category', data: dates, boundaryGap: false, show: false },
@@ -194,7 +218,7 @@ export function areaChart(el, candles, color = C.accent, options = {}) {
           axisLine: { show: false },
           axisTick: { show: false },
           splitNumber:4,
-          axisLabel:{ color:ink, fontSize:10, hideOverlap:true, formatter:v => Number(v).toFixed(decimals) },
+          axisLabel:{ color:ink, fontSize:font, hideOverlap:true, formatter:v => Number(v).toFixed(decimals) },
           splitLine:{ lineStyle:{color:'rgba(128,150,173,.15)'} },
         }
       : { type: 'value', scale: true, show: false },
@@ -316,13 +340,7 @@ export function candleChart(el, kline, options = {}) {
   const volIndex = hasVolume ? (showSub ? 2 : 1) : null;
   const xAxisIndexes = Array.from({ length: gridCount }, (_, i) => i);
 
-  // 价格图下方留出日期行。成交量与滑块之间用固定间距，手机横屏也不裁切滑块。
-  const layout = {
-    main: { top:28, bottom:gridCount === 3 ? '47%' : gridCount === 2 ? '35%' : 56 },
-    sub: hasVolume ? { top:'61%', height:'14%' } : { top:'74%', bottom:34 },
-    vol: { top:showSub ? '79%' : '74%', bottom:34 },
-  };
-
+  const font = axisFont();
   const maSeries = [
     ['MA5', series.ma5, light ? '#b65b02' : '#f5c451'],
     ['MA10', series.ma10, light ? '#0075b5' : '#38bdf8'],
@@ -420,27 +438,40 @@ export function candleChart(el, kline, options = {}) {
       : [];
 
   const volumeLabel = v => !Number.isFinite(v) ? '--' : v >= 1e8 ? +(v/1e8).toFixed(1)+'亿' : v >= 1e4 ? +(v/1e4).toFixed(1)+'万' : String(Math.round(v));
-  const compact = el.clientWidth > 0 && el.clientWidth < 420;
-  const legendNames = [
-    ...maSeries.map((s) => s.name),
-    ...bollSeries.map((s) => s.name),
-    ...subSeries.map((s) => s.name),
-  ];
-
-  const twoRows = compact && (el.clientWidth < 340 || hasBoll) && legendNames.length > 5;
-  if (twoRows) {
-    legendNames.splice(maSeries.length, 0, '');
-    layout.main.top = 46;
-  }
+  const legendNames = [...maSeries,...bollSeries,...subSeries].map(s => s.name);
+  const fit = () => {
+    const w = el.clientWidth || 360;
+    const h = Math.max(165,el.clientHeight || 320);
+    const small = w < 500;
+    const itemWidth = small ? 8 : 12;
+    const itemGap = small ? 6 : 10;
+    // 横竖屏切换后重新分行。把均线和指标分组，正文仍可一眼读完。
+    const legendWidth = legendNames.reduce((sum,name)=>sum + itemWidth + itemGap + 6 +
+      [...name].reduce((n,c) => n + (c.charCodeAt(0)>255 ? 1 : .68)*font,0), 8);
+    const wrap = w < legendWidth && maSeries.length && maSeries.length < legendNames.length;
+    const names = legendNames.slice();
+    if (wrap) names.splice(maSeries.length,0,'');
+    const top = !names.length ? 12 : wrap ? 2*font+itemGap+16 : font+16;
+    const gap = font+18; // 主图日期和副图首个刻度
+    const between = showSub && hasVolume ? font+2 : 0;
+    const usable = Math.max(68,h-top-gap-between-32);
+    const subHeight = showSub ? Math.round(usable*.215) : 0;
+    const volHeight = hasVolume ? Math.round(usable*.18) : 0;
+    const mainHeight = usable-subHeight-volHeight;
+    const left = Math.ceil(Math.max(4.35, (digits+5)*.59)*font)+9;
+    const axis = (y,height) => ({left,right:12,top:y,height});
+    const grid = [axis(top,mainHeight)];
+    const subTop = top+mainHeight+gap;
+    if (showSub) grid.push(axis(subTop,subHeight));
+    if (hasVolume) grid.push(axis(subTop+subHeight+between,volHeight));
+    return {
+      grid,
+      legend:{type:'plain',left:0,right:4,top:0,itemWidth,itemHeight:3,itemGap,
+        textStyle:{color:ink,fontSize:font},data:names},
+    };
+  };
   return setOption(el, {
     animation: false,
-    legend: {
-      type:twoRows ? 'plain' : 'scroll', left:0, right:4, top:0,
-      itemWidth:compact ? 8 : 12, itemHeight:3, itemGap:compact ? 5 : 10,
-      textStyle: { color:ink, fontSize:compact ? 10 : 11 },
-      pageTextStyle: { color: ink }, pageIconColor: ink,
-      data: legendNames,
-    },
     tooltip: {
       ...TOOLTIP,
       trigger: 'axis',
@@ -454,7 +485,7 @@ export function candleChart(el, kline, options = {}) {
         const value = n => Number.isFinite(n) ? n.toFixed(digits) : '--';
         const ma = params.filter(p => p.seriesType === 'line' && Number.isFinite(p.value));
         return `<div style="color:#b3c4da;margin-bottom:4px">${esc(c.d)}</div>
-          <div style="display:grid;grid-template-columns:auto auto;gap:3px 14px;font-size:12px">
+          <div style="display:grid;grid-template-columns:auto auto;gap:3px 14px;font-size:${Math.max(12,font)}px">
             <span>开 ${value(c.o)}</span><span>高 ${value(c.h)}</span>
             <span>收 <b style="color:${tone}">${value(c.c)}</b></span><span>低 ${value(c.l)}</span>
             <span style="color:${tone}">${chg === null ? '--' : (chg > 0 ? '+' : '') + chg.toFixed(2) + '%'}</span>
@@ -464,8 +495,6 @@ export function candleChart(el, kline, options = {}) {
       },
     },
     axisPointer: { link: [{ xAxisIndex: 'all' }] },
-    grid: [layout.main, showSub && layout.sub, hasVolume && layout.vol].filter(Boolean)
-      .map(size => ({ left:55, right:12, ...size })),
     xAxis: xAxisIndexes.map((i) => ({
       type: 'category',
       data: dates,
@@ -476,7 +505,7 @@ export function candleChart(el, kline, options = {}) {
       axisLabel: i === 0
         ? {
             color: ink,
-            fontSize: 10,
+            fontSize:font,
             formatter: xLabel,
             hideOverlap: true,
             ...(dateOnlyLabels ? { interval: (index) => dayStartSet.has(index) } : {}),
@@ -497,18 +526,18 @@ export function candleChart(el, kline, options = {}) {
         return {
           ...axis,
           splitNumber: 2, scale:false,
-          axisLabel: { color:ink, fontSize:10, hideOverlap:true, formatter:volumeLabel },
+          axisLabel: { color:ink, fontSize:font, hideOverlap:true, showMinLabel:false, formatter:volumeLabel },
           splitLine: { show: false },
         };
       }
       if (i === subIndex) {
         return {
           ...axis, splitNumber:2,
-          axisLabel:{color:ink, fontSize:10, hideOverlap:true, formatter:v => Number(v).toFixed(subKind === 'kdj' ? 0 : 2)},
+          axisLabel:{color:ink, fontSize:font, hideOverlap:true, formatter:v => Number(v).toFixed(subKind === 'kdj' ? 0 : 2)},
           splitLine:{show:false},
         };
       }
-      return { ...axis, splitNumber:4, axisLabel:{color:ink, fontSize:10, hideOverlap:true, formatter:v => Number(v).toFixed(digits)} };
+      return { ...axis, splitNumber:4, axisLabel:{color:ink, fontSize:font, hideOverlap:true, formatter:v => Number(v).toFixed(digits)} };
     }),
     dataZoom: [
       { type:'inside', xAxisIndex:xAxisIndexes, ...zoomState, preventDefaultMouseMove:false },
@@ -561,7 +590,7 @@ export function candleChart(el, kline, options = {}) {
         emphasis: { itemStyle: { opacity: 0.85 } },
       }] : []),
     ],
-  });
+  },fit);
 }
 
 export function csi300RatioGauge(el, ratio) {
