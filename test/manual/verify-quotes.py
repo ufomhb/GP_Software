@@ -159,6 +159,32 @@ def scenario(browser, info, width, height):
         hit('[data-watch-rank="pct"]')
         order = rows.evaluate_all('rs=>rs.map(r=>r.dataset.stockSecid)')
         assert order == list(feed.watch)[-1:4:-1], order
+        expect(find('#watchTable [data-drag-secid]')).to_have_count(0)
+        if width == 1024:
+            # 分屏切换不依赖自动刷新，宽屏立即显示当前列表的首只股票与预览。
+            expect(find('#watchInspector')).to_be_hidden()
+            # 部分引擎的滚动条占据布局宽度。临界值的点击行为必须与可见侧栏一致。
+            p.set_viewport_size(dict(width=1280,height=800))
+            if p.evaluate("matchMedia('(min-width:1280px)').matches"):
+                expect(find('#watchInspector .watch-preview svg')).to_be_visible()
+                hit('#watchTable tbody tr:nth-child(2) td:first-child')
+                expect(find('#watchInspector')).to_have_attribute('data-secid',order[1])
+                expect(find('.modal-stock')).to_have_count(0)
+                hit('#watchTable tbody tr:first-child td:first-child')
+            else:
+                expect(find('#watchInspector')).to_be_hidden()
+                hit('#watchTable tbody tr:first-child td:first-child')
+                chart('#stockKline')
+                p.keyboard.press('Escape')
+                expect(find('.modal-stock')).to_have_count(0)
+            p.set_viewport_size(dict(width=1320,height=800))
+            expect(find('#watchInspector')).to_have_attribute('data-secid',order[0])
+            expect(find('#watchInspector .watch-preview svg')).to_be_visible()
+            assert '预览' in rows.first.get_attribute('title')
+            p.set_viewport_size(dict(width=width,height=height))
+            expect(rows.first).to_have_attribute('title','点击查看详情')
+            expect(find('#watchInspector')).to_be_hidden()
+            assert rows.evaluate_all('rs=>rs.map(r=>r.dataset.stockSecid)') == order
         hit('#watchTable tbody tr:first-child td:first-child')
         i = 0
         if width >= 1280:

@@ -4051,6 +4051,8 @@ function filterWatchItems(items) {
   });
 }
 
+// 和自选侧栏使用同一媒体查询，避免滚动条占宽导致不可见的预览截获行点击。
+const watchWide = globalThis.window?.matchMedia?.('(min-width:1280px)');
 let visibleWatchRows = [];
 let previewTimer;
 
@@ -4068,7 +4070,7 @@ function selectWatchRow(secid, focus = true) {
 // 快速移动时只为停留的标的取一次短日线。手机与后台页不请求预览数据。
 function loadWatchPreview(q, box) {
   clearTimeout(previewTimer);
-  if (window.innerWidth < 1280 || state.view !== 'stockwatch' || q.priceMode === 'missing') return;
+  if (!watchWide?.matches || state.view !== 'stockwatch' || q.priceMode === 'missing') return;
   const preview = box.querySelector('.watch-preview');
   const fqt = currentFqt();
   const valid = () => preview.isConnected && state.view === 'stockwatch' && !box.hidden && fqt === currentFqt();
@@ -4201,6 +4203,9 @@ function renderWatchTable(changedIds) {
     state.watchData?.updatedAt ? '上次取数 ' + timeText(state.watchData.updatedAt) : ''].filter(Boolean);
   // v2.17.0：手机端「排序模式」——进入后每行只留大号 ↑↓，避免长按拖拽在手机上难用 / 拖不动
   const sorting = Boolean(state.watchSortMode);
+  const draggable = !sorting && !state.watchOrder && !paperPhone?.matches;
+  const rowHint = sorting ? '点右侧 ↑↓ 调整顺序'
+    : (draggable ? '拖动行调序，' : '') + (watchWide?.matches ? '单击行预览，按回车或点 K 查看详情' : '点击查看详情');
   if (!sorting && Array.isArray(changedIds) && patchWatchScores(el,sorted,changedIds,summary.join(' · '))) return;
   const focused = el.contains(document.activeElement) ? document.activeElement : null;
   const focusedId = focused?.closest('tr')?.dataset.stockSecid;
@@ -4221,8 +4226,9 @@ function renderWatchTable(changedIds) {
     <tbody>${sorted.map(item => {
       const q = item.quote || {};
       const fields = watchScoreFields(item);
-      return `<tr ${sorting || state.watchOrder || paperPhone?.matches ? '' : 'draggable="true"'} data-drag-secid="${esc(q.secid)}" data-stock-secid="${esc(q.secid)}" title="${sorting ? '点右侧 ↑↓ 调整顺序' : '拖动行排序，点击查看详情'}">
-        <td><span class="fund-drag-grip">⋮⋮</span><span class="t-name">${esc(cleanName(q.name))}</span><span class="t-code">${esc(q.code)}</span></td>
+      const drag = draggable ? `draggable="true" data-drag-secid="${esc(q.secid)}"` : '';
+      return `<tr ${drag} data-stock-secid="${esc(q.secid)}" title="${rowHint}">
+        <td>${draggable ? '<span class="fund-drag-grip" aria-hidden="true">⋮⋮</span>' : ''}<span class="t-name">${esc(cleanName(q.name))}</span><span class="t-code">${esc(q.code)}</span></td>
         <td data-col="last" class="t-price">${q.priceMode === 'missing' ? '缺报' : stockFmt(q.price)}${q.priceMode === 'prevClose' ? '<div class="t-sub">昨收</div>' : ''}${fields.mobile ? `<span class="watch-mobile-score" title="${esc(fields.detail)}">${esc(fields.mobile)}</span>` : ''}</td>
         <td class="t-chg ${toneClass(q.pct)}"${q.priceMode === 'prevClose' ? ' title="开盘前没有成交价，现价与涨跌幅按昨收计算"' : ''}>${pctFmt(q.pct)}</td>
         <td data-col="flow" class="t-chg ${toneClass(q.mainYi)}">${yiFmt(q.mainYi)}</td>
@@ -12411,7 +12417,7 @@ function loadView(view, {watchRequested=false}={}) {
     if (['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare();
   }
   if (view === 'stockwatch') {
-    if (window.innerWidth >= 1280) Promise.resolve(loadPaper()).then(renderWatchTable);
+    if (watchWide?.matches) Promise.resolve(loadPaper()).then(renderWatchTable);
     renderWatchTable();
     renderAlerts();
     renderWatchTips();
@@ -12481,7 +12487,7 @@ async function refreshFast() {
       (!state.cloudAlerts?.enabled && state.alerts.some(a=>a.active));
     const needOverview = !phone || !['fundwatch','funds','stockwatch','data'].includes(state.view);
     await Promise.all([needOverview && loadOverview(), (!phone || needWatch) && loadWatchData()]);
-    if (state.view==='stockwatch' && (window.innerWidth>=1280 || ['held','pending'].includes($('#watchScope')?.value))) {
+    if (state.view==='stockwatch' && (watchWide?.matches || ['held','pending'].includes($('#watchScope')?.value))) {
       Promise.resolve(loadPaper()).then(renderWatchTable);
     }
     if (state.view === 'fundwatch' || state.view === 'strategy') loadFundWatch();
@@ -13470,7 +13476,7 @@ function bindEvents() {
   });
   $('#watchTable')?.addEventListener('click', event => {
     const row = event.target.closest('tr[data-stock-secid]');
-    if (!row || event.target.closest('button') || state.watchSortMode || window.innerWidth < 1280) return;
+    if (!row || event.target.closest('button') || state.watchSortMode || !watchWide?.matches) return;
     event.stopPropagation();
     selectWatchRow(row.dataset.stockSecid);
   });
@@ -13526,6 +13532,16 @@ function bindEvents() {
   }));
 
   window.addEventListener('resize', debounce(resizeCharts, 180));
+  // 切到分屏或重新放宽窗口时同步更新行操作和预览，无须等待行情刷新。
+  const syncWatchLayout = debounce(() => {
+    if (state.view !== 'stockwatch') return;
+    renderWatchTable();
+    if (watchWide?.matches) Promise.resolve(loadPaper()).then(() => {
+      if (state.view === 'stockwatch') renderWatchTable();
+    });
+  }, 60);
+  watchWide?.addEventListener?.('change', syncWatchLayout);
+  paperPhone?.addEventListener?.('change', syncWatchLayout);
   paperPhone?.addEventListener?.('change', () => {
     if (state.view === 'paper' && state.paper) renderPaper();
     const t = state.paperTrade;
