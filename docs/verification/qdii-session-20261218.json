@@ -894,5 +894,589 @@
         ]
       }
     ]
+  },
+  "postClose": {
+    "version": "qdii-1",
+    "at": 1797579383151,
+    "isolated": true,
+    "publicExamples": true,
+    "durationMs": 2133,
+    "partial": false,
+    "missing": 0,
+    "counts": {
+      "existing": 11,
+      "new": 0,
+      "open": 11,
+      "settled": 0,
+      "excluded": 0
+    },
+    "rows": [
+      {
+        "code": "000041",
+        "market": "全球股票",
+        "navDate": "2026-12-16",
+        "session": "2026-12-17",
+        "pending": "",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "open",
+            "qualified": true,
+            "signature": "22c5e8504fa45b1c8f96d398416715f33588f7e9251eb2324501b4ddbf9e5706"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "c972e5054d641d957bdb9d50573ee681d43dfc578a4ee8904bd16677dd48f85a"
+          }
+        ]
+      },
+      {
+        "code": "000043",
+        "market": "美国股票",
+        "navDate": "2026-12-16",
+        "session": "2026-12-17",
+        "pending": "",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "open",
+            "qualified": true,
+            "signature": "24f2779fa887e9884457f2a4acd37484e3d982c9a7b6b9f51fc16627d3da4193"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "c39a3f5c88f68663f7ec28ece46ca3ed10f0b9914f774c1809eecf58c5681197"
+          }
+        ]
+      },
+      {
+        "code": "000071",
+        "market": "香港股票",
+        "navDate": "2026-12-17",
+        "session": "2026-12-17",
+        "pending": "交易日 10:05 至 14:55 前留存",
+        "next": "",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": true,
+            "signature": "976eca76e18c58aeac42c460b04f23acce7ac9d7a0d9b97996f5715979e85e11"
+          }
+        ]
+      },
+      {
+        "code": "001668",
+        "market": "全球股票",
+        "navDate": "2026-12-16",
+        "session": "2026-12-17",
+        "pending": "未通过历史对照，仅留存验证",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "open",
+            "qualified": false,
+            "signature": "86bd74a641ef951f5636122629251877126c9be6cd7ebee1ba2a63ee221f60d6"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "e21beb14dc5068b6c8b0f8fdb2f9cc8b786011975decf5d457ab220b59b7bfef"
+          }
+        ]
+      },
+      {
+        "code": "050025",
+        "market": "美国股票",
+        "navDate": "2026-12-16",
+        "session": "2026-12-17",
+        "pending": "",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "open",
+            "qualified": true,
+            "signature": "4609c5a37f826b1e0897c326a1b000b729781c377c9661828e7690141bc63dc1"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "ec77876318b95d67940d042f51421b287c31d01600cbd2653ca9e25a6138ba4e"
+          }
+        ]
+      },
+      {
+        "code": "270042",
+        "market": "美国成长股",
+        "navDate": "2026-12-16",
+        "session": "2026-12-17",
+        "pending": "",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "open",
+            "qualified": true,
+            "signature": "4a599949795e7a0717c968b5d25c41278827ec80fd9ac77d4ea109591bc39e3b"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "8b2785fa5abfd6149a41855a946f3b7ec2356b41cd451cc849568270e01bbdf3"
+          }
+        ]
+      }
+    ]
+  },
+  "evening": {
+    "version": "qdii-1",
+    "at": 1797597104119,
+    "isolated": true,
+    "publicExamples": true,
+    "durationMs": 1567,
+    "partial": false,
+    "missing": 0,
+    "counts": {
+      "existing": 11,
+      "new": 0,
+      "open": 6,
+      "settled": 5,
+      "excluded": 0
+    },
+    "rows": [
+      {
+        "code": "000041",
+        "market": "全球股票",
+        "navDate": "2026-12-17",
+        "session": "2026-12-18",
+        "pending": "本期已结束",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "settled",
+            "qualified": true,
+            "firstSeen": 1797597104119,
+            "matched": true,
+            "signature": "22c5e8504fa45b1c8f96d398416715f33588f7e9251eb2324501b4ddbf9e5706"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "c972e5054d641d957bdb9d50573ee681d43dfc578a4ee8904bd16677dd48f85a"
+          }
+        ]
+      },
+      {
+        "code": "000043",
+        "market": "美国股票",
+        "navDate": "2026-12-17",
+        "session": "2026-12-18",
+        "pending": "本期已结束",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "settled",
+            "qualified": true,
+            "firstSeen": 1797597104119,
+            "matched": true,
+            "signature": "24f2779fa887e9884457f2a4acd37484e3d982c9a7b6b9f51fc16627d3da4193"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "c39a3f5c88f68663f7ec28ece46ca3ed10f0b9914f774c1809eecf58c5681197"
+          }
+        ]
+      },
+      {
+        "code": "000071",
+        "market": "香港股票",
+        "navDate": "2026-12-18",
+        "session": "2026-12-18",
+        "pending": "交易日 10:05 至 14:55 前留存",
+        "next": "",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": true,
+            "signature": "976eca76e18c58aeac42c460b04f23acce7ac9d7a0d9b97996f5715979e85e11"
+          }
+        ]
+      },
+      {
+        "code": "001668",
+        "market": "全球股票",
+        "navDate": "2026-12-17",
+        "session": "2026-12-18",
+        "pending": "本期已结束",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "settled",
+            "qualified": false,
+            "firstSeen": 1797597104119,
+            "matched": true,
+            "signature": "86bd74a641ef951f5636122629251877126c9be6cd7ebee1ba2a63ee221f60d6"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "e21beb14dc5068b6c8b0f8fdb2f9cc8b786011975decf5d457ab220b59b7bfef"
+          }
+        ]
+      },
+      {
+        "code": "050025",
+        "market": "美国股票",
+        "navDate": "2026-12-17",
+        "session": "2026-12-18",
+        "pending": "本期已结束",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "settled",
+            "qualified": true,
+            "firstSeen": 1797597104119,
+            "matched": true,
+            "signature": "4609c5a37f826b1e0897c326a1b000b729781c377c9661828e7690141bc63dc1"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "ec77876318b95d67940d042f51421b287c31d01600cbd2653ca9e25a6138ba4e"
+          }
+        ]
+      },
+      {
+        "code": "270042",
+        "market": "美国成长股",
+        "navDate": "2026-12-17",
+        "session": "2026-12-18",
+        "pending": "本期已结束",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "settled",
+            "qualified": true,
+            "firstSeen": 1797597104119,
+            "matched": true,
+            "signature": "4a599949795e7a0717c968b5d25c41278827ec80fd9ac77d4ea109591bc39e3b"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "8b2785fa5abfd6149a41855a946f3b7ec2356b41cd451cc849568270e01bbdf3"
+          }
+        ]
+      }
+    ]
+  },
+  "last": {
+    "version": "qdii-1",
+    "at": 1797597202963,
+    "isolated": true,
+    "publicExamples": true,
+    "durationMs": 1419,
+    "partial": false,
+    "missing": 0,
+    "counts": {
+      "existing": 11,
+      "new": 0,
+      "open": 6,
+      "settled": 5,
+      "excluded": 0
+    },
+    "rows": [
+      {
+        "code": "000041",
+        "market": "全球股票",
+        "navDate": "2026-12-17",
+        "session": "2026-12-18",
+        "pending": "本期已结束",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "settled",
+            "qualified": true,
+            "firstSeen": 1797597104119,
+            "matched": true,
+            "signature": "22c5e8504fa45b1c8f96d398416715f33588f7e9251eb2324501b4ddbf9e5706"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "c972e5054d641d957bdb9d50573ee681d43dfc578a4ee8904bd16677dd48f85a"
+          }
+        ]
+      },
+      {
+        "code": "000043",
+        "market": "美国股票",
+        "navDate": "2026-12-17",
+        "session": "2026-12-18",
+        "pending": "本期已结束",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "settled",
+            "qualified": true,
+            "firstSeen": 1797597104119,
+            "matched": true,
+            "signature": "24f2779fa887e9884457f2a4acd37484e3d982c9a7b6b9f51fc16627d3da4193"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "c39a3f5c88f68663f7ec28ece46ca3ed10f0b9914f774c1809eecf58c5681197"
+          }
+        ]
+      },
+      {
+        "code": "000071",
+        "market": "香港股票",
+        "navDate": "2026-12-18",
+        "session": "2026-12-18",
+        "pending": "交易日 10:05 至 14:55 前留存",
+        "next": "",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": true,
+            "signature": "976eca76e18c58aeac42c460b04f23acce7ac9d7a0d9b97996f5715979e85e11"
+          }
+        ]
+      },
+      {
+        "code": "001668",
+        "market": "全球股票",
+        "navDate": "2026-12-17",
+        "session": "2026-12-18",
+        "pending": "本期已结束",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "settled",
+            "qualified": false,
+            "firstSeen": 1797597104119,
+            "matched": true,
+            "signature": "86bd74a641ef951f5636122629251877126c9be6cd7ebee1ba2a63ee221f60d6"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "e21beb14dc5068b6c8b0f8fdb2f9cc8b786011975decf5d457ab220b59b7bfef"
+          }
+        ]
+      },
+      {
+        "code": "050025",
+        "market": "美国股票",
+        "navDate": "2026-12-17",
+        "session": "2026-12-18",
+        "pending": "本期已结束",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "settled",
+            "qualified": true,
+            "firstSeen": 1797597104119,
+            "matched": true,
+            "signature": "4609c5a37f826b1e0897c326a1b000b729781c377c9661828e7690141bc63dc1"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "ec77876318b95d67940d042f51421b287c31d01600cbd2653ca9e25a6138ba4e"
+          }
+        ]
+      },
+      {
+        "code": "270042",
+        "market": "美国成长股",
+        "navDate": "2026-12-17",
+        "session": "2026-12-18",
+        "pending": "本期已结束",
+        "next": "未通过历史对照，仅留存验证",
+        "records": [
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "pendingNav",
+            "through": "2026-12-17",
+            "target": "2026-12-17",
+            "status": "settled",
+            "qualified": true,
+            "firstSeen": 1797597104119,
+            "matched": true,
+            "signature": "4a599949795e7a0717c968b5d25c41278827ec80fd9ac77d4ea109591bc39e3b"
+          },
+          {
+            "date": "2026-12-18",
+            "at": 1797559805987,
+            "kind": "nextNav",
+            "through": "2026-12-17",
+            "target": "",
+            "status": "open",
+            "qualified": false,
+            "signature": "8b2785fa5abfd6149a41855a946f3b7ec2356b41cd451cc849568270e01bbdf3"
+          }
+        ]
+      }
+    ]
   }
 }
