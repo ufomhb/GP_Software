@@ -44,7 +44,8 @@ class Feed:
         if endpoint == '/api/overview':
             sessions = {k: dict(state='closed', label='已收盘', local='16:00') for k in ['cn','hk','us','eu','futures']}
             route.fulfill(json={'cn': [quote(k) for k in INDEX], 'global': [quote('100.HSI'), quote('100.NDX')],
-                                'commodities': [], 'fx': [], 'sessions': sessions, 'breadth': dict(up=5,flat=1,down=6)})
+                                'commodities': [quote('102.CL00Y'), quote('101.GC00Y')], 'fx': [quote('133.USDCNH')],
+                                'sessions': sessions, 'breadth': dict(up=5,flat=1,down=6)})
         elif endpoint == '/api/watchlist':
             route.fulfill(json=dict(items=[dict(quote=self.watch[k], advice=None) for k in args['secids'].split(',') if k in self.watch]))
         elif endpoint == '/api/stock':
@@ -59,6 +60,10 @@ class Feed:
                 route.fulfill(status=503, json={'error': '暂缺'})
             else:
                 route.fulfill(json=data)
+        elif endpoint == '/api/intraday':
+            route.fulfill(json=dict(candles=kline(key,1)['candles'], period=1, last=100, preClose=None, pct=None))
+        elif endpoint == '/api/us':
+            route.fulfill(json=dict(indices=[quote('100.NDX'), quote('100.SPX')], hot=[]))
         elif endpoint == '/api/index-compare':
             n = int(args['days'])
             route.fulfill(json=dict(items=[dict(**quote(k), data=[[d, i+100] for i, d in enumerate(DAYS)][-n:]) for k in INDEX]))
@@ -165,6 +170,9 @@ def scenario(browser, info, width, height):
         expect(find('.modal-title')).to_contain_text(order[i])
         check_width(p)
         find('#modalAlertValue').fill('123.45')
+        p.keyboard.press('ArrowUp')
+        expect(find('.modal-title')).to_contain_text(order[i])
+        find('#modalAlertValue').fill('123.45')
         hit('#stockWorkbench [data-bars="30"]')
         hit('#stockWorkbench [data-ind="kdj"]')
         expect(find('#stockWorkbench [data-bars="30"]')).to_have_attribute('aria-pressed','true')
@@ -218,6 +226,18 @@ def scenario(browser, info, width, height):
         hit('#cnWorkbench [data-bars="30"]')
         expect(find('#cnWorkbench [data-bars="30"]')).to_have_attribute('aria-pressed','true')
         check_width(p)
+        find('#cnChart').evaluate("e=>echarts.getInstanceByDom(e).dispatchAction({type:'dataZoom',startValue:9,endValue:50})")
+        expect(find('#cnDayDetail')).to_contain_text(DAYS[-160:][50][5:])
+        hit('#cnDayDetail')
+        chart('#intradayChart')
+        expect(find('#overlayRoot .modal-chg')).to_have_text('--')
+        p.keyboard.press('Escape')
+        find('#cnMoreIndex').select_option('1.000905')
+        chart('#cnChart')
+        expect(find('#cnChartTitle')).to_contain_text('000905')
+        hit('#cnIndexSeg button:first-child')
+        chart('#cnChart')
+        expect(find('#cnMoreIndex')).to_have_value('')
         chart('#relativeIndexChart')
         hit('[data-compare-days="250"]')
         expect(find('#compareCaption')).to_contain_text('250 个交易日')
@@ -257,6 +277,30 @@ def scenario(browser, info, width, height):
         if width <= 1180:
             hit('#globalJump')
             expect(find('#globalTable .is-selected button')).to_be_focused()
+        view('dashboard')
+        hit('[data-hero-period="20"]')
+        chart('#heroChart')
+        assert find('#heroChart').evaluate('e=>echarts.getInstanceByDom(e).getOption().series[0].data.length') == 21
+        hit('[data-hero-period="1"]')
+        chart('#heroChart')
+        expect(find('#heroRange')).to_contain_text('昨收 100.00')
+        hit('[data-asset-secid="102.CL00Y"]')
+        chart('#comChart')
+        expect(find('#comChartSub')).to_contain_text('102.CL00Y')
+        expect(find('#comSnapshot')).not_to_contain_text('元/克')
+        hit('#comJump')
+        hit('[data-com-secid="101.GC00Y"] .global-pick')
+        chart('#comChart')
+        expect(find('#comSnapshot')).to_contain_text('元/克')
+        check_width(p)
+        view('us')
+        hit('#usIndexCards [data-us-secid="100.SPX"]')
+        chart('#usChart')
+        expect(find('#usChartSub')).to_contain_text('100.SPX')
+        hit('#usWorkbench [data-bars="60"]')
+        hit('#usWorkbench [data-ind="none"]')
+        expect(find('#usWorkbench [data-bars="60"]')).to_have_attribute('aria-pressed','true')
+        check_width(p)
         assert not errors, errors
         print('OK', width, height, 'touch' if phone else 'desktop', flush=True)
     finally:

@@ -270,7 +270,11 @@ export function candleChart(el, kline, options = {}) {
     emphasis: { disabled: true },
     data: dayStarts.slice(1).map((idx) => ({ xAxis: dates[idx] })),
   } : null;
-  const ink = document.documentElement.dataset.theme === 'light' ? '#50647f' : '#9eafc6';
+  const light = document.documentElement.dataset.theme === 'light';
+  const ink = light ? '#50647f' : '#9eafc6';
+  const up = light ? '#c42a43' : C.up;
+  const down = light ? '#007953' : C.down;
+  const digits = options.decimals ?? 2;
 
   /*
    * 副图指标：macd / kdj / boll / none（默认 macd）。
@@ -296,10 +300,10 @@ export function candleChart(el, kline, options = {}) {
   };
 
   const maSeries = [
-    ['MA5', series.ma5, '#f5c451'],
-    ['MA10', series.ma10, '#38bdf8'],
-    ['MA20', series.ma20, '#c084fc'],
-    ['MA60', series.ma60, '#94a3b8'],
+    ['MA5', series.ma5, light ? '#b65b02' : '#f5c451'],
+    ['MA10', series.ma10, light ? '#0075b5' : '#38bdf8'],
+    ['MA20', series.ma20, light ? '#9338ba' : '#c084fc'],
+    ['MA60', series.ma60, light ? '#566580' : '#94a3b8'],
   ].filter(([, arr]) => Array.isArray(arr)).map(([name, data, color]) => ({
     name,
     type: 'line',
@@ -399,10 +403,15 @@ export function candleChart(el, kline, options = {}) {
     ...subSeries.map((s) => s.name),
   ];
 
+  const twoRows = compact && (el.clientWidth < 340 || hasBoll) && legendNames.length > 5;
+  if (twoRows) {
+    legendNames.splice(maSeries.length, 0, '');
+    layout.main.top = 46;
+  }
   return setOption(el, {
     animation: false,
     legend: {
-      type: 'scroll', left: 0, right: 4, top: 0,
+      type:twoRows ? 'plain' : 'scroll', left:0, right:4, top:0,
       itemWidth:compact ? 8 : 12, itemHeight:3, itemGap:compact ? 5 : 10,
       textStyle: { color:ink, fontSize:compact ? 10 : 11 },
       pageTextStyle: { color: ink }, pageIconColor: ink,
@@ -418,13 +427,13 @@ export function candleChart(el, kline, options = {}) {
         if (!c) return '';
         const chg = Number.isFinite(c.pct) ? c.pct : null;
         const tone = chg === null || !chg ? C.flat : chg > 0 ? C.up : C.down;
-        const value = n => Number.isFinite(n) ? n.toFixed(2) : '--';
+        const value = n => Number.isFinite(n) ? n.toFixed(digits) : '--';
         const ma = params.filter(p => p.seriesType === 'line' && Number.isFinite(p.value));
         return `<div style="color:#b3c4da;margin-bottom:4px">${esc(c.d)}</div>
           <div style="display:grid;grid-template-columns:auto auto;gap:3px 14px;font-size:12px">
             <span>开 ${value(c.o)}</span><span>高 ${value(c.h)}</span>
             <span>收 <b style="color:${tone}">${value(c.c)}</b></span><span>低 ${value(c.l)}</span>
-            <span style="color:${tone}">${chg === null ? '--' : (chg > 0 ? '+' : '') + value(chg) + '%'}</span>
+            <span style="color:${tone}">${chg === null ? '--' : (chg > 0 ? '+' : '') + chg.toFixed(2) + '%'}</span>
             <span>量 ${volumeLabel(c.v)}</span>
             ${ma.map(p => `<span>${esc(p.seriesName)} ${value(p.value)}</span>`).join('')}
           </div>`;
@@ -475,7 +484,7 @@ export function candleChart(el, kline, options = {}) {
           splitLine:{show:false},
         };
       }
-      return { ...axis, splitNumber:4, axisLabel:{color:ink, fontSize:10, hideOverlap:true, formatter:v => Number(v).toFixed(2)} };
+      return { ...axis, splitNumber:4, axisLabel:{color:ink, fontSize:10, hideOverlap:true, formatter:v => Number(v).toFixed(digits)} };
     }),
     dataZoom: [
       { type:'inside', xAxisIndex:xAxisIndexes, ...zoomState, preventDefaultMouseMove:false },
@@ -502,10 +511,8 @@ export function candleChart(el, kline, options = {}) {
         type: 'candlestick',
         data: ohlc,
         itemStyle: {
-          color: C.up,
-          color0: C.down,
-          borderColor: C.up,
-          borderColor0: C.down,
+          color:up, color0:down,
+          borderColor:up, borderColor0:down,
         },
         emphasis: { itemStyle: { borderWidth: 1.5 } },
         markPoint: markPointOf(),
@@ -1358,7 +1365,7 @@ export function intradayChart(el, options = {}) {
   const yMin = lo - pad;
   const yMax = hi + pad;
   const hasVolume = options.volume !== false && volumes.some((v) => v > 0);
-  const pctLabel = (v) => (Number.isFinite(preClose) && preClose ? `${(((v - preClose) / preClose) * 100).toFixed(2)}%` : '');
+  const pctLabel = v => Number.isFinite(preClose) ? (Math.abs(v-preClose) < 1e-8 ? '0.00%' : ((v/preClose-1)*100).toFixed(2)+'%') : '';
   // v2.13.1：窄容器（手机分时图只有 340px 左右）里 10 个整点刻度会挤成一团，
   // 按实际宽度降密度；宽屏仍是整点全标。
   // v2.32.0：弹窗刚挂载时 clientWidth 可能还是 0（按 600 估算会把 10 个刻度塞进手机宽度），
@@ -1377,8 +1384,16 @@ export function intradayChart(el, options = {}) {
   const ink = document.documentElement.dataset.theme === 'light' ? '#50647f' : '#9eafc6';
   const tick = { color:ink, fontSize:10, hideOverlap:true };
   const bounds = { left:hi >= 10000 ? 59 : 49, right:Number.isFinite(preClose) ? 48 : 22 };
-  const priceAxis = { min:yMin, max:yMax, splitNumber:el.clientHeight < 230 ? 3 : 5,
-    axisLine:{show:false}, axisTick:{show:false} };
+  const splits = el.clientHeight < 230 ? 4 : 6;
+  const priceAxis = { min:yMin, max:yMax, splitNumber:splits, axisLine:{show:false}, axisTick:{show:false} };
+  // 将昨收对齐到双轴的同一刻度。单边走势多留几格给价格变化较大的一侧。
+  if (Number.isFinite(preClose) && fullSession) {
+    const below = Math.max(1, Math.min(splits-1, Math.round(splits*(preClose-yMin)/(yMax-yMin))));
+    const step = Math.max((preClose-yMin)/below, (yMax-preClose)/(splits-below));
+    priceAxis.min = preClose - below*step;
+    priceAxis.max = preClose + (splits-below)*step;
+    priceAxis.interval = step;
+  }
 
   return setOption(el, {
     animation: false,
@@ -1413,7 +1428,7 @@ export function intradayChart(el, options = {}) {
     ],
     yAxis: [
       { ...priceAxis, axisLabel:{ ...tick, formatter:v => Number(v).toFixed(2) }, splitLine:{ lineStyle:{color:'rgba(128,150,173,.16)'} } },
-      { ...priceAxis, position:'right', axisLabel:{ ...tick, formatter:pctLabel, color:v => v > preClose ? C.up : v < preClose ? C.down : ink }, splitLine:{show:false} },
+      { ...priceAxis, position:'right', axisLabel:{ ...tick, formatter:pctLabel, color:v => Math.abs(v-preClose) < 1e-8 ? ink : v > preClose ? C.up : v < preClose ? C.down : ink }, splitLine:{show:false} },
       ...(hasVolume ? [{ gridIndex:1, min:0, show:false }] : []),
     ],
     series: [

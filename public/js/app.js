@@ -30,11 +30,11 @@ import {
   compareTrendChart,
   disposeChartsIn,
   COLORS,
-} from './charts.js?v=2.41.1';
+} from './charts.js?v=2.42.0';
 
 import {
   selectButton, compareReturns, compareLegend, initialWindow, bindWindow, expandChart,
-} from './chart-tools.js?v=2.41.1';
+} from './chart-tools.js?v=2.42.0';
 
 // 纯格式化/转义工具（见 util.js）
 import {
@@ -54,16 +54,16 @@ import {
   timeText,
   hintIcon,
   setNoteTip,
-} from './util.js?v=2.41.1';
+} from './util.js?v=2.42.0';
 
 // DOM 小工具与 HTTP 封装（见 dom.js / api.js）
-import { mobileShell, sortWatchRows, watchSortLabel, stockStepper, bindStockStepper } from './mobile.js?v=2.41.1';
-import { $, $$, toast, debounce } from './dom.js?v=2.41.1';
-import { redirectToLogin, api, apiPost } from './api.js?v=2.41.1';
+import { mobileShell, sortWatchRows, watchSortLabel, stockStepper, bindStockStepper } from './mobile.js?v=2.42.0';
+import { $, $$, toast, debounce } from './dom.js?v=2.42.0';
+import { redirectToLogin, api, apiPost } from './api.js?v=2.42.0';
 // 弹层挂载（见 overlay.js）：v2.29.0 起与视图模块共用，视图里也能开弹窗
-import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.41.1';
+import { mountOverlay, pushOverlay, topLayer } from './overlay.js?v=2.42.0';
 // v2.30.0：重绘时的页面纵向位置复位（自动刷新不再把滚动条往上挪）
-import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.41.1';
+import { beginPageScrollPin, endPageScrollPin } from './scrollpin.js?v=2.42.0';
 
 // 版本号、存储键、本地存储与全局状态（见 core.js）
 import {
@@ -76,7 +76,7 @@ import {
   scopedKey, applyAccountScope, migrateLegacyStore, loadJSON, saveJSON,
   state, loadScopedState,
   ALERT_KINDS, ALERT_KIND_LABEL, ALERT_OP_LABEL, normalizeAlerts, isTrendAlert,
-} from './core.js?v=2.41.1';
+} from './core.js?v=2.42.0';
 
 // 基金页渲染（见 views/funds.js）
 import {
@@ -93,7 +93,7 @@ import {
   renderFundWatchTable,
   renderFundHoldSummary,
   renderFundHoldTable,
-} from './views/funds.js?v=2.41.1';
+} from './views/funds.js?v=2.42.0';
 
 // 基金页新增子页渲染（v2.10.0：涨跌分布 / 板块总览 / 场外基金四榜，见 views/fundpanes.js）
 import {
@@ -103,7 +103,7 @@ import {
   renderFundBoard,
   renderFundBoardCompareBar,
   sortFundThemes,
-} from './views/fundpanes.js?v=2.41.1';
+} from './views/fundpanes.js?v=2.42.0';
 
 // 自选基金：多组合 / 今日 TOP5 / 盈亏日历 / 组合 vs 上证（v2.10.0）
 import {
@@ -115,7 +115,7 @@ import {
   renderStrategyPerformance,
   activePortfolio,
   activeHoldings,
-} from './views/fundwatch.js?v=2.41.1';
+} from './views/fundwatch.js?v=2.42.0';
 import {
   computeFundPnl,
   computeFundDailyPnl,
@@ -127,7 +127,7 @@ import {
   portfolioVsIndex,
   intradayVsIndex,
   fundTopMovers,
-} from './views/fundpnl.js?v=2.41.1';
+} from './views/fundpnl.js?v=2.42.0';
 
 // 模拟盘盈亏日历 / 资产曲线 / 个股累计收益（v2.11.0，见 views/paperpnl.js）
 import {
@@ -137,7 +137,7 @@ import {
   paperCalendarBuckets,
   paperPnlSummary,
   paperMonthlyBars,
-} from './views/paperpnl.js?v=2.41.1';
+} from './views/paperpnl.js?v=2.42.0';
 
 // 模拟盘自动化：委托 / 条件单 / 网格定投 / 跟单 / 持仓预警 / 复盘（v2.12.0，见 views/paperauto.js）
 import {
@@ -147,7 +147,7 @@ import {
   paperOrderStatusLabel,
   conditionText,
   openPaperReplaceOrder,
-} from './views/paperauto.js?v=2.41.1';
+} from './views/paperauto.js?v=2.42.0';
 
 // 全景页行情渲染（v2.4.0 从 app.js 拆出，见 views/market.js）
 import {
@@ -157,7 +157,7 @@ import {
   renderIndexGrid, renderAssetRibbon,
   renderSectorPanel, renderPulse,
   renderNewsList, renderDashWatch, renderSessions, renderGlobalMini,
-} from './views/market.js?v=2.41.1';
+} from './views/market.js?v=2.42.0';
 
 
 /* =========================================================
@@ -327,7 +327,7 @@ async function getKlineCached(secid, klt = 101, limit = 140, fqt = null) {
   const ttl = klt === 1 ? 8000 : 180000;
   if (hit && Date.now() - hit.at < ttl) return hit.data;
   const data = await api(`/api/kline?secid=${encodeURIComponent(secid)}&klt=${klt}&limit=${limit}&fqt=${fq}`);
-  state.klineCache.set(key, { at: Date.now(), data });
+  if (data.candles?.length > 1) state.klineCache.set(key, { at: Date.now(), data });
   return data;
 }
 
@@ -527,7 +527,7 @@ async function loadOverview() {
       renderDashboard();
       loadMarketTurnover();
     }
-    if (state.view === 'china') renderChinaHeader();
+    if (state.view === 'china') { renderChinaHeader(); if (state.cnStock) renderChinaSnapshot(); }
     if (state.view === 'global') { renderGlobalTable(); renderFx(); renderGlobalSessions(); renderGlobalTemp(); }
     if (state.view === 'commodities') { renderMetalCards(); renderFuturesTables(); renderCommodityHeading(); }
     updateConverterRates();
@@ -688,7 +688,7 @@ async function paintHeroChart(o, cnSess) {
     const k = await getKlineCached('1.000001', 101, 91, 0);
     if (!active()) return;
     const data = k.candles?.slice(-(n + 1));
-    if (!data || data.length < 2 || !(data[0].c > 0)) throw Error('暂无历史走势');
+    if (!data || data.length < 2 || !(data[0].c > 0) || !(data.at(-1).c > 0)) throw Error('暂无历史走势');
     state.heroSeries = k.candles;
     const last = data.at(-1);
     const pct = (last.c / data[0].c - 1) * 100;
@@ -1037,10 +1037,13 @@ function renderChinaChart() {
     intraday:period === 60, indicator:currentIndicator(), zoomStartValue:start, zoomEndValue:end,
   });
   if (!chart) return;
-  bindWindow(el, chart, dates, zoom => { state.cnZoom = {...zoom, secid:state.cnIndex, klt:period}; });
+  bindWindow(el, chart, dates, zoom => {
+    state.cnZoom = {...zoom, secid:state.cnIndex, klt:period};
+    if (period !== 60) inspectDay(dates.indexOf(zoom.endValue));
+  });
   if (period === 60) return;
   // 手机点按只读数。由明确的按钮进入当天分时，拖动、缩放和点击图例不打开弹层。
-  const inspectDay = index => {
+  function inspectDay(index) {
     const date = dates[index]?.slice(0,10);
     if (!date) return;
     dayDetail.hidden = false;
@@ -1049,7 +1052,7 @@ function renderChinaChart() {
       $('.plot-dialog header button')?.click();
       openIntradayChart(state.cnIndex,date,title);
     };
-  };
+  }
   inspectDay(end);
   chart.off('updateAxisPointer');
   chart.on('updateAxisPointer', e => {
@@ -1085,7 +1088,7 @@ function openIntradayChart(secid, date, name) {
     const label = data.periodLabel || '分时';
     const codeEl = overlay.querySelector('.modal-title .code');
     if (codeEl) codeEl.textContent = secid;
-    const change = Number(data.pct);
+    const change = isNum(data.pct) ? Number(data.pct) : null;
     overlay.querySelector('.modal-head').insertAdjacentHTML('afterend',
       `<div class="modal-price-row"><span class="modal-price ${toneClass(change)}">${stockFmt(data.last)}</span><span class="modal-chg ${toneClass(change)}">${pctFmt(change)}</span><span class="badge">${esc(label)}</span></div>`);
     const note = $('#intradayNote');
@@ -1111,7 +1114,7 @@ function openIntradayChart(secid, date, name) {
       if (note) setNoteTip(note, '该日期超出免费分钟数据的回溯范围，改为展示当日日线摘要（开高低收、成交额与收盘位置），不会再报错。');
     } else {
       if (chartEl) chartEl.hidden = false;
-      areaChart(chartEl, data.candles, change >= 0 ? COLORS.up : COLORS.down, { axes: true });
+      intradayChart(chartEl,{candles:data.candles,preClose:data.preClose,fullSession:data.period===1,index:true});
       if (note) setNoteTip(note, data.period === 1
         ? '1 分钟分时来自公开行情接口，可能有短暂延迟。'
         : `${label}：该日期已超出 1 分钟数据保留期，系统按 5/15/30/60 分钟自动回退，仍可查看当天完整走势。`);
@@ -1131,11 +1134,11 @@ function renderChinaSnapshot() {
   const el = $('#cnSnapshot');
   if (!el) return;
   const data = state.cnStock;
-  if (!data || !data.quote) {
+  if (!data?.quote || data.quote.secid !== state.cnIndex) {
     el.innerHTML = '<div class="empty">加载中…</div>';
     return;
   }
-  const q = data.quote;
+  const q = getBySecid(state.cnIndex) || data.quote;
   const a = data.advice;
   el.innerHTML = `
     <div class="snapshot-hero">
@@ -1452,7 +1455,9 @@ function drawMarketDaily(id, k, full = false) {
   const key = id + 'Zoom';
   const saved = state[key];
   const {start,end} = full && !saved ? {start:0, end:dates.length-1} : initialWindow(dates,el.clientWidth,saved);
-  const chart = candleChart(el,k,{zoomStartValue:start,zoomEndValue:end,indicator:currentIndicator()});
+  const price = k.candles?.at(-1)?.c;
+  const decimals = id === 'com' && isNum(price) && price < 100 ? (price < 10 ? 4 : 3) : 2;
+  const chart = candleChart(el,k,{zoomStartValue:start,zoomEndValue:end,indicator:currentIndicator(),decimals});
   bindWindow(el,chart,dates,zoom => { state[key] = zoom; });
 }
 
@@ -1589,7 +1594,7 @@ async function loadUS(force = false) {
 
 async function loadUSChart(force = false) {
   const selected = state.usIndex;
-  if (!force && state.usKline?.secid === selected && Date.now() - state.usChartAt < 180000) return;
+  if (!force && state.usKline?.secid === selected && Date.now() - state.usChartAt < 180000 && $('#usChart canvas')) return;
   if (state.usKline?.secid !== selected) {
     state.usZoom = state.usKline = null;
     $('#usWorkbench .plot-range').hidden = true;
@@ -4072,7 +4077,7 @@ function loadWatchPreview(q, box) {
       const k = await getKlineCached(q.secid,101,30,fqt);
       if (!valid()) return;
       const prices = k.candles.map(c => c.c);
-      if (prices.length < 2 || !(prices[0] > 0)) throw Error('历史不足');
+      if (prices.length < 2 || !(prices[0] > 0) || !(prices.at(-1) > 0)) throw Error('历史不足');
       const pct = (prices.at(-1) / prices[0] - 1) * 100;
       const range = k.candles[0].d.slice(5,10)+' – '+k.candles.at(-1).d.slice(5,10);
       preview.innerHTML = `<span>${esc(range)}　<b class="${toneClass(pct)}">${pctFmt(pct)}</b></span>
@@ -8585,6 +8590,7 @@ function renderFundSectorView() {
   if (!data) {
     summary.innerHTML = Array.from({ length: 4 }).map(() => '<div class="summary-card"><div class="sc-label">加载中</div><div class="sc-value">--</div></div>').join('');
     table.innerHTML = '<tbody><tr><td><div class="empty">正在聚合板块资金…</div></td></tr></tbody>';
+    clearPlot($('#fundSectorChart'),'正在汇总 ETF 资金流…');
     if (mainline) mainline.innerHTML = '<div class="empty">加载中…</div>';
     return;
   }
@@ -8606,7 +8612,8 @@ function renderFundSectorView() {
     <div class="summary-card"><div class="sc-label">资金最强板块</div><div class="sc-value">${esc(topFlow ? topFlow.sector : '--')}</div><div class="sc-sub ${topFlow ? toneClass(topFlow.etfNet) : ''}">${topFlow ? yiFmt(topFlow.etfNet) : '--'}</div></div>
     <div class="summary-card"><div class="sc-label">涨幅最强板块</div><div class="sc-value">${esc(topPct ? topPct.sector : '--')}</div><div class="sc-sub ${topPct ? toneClass(topPct.etfAvgPct) : ''}">${topPct ? pctFmt(topPct.etfAvgPct) : '--'}</div></div>`;
 
-  if (!data.unavailable) sectorFlowBar($('#fundSectorChart'), list.filter((s) => isNum(s.etfNet)).map((s) => ({ name: s.sector, main: s.etfNet, pct: s.etfAvgPct })));
+  if (data.unavailable) clearPlot($('#fundSectorChart'));
+  else sectorFlowBar($('#fundSectorChart'), list.filter((s) => isNum(s.etfNet)).map((s) => ({ name: s.sector, main: s.etfNet, pct: s.etfAvgPct })));
 
   const inflowTop = [...list].filter((s) => s.etfCount > 0 && s.etfNet > 0).sort((a, b) => b.etfNet - a.etfNet).slice(0, 5);
   const outflowTop = [...list].filter((s) => s.etfCount > 0 && s.etfNet < 0).sort((a, b) => a.etfNet - b.etfNet).slice(0, 3);
@@ -12356,10 +12363,7 @@ function loadView(view, {watchRequested=false}={}) {
     loadCommodityChart();
     loadMetalsIntraday();
   }
-  if (view === 'sectors') {
-    renderSectorPage();
-    loadSectorPage(state.sectorPageType);
-  }
+  if (view === 'sectors') loadSectorPage(state.sectorPageType);
   if (view === 'data') {
     loadDataCenter();
   }
@@ -14022,12 +14026,20 @@ function applyTheme(theme) {
   const root = document.documentElement;
   const light = mode === 'light'
     || (mode === 'auto' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: light)').matches);
+  const previous = root.dataset.theme;
   root.dataset.theme = light ? 'light' : 'dark';
   root.dataset.themeMode = mode;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', light ? '#f4f7fb' : '#070b12');
   const scheme = document.querySelector('meta[name="color-scheme"]');
   if (scheme) scheme.setAttribute('content', light ? 'light' : 'dark');
+  if (previous && previous !== root.dataset.theme && document.querySelector('.view.is-active canvas')) {
+    redrawCandles();
+    if (state.view === 'china') renderIndexCompare();
+    if (state.view === 'dashboard') renderHero();
+    if (state.view === 'sectors') renderSectorPage();
+    if (state.view === 'funds' && state.fundView === 'sector') renderFundSectorView();
+  }
 }
 
 function applyFontSize(size) {

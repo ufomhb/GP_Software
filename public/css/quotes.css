@@ -165,6 +165,10 @@ button, a { touch-action:manipulation; }
 :is(#globalTable,.commodity-lower) tr.is-selected td:first-child { box-shadow:inset 3px 0 var(--accent); }
 #globalTable thead th { position:sticky; top:0; z-index:1; background:var(--bg-2); }
 :is(#globalTable,.commodity-lower) .global-pick { display:block; color:inherit; background:none; border:none; padding:0; cursor:pointer; text-align:left; }
+#fxList .fx-row { display:grid; grid-template-columns:minmax(0,1fr) auto 68px; }
+#fxList :is(.fx-name,.fx-chg) { width:auto; font-size:calc(13px * var(--fs-scale)); }
+#fxList .fx-val { font-size:calc(14px * var(--fs-scale)); }
+#fxList .fx-name small { color:var(--muted); font-size:11px; }
 #fxList .fx-row:focus { background:var(--panel-2); outline:1px solid var(--accent); }
 #cnMoreIndex { background:var(--panel); color:var(--text-2); border:1px solid var(--line); border-radius:6px;
   font-size:13px; width:64px; min-width:0; padding:0 4px; text-align:center; cursor:pointer; }
@@ -180,6 +184,16 @@ button, a { touch-action:manipulation; }
 #comWorkbench .plot-range button,#comJump { min-height:38px; }
 .commodity-lower [data-com-secid] { cursor:pointer; }
 #comSeg { overflow:auto; flex-wrap:nowrap; }
+#view-strategy :is(.brief-label,.bi-name,.bi-pct,.battle-market-foot span,.bp-temp span,.bk-label,.battle-dim span,.strategy-metric .sm-label) { font-size:calc(12px * var(--fs-scale)); }
+#view-strategy :is(.bp-main p,.battle-note,.bk-sub,.strategy-metric .sm-sub) { font-size:calc(12px * var(--fs-scale)); color:var(--muted); line-height:1.6; }
+#view-strategy .bp-main p { display:block; overflow:visible; }
+#view-strategy :is(.battle-dim b,.battle-date-badge em,.battle-tabs button span) { font-size:11px; }
+#view-strategy .battle-tabs button span { color:var(--muted); }
+#view-strategy :is(.brief-head,.battle-market-foot > div) { flex-wrap:wrap; }
+#view-strategy .battle-tabs button { min-height:48px; }
+html[data-theme=light] #view-strategy .brief-label.market { color:var(--up); }
+html[data-theme=light] #view-strategy .brief-label.plan { color:var(--accent); }
+html[data-theme=light] #view-strategy :is(.battle-index,.battle-dim,.battle-kpi,.battle-tabs button:not(.is-active),.strategy-metric) { background:var(--bg-2); }
 #globalWorkbench .plot-controls { flex-wrap:nowrap; }
 #globalWorkbench .global-ind-seg { flex:none; }
 #globalJump { display:none; }
@@ -306,9 +320,8 @@ body:has(.plot-dialog[open]) { overflow:hidden; }
   .plot-controls .seg { flex:1; }
   .plot-controls .seg button { flex:1; }
   .plot-range .seg { flex:1 1 192px; }
-  .plot-range .chart-caption { white-space:nowrap; }
   .plot-range .seg button { flex:1; }
-  .plot-range .chart-caption { font-size:11px; margin-left:auto; }
+  .plot-range .chart-caption { font-size:11px; margin-left:auto; white-space:nowrap; }
   .expand-plot,.day-detail { min-height:44px; padding:4px 8px; }
   #cnChart { height:clamp(325px,41vh,400px); }
   #stockKline { height:clamp(316px,38vh,400px); }
