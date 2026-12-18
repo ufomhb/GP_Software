@@ -88,6 +88,14 @@ def check_deployment_tabs(page, base):
           });
         }""")
         assert shown, ("admin-deploy-tabs", w, h)
+        if w <= 860:
+            opaque = page.locator(".admin-side").evaluate("""el=>{
+              const ctx=document.createElement("canvas").getContext("2d");
+              ctx.fillStyle=getComputedStyle(el).backgroundColor;
+              ctx.fillRect(0,0,1,1);
+              return ctx.getImageData(0,0,1,1).data[3]===255;
+            }""")
+            assert opaque, ("admin-navigation-background", w, h)
     return len(sizes)
 
 

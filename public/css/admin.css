@@ -510,6 +510,9 @@
     padding: 10px 10px 8px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
+    /* 小屏侧栏改为吸顶导航，滚过的正文不能从按钮背后透出。 */
+    background: var(--bg-2);
+    backdrop-filter: none;
   }
   .admin-side-brand { padding: 0 2px 8px; }
   .admin-side-brand small { display: none; }

@@ -1,0 +1,144 @@
+{
+  "date": "2026-12-18",
+  "version": "2.41.1",
+  "environment": [
+    "Windows loopback witness",
+    "NAS temporary copy",
+    "iMac temporary copy"
+  ],
+  "productionTraffic": false,
+  "physicalPowerTest": false,
+  "transport": "temporary SSH reverse loopback, isolated keys",
+  "sha256": "387e1a2cb27ba97cfeeac06aa4a180431eb1fee936b0192a35dc4c6948f60ba6",
+  "manifestFilesPerHost": 136,
+  "init": [
+    {
+      "instance": "nas",
+      "epoch": 1,
+      "issued": true,
+      "preflight": true,
+      "strict": true,
+      "clockGapMs": 153
+    },
+    {
+      "instance": "imac",
+      "epoch": 1,
+      "issued": false,
+      "preflight": true,
+      "strict": true,
+      "clockGapMs": 29
+    }
+  ],
+  "original": [
+    {
+      "instance": "nas",
+      "role": "active",
+      "version": "2.41.1",
+      "epoch": 1,
+      "health": 200,
+      "post": 401,
+      "owns": true
+    },
+    {
+      "instance": "imac",
+      "role": "standby",
+      "version": "2.41.1",
+      "epoch": 1,
+      "health": 200,
+      "post": 503,
+      "owns": false
+    }
+  ],
+  "transfers": [
+    {
+      "from": "nas",
+      "to": "imac",
+      "backupChecked": true,
+      "sourceVersion": 8,
+      "sampleValue": 1000001,
+      "holder": "imac",
+      "epoch": 2,
+      "invalidDigestRefused": true,
+      "replayRefused": true
+    },
+    {
+      "from": "imac",
+      "to": "nas",
+      "backupChecked": true,
+      "sourceVersion": 8,
+      "sampleValue": 1000002,
+      "holder": "nas",
+      "epoch": 3,
+      "invalidDigestRefused": true,
+      "replayRefused": true
+    }
+  ],
+  "afterFirst": [
+    {
+      "instance": "nas",
+      "role": "standby",
+      "version": "2.41.1",
+      "epoch": 2,
+      "health": 200,
+      "post": 503,
+      "owns": false
+    },
+    {
+      "instance": "imac",
+      "role": "active",
+      "version": "2.41.1",
+      "epoch": 2,
+      "health": 200,
+      "post": 401,
+      "owns": true
+    }
+  ],
+  "afterSecond": [
+    {
+      "instance": "nas",
+      "role": "active",
+      "version": "2.41.1",
+      "epoch": 3,
+      "health": 200,
+      "post": 401,
+      "owns": true
+    },
+    {
+      "instance": "imac",
+      "role": "standby",
+      "version": "2.41.1",
+      "epoch": 3,
+      "health": 200,
+      "post": 503,
+      "owns": false
+    }
+  ],
+  "witnessDisconnected": [
+    {
+      "instance": "nas",
+      "role": "locked",
+      "epoch": 3,
+      "health": 503,
+      "post": 503,
+      "locallySignedAndUnexpired": true
+    },
+    {
+      "instance": "imac",
+      "role": "standby",
+      "version": "2.41.1",
+      "epoch": 3,
+      "health": 200,
+      "post": 503,
+      "locallySignedAndUnexpired": false
+    }
+  ],
+  "post": "intentionally empty demo login attempt; 401 means application processed it, 503 means node refused all business requests",
+  "productionRecheck": {
+    "utc": "2026-12-18T02:17:06.792Z",
+    "version": "2.41.0",
+    "holder": "nas",
+    "epoch": 1,
+    "imac": "standby",
+    "publicHealth": true
+  }
+}

@@ -163,6 +163,8 @@ function createQdiiService(deps, getBands) {
         try { proof=await getQdiiCalendar(); } catch { /* 不猜测开市，保留历史回放 */ }
       }
       const at = nowQdii();
+      if (at<capturedAt || dayKey(at)!==today || (capturedAt<clock(today,'14:55') && at>=clock(today,'14:55')))
+        return {ok:false,reason:'采集期间跨过留存截止时刻或本机时钟异常，请重新验证'};
       if (proof) quotes.cn=supplementCalendar(quotes.cn,proof,at) || quotes.cn;
       const entries = [];
       const failed = [...unresolved];
