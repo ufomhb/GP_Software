@@ -1,0 +1,463 @@
+{
+  "date": "2026-12-18",
+  "comment": "Point observations only. Service NRestarts counts automatic restarts, separate from planned maintenance.",
+  "productionParallelBenchmark": false,
+  "containerTestIsolation": true,
+  "applicationAndWitness": [
+    {
+      "start": "2026-12-18T01:42:24.093Z",
+      "measuredMs": 1878,
+      "host": {
+        "cores": 4,
+        "load1": 1.25,
+        "availableMiB": 2213
+      },
+      "app": {
+        "state": "active",
+        "stable": true,
+        "restarts": 0,
+        "rssMiB": 240,
+        "cpuPercentSingleCore": 1.79,
+        "cpuTotalSeconds": 467
+      },
+      "observer": {
+        "health": "healthy",
+        "restarts": 0,
+        "cpuPercentSingleCore": 0,
+        "memory": "37.48MiB",
+        "tasks": 7
+      }
+    },
+    {
+      "start": "2026-12-18T02:06:03.265Z",
+      "measuredMs": 1791,
+      "host": {
+        "cores": 4,
+        "load1": 2.31,
+        "availableMiB": 2206
+      },
+      "app": {
+        "state": "active",
+        "stable": true,
+        "restarts": 0,
+        "rssMiB": 235,
+        "cpuPercentSingleCore": 1.28,
+        "cpuTotalSeconds": 565
+      },
+      "observer": {
+        "health": "healthy",
+        "restarts": 0,
+        "cpuPercentSingleCore": 0,
+        "memory": "38.56MiB",
+        "tasks": 7
+      }
+    },
+    {
+      "start": "2026-12-18T02:30:08.851Z",
+      "measuredMs": 1752,
+      "host": {
+        "cores": 4,
+        "load1": 1.56,
+        "availableMiB": 2145
+      },
+      "app": {
+        "state": "active",
+        "stable": true,
+        "restarts": 0,
+        "rssMiB": 293,
+        "cpuPercentSingleCore": 1.82,
+        "cpuTotalSeconds": 660
+      },
+      "observer": {
+        "health": "healthy",
+        "restarts": 0,
+        "cpuPercentSingleCore": 0,
+        "memory": "38.69MiB",
+        "tasks": 7
+      }
+    },
+    {
+      "start": "2026-12-18T05:05:22.225Z",
+      "measuredMs": 2068,
+      "host": {
+        "cores": 4,
+        "load1": 1.38,
+        "availableMiB": 2224
+      },
+      "app": {
+        "state": "active",
+        "stable": true,
+        "restarts": 0,
+        "rssMiB": 201,
+        "cpuPercentSingleCore": 1.31,
+        "cpuTotalSeconds": 245
+      },
+      "observer": {
+        "health": "healthy",
+        "restarts": 0,
+        "cpuPercentSingleCore": 0,
+        "memory": "38.73MiB",
+        "tasks": 7
+      }
+    },
+    {
+      "start": "2026-12-18T05:20:18.706Z",
+      "measuredMs": 1735,
+      "host": {
+        "cores": 4,
+        "load1": 1.52,
+        "availableMiB": 2233
+      },
+      "app": {
+        "state": "active",
+        "stable": true,
+        "restarts": 0,
+        "rssMiB": 228,
+        "cpuPercentSingleCore": 2.46,
+        "cpuTotalSeconds": 284
+      },
+      "observer": {
+        "health": "healthy",
+        "restarts": 0,
+        "cpuPercentSingleCore": 0,
+        "memory": "38.64MiB",
+        "tasks": 7
+      }
+    },
+    {
+      "start": "2026-12-18T05:38:48.221Z",
+      "measuredMs": 1740,
+      "host": {
+        "cores": 4,
+        "load1": 1.46,
+        "availableMiB": 2165
+      },
+      "app": {
+        "state": "active",
+        "stable": true,
+        "restarts": 0,
+        "rssMiB": 205,
+        "cpuPercentSingleCore": 0.98,
+        "cpuTotalSeconds": 345
+      },
+      "observer": {
+        "health": "healthy",
+        "restarts": 0,
+        "cpuPercentSingleCore": 0,
+        "memory": "38.77MiB",
+        "tasks": 7
+      }
+    },
+    {
+      "start": "2026-12-18T05:42:19.693Z",
+      "measuredMs": 1784,
+      "host": {
+        "cores": 4,
+        "load1": 1.82,
+        "availableMiB": 2105
+      },
+      "app": {
+        "state": "active",
+        "stable": true,
+        "restarts": 0,
+        "rssMiB": 226,
+        "cpuPercentSingleCore": 12.15,
+        "cpuTotalSeconds": 358
+      },
+      "observer": {
+        "health": "healthy",
+        "restarts": 0,
+        "cpuPercentSingleCore": 0.02,
+        "memory": "39.16MiB",
+        "tasks": 7
+      }
+    },
+    {
+      "start": "2026-12-18T06:43:30.803Z",
+      "measuredMs": 1875,
+      "host": {
+        "cores": 4,
+        "load1": 1.53,
+        "availableMiB": 2203
+      },
+      "app": {
+        "state": "active",
+        "stable": true,
+        "restarts": 0,
+        "rssMiB": 208,
+        "cpuPercentSingleCore": 1.62,
+        "cpuTotalSeconds": 565
+      },
+      "observer": {
+        "health": "healthy",
+        "restarts": 0,
+        "cpuPercentSingleCore": 0,
+        "memory": "39.65MiB",
+        "tasks": 7
+      }
+    }
+  ],
+  "signedStatus": [
+    {
+      "sampled": "2026-12-18T01:30:18.206Z",
+      "mode": "shadow",
+      "holder": "nas",
+      "epoch": 1,
+      "autoCapable": false,
+      "verified": true,
+      "healthy": "healthy",
+      "observedLeaseSeconds": 129,
+      "roles": [
+        "active",
+        "standby"
+      ],
+      "aligned": true,
+      "comparable": true,
+      "comparison": true
+    },
+    {
+      "sampled": "2026-12-18T02:30:11.788Z",
+      "mode": "shadow",
+      "holder": "nas",
+      "epoch": 1,
+      "autoCapable": false,
+      "verified": true,
+      "healthy": "healthy",
+      "observedLeaseSeconds": 145,
+      "roles": [
+        "active",
+        "standby"
+      ],
+      "aligned": true,
+      "comparable": true,
+      "comparison": true
+    },
+    {
+      "sampled": "2026-12-18T03:38:07.819Z",
+      "mode": "shadow",
+      "holder": "nas",
+      "epoch": 1,
+      "autoCapable": false,
+      "verified": true,
+      "healthy": "healthy",
+      "observedLeaseSeconds": 166,
+      "roles": [
+        "active",
+        "standby"
+      ],
+      "aligned": true,
+      "comparable": true,
+      "comparison": true
+    },
+    {
+      "sampled": "2026-12-18T05:05:25.444Z",
+      "mode": "shadow",
+      "holder": "nas",
+      "epoch": 1,
+      "autoCapable": false,
+      "verified": true,
+      "healthy": "healthy",
+      "observedLeaseSeconds": 130,
+      "roles": [
+        "active",
+        "standby"
+      ],
+      "aligned": true,
+      "comparable": false,
+      "comparison": null
+    },
+    {
+      "sampled": "2026-12-18T05:08:52.550Z",
+      "mode": "shadow",
+      "holder": "nas",
+      "epoch": 1,
+      "autoCapable": false,
+      "verified": true,
+      "healthy": "healthy",
+      "observedLeaseSeconds": 167,
+      "roles": [
+        "active",
+        "standby"
+      ],
+      "aligned": true,
+      "comparable": true,
+      "comparison": true
+    },
+    {
+      "sampled": "2026-12-18T05:20:22.022Z",
+      "mode": "shadow",
+      "holder": "nas",
+      "epoch": 1,
+      "autoCapable": false,
+      "verified": true,
+      "healthy": "healthy",
+      "observedLeaseSeconds": 151,
+      "roles": [
+        "active",
+        "standby"
+      ],
+      "aligned": true,
+      "comparable": false,
+      "comparison": null
+    },
+    {
+      "sampled": "2026-12-18T05:38:32.783Z",
+      "mode": "shadow",
+      "holder": "nas",
+      "epoch": 1,
+      "autoCapable": false,
+      "verified": true,
+      "healthy": "healthy",
+      "observedLeaseSeconds": 161,
+      "roles": [
+        "active",
+        "standby"
+      ],
+      "aligned": true,
+      "comparable": true,
+      "comparison": true
+    },
+    {
+      "sampled": "2026-12-18T05:42:22.667Z",
+      "mode": "shadow",
+      "holder": "nas",
+      "epoch": 1,
+      "autoCapable": false,
+      "verified": true,
+      "healthy": "healthy",
+      "observedLeaseSeconds": 176,
+      "roles": [
+        "active",
+        "standby"
+      ],
+      "aligned": true,
+      "comparable": true,
+      "comparison": true
+    },
+    {
+      "sampled": "2026-12-18T06:43:33.858Z",
+      "mode": "shadow",
+      "holder": "nas",
+      "epoch": 1,
+      "autoCapable": false,
+      "verified": true,
+      "healthy": "healthy",
+      "observedLeaseSeconds": 175,
+      "roles": [
+        "active",
+        "standby"
+      ],
+      "aligned": true,
+      "comparable": false,
+      "comparison": null
+    }
+  ],
+  "snapshotCopies": [
+    {
+      "at": "2026-12-18T03:33:38.850Z",
+      "sameHash": true,
+      "sameHead": false,
+      "currentAge": 77,
+      "backupAge": 1281,
+      "ttl": 1800,
+      "checkBoth": true
+    },
+    {
+      "at": "2026-12-18T03:37:36.739Z",
+      "sameHash": true,
+      "sameHead": true,
+      "currentAge": 315,
+      "backupAge": 315,
+      "ttl": 1800,
+      "checkBoth": true
+    },
+    {
+      "at": "2026-12-18T05:07:47.835Z",
+      "sameHash": true,
+      "sameHead": true,
+      "currentAge": 298,
+      "backupAge": 299,
+      "ttl": 1800,
+      "checkBoth": true
+    },
+    {
+      "at": "2026-12-18T05:23:17.144Z",
+      "sameHash": true,
+      "sameHead": false,
+      "currentAge": 17,
+      "backupAge": 618,
+      "ttl": 1800,
+      "checkBoth": true
+    },
+    {
+      "at": "2026-12-18T05:38:31.591Z",
+      "sameHash": true,
+      "sameHead": true,
+      "currentAge": 331,
+      "backupAge": 331,
+      "ttl": 1800,
+      "checkBoth": true
+    },
+    {
+      "at": "2026-12-18T06:43:36.864Z",
+      "sameHash": true,
+      "sameHead": false,
+      "currentAge": 18,
+      "backupAge": 620,
+      "ttl": 1800,
+      "checkBoth": true
+    }
+  ],
+  "atCloseSample": {
+    "at": "2026-12-18T06:43:35.489Z",
+    "public": {
+      "ok": true,
+      "instance": "nas",
+      "version": "2.41.1",
+      "role": "active"
+    },
+    "conflicts": [],
+    "imac": {
+      "guard": [
+        true,
+        "nas",
+        1,
+        true
+      ],
+      "reachable": true,
+      "role": "standby",
+      "app": "stopped",
+      "tunnel": "stopped",
+      "guards": {
+        "tunnel": true,
+        "watchdog": true,
+        "agent": true
+      },
+      "version": "2.41.1",
+      "backupTimer": "n/a",
+      "snapshotAge": 617,
+      "dbAge": 49479
+    },
+    "nas": {
+      "guard": [
+        true,
+        "nas",
+        1,
+        false
+      ],
+      "reachable": true,
+      "role": "active",
+      "app": "up",
+      "tunnel": "running",
+      "guards": {
+        "tunnel": true,
+        "watchdog": true,
+        "agent": true
+      },
+      "version": "2.41.1",
+      "backupTimer": "active",
+      "snapshotAge": 15,
+      "dbAge": 820
+    }
+  }
+}

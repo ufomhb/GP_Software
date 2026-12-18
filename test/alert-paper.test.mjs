@@ -9,11 +9,11 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startApp } from './helpers/app.mjs';
-import { orderQuotes } from './helpers/paper-quotes.mjs';
+import { orderQuotes, orderStore } from './helpers/paper-quotes.mjs';
 
-const withOrderApp = fn => withApp(fn,orderQuotes());
-async function withApp(fn, env = {}) {
-  const app = await startApp({env});
+const withOrderApp = fn => withApp(fn,orderQuotes(),orderStore());
+async function withApp(fn, env = {}, mode = 'json') {
+  const app = await startApp({env,mode});
   const c = app.client();
   try {
     const r = await c.req('/api/auth/register', {

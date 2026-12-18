@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-18",
+  "version": "2.41.1",
+  "node": "v24.14.1",
+  "packageDigest": "387e1a2cb27ba97cfeeac06aa4a180431eb1fee936b0192a35dc4c6948f60ba6",
+  "commands": [
+    "node --no-warnings --test test/*.test.mjs test/manual/trace-watch-session.spec.mjs test/manual/qdii-rolling.spec.mjs",
+    "node --no-warnings scripts/selfcheck-p0.mjs",
+    "node --no-warnings scripts/selfcheck-store.mjs --fixture",
+    "node --no-warnings scripts/check-frontend-modules.mjs",
+    "node --no-warnings scripts/check-cross-module-calls.mjs"
+  ],
+  "run": [
+    {
+      "phase": "lunch verification",
+      "tests": 808,
+      "passed": 808,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "testDurationMs": 105291.0869,
+      "totalDurationMs": 116568,
+      "separateChecks": {
+        "exit": {
+          "selfcheck-p0": 0,
+          "selfcheck-store": 0,
+          "check-frontend-modules": 0,
+          "check-cross-module-calls": 0
+        },
+        "p0Passed": 39,
+        "storeFixturePassed": 24
+      }
+    },
+    {
+      "phase": "post SQLite test option",
+      "tests": 808,
+      "passed": 808,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "testDurationMs": 63494.2353,
+      "totalDurationMs": 72875,
+      "separateChecks": {
+        "exit": {
+          "selfcheck-p0": 0,
+          "selfcheck-store": 0,
+          "check-frontend-modules": 0,
+          "check-cross-module-calls": 0
+        },
+        "p0Passed": 39,
+        "storeFixturePassed": 24
+      }
+    }
+  ]
+}

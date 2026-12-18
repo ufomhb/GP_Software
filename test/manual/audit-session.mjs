@@ -55,7 +55,7 @@ function ui(rows){
     else assert.ok(r.longTasks===null && r.blockingMs===null);
   }
 }
-const names=['open-quotes','morning-quotes','afternoon-quotes','late-quotes','nas-quotes','imac-quotes','pm-paper','pm-quant','pm-quant-experiment',
+const names=['open-quotes','morning-quotes','afternoon-quotes','late-quotes','nas-quotes','imac-quotes','pm-paper','late-paper','pm-quant','pm-quant-experiment',
   ...['open','afternoon'].flatMap(t=>[t+'-alerts',t+'-browser']),
   ...['am','pm'].flatMap(t=>[t+'-timing',t+'-mobile'])];
 for(const name of names){
@@ -64,12 +64,14 @@ for(const name of names){
   const raw=fs.readFileSync(uri,'utf8');
   assert.doesNotMatch(raw,/gp_sid|localhost|https?:|authorization|password|cookie|private.key|token_hash|email|phoneNumber|userId|192\.168\./i);
   const obj=JSON.parse(raw);
-  if(name!=='pm-paper')assert.equal(obj.sampleSha256,hash);
+  if(!name.endsWith('-paper'))assert.equal(obj.sampleSha256,hash);
   assert.equal(obj.isolated,true);
   if(!name.endsWith('-mobile'))pair(obj);
-  if(name==='pm-paper'){
+  if(name.endsWith('-paper')){
     assert.ok(obj.upstream==='live' && !obj.fixedClock && obj.syntheticAccounts && obj.exit===0);
-    assert.equal(obj.launcher,'GP_TEST_LIVE_QUOTES=1');
+    const sqlite=name==='late-paper';
+    assert.equal(obj.localStore,sqlite?'temporary SQLite':'temporary JSON');
+    assert.equal(obj.launcher,'GP_TEST_LIVE_QUOTES=1'+(sqlite?' GP_TEST_ORDER_STORE=sqlite':''));
     assert.equal(obj.skipped+obj.productionOrders+obj.brokerOrders,0);
     assert.ok(obj.tests.length===7 && obj.passed===7 && obj.tests.every(t=>t.passed && t.durationMs>0));
     summary.paperChecks+=obj.tests.length;

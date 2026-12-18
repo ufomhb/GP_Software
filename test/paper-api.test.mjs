@@ -12,11 +12,11 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startApp } from './helpers/app.mjs';
-import { orderQuotes } from './helpers/paper-quotes.mjs';
+import { orderQuotes, orderStore } from './helpers/paper-quotes.mjs';
 
-const withOrderUsers = fn => withUsers(fn,{env:orderQuotes()});
-async function withUsers(fn, { count = 1, env = {} } = {}) {
-  const app = await startApp({ env: { ALLOW_REGISTER: '1', ...env } });
+const withOrderUsers = fn => withUsers(fn,{env:orderQuotes(),mode:orderStore()});
+async function withUsers(fn, { count = 1, env = {}, mode = 'json' } = {}) {
+  const app = await startApp({ mode,env: { ALLOW_REGISTER: '1', ...env } });
   const clients = [];
   try {
     for (let i = 0; i < count; i += 1) {
