@@ -15,6 +15,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1320'/%3E%3Cpath d='M14 42 26 26l9 10 15-18' stroke='%2338bdf8' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/css/app.css?v=2.41.1">
   <link rel="stylesheet" href="/css/mobile.css?v=2.41.1">
+  <link rel="stylesheet" href="/css/quotes.css?v=2.41.1">
   <!-- v2.32.0：首屏脚本提前并行下载（modulepreload / preload），不要再等 HTML 解析到 body 末尾 -->
   <link rel="modulepreload" href="/js/app.js?v=2.41.1">
   <template id="chartLibrary"><script src="/vendor/echarts.min.js?v=2.41.1"></script></template>
@@ -44,9 +45,9 @@
       <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
         <circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path>
       </svg>
-      <input id="searchInput" type="search" autocomplete="off" spellcheck="false" placeholder="搜索 A 股 / 代码 / 拼音" aria-label="搜索股票">
+      <input id="searchInput" type="search" autocomplete="off" spellcheck="false" placeholder="搜索 A 股 / 代码 / 拼音" aria-label="搜索股票" aria-keyshortcuts="/" aria-controls="searchPop" aria-autocomplete="list" role="combobox" aria-expanded="false">
       <kbd>/</kbd>
-      <div class="search-pop" id="searchPop" hidden></div>
+      <div class="search-pop" id="searchPop" role="listbox" aria-label="搜索结果" hidden></div>
     </div>
 
     <button type="button" id="pageDirectory" aria-label="本页目录与快捷操作">
@@ -93,7 +94,7 @@
   </header>
 
   <div class="ticker" aria-label="全球资产快照">
-    <div class="ticker-label"><span class="live-dot"></span>GLOBAL</div>
+    <button class="ticker-label" id="tickerToggle" type="button" aria-controls="tickerTrack" aria-label="暂停行情滚动" title="暂停行情滚动"><span aria-hidden="true">Ⅱ</span>全球行情</button>
     <div class="ticker-viewport"><div class="ticker-track" id="tickerTrack"></div></div>
   </div>
 
@@ -162,22 +163,23 @@
     <section class="view is-active" id="view-dashboard">
       <div class="hero-grid">
         <article class="panel hero-panel">
-          <div class="panel-head">
-            <div>
-              <div class="eyebrow">A-SHARE BENCHMARK</div>
-              <div class="hero-title-row">
-                <div class="hero-name">
-                  <h2>上证指数</h2>
-                  <span class="code">000001.SH</span>
-                  <span class="session-tag" id="cnSessionTag">--</span>
-                  <span class="data-stamp" id="heroStamp" hidden></span>
-                </div>
-                <div class="hero-price">
-                  <strong id="heroPrice">--</strong>
-                  <span id="heroChange" class="change-pill">--</span>
-                </div>
-              </div>
+          <div class="panel-head hero-heading">
+            <div class="hero-name">
+              <h2><button type="button" data-index-secid="1.000001" title="查看上证指数详情">上证指数 <span aria-hidden="true">›</span></button></h2>
+              <span class="code">000001.SH</span>
+              <span class="session-tag" id="cnSessionTag">--</span>
+              <span class="data-stamp" id="heroStamp" hidden></span>
             </div>
+            <div class="hero-price">
+              <strong id="heroPrice">--</strong>
+              <span id="heroChange" class="change-pill">--</span>
+            </div>
+            <div class="seg" id="heroPeriods" role="group" aria-label="上证指数走势周期">
+              <button type="button" data-hero-period="1">分时</button>
+              <button type="button" data-hero-period="20">近20日</button>
+              <button type="button" data-hero-period="90">近90日</button>
+            </div>
+            <span class="chart-caption" id="heroRange"></span>
           </div>
           <div class="hero-chart" id="heroChart"></div>
           <div class="hero-stats" id="heroStats"></div>
@@ -201,7 +203,7 @@
             </div>
           </div>
           <div class="sector-kpis" id="sectorKpis"></div>
-          <div class="flow-chart" id="sectorFlowChart"></div>
+          <div class="flow-head" aria-hidden="true"><span>板块</span><span>净流出　/　净流入</span><span>主力净额</span><span>涨跌幅</span></div>
           <div class="flow-list" id="sectorFlowList"></div>
           <button class="text-link" data-goto="sectors">全部板块资金明细 <span>→</span></button>
         </article>
@@ -268,49 +270,72 @@
             <button data-secid="1.000300">沪深300</button>
             <button data-secid="1.000688">科创50</button>
           </div>
-          <div class="seg" id="cnKltSeg">
+        </div>
+      </div>
+
+      <div class="china-top">
+        <article class="panel chart-panel">
+          <div class="panel-head quote-heading">
+            <div>
+              <h2 id="cnChartTitle">上证指数</h2>
+              <span class="muted small" id="cnChartSub">000001 · 分时</span>
+            </div>
+            <div class="quote-pill" id="cnQuote">--</div>
+          </div>
+          <div class="quote-workbench" id="cnWorkbench">
+          <div class="plot-controls">
+          <div class="seg" id="cnKltSeg" role="group" aria-label="指数周期">
             <button class="is-active" data-klt="1" title="当天交易时段分时（实时）">分时</button>
             <button data-klt="101" title="近10年日K">日K</button>
             <button data-klt="102">周K</button>
             <button data-klt="103">月K</button>
             <button data-klt="60">60分</button>
           </div>
-          <div class="seg seg-sm" id="cnIndSeg" title="K 线副图指标">
+          <button type="button" class="expand-plot" data-expand-chart>放大</button>
+          </div>
+          <div class="plot-options" hidden>
+          <div class="seg seg-sm" id="cnIndSeg" title="K 线指标" role="group" aria-label="技术指标">
             <button data-ind="macd" class="is-active">MACD</button>
             <button data-ind="kdj">KDJ</button>
             <button data-ind="boll">BOLL</button>
             <button data-ind="none">关</button>
           </div>
-          <div class="seg seg-sm" id="cnFqtSeg" title="复权口径">
+          <div class="seg seg-sm" id="cnFqtSeg" title="复权口径" hidden>
             <button data-fqt="0" class="is-active">不复权</button>
             <button data-fqt="1">前复权</button>
             <button data-fqt="2">后复权</button>
           </div>
-        </div>
-      </div>
-
-      <div class="china-top">
-        <article class="panel chart-panel">
-          <div class="panel-head">
-            <div>
-              <h2 id="cnChartTitle">上证指数</h2>
-              <span class="muted small" id="cnChartSub">000001 · 日K</span>
-            </div>
-            <div class="quote-pill" id="cnQuote">--</div>
+          <button type="button" class="day-detail" id="cnDayDetail" hidden>查看分时</button>
           </div>
           <div class="main-chart" id="cnChart"></div>
+          <div class="plot-range" hidden></div>
+          </div>
         </article>
         <aside class="panel snapshot-panel" id="cnSnapshot">
           <div class="empty">加载中…</div>
         </aside>
       </div>
 
-      <article class="panel">
+      <article class="panel" id="indexComparison">
         <div class="panel-head">
-          <div><h3>五大指数 · 分屏独立走势</h3><span class="muted small">各自独立坐标 · 近 1 年 · 点击卡片切换主图</span></div>
-          <span class="badge">5 张独立图</span>
+          <h3>五大指数对比</h3>
+          <div class="seg" id="compareMode" role="group" aria-label="指数对比方式">
+            <button type="button" data-compare-mode="relative" class="is-active" aria-pressed="true">涨幅叠加</button>
+            <button type="button" data-compare-mode="separate" aria-pressed="false">分屏走势</button>
+          </div>
         </div>
-        <div class="index-five-grid" id="cnIndexCompare"></div>
+        <div class="compare-controls">
+          <div class="seg" id="comparePeriods" role="group" aria-label="对比区间">
+            <button type="button" data-compare-days="20">20日</button>
+            <button type="button" data-compare-days="60" class="is-active">60日</button>
+            <button type="button" data-compare-days="120">120日</button>
+            <button type="button" data-compare-days="250">250日</button>
+          </div>
+          <span class="chart-caption" id="compareCaption"></span>
+        </div>
+        <div id="compareLegend" role="group" aria-label="显示或隐藏指数"></div>
+        <div class="index-compare-chart" id="relativeIndexChart"></div>
+        <div class="index-five-grid" id="cnIndexCompare" hidden></div>
       </article>
 
       <article class="panel" id="cnPeriodPanel">
@@ -646,7 +671,15 @@
 
       <div class="sector-layout">
         <article class="panel">
-          <div class="panel-head"><h3>资金热力图</h3><span class="muted small">面积 = 成交额 · 颜色 = 涨跌幅</span></div>
+          <div class="panel-head heat-heading">
+            <h3>板块热力图</h3>
+            <div class="seg" id="heatCount" role="group" aria-label="按成交额选择热力图板块数量">
+              <button type="button" data-heat-count="12">前12</button>
+              <button type="button" data-heat-count="30">前30</button>
+              <button type="button" data-heat-count="60">前60</button>
+            </div>
+          </div>
+          <div class="heat-key chart-caption"><span>面积按成交额</span><span>跌 <i></i> 涨</span><span>灰色为平盘或缺报</span></div>
           <div class="tall-chart" id="sectorTreemap"></div>
         </article>
         <article class="panel">
@@ -1585,7 +1618,7 @@
         <div>
           <div class="eyebrow">STOCK WATCHLIST</div>
           <h1>自选股票</h1>
-          <p>点股票查看走势，点「警」设置价格预警</p>
+          <p>方向键 ↑ ↓ 选股，回车查看走势，Esc 返回列表</p>
         </div>
         <div class="head-actions watch-add">
           <div class="input-wrap grow"><input id="watchAddInput" type="search" placeholder="股票代码或名称"><span>+</span></div>
@@ -1595,7 +1628,7 @@
       </div>
 
       <article class="panel">
-        <div class="panel-head"><div><h3>我的自选</h3><span class="muted small" id="watchCount">0 只</span><span class="muted small" style="margin-left:10px">拖动行或点击 ↑↓ 排序（手机可进「排序」模式）</span></div><div class="table-tools"><button class="text-link" id="watchSortBtn" title="手机端排序模式：进入后点大号 ↑↓ 调整顺序">排序</button><button class="text-link" id="exportWatch">导出 JSON</button></div></div>
+        <div class="panel-head"><div><h3>我的自选 <span class="muted small" id="watchCount">0 只</span></h3></div><div class="table-tools"><button class="text-link" id="watchSortBtn" title="调整自选顺序">排序</button><button class="text-link" id="exportWatch">导出 JSON</button></div></div>
         <div class="phone-watch-tools">
           <button type="button" id="watchGroupBtn" aria-label="编辑自选分组">分组</button>
           <button type="button" id="watchArrange">调序</button>
@@ -1607,7 +1640,10 @@
           <select id="watchScope" aria-label="自选范围">
             <option value="all">全部自选</option><option value="held">模拟持仓</option><option value="pending">未结委托</option>
             <option value="alert">已设预警</option><option value="missing">缺报价</option><option value="unrated">未评分</option>
+            <option value="rising">上涨</option><option value="falling">下跌</option><option value="flat">平盘</option>
           </select>
+          <button type="button" id="desktopWatchGroups" class="btn">管理分组</button>
+          <span id="watchBreadth" aria-label="当前列表涨跌分布"></span>
           <span id="watchSyncInfo" class="muted small" role="status"></span>
         </div>
         <div class="watch-workspace"><div id="watchTable"></div><aside id="watchInspector" hidden></aside></div>

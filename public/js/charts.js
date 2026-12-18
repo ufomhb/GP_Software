@@ -15,6 +15,7 @@ const C = {
 };
 
 const TOOLTIP = {
+  confine: true,
   backgroundColor: 'rgba(9,16,27,.97)',
   borderColor: 'rgba(148,163,184,.22)',
   borderWidth: 1,
@@ -99,11 +100,26 @@ export function disposeChartsIn(root) {
   return n;
 }
 
+// 数据缺失或切换标的时，同时清除未加载完的绘图任务和实例注册。
+export function clearPlot(el, message = '') {
+  if (!el) return;
+  waitingCharts.delete(el);
+  window.echarts?.getInstanceByDom(el)?.dispose();
+  el.onclick = null;
+  el.replaceChildren();
+  if (message) {
+    const status = document.createElement('div');
+    status.className = 'empty';
+    status.textContent = message;
+    el.append(status);
+  }
+}
+
 export function resizeCharts() {
   if (!window.echarts) return;
-  document.querySelectorAll('.hero-chart,.main-chart,.tall-chart,.gauge-chart,.flow-chart,.distribution-chart,.fund-sector-chart,.csi300-ratio-chart,.csi300-ratio-line,.index-compare-chart,.index-mini-chart,.pa-pie,.umi-chart,.us-sector-chart,.pnl-chart,.paper-intraday,.paper-pnl-chart').forEach((el) => {
+  document.querySelectorAll('.hero-chart,.main-chart,.modal-chart,.tall-chart,.gauge-chart,.pulse-gauge,.flow-chart,.distribution-chart,.fund-sector-chart,.csi300-ratio-chart,.csi300-ratio-line,.index-compare-chart,.index-mini-chart,.pa-pie,.umi-chart,.us-sector-chart,.pnl-chart,.paper-intraday,.paper-pnl-chart').forEach((el) => {
     const inst = window.echarts.getInstanceByDom(el);
-    if (inst) inst.resize();
+    if (inst && el.clientWidth && el.clientHeight) inst.resize();
   });
 }
 
@@ -190,7 +206,7 @@ export function dayStartIndexes(dates) {
 export function candleChart(el, kline, options = {}) {
   const candles = kline && kline.candles;
   if (!candles || candles.length < 2) {
-    el.innerHTML = '<div class="empty">暂无 K 线数据</div>';
+    clearPlot(el, '暂无 K 线数据');
     return null;
   }
   const series = kline.series || {};
@@ -211,7 +227,6 @@ export function candleChart(el, kline, options = {}) {
     return text.includes(' ') ? text.slice(5, 16) : text;
   };
   const volumes = candles.map((c) => c.v);
-  const amount = candles.map((c) => c.a);
   const hasVolume = volumes.some((v) => Number(v) > 0);
   // v2.14.0：模拟交易买卖点标注（coord 用 X 轴上的日期/时间标签，price 用成交价）
   const tradeMarks = (Array.isArray(options.marks) ? options.marks : [])
@@ -238,7 +253,7 @@ export function candleChart(el, kline, options = {}) {
       label: { formatter: m.side === 'sell' ? 'S' : 'B' },
     })),
   } : undefined);
-  const zoomState = options.zoomStartValue && options.zoomEndValue
+  const zoomState = options.zoomStartValue != null && options.zoomEndValue != null
     ? { startValue: options.zoomStartValue, endValue: options.zoomEndValue }
     : { start: options.zoomStart ?? 30, end: options.zoomEnd ?? 100 };
   // v2.15.0：按交易日画竖向分割线（只画「换天」的那一根，不画每根 K 线）
@@ -251,9 +266,7 @@ export function candleChart(el, kline, options = {}) {
     emphasis: { disabled: true },
     data: dayStarts.slice(1).map((idx) => ({ xAxis: dates[idx] })),
   } : null;
-  // v2.14.0：手机弹窗里的 K 线高度只有 ~260px，量能副图高度 ~30px；
-  // 默认 5 条刻度会叠在一起，窄高度改成 2 条。
-  const compactHeight = (Number(el.clientHeight) || 400) < 340;
+  const ink = document.documentElement.dataset.theme === 'light' ? '#50647f' : '#9eafc6';
 
   /*
    * 副图指标：macd / kdj / boll / none（默认 macd）。
@@ -271,11 +284,12 @@ export function candleChart(el, kline, options = {}) {
   const volIndex = hasVolume ? (showSub ? 2 : 1) : null;
   const xAxisIndexes = Array.from({ length: gridCount }, (_, i) => i);
 
-  let layout;
-  if (gridCount === 3) layout = { main: { top: 23, height: '44%' }, sub: { top: '66%', height: '11%' }, vol: { top: '81%', height: '12%' } };
-  else if (showSub) layout = { main: { top: 23, height: '60%' }, sub: { top: '74%', height: '18%' } };
-  else if (hasVolume) layout = { main: { top: 23, height: '63%' }, vol: { top: '76%', height: '15%' } };
-  else layout = { main: { top: 23, height: '76%' } };
+  // 价格图下方留出日期行。成交量与滑块之间用固定间距，手机横屏也不裁切滑块。
+  const layout = {
+    main: { top:28, bottom:gridCount === 3 ? '47%' : gridCount === 2 ? '35%' : 56 },
+    sub: hasVolume ? { top:'61%', height:'14%' } : { top:'74%', bottom:34 },
+    vol: { top:showSub ? '79%' : '74%', bottom:34 },
+  };
 
   const maSeries = [
     ['MA5', series.ma5, '#f5c451'],
@@ -373,6 +387,7 @@ export function candleChart(el, kline, options = {}) {
         }))
       : [];
 
+  const volumeLabel = v => !Number.isFinite(v) ? '--' : v >= 1e8 ? +(v/1e8).toFixed(1)+'亿' : v >= 1e4 ? +(v/1e4).toFixed(1)+'万' : String(Math.round(v));
   const legendNames = [
     ...maSeries.map((s) => s.name),
     ...bollSeries.map((s) => s.name),
@@ -382,12 +397,10 @@ export function candleChart(el, kline, options = {}) {
   return setOption(el, {
     animation: false,
     legend: {
-      top: 0,
-      right: 8,
-      itemWidth: 10,
-      itemHeight: 2,
-      itemGap: 10,
-      textStyle: { color: C.muted, fontSize: 9 },
+      type: 'scroll', left: 0, right: 4, top: 0,
+      itemWidth: 12, itemHeight: 3, itemGap: 10,
+      textStyle: { color: ink, fontSize: 11 },
+      pageTextStyle: { color: ink }, pageIconColor: ink,
       data: legendNames,
     },
     tooltip: {
@@ -398,27 +411,23 @@ export function candleChart(el, kline, options = {}) {
         const idx = params[0] && params[0].dataIndex;
         const c = candles[idx];
         if (!c) return '';
-        const chg = Number.isFinite(c.pct) ? c.pct : 0;
-        const tone = chg >= 0 ? C.up : C.down;
-        return `<div style="color:#7f8fa8;font-size:10px;margin-bottom:4px">${esc(c.d)}</div>
-          <div style="display:grid;grid-template-columns:auto auto;gap:2px 14px;font-size:10px;color:#9fb2c9">
-            <span>开盘 <b style="color:#dbe7f6;font-family:Bahnschrift">${Number(c.o).toFixed(2)}</b></span>
-            <span>最高 <b style="color:#dbe7f6;font-family:Bahnschrift">${Number(c.h).toFixed(2)}</b></span>
-            <span>收盘 <b style="color:${tone};font-family:Bahnschrift">${Number(c.c).toFixed(2)}</b></span>
-            <span>最低 <b style="color:#dbe7f6;font-family:Bahnschrift">${Number(c.l).toFixed(2)}</b></span>
-            <span>涨跌 <b style="color:${tone};font-family:Bahnschrift">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</b></span>
-            <span>成交 <b style="color:#dbe7f6;font-family:Bahnschrift">${(c.v / 1e4).toFixed(0)}万</b></span>
+        const chg = Number.isFinite(c.pct) ? c.pct : null;
+        const tone = chg === null || !chg ? C.flat : chg > 0 ? C.up : C.down;
+        const value = n => Number.isFinite(n) ? n.toFixed(2) : '--';
+        const ma = params.filter(p => p.seriesType === 'line' && Number.isFinite(p.value));
+        return `<div style="color:#b3c4da;margin-bottom:4px">${esc(c.d)}</div>
+          <div style="display:grid;grid-template-columns:auto auto;gap:3px 14px;font-size:12px">
+            <span>开 ${value(c.o)}</span><span>高 ${value(c.h)}</span>
+            <span>收 <b style="color:${tone}">${value(c.c)}</b></span><span>低 ${value(c.l)}</span>
+            <span style="color:${tone}">${chg === null ? '--' : (chg > 0 ? '+' : '') + value(chg) + '%'}</span>
+            <span>量 ${volumeLabel(c.v)}</span>
+            ${ma.map(p => `<span>${esc(p.seriesName)} ${value(p.value)}</span>`).join('')}
           </div>`;
       },
     },
     axisPointer: { link: [{ xAxisIndex: 'all' }] },
-    grid: gridCount > 1
-      ? [
-          { left: 48, right: 14, ...layout.main },
-          showSub ? { left: 48, right: 14, ...layout.sub } : null,
-          hasVolume ? { left: 48, right: 14, ...layout.vol } : null,
-        ].filter(Boolean)
-      : [{ left: 48, right: 14, ...layout.main }],
+    grid: [layout.main, showSub && layout.sub, hasVolume && layout.vol].filter(Boolean)
+      .map(size => ({ left:55, right:12, ...size })),
     xAxis: xAxisIndexes.map((i) => ({
       type: 'category',
       data: dates,
@@ -428,8 +437,8 @@ export function candleChart(el, kline, options = {}) {
       axisTick: { show: false },
       axisLabel: i === 0
         ? {
-            color: C.muted,
-            fontSize: 9,
+            color: ink,
+            fontSize: 10,
             formatter: xLabel,
             hideOverlap: true,
             ...(dateOnlyLabels ? { interval: (index) => dayStartSet.has(index) } : {}),
@@ -449,35 +458,29 @@ export function candleChart(el, kline, options = {}) {
       if (i === volIndex) {
         return {
           ...axis,
-          splitNumber: compactHeight ? 2 : 3,
-          axisLabel: {
-            color: C.muted,
-            fontSize: 8,
-            formatter: (v) => (v >= 1e8 ? `${(v / 1e8).toFixed(0)}亿` : `${(v / 1e4).toFixed(0)}万`),
-          },
+          splitNumber: 2, scale:false,
+          axisLabel: { color:ink, fontSize:10, hideOverlap:true, formatter:volumeLabel },
           splitLine: { show: false },
         };
       }
       if (i === subIndex) {
         return {
-          ...axis,
-          axisLabel: {
-            color: C.muted,
-            fontSize: 8,
-            formatter: (v) => (subKind === 'kdj' ? Number(v).toFixed(0) : Number(v).toFixed(2)),
-          },
-          splitLine: { show: false },
+          ...axis, splitNumber:2,
+          axisLabel:{color:ink, fontSize:10, hideOverlap:true, formatter:v => Number(v).toFixed(subKind === 'kdj' ? 0 : 2)},
+          splitLine:{show:false},
         };
       }
-      return { ...axis, axisLabel: { color: C.muted, fontSize: 9, formatter: (v) => Number(v).toFixed(2) } };
+      return { ...axis, splitNumber:4, axisLabel:{color:ink, fontSize:10, hideOverlap:true, formatter:v => Number(v).toFixed(2)} };
     }),
     dataZoom: [
-      { type: 'inside', xAxisIndex: xAxisIndexes, ...zoomState },
+      { type:'inside', xAxisIndex:xAxisIndexes, ...zoomState, preventDefaultMouseMove:false },
       {
-        type: 'slider',
-        xAxisIndex: xAxisIndexes,
-        bottom: 0,
-        height: 13,
+        type:'slider',
+        xAxisIndex:xAxisIndexes,
+        bottom:5,
+        height:18,
+        moveHandleSize:0,
+        showDetail:false,
         ...zoomState,
         borderColor: 'transparent',
         backgroundColor: 'rgba(148,163,184,.05)',
@@ -1354,10 +1357,10 @@ export function intradayChart(el, options = {}) {
   const candles = Array.isArray(options.candles) ? options.candles : [];
   if (!el) return null;
   if (candles.length < 2) {
-    el.innerHTML = '<div class="empty">暂无当天分时数据</div>';
+    clearPlot(el, '暂无当天分时数据');
     return null;
   }
-  const preClose = Number(options.preClose);
+  const preClose = Number(options.preClose) > 0 ? Number(options.preClose) : NaN;
   const times = candles.map((c) => String(c.d).slice(11, 16));
   const prices = candles.map((c) => Number(c.c));
   const volumes = candles.map((c) => Number(c.v) || 0);
@@ -1375,7 +1378,13 @@ export function intradayChart(el, options = {}) {
     cumVolume += v;
     cumPrice += Number(c.c);
     if (i < 1) return null;
-    if (hasAmount && cumVolume && cumAmount) return cumAmount / cumVolume;
+    if (hasAmount && cumVolume && cumAmount && !options.index) {
+      // 不同数据源按手或按股计量。非同量纲时不能将百倍价格画入主图。
+      const price = cumAmount / cumVolume;
+      const ratio = price / prices[i];
+      if (ratio > 70 && ratio < 130) return price / 100;
+      if (ratio > 0.7 && ratio < 1.3) return price;
+    }
     // 指数分时常常没有成交额，用累计均价近似「均价线」。
     return cumPrice / (i + 1);
   });
@@ -1437,7 +1446,7 @@ export function intradayChart(el, options = {}) {
   const pad = (hi - lo) * 0.09 || Math.max(hi * 0.002, 0.01);
   const yMin = lo - pad;
   const yMax = hi + pad;
-  const hasVolume = volumes.some((v) => v > 0);
+  const hasVolume = options.volume !== false && volumes.some((v) => v > 0);
   const pctLabel = (v) => (Number.isFinite(preClose) && preClose ? `${(((v - preClose) / preClose) * 100).toFixed(2)}%` : '');
   // v2.13.1：窄容器（手机分时图只有 340px 左右）里 10 个整点刻度会挤成一团，
   // 按实际宽度降密度；宽屏仍是整点全标。
