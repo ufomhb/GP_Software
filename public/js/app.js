@@ -274,6 +274,7 @@ const MINI_SPECS = [
   { secid: '1.000688', key: 'kc50' },
   { secid: '0.899050', key: 'bse50' },
   { secid: '100.HSI', key: 'hsi' },
+  { secid: '100.SPX', key: 'spx' },
   { secid: '100.NDX100', key: 'ndx' },
   { secid: '122.XAU', key: 'xau' },
   { secid: '122.XAG', key: 'xag' },
@@ -528,7 +529,7 @@ async function loadOverview() {
     }
     if (state.view === 'china') renderChinaHeader();
     if (state.view === 'global') { renderGlobalTable(); renderFx(); renderGlobalSessions(); renderGlobalTemp(); }
-    if (state.view === 'commodities') { renderMetalCards(); renderFuturesTables(); }
+    if (state.view === 'commodities') { renderMetalCards(); renderFuturesTables(); renderCommodityHeading(); }
     updateConverterRates();
     checkAlerts();
     // 行情加载完成后再刷新数据源状态，避免首屏把「未检测」误显示为正常。
@@ -589,10 +590,11 @@ async function loadMiniSeries() {
     const batch = MINI_SPECS.slice(i, i + 2);
     await Promise.all(batch.map(async (spec) => {
       try {
-        const k = await getKlineCached(spec.secid, 101, 40);
+        const k = await getKlineCached(spec.secid,101,40,0);
         state.miniSeries[spec.key] = k.candles.map((c) => c.c);
       } catch { state.miniSeries[spec.key] = []; }
     }));
+    if (i < 6 && state.view === 'dashboard') renderIndexGrid();
   }
   renderIndexGrid();
   renderAssetRibbon();
@@ -929,7 +931,10 @@ function chooseIndex(secid, reveal = true) {
     state.cnStock = state.cnKline = state.cnZoom = state.cnAdvice = null;
     renderChinaSnapshot();
   }
-  selectButton($('#cnIndexSeg'), $$('#cnIndexSeg button').find(b => b.dataset.secid === secid));
+  const selected = $$('#cnIndexSeg button').find(b => b.dataset.secid === secid);
+  selectButton($('#cnIndexSeg'),selected);
+  $('#cnMoreIndex').value = selected ? '' : secid;
+  $('#cnMoreIndex').classList.toggle('is-active',!selected);
   if (state.view !== 'china') navigate('china');
   else {
     loadChinaStock();
@@ -1440,14 +1445,20 @@ function renderGlobalHeading() {
   $('#globalWorkbench').dataset.title = title+' · 日K';
 }
 
+// 日线的绘图、指标与日期范围保持一致，三类市场只共享显示逻辑，各自保存缩放范围。
+function drawMarketDaily(id, k, full = false) {
+  const el = $('#' + id + 'Chart');
+  const dates = (k.candles || []).map(c => c.d);
+  const key = id + 'Zoom';
+  const saved = state[key];
+  const {start,end} = full && !saved ? {start:0, end:dates.length-1} : initialWindow(dates,el.clientWidth,saved);
+  const chart = candleChart(el,k,{zoomStartValue:start,zoomEndValue:end,indicator:currentIndicator()});
+  bindWindow(el,chart,dates,zoom => { state[key] = zoom; });
+}
+
 function renderGlobalChart() {
   const k = state.globalKline;
-  if (!k || k.secid !== state.globalIndex) return;
-  const el = $('#globalChart');
-  const dates = k.candles.map(c => c.d);
-  const {start,end} = initialWindow(dates,el.clientWidth,state.globalZoom);
-  const chart = candleChart(el,k,{zoomStartValue:start,zoomEndValue:end,indicator:currentIndicator()});
-  bindWindow(el,chart,dates,zoom => { state.globalZoom = zoom; });
+  if (k && k.secid === state.globalIndex) drawMarketDaily('global', k);
 }
 
 async function loadGlobalChart(force = false) {
@@ -1579,6 +1590,12 @@ async function loadUS(force = false) {
 async function loadUSChart(force = false) {
   const selected = state.usIndex;
   if (!force && state.usKline?.secid === selected && Date.now() - state.usChartAt < 180000) return;
+  if (state.usKline?.secid !== selected) {
+    state.usZoom = state.usKline = null;
+    $('#usWorkbench .plot-range').hidden = true;
+    clearPlot($('#usChart'),'正在加载日线…');
+    renderUSHeading();
+  }
   const key = 'uschart:' + selected;
   if (state.loading.has(key)) return;
   state.loading.add(key);
@@ -1589,23 +1606,30 @@ async function loadUSChart(force = false) {
     state.usKline = data;
     renderUSChart();
   } catch (err) {
-    if (selected === state.usIndex) handleLoadError('美股指数走势', err);
+    if (selected !== state.usIndex) return;
+    if (!state.usKline) clearPlot($('#usChart'),'暂无该指数日线，可重新选择重试');
+    else $('#usChartSub').textContent = selected + ' · 刷新失败，保留上次走势';
+    handleLoadError('美股指数走势', err);
   } finally {
     state.loading.delete(key);
   }
 }
 
+function renderUSHeading() {
+  const k = state.usKline?.secid === state.usIndex ? state.usKline : null;
+  const q = state.usData?.indices?.find(x => x.secid === state.usIndex) || getBySecid(state.usIndex) || {};
+  const title = cleanName(q.name || k?.name) || state.usIndex;
+  $('#usChartTitle').textContent = title;
+  $('#usWorkbench').dataset.title = title + ' · 日K';
+  $('#usChartSub').textContent = [state.usIndex, '日K', k?.candles?.at(-1)?.d, k?.stale && '缓存'].filter(Boolean).join(' · ');
+  $('#usQuote').innerHTML = `${nf(q.price,2)} <small class="${toneClass(q.pct)}">${pctFmt(q.pct)}</small>`;
+}
+
 function renderUSChart() {
   const k = state.usKline;
-  if (!k) return;
-  const title = $('#usChartTitle');
-  if (title) title.textContent = cleanName(k.name) || '纳斯达克指数';
-  const sub = $('#usChartSub');
-  if (sub) sub.textContent = `${k.code || 'NDX'} · 日K${fqtHint(k)}`;
-  const q = (state.usData?.indices || []).find((x) => x.secid === state.usIndex);
-  const pill = $('#usQuote');
-  if (pill && q) pill.innerHTML = `${nf(q.price, 2)} <small class="${toneClass(q.pct)}">${pctFmt(q.pct)}</small>`;
-  candleChart($('#usChart'), k, { intraday: false, indicator: currentIndicator() });
+  if (!k || k.secid !== state.usIndex) return;
+  renderUSHeading();
+  drawMarketDaily('us',k);
 }
 
 function renderUS() {
@@ -1621,15 +1645,15 @@ function renderUS() {
   const session = d.sessions || {};
   if ($('#usSession')) $('#usSession').textContent = `${session.label || '--'} ${session.local || ''}`.trim();
   if ($('#usUpdated')) $('#usUpdated').textContent = d.updatedAt ? `更新 ${new Date(d.updatedAt).toLocaleTimeString('zh-CN', { hour12: false })}` : '--';
+  const focused = cards.contains(document.activeElement) && document.activeElement.dataset.usSecid;
   cards.innerHTML = (d.indices || []).map((x) => `
-    <div class="us-index-card ${x.secid === state.usIndex ? 'is-active' : ''}" data-us-secid="${esc(x.secid)}">
+    <button type="button" class="us-index-card ${x.secid === state.usIndex ? 'is-active' : ''}" aria-pressed="${x.secid === state.usIndex}" data-us-secid="${esc(x.secid)}">
       <div class="us-idx-head"><span class="us-idx-name">${esc(cleanName(x.name))}</span><span class="us-idx-code">${esc(x.code)}</span></div>
       <div class="us-idx-price">${nf(x.price, 2)}</div>
       <div class="us-idx-pct ${toneClass(x.pct)}">${pctFmt(x.pct)} <span class="muted">${signedFmt(x.change)}</span></div>
-    </div>`).join('') || '<div class="empty">暂无指数数据</div>';
-
-  const selected = (d.indices || []).find((x) => x.secid === state.usIndex);
-  if ($('#usQuote') && selected) $('#usQuote').innerHTML = `${nf(selected.price, 2)} <small class="${toneClass(selected.pct)}">${pctFmt(selected.pct)}</small>`;
+    </button>`).join('') || '<div class="empty">暂无指数数据</div>';
+  if (focused) $$('[data-us-secid]',cards).find(b => b.dataset.usSecid === focused)?.focus({preventScroll:true});
+  renderUSHeading();
 
   const dist = d.distribution;
   if (dist) {
@@ -2088,63 +2112,90 @@ function renderFuturesTables() {
     <thead><tr><th>品种</th><th>最新</th><th>涨跌</th><th>高/低</th></tr></thead>
     <tbody>${specs.map(([code, label]) => {
       const q = getQuote(code) || {};
-      return `<tr data-stock-secid="${esc(q.secid)}">
-        <td><span class="t-name">${label}</span><span class="t-code">${esc(code)}</span></td>
+      const active = q.secid === state.comSecid;
+      return `<tr ${q.secid ? 'data-com-secid="' + esc(q.secid) + '"' : ''}${active ? ' class="is-selected"' : ''}>
+        <td><button type="button" class="global-pick" aria-pressed="${active}" ${q.secid ? '' : 'disabled'}><span class="t-name">${label}</span><span class="t-code">${esc(code)}</span></button></td>
         <td class="t-price">${priceFmt(q.price)}</td>
         <td class="t-chg ${toneClass(q.pct)}">${pctFmt(q.pct)}</td>
         <td class="t-dim">${priceFmt(q.high)} / ${priceFmt(q.low)}</td>
       </tr>`;
     }).join('')}</tbody>
   </table>`;
+  const focused = document.activeElement?.closest('[data-com-secid]')?.dataset.comSecid;
   intl.innerHTML = table(intlCodes);
   dom.innerHTML = table(domCodes);
+  if (focused) $$('[data-com-secid]').find(r => r.dataset.comSecid === focused)?.querySelector('button')?.focus({preventScroll:true});
+}
+
+function chooseCommodity(secid) {
+  state.comSecid = secid;
+  const btn = $$('#comSeg button').find(b => b.dataset.secid === secid);
+  selectButton($('#comSeg'),btn);
+  if (state.view !== 'commodities') navigate('commodities');
+  else {
+    renderFuturesTables();
+    loadCommodityChart(true);
+  }
+  requestAnimationFrame(() => {
+    if (btn) revealInStrip(btn);
+    $('#comWorkbench').closest('.chart-panel').scrollIntoView({block:'start',behavior:'instant'});
+  });
+}
+
+function revealInStrip(btn) {
+  const strip = btn.parentElement;
+  const left = btn.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+  if (left < 0 || left + btn.offsetWidth > strip.clientWidth) strip.scrollLeft += left + (btn.offsetWidth - strip.clientWidth) / 2;
+}
+
+function renderCommodityHeading() {
+  const q = getBySecid(state.comSecid) || {};
+  const k = state.comKline?.secid === state.comSecid ? state.comKline : null;
+  const title = cleanName(k?.name || q.name) || state.comSecid;
+  $('#comChartTitle').textContent = title;
+  $('#comWorkbench').dataset.title = title + ' · 日K';
+  $('#comChartSub').textContent = [state.comSecid, '日K', k?.candles?.length && k.candles.length+' 根',
+    k?.candles?.at(-1)?.d, k?.stale && '缓存'].filter(Boolean).join(' · ');
+  $('#comQuote').innerHTML = `${priceFmt(q.price)} <small class="${toneClass(q.pct)}">${pctFmt(q.pct)}</small>`;
+  renderCommoditySnapshot();
 }
 
 async function loadCommodityChart(force = false) {
   const selected = state.comSecid;
-  const range = state.comDays;
+  const days = state.comDays;
+  const el = $('#comChart');
+  const same = state.comKline?.secid === selected && state.comKlineDays === days;
+  if (!force && same && Date.now() - state.comChartAt < 180000 && el.querySelector('canvas')) return;
+  const request = state.comRequest = (state.comRequest || 0) + 1;
+  const current = () => request === state.comRequest && selected === state.comSecid && days === state.comDays;
+  if (!same) {
+    state.comZoom = state.comKline = null;
+    $('#comWorkbench .plot-range').hidden = true;
+    clearPlot(el, '正在加载日线…');
+    renderCommodityHeading();
+  }
   try {
-    const days = [30, 65, 130, 260].includes(Number(state.comDays)) ? Number(state.comDays) : 260;
-    if (!force && Date.now() - state.comChartAt < 180000 && state.comKline && state.comKline.secid === state.comSecid && state.comKlineDays === days) {
-      // v2.33.0：数据没变就不重绘（同「全球」页，保住缩放）
-      if (!sameKlineSig(state.comKline, state.comKlineSig)) {
-        state.comKlineSig = klineSigOf(state.comKline);
-        renderCommodityChart();
-      }
-      return;
-    }
-    const k = await getKlineCached(state.comSecid, 101, days);
-    if (selected !== state.comSecid || range !== state.comDays) return;
+    const k = await getKlineCached(selected,101,days,0);
+    if (!current()) return;
     state.comChartAt = Date.now();
-    if (!force && sameKlineSig(k, state.comKlineSig) && state.comKlineDays === days) return;
     state.comKline = k;
-    state.comKlineSig = klineSigOf(k);
     state.comKlineDays = days;
+    if (!force && same && sameKlineSig(k,state.comKlineSig) && el.querySelector('canvas')) return;
+    state.comKlineSig = klineSigOf(k);
     renderCommodityChart();
   } catch (err) {
-    if (selected === state.comSecid && range === state.comDays) handleLoadError('期货走势', err);
+    if (!current()) return;
+    if (!same) clearPlot(el, '暂无该品种日线，可重新选择周期重试');
+    else $('#comChartSub').textContent = selected + ' · 刷新失败，保留上次走势';
+    handleLoadError('期货走势', err);
   }
 }
 
 function renderCommodityChart() {
   const k = state.comKline;
-  if (!k) return;
-  const q = getBySecid(state.comSecid) || {};
-  if ($('#comChartTitle')) $('#comChartTitle').textContent = cleanName(k.name) || cleanName(q.name);
-  if ($('#comChartSub')) {
-    const n = (k.candles || []).length;
-    const first = k.candles && k.candles.length ? String(k.candles[0].d).slice(0, 10) : '--';
-    const last = k.candles && k.candles.length ? String(k.candles[k.candles.length - 1].d).slice(0, 10) : '--';
-    $('#comChartSub').textContent = `${state.comSecid} · 日K · ${n} 根 · ${first} ~ ${last}${fqtHint(k)}`;
-  }
-  if ($('#comQuote')) $('#comQuote').innerHTML = `${priceFmt(q.price)} <small class="${toneClass(q.pct)}">${pctFmt(q.pct)}</small>`;
-  candleChart($('#comChart'), k, { zoomStart: 0, indicator: currentIndicator() });
-  const note = $('#comChartNote');
-  if (note) {
-    const map = { 30: '近1 个月', 65: '近3 个月', 130: '近6 个月', 260: '近1 年' };
-    setNoteTip(note, `当前区间：${map[state.comKlineDays] || '近1 年'}（${(k.candles || []).length} 根日线）。COMEX 黄金原始历史可回溯到 2016 年，如需更长区间可在数据源里切换。`);
-  }
-  renderCommoditySnapshot();
+  if (!k || k.secid !== state.comSecid) return;
+  renderCommodityHeading();
+  drawMarketDaily('com',k,true);
 }
 
 /* ---------------------------------------------------------
@@ -2246,7 +2297,8 @@ function renderCommoditySnapshot() {
   const q = getBySecid(state.comSecid) || {};
   const a = state.comKline && state.comKline.analysis;
   const cnh = (getQuote('USDCNH') || {}).price;
-  const cny = cnyPerGram(q.price, cnh);
+  const metal = ['101.GC00Y','101.SI00Y','122.XAU','122.XAG'].includes(state.comSecid);
+  const cny = metal ? cnyPerGram(q.price,cnh) : null;
   el.innerHTML = `
     <div class="snapshot-hero">
       <div class="sn-name">${esc(cleanName(q.name))} <span class="code">${esc(q.code)}</span></div>
@@ -2258,8 +2310,8 @@ function renderCommoditySnapshot() {
       <div class="snapshot-item"><span>昨收</span><b>${priceFmt(q.prevClose)}</b></div>
       <div class="snapshot-item"><span>最高</span><b class="tone-up">${priceFmt(q.high)}</b></div>
       <div class="snapshot-item"><span>最低</span><b class="tone-down">${priceFmt(q.low)}</b></div>
-      <div class="snapshot-item"><span>折合人民币</span><b>${cny === null ? '--' : `${nf(cny, 2)} 元/克`}</b></div>
-      <div class="snapshot-item"><span>金银比</span><b>${(() => { const x = getQuote('XAU'); const s = getQuote('XAG'); return x && s && s.price ? nf(x.price / s.price, 2) : '--'; })()}</b></div>
+      ${metal ? `<div class="snapshot-item"><span>折合人民币</span><b>${cny === null ? '--' : nf(cny,2)+' 元/克'}</b></div>
+      <div class="snapshot-item"><span>金银比</span><b>${(() => { const x = getQuote('XAU'), s = getQuote('XAG'); return isNum(x?.price) && s?.price ? nf(x.price/s.price,2) : '--'; })()}</b></div>` : ''}
     </div>
     ${a ? `<div class="modal-section-title">技术观察</div>
       <div class="snapshot-grid">
@@ -12688,7 +12740,16 @@ function bindEvents() {
       e.preventDefault();
       const secid = asset.dataset.assetSecid;
       if (secid.startsWith('100.')) chooseGlobalIndex(secid);
-      else { state.comSecid = secid; navigate('commodities'); }
+      else if (secid === '133.USDCNH') {
+        navigate('global');
+        requestAnimationFrame(() => {
+          const fx = $('#fxList .fx-row');
+          if (!fx) return;
+          fx.tabIndex = -1;
+          fx.focus({preventScroll:true});
+          fx.closest('.panel').scrollIntoView({block:'start',behavior:'instant'});
+        });
+      } else chooseCommodity(secid);
       return;
     }
     // 「对比」勾选框不能被行点击当成「打开详情」：先吃掉，交给各表格自己的 change 监听
@@ -13238,6 +13299,7 @@ function bindEvents() {
     if (['today', 'week'].includes(state.fundRange)) loadFundIntradayCompare();
   });
 
+  $('#cnMoreIndex').onchange = e => chooseIndex(e.target.value,false);
   $('#cnIndexSeg') && $('#cnIndexSeg').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-secid]');
     if (!btn) return;
@@ -13259,9 +13321,9 @@ function bindEvents() {
     const card = e.target.closest('[data-us-secid]');
     if (!card) return;
     state.usIndex = card.dataset.usSecid;
-    state.usKline = null;
-    renderUS();
+    selectButton($('#usIndexCards'),card);
     loadUSChart(true);
+    if (paperPhone.matches) $('#usWorkbench').closest('.chart-panel').scrollIntoView({block:'start',behavior:'instant'});
   });
 
   $('#globalRegionSeg') && $('#globalRegionSeg').addEventListener('click', (e) => {
@@ -13281,17 +13343,18 @@ function bindEvents() {
   $('#comSeg') && $('#comSeg').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-secid]');
     if (!btn) return;
-    state.comSecid = btn.dataset.secid;
-    state.comKline = null;
-    $$('#comSeg button').forEach((b) => b.classList.toggle('is-active', b === btn));
-    loadCommodityChart(true);
+    chooseCommodity(btn.dataset.secid);
+  });
+  $('.commodity-lower').addEventListener('click',e => {
+    const row = e.target.closest('[data-com-secid]');
+    if (row) chooseCommodity(row.dataset.comSecid);
   });
 
   $('#comPeriodSeg') && $('#comPeriodSeg').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-com-days]');
     if (!btn) return;
     state.comDays = Number(btn.dataset.comDays) || 260;
-    $$('#comPeriodSeg button').forEach((b) => b.classList.toggle('is-active', b === btn));
+    selectButton($('#comPeriodSeg'),btn);
     loadCommodityChart(true);
   });
 
@@ -13380,9 +13443,18 @@ function bindEvents() {
   // v2.17.0：手机端排序模式（进模式后每行只留大号 ↑↓，比长按拖拽稳）
   $('#cnChart')?.addEventListener('chartready',renderChinaChart);
   $('#globalChart').addEventListener('chartready',renderGlobalChart);
+  $('#usChart').addEventListener('chartready',renderUSChart);
+  $('#comChart').addEventListener('chartready',renderCommodityChart);
   $('#globalJump').onclick = () => {
     $('#globalTable .is-selected button')?.focus({preventScroll:true});
     $('.global-table-panel').scrollIntoView({block:'start',behavior:'instant'});
+  };
+  $('#comJump').onclick = () => {
+    const btn = $('#comSeg .is-active');
+    const target = btn || $('.commodity-lower .is-selected button') || $('#comSeg button');
+    target.focus({preventScroll:true});
+    if (btn) revealInStrip(btn);
+    target.closest('.view-head,.panel').scrollIntoView({block:'start',behavior:'instant'});
   };
   $('#watchQuery')?.addEventListener('input', renderWatchTable);
   $('#watchScope')?.addEventListener('change', () => {

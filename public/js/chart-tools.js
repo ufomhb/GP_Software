@@ -63,12 +63,14 @@ export function readWindow(dates, zoom) {
   return { start:index(zoom.startValue, zoom.start ?? 0), end:index(zoom.endValue, zoom.end ?? 100) };
 }
 
-export function bindWindow(el, chart, dates, save) {
+export function bindWindow(el, chart, dates, rememberWindow) {
   const row = el.closest('.quote-workbench')?.querySelector('.plot-range');
   if (!row || !chart || dates.length < 2) return;
   const n = dates.length;
   row.hidden = false;
-  row.innerHTML = '<div role="group" class="seg" aria-label="显示最近多少根 K 线">' +
+  row.innerHTML = row.hasAttribute('data-period-window')
+    ? '<button type="button" class="text-link" data-bars="0">恢复区间</button><span class="chart-caption"></span>'
+    : '<div role="group" class="seg" aria-label="显示最近多少根 K 线">' +
     [30,60,120,0].filter(count => count < n).map(count =>
       '<button type="button" data-bars="' + count + '">' + (count ? count + '根' : '全部') + '</button>'
     ).join('') + '</div><span class="chart-caption"></span>';
@@ -78,10 +80,11 @@ export function bindWindow(el, chart, dates, save) {
     const {start,end} = readWindow(dates, dz);
     const count = end - start + 1;
     const key = end !== n - 1 ? -1 : count === n ? 0 : count;
-    selectButton(row, row.querySelector('[data-bars="' + key + '"]'));
+    if (row.hasAttribute('data-period-window')) row.querySelector('button').disabled = key === 0;
+    else selectButton(row, row.querySelector('[data-bars="' + key + '"]'));
     const first = dates[start], last = dates[end];
     row.querySelector('span').textContent = first.slice(0,10) + ' – ' + last.slice(0,10);
-    if (changed) save({startValue:first, endValue:last});
+    if (changed) rememberWindow({startValue:first, endValue:last});
   }
   row.onclick = e => {
     const control = e.target.closest('[data-bars]');
@@ -109,7 +112,7 @@ export function expandChart(button) {
   const priorHeight = holder.style.minHeight;
   holder.style.minHeight = holder.offsetHeight + 'px';
   const resize = () => window.echarts?.getInstanceByDom(chart)?.resize();
-  const dismiss = () => {
+  const closeExpandedChart = () => {
     if (!dialog.isConnected) return;
     if (dialog.open) dialog.close();
     anchor.replaceWith(panel);
@@ -121,10 +124,10 @@ export function expandChart(button) {
   panel.before(anchor);
   dialog.append(panel);
   document.body.append(dialog);
-  dialog.querySelector('button').onclick = dismiss;
-  dialog.addEventListener('cancel', e => { e.preventDefault(); dismiss(); });
+  dialog.querySelector('button').onclick = closeExpandedChart;
+  dialog.addEventListener('cancel', e => { e.preventDefault(); closeExpandedChart(); });
   dialog.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismiss(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeExpandedChart(); }
   });
   dialog.showModal();
   resize();

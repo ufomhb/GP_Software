@@ -263,12 +263,19 @@
           <p>指数走势、市场宽度、主力资金与个股雷达</p>
         </div>
         <div class="head-actions">
-          <div class="seg" id="cnIndexSeg">
+          <div class="seg" id="cnIndexSeg" role="group" aria-label="选择沪深北指数">
             <button class="is-active" data-secid="1.000001">上证</button>
             <button data-secid="0.399001">深证</button>
             <button data-secid="0.399006">创业板</button>
             <button data-secid="1.000300">沪深300</button>
             <button data-secid="1.000688">科创50</button>
+            <select id="cnMoreIndex" aria-label="其他指数">
+              <option value="" disabled selected>更多</option>
+              <option value="0.899050">北证50</option>
+              <option value="1.000016">上证50</option>
+              <option value="1.000905">中证500</option>
+              <option value="1.000852">中证1000</option>
+            </select>
           </div>
         </div>
       </div>
@@ -431,7 +438,7 @@
           <div class="table-scroll" id="globalTable"></div>
         </article>
         <article class="panel chart-panel">
-          <div class="panel-head">
+          <div class="panel-head quote-heading">
             <div>
               <h3 id="globalChartTitle">恒生指数</h3>
               <span class="muted small" id="globalChartSub">100.HSI</span>
@@ -497,22 +504,26 @@
 
       <div class="us-top">
         <article class="panel chart-panel">
-          <div class="panel-head">
+          <div class="panel-head quote-heading">
             <div>
               <h2 id="usChartTitle">纳斯达克指数</h2>
               <span class="muted small" id="usChartSub">100.NDX · 日K</span>
             </div>
-            <div class="head-actions">
-              <div class="seg seg-sm us-ind-seg" title="K 线副图指标">
+            <div class="quote-pill" id="usQuote">--</div>
+          </div>
+          <div class="quote-workbench" id="usWorkbench">
+            <div class="plot-controls">
+              <div class="seg seg-sm us-ind-seg" role="group" aria-label="技术指标">
                 <button data-ind="macd" class="is-active">MACD</button>
                 <button data-ind="kdj">KDJ</button>
                 <button data-ind="boll">BOLL</button>
                 <button data-ind="none">关</button>
               </div>
-              <div class="quote-pill" id="usQuote">--</div>
+              <button type="button" class="expand-plot" data-expand-chart>放大</button>
             </div>
+            <div class="main-chart" id="usChart"></div>
+            <div class="plot-range" hidden></div>
           </div>
-          <div class="main-chart" id="usChart"></div>
         </article>
         <article class="panel">
           <div class="panel-head">
@@ -575,10 +586,11 @@
           <p>COMEX、NYMEX、布伦特与国内主连，实时跟踪避险与通胀交易</p>
         </div>
         <div class="head-actions">
-          <div class="seg" id="comSeg">
+          <div class="seg" id="comSeg" role="group" aria-label="金银品种">
             <button class="is-active" data-secid="101.GC00Y">COMEX 黄金</button>
             <button data-secid="101.SI00Y">COMEX 白银</button>
             <button data-secid="122.XAU">伦敦金</button>
+            <button data-secid="122.XAG">伦敦银</button>
             <button data-secid="113.aum">沪金主连</button>
             <button data-secid="113.agm">沪银主连</button>
           </div>
@@ -601,26 +613,33 @@
 
       <div class="commodity-layout">
         <article class="panel chart-panel">
-          <div class="panel-head">
+          <div class="panel-head quote-heading">
             <div><h3 id="comChartTitle">COMEX 黄金</h3><span class="muted small" id="comChartSub">101.GC00Y</span></div>
-            <div class="com-head-right">
-              <div class="seg seg-sm com-ind-seg" title="K 线副图指标">
-                <button data-ind="macd" class="is-active">MACD</button>
-                <button data-ind="kdj">KDJ</button>
-                <button data-ind="boll">BOLL</button>
-                <button data-ind="none">关</button>
-              </div>
-              <div class="seg seg-sm" id="comPeriodSeg">
+            <div class="quote-pill" id="comQuote">--</div>
+          </div>
+          <div class="quote-workbench" id="comWorkbench">
+            <div class="plot-controls">
+              <div class="seg seg-sm" id="comPeriodSeg" role="group" aria-label="日线历史范围">
                 <button data-com-days="30">近1月</button>
                 <button data-com-days="65">近3月</button>
                 <button data-com-days="130">近6月</button>
                 <button class="is-active" data-com-days="260">近1年</button>
               </div>
-              <div class="quote-pill" id="comQuote">--</div>
+              <button type="button" class="expand-plot" data-expand-chart>放大</button>
             </div>
+            <div class="plot-options">
+              <div class="seg seg-sm com-ind-seg" role="group" aria-label="技术指标">
+                <button data-ind="macd" class="is-active">MACD</button>
+                <button data-ind="kdj">KDJ</button>
+                <button data-ind="boll">BOLL</button>
+                <button data-ind="none">关</button>
+              </div>
+              <button type="button" class="text-link" id="comJump">选品种</button>
+            </div>
+            <div class="main-chart" id="comChart"></div>
+            <div class="plot-range" data-period-window hidden></div>
           </div>
-          <div class="main-chart" id="comChart"></div>
-          <p class="muted small mt8" id="comChartNote">COMEX 黄金可回看近 1 年日线；切换周期后主图会按所选区间重新取数。</p>
+          <p class="muted small mt8" id="comChartNote">拖动下方滑块查看局部，点“恢复区间”回到所选周期的全部日线。</p>
         </article>
         <aside class="panel" id="comSnapshot">
           <div class="empty">加载中…</div>

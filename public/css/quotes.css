@@ -161,10 +161,25 @@ button, a { touch-action:manipulation; }
 .modal-stock .modal-section-title { font-size:13px; color:var(--text); font-weight:600; }
 .modal-stock .modal-title .code { font-size:11px; }
 .modal-stock .modal-side .disclaimer { font-size:11px; }
-#globalTable tr.is-selected td { background:color-mix(in srgb,var(--accent) 10%,var(--panel)); }
-#globalTable tr.is-selected td:first-child { box-shadow:inset 3px 0 var(--accent); }
+:is(#globalTable,.commodity-lower) tr.is-selected td { background:color-mix(in srgb,var(--accent) 10%,var(--panel)); }
+:is(#globalTable,.commodity-lower) tr.is-selected td:first-child { box-shadow:inset 3px 0 var(--accent); }
 #globalTable thead th { position:sticky; top:0; z-index:1; background:var(--bg-2); }
-#globalTable .global-pick { display:block; color:inherit; background:none; border:none; padding:0; cursor:pointer; text-align:left; }
+:is(#globalTable,.commodity-lower) .global-pick { display:block; color:inherit; background:none; border:none; padding:0; cursor:pointer; text-align:left; }
+#fxList .fx-row:focus { background:var(--panel-2); outline:1px solid var(--accent); }
+#cnMoreIndex { background:var(--panel); color:var(--text-2); border:1px solid var(--line); border-radius:6px;
+  font-size:13px; width:64px; min-width:0; padding:0 4px; text-align:center; cursor:pointer; }
+#cnMoreIndex:has(option:not([value=""]):checked) { color:var(--accent); width:94px; }
+#usIndexCards button { color:var(--text); text-align:left; }
+#usIndexCards .us-idx-name { color:var(--text-2); font-size:14px; }
+#usIndexCards .us-idx-code { color:var(--muted); }
+#usIndexCards .us-idx-price { color:var(--text); font-size:22px; }
+#usIndexCards .us-idx-pct { font-size:13px; }
+#usIndexCards button.is-active { background:color-mix(in srgb,var(--accent) 8%,var(--panel)); }
+#comJump { margin-left:auto; }
+#comWorkbench .plot-range button:disabled { opacity:.6; }
+#comWorkbench .plot-range button,#comJump { min-height:38px; }
+.commodity-lower [data-com-secid] { cursor:pointer; }
+#comSeg { overflow:auto; flex-wrap:nowrap; }
 #globalWorkbench .plot-controls { flex-wrap:nowrap; }
 #globalWorkbench .global-ind-seg { flex:none; }
 #globalJump { display:none; }
@@ -211,8 +226,8 @@ button, a { touch-action:manipulation; }
 body:has(.plot-dialog[open]) { overflow:hidden; }
 .plot-dialog header { display:flex; justify-content:space-between; align-items:center; }
 .plot-dialog .quote-workbench { display:flex; flex:1; flex-direction:column; }
-.plot-dialog [data-expand-chart],.plot-dialog #globalJump { display:none; }
-.plot-dialog .quote-workbench :is(#cnChart,#stockKline,#globalChart) { flex:1; min-height:256px; height:auto; }
+.plot-dialog [data-expand-chart],.plot-dialog #globalJump,.plot-dialog #comJump { display:none; }
+.plot-dialog .quote-workbench :is(.main-chart,.modal-chart) { flex:1; min-height:256px; height:auto; }
 .plot-dialog .plot-range { flex-wrap:wrap; }
 .watch-summary { display:flex; flex:1 1 auto; align-items:center; gap:4px 10px; flex-wrap:wrap; }
 #watchBreadth { color:var(--muted); font-size:13px; }
@@ -272,10 +287,20 @@ body:has(.plot-dialog[open]) { overflow:hidden; }
   .sector-panel .flow-row { min-height:44px; }
   .flow-head span:nth-child(2) { font-size:0; }
   .flow-head span:nth-child(2)::after { content:"出 / 入"; font-size:11px; }
-  #view-china .quote-heading { flex-direction:row; align-items:center; }
+  .view .quote-heading { flex-direction:row; align-items:center; }
   .quote-heading .quote-pill { font-size:17px; }
   #cnChartSub { font-size:11px; }
-  #cnIndexSeg button { min-height:40px; padding-inline:5px; }
+  #cnIndexSeg button { min-height:40px; padding-inline:4px; }
+  #cnMoreIndex { font-size:12px; width:52px; min-width:52px; padding:0 2px; }
+  #cnMoreIndex.is-active { min-width:77px; }
+  #usIndexCards .us-idx-name { font-size:13px; }
+  #usIndexCards .us-idx-price { font-size:19px; }
+  #usIndexCards .us-idx-code { font-size:10px; }
+  #usIndexCards button { min-width:0; padding:9px; }
+  #usIndexCards .us-idx-head { flex-wrap:wrap; }
+  #comSeg { scroll-snap-type:x proximity; }
+  #comSeg button { scroll-snap-align:start; }
+  #view-commodities .commodity-lower .global-pick { min-height:40px; }
   .quote-workbench .seg button,.view .quote-workbench .seg button { min-height:38px; font-size:13px; padding:0 7px; }
   .plot-controls,.plot-options,.plot-range { gap:4px; }
   .plot-controls .seg { flex:1; }
@@ -299,10 +324,10 @@ body:has(.plot-dialog[open]) { overflow:hidden; }
   .modal-stock .modal-advice p { font-size:13px; color:var(--text-2); }
   .plot-controls .seg button { padding:0 4px; }
   .quote-heading > div:first-child { flex:1; }
-  #view-china .chart-panel .quote-heading { display:flex; flex-flow:row nowrap; margin-bottom:6px; }
-  #view-china .quote-heading .quote-pill { display:flex; flex-direction:column; align-items:flex-end; gap:3px; }
-  #view-china .quote-heading .quote-pill small { font-size:12px; }
-  #view-china .quote-heading .small { display:block; font-size:11px; }
+  .view .chart-panel .quote-heading { display:flex; flex-flow:row nowrap; margin-bottom:6px; }
+  .view .quote-heading .quote-pill { display:flex; flex-direction:column; align-items:flex-end; gap:3px; }
+  .view .quote-heading .quote-pill small { font-size:12px; }
+  .view .quote-heading .small { display:block; font-size:11px; }
   #watchTable .watch-stock-table .watch-actions .del { margin-left:0; }
   #view-stockwatch #watchSyncInfo { font-size:11px; }
   .view .hero-panel .s-sub { line-height:1.2; }
@@ -315,6 +340,9 @@ body:has(.plot-dialog[open]) { overflow:hidden; }
   .hero-heading .code,.index-card .idx-code,.plot-controls .expand-plot::before { display:none; }
   #heroPeriods button { padding-inline:5px; font-size:12px; }
   #heroRange { max-width:112px; }
+  #cnIndexSeg { gap:1px; }
+  #cnIndexSeg button { font-size:11px; padding-inline:1px; }
+  #usIndexCards .us-idx-code { display:none; }
   .quote-workbench .seg button,.view .quote-workbench .seg button { padding-inline:4px; font-size:12px; }
   .expand-plot,.day-detail { font-size:12px; padding-inline:5px; }
 }
@@ -326,7 +354,7 @@ body:has(.plot-dialog[open]) { overflow:hidden; }
   .plot-dialog .plot-range,.plot-dialog .plot-options,.plot-dialog #stockChartCaption { display:none; }
   .plot-dialog .plot-controls .seg { overflow-x:auto; flex-wrap:nowrap; }
   .plot-dialog header b { max-width:25vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .plot-dialog .quote-workbench :is(#cnChart,#stockKline,#globalChart) { grid-row:2; grid-column:1/-1; height:100% !important; min-height:245px; }
+  .plot-dialog .quote-workbench :is(.main-chart,.modal-chart) { grid-row:2; grid-column:1/-1; height:100% !important; min-height:245px; }
 }
 html[data-theme=light] :is(.search-pop,.sheet-item,.search-item,.snapshot-advice,.modal-advice,.mini-quote) { color:var(--text); background-color:var(--panel); }
 html[data-theme=light] :is(.news-title,.news-summary,.w-name,.w-price,.m-val,.sn-name,.sn-price,.snapshot-item b,.modal-kv b,.change-pill,.session-name,.search-item .s-name,.search-item .s-code,.flag,.freshness,.clock,.sheet-item) { color:var(--text-2); }

@@ -141,8 +141,8 @@ export function renderIndexGrid() {
     const q = getBySecid(card.secid) || {};
     const series = state.miniSeries[card.mini] || [];
     const info = dataStamp(sessionOf(card.secid));
-    const stamp = !isNum(q.price) ? '暂无报价' : q.stale ? '缓存 · ' + timeText(q.cachedAt)
-      : info.cls === 'is-live' ? info.label : [String(q.quoteDate || lastTradeDateText()).slice(5),sessionOf(card.secid)?.label].filter(Boolean).join(' · ');
+    const stamp = !isNum(q.price) ? '暂无报价' : q.stale || state.overview.stale ? '缓存 · ' + timeText(q.cachedAt || state.overview.updatedAt)
+      : info.cls === 'is-live' ? info.label : [String(q.quoteDate || (card.view === 'china' ? lastTradeDateText() : '')).slice(5,10),sessionOf(card.secid)?.label].filter(Boolean).join(' · ');
     return `<button type="button" class="index-card" data-index-secid="${card.secid}" data-index-view="${card.view}" title="查看 ${esc(card.name)} · 小图为近40个交易日走势">
       <div class="idx-head"><span class="idx-name">${esc(card.name)}</span><span class="idx-code">${esc(card.code)}</span></div>
       <div class="idx-price ${toneClass(q.pct)}">${priceFmt(q.price)}</div>
@@ -164,7 +164,7 @@ export function renderAssetRibbon() {
     { code: 'XAG', secid: '122.XAG', name: '伦敦银', mini: 'xag', cls: 'asset-silver' },
     { code: 'CL00Y', secid: '102.CL00Y', name: 'WTI 原油', mini: 'wti', cls: '' },
     { code: 'USDCNH', secid: '133.USDCNH', name: '美元/离岸人民币', mini: 'cnh', cls: '' },
-    { code: 'HSI', secid: '100.HSI', name: '恒生指数', mini: 'hsi', cls: '' },
+    { code: 'SPX', secid: '100.SPX', name: '标普500', mini: 'spx', cls: '' },
     { code: 'NDX100', secid: '100.NDX100', name: '纳指100', mini: 'ndx', cls: '' },
     { code: 'CN00Y', secid: '104.CN00Y', name: '富时A50期货', mini: 'a50', cls: '' },
   ];
