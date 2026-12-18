@@ -1,0 +1,102 @@
+{
+  "version": "2.41.0",
+  "sampleSha256": "084e97646d65ca1856e42d5355466c52c367ed1285940c4a6a01ec24a60c4ea0",
+  "isolated": true,
+  "hardware": false,
+  "rounds": [
+    {
+      "longTasks": null,
+      "blockingMs": null,
+      "longestMs": null,
+      "updates": 18,
+      "scored": 195,
+      "size": 200,
+      "quotesMs": 1362,
+      "firstScoresMs": 1851,
+      "completeMs": 4949,
+      "rows": 200,
+      "visible": true,
+      "viewportOverflowPx": 0,
+      "tableOverflowPx": 0,
+      "priceCalls": 1,
+      "scoreCalls": 17,
+      "engine": "webkit",
+      "engineVersion": "26.4",
+      "profile": "iPhone 13",
+      "startedAt": "2026-12-18T01:39:37.324+00:00",
+      "portrait": {
+        "width": 390,
+        "height": 664
+      },
+      "longTasksSupported": false,
+      "landscape": {
+        "width": 664,
+        "height": 390
+      },
+      "landscapeOverflow": 0,
+      "returnedRows": 200,
+      "returnedOverflow": 0,
+      "pageErrors": 0,
+      "searchThenClear": [
+        1,
+        200
+      ],
+      "pctSort": [
+        "desc",
+        "asc",
+        "reset"
+      ],
+      "menuItems": 6,
+      "nextStock": true,
+      "finishedAt": "2026-12-18T01:39:56.292+00:00",
+      "serverCache": "cold"
+    },
+    {
+      "longTasks": 4,
+      "blockingMs": 169,
+      "longestMs": 137,
+      "updates": 18,
+      "longTasksSupported": true,
+      "scored": 195,
+      "size": 200,
+      "quotesMs": 1072,
+      "firstScoresMs": 1072,
+      "completeMs": 1436,
+      "rows": 200,
+      "visible": true,
+      "viewportOverflowPx": 0,
+      "tableOverflowPx": 0,
+      "priceCalls": 1,
+      "scoreCalls": 17,
+      "engine": "chromium",
+      "engineVersion": "147.0.7727.15",
+      "profile": "Pixel 7",
+      "startedAt": "2026-12-18T01:39:56.880+00:00",
+      "portrait": {
+        "width": 412,
+        "height": 839
+      },
+      "landscape": {
+        "width": 839,
+        "height": 412
+      },
+      "landscapeOverflow": 0,
+      "returnedRows": 200,
+      "returnedOverflow": 0,
+      "pageErrors": 0,
+      "searchThenClear": [
+        1,
+        200
+      ],
+      "pctSort": [
+        "desc",
+        "asc",
+        "reset"
+      ],
+      "menuItems": 6,
+      "nextStock": true,
+      "finishedAt": "2026-12-18T01:40:02.217+00:00",
+      "serverCache": "warm"
+    }
+  ]
+}

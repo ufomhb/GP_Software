@@ -1,0 +1,253 @@
+{
+  "version": "2.41.0",
+  "node": "v24.14.1",
+  "startedAt": "2026-12-18T01:36:21.154Z",
+  "finishedAt": "2026-12-18T01:36:34.638Z",
+  "isolated": true,
+  "sampleSha256": "084e97646d65ca1856e42d5355466c52c367ed1285940c4a6a01ec24a60c4ea0",
+  "method": "cold-200-passive-daily-timing",
+  "round": {
+    "at": "2026-12-18T01:36:21.666Z",
+    "cache": "cold",
+    "size": 200,
+    "quoteMs": 336,
+    "quoteStatus": 200,
+    "session": true,
+    "received": 200,
+    "live": 196,
+    "executable": 195,
+    "stale": 0,
+    "undated": 0,
+    "future": 0,
+    "sources": {
+      "eastmoney": 100,
+      "tencent": 100
+    },
+    "dates": {
+      "2026-12-18": 200
+    },
+    "ageMs": {
+      "n": 200,
+      "p50": 4002,
+      "p95": 7002,
+      "max": 5782002
+    },
+    "missing": 0,
+    "scored": 195,
+    "deferred": 2,
+    "retried": 2,
+    "scoreMissing": 5,
+    "firstScoresMs": 738,
+    "scoreSources": {
+      "sina": 195
+    },
+    "scoreDates": {
+      "2026-12-18": 195
+    },
+    "scoreModes": {
+      "intraday": 195
+    },
+    "historyDates": {
+      "2026-12-17": 195,
+      "2013-07-18": 1,
+      "2024-07-17": 1,
+      "2024-08-05": 1,
+      "2011-02-01": 1,
+      "2015-12-07": 1
+    },
+    "missingReasons": {
+      "日线未更新": 5
+    },
+    "errors": [],
+    "scoreBatchesMs": [
+      372,
+      205,
+      172,
+      168,
+      205,
+      247,
+      213,
+      180,
+      2041,
+      223,
+      567,
+      320,
+      287,
+      370,
+      346,
+      225,
+      2042,
+      215
+    ],
+    "batchMs": {
+      "n": 18,
+      "p50": 225,
+      "p95": 2042,
+      "max": 2042
+    },
+    "totalMs": 8767,
+    "finishedAt": "2026-12-18T01:36:30.433Z"
+  },
+  "batches": [
+    {
+      "ms": 372,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 205,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 172,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 168,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 205,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 247,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 213,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 180,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 2041,
+      "size": 12,
+      "deferred": 1,
+      "retry": false
+    },
+    {
+      "ms": 223,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 567,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 320,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 287,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 370,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 346,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 225,
+      "size": 12,
+      "deferred": 0,
+      "retry": false
+    },
+    {
+      "ms": 2042,
+      "size": 8,
+      "deferred": 1,
+      "retry": false
+    },
+    {
+      "ms": 215,
+      "size": 2,
+      "deferred": 0,
+      "retry": true
+    }
+  ],
+  "stats": {
+    "finishedNetworkRequests": 204,
+    "uniquePositions": 200,
+    "bySource": {
+      "sohu": {
+        "durationMs": {
+          "n": 4,
+          "p50": 41,
+          "p95": 54,
+          "max": 54
+        },
+        "outcomes": {
+          "503": 4
+        },
+        "atLeast2s": 0,
+        "atLeast2sAlsoDeferred": 0
+      },
+      "sina": {
+        "durationMs": {
+          "n": 200,
+          "p50": 61,
+          "p95": 135,
+          "max": 2942
+        },
+        "outcomes": {
+          "200": 200
+        },
+        "atLeast2s": 2,
+        "atLeast2sAlsoDeferred": 2
+      },
+      "eastmoney": {
+        "durationMs": {
+          "n": 0,
+          "p50": null,
+          "p95": null,
+          "max": null
+        },
+        "outcomes": {},
+        "atLeast2s": 0,
+        "atLeast2sAlsoDeferred": 0
+      }
+    },
+    "deferredPositions": 2,
+    "withRequestAtLeast2s": 2,
+    "resolvedAfterRetry": 2,
+    "retriedScoreSources": {
+      "sina": 2
+    },
+    "deferredChains": {
+      "sina-200": 2
+    }
+  }
+}
