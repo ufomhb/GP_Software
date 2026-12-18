@@ -1,0 +1,50 @@
+{
+  "ok": true,
+  "productionTraffic": false,
+  "physicalPowerTest": false,
+  "simulatedFence": true,
+  "elapsedMs": 205215,
+  "leaseMs": 180000,
+  "guardMs": 20000,
+  "epoch": 2,
+  "events": [
+    {
+      "event": "locked-without-lease",
+      "ms": 1288
+    },
+    {
+      "event": "single-writer-and-registered-snapshot",
+      "ms": 2904
+    },
+    {
+      "event": "restart-isolated-from-witness-refused",
+      "ms": 3197
+    },
+    {
+      "event": "fresh-challenge-after-restart",
+      "ms": 4428
+    },
+    {
+      "event": "old-primary-stopped-on-expiry",
+      "ms": 163050
+    },
+    {
+      "event": "expired-without-fencing-refused",
+      "ms": 202988
+    },
+    {
+      "event": "independent-fence-and-hash-verified",
+      "ms": 203063
+    },
+    {
+      "event": "new-writer-preserved-session-and-qdii",
+      "ms": 204607
+    },
+    {
+      "event": "old-primary-rejoined-read-only",
+      "ms": 205215
+    }
+  ],
+  "version": "2.41.1",
+  "startUTC": "2026-12-18 03:50:45 UTC"
+}

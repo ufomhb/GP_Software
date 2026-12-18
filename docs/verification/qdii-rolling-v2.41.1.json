@@ -1,0 +1,1345 @@
+{
+  "version": "qdii-1",
+  "sourceHash": "61fc053fd742e59ceeb593b813902d576b147c714aabbd7987a220bcff55aaf2",
+  "through": "2026-12-16",
+  "simulatedDisclosure": true,
+  "fixedBands": {
+    "addBand": 0.3,
+    "cutBand": 0.3
+  },
+  "window": 320,
+  "blockDays": 5,
+  "blockTrials": 1000,
+  "scenarios": [
+    {
+      "lag": 2,
+      "days": 240,
+      "from": "2025-12-16",
+      "through": "2026-12-11",
+      "verifyThrough": "2026-12-16",
+      "snapshots": 2430,
+      "rechecked": 509352,
+      "attempts": 2400,
+      "byCode": {
+        "270023": {
+          "pendingNav": {
+            "retained": 193,
+            "displayed": 192,
+            "settled": 193,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 192,
+                "coverage": 0.8125,
+                "meanWidth": 2.450314
+              },
+              "n": 192,
+              "from": "2025-12-16",
+              "to": "2026-12-11",
+              "counts": [
+                78,
+                24,
+                90
+              ],
+              "accuracy": 0.776042,
+              "baseline": 0.46875,
+              "brier": 0.308984,
+              "baselineBrier": 0.616342,
+              "mae": 0.750238,
+              "proxyMae": 1.178023,
+              "proxyAccuracy": 0.619792
+            }
+          },
+          "nextNav": {
+            "retained": 193,
+            "displayed": 0,
+            "settled": 193,
+            "displayedSettled": {
+              "n": 0
+            }
+          }
+        },
+        "486001": {
+          "pendingNav": {
+            "retained": 193,
+            "displayed": 193,
+            "settled": 193,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 193,
+                "coverage": 0.80829,
+                "meanWidth": 0.665337
+              },
+              "n": 193,
+              "from": "2025-12-16",
+              "to": "2026-12-11",
+              "counts": [
+                82,
+                56,
+                55
+              ],
+              "accuracy": 0.813472,
+              "baseline": 0.388601,
+              "brier": 0.267192,
+              "baselineBrier": 0.667135,
+              "mae": 0.208898,
+              "proxyMae": 0.602667,
+              "proxyAccuracy": 0.549223
+            }
+          },
+          "nextNav": {
+            "retained": 193,
+            "displayed": 8,
+            "settled": 193,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 8,
+                "coverage": 0.875,
+                "meanWidth": 1.892827
+              },
+              "n": 8,
+              "from": "2025-12-18",
+              "to": "2026-09-14",
+              "counts": [
+                2,
+                3,
+                3
+              ],
+              "accuracy": 0.5,
+              "baseline": 0.5,
+              "brier": 0.654926,
+              "baselineBrier": 0.655186,
+              "mae": 0.540217
+            }
+          }
+        },
+        "519696": {
+          "pendingNav": {
+            "retained": 193,
+            "displayed": 156,
+            "settled": 193,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 156,
+                "coverage": 0.871795,
+                "meanWidth": 1.016098
+              },
+              "n": 156,
+              "from": "2025-12-16",
+              "to": "2026-09-30",
+              "counts": [
+                45,
+                57,
+                54
+              ],
+              "accuracy": 0.737179,
+              "baseline": 0.352564,
+              "brier": 0.381548,
+              "baselineBrier": 0.668361,
+              "mae": 0.266588,
+              "proxyMae": 0.24768,
+              "proxyAccuracy": 0.737179
+            }
+          },
+          "nextNav": {
+            "retained": 193,
+            "displayed": 66,
+            "settled": 193,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 66,
+                "coverage": 0.742424,
+                "meanWidth": 1.830974
+              },
+              "n": 66,
+              "from": "2026-01-12",
+              "to": "2026-12-11",
+              "counts": [
+                22,
+                25,
+                19
+              ],
+              "accuracy": 0.30303,
+              "baseline": 0.363636,
+              "brier": 0.677919,
+              "baselineBrier": 0.674904,
+              "mae": 0.662904
+            }
+          }
+        },
+        "000834": {
+          "pendingNav": {
+            "retained": 226,
+            "displayed": 199,
+            "settled": 226,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 199,
+                "coverage": 0.80402,
+                "meanWidth": 0.294962
+              },
+              "n": 199,
+              "from": "2025-12-16",
+              "to": "2026-12-01",
+              "counts": [
+                80,
+                41,
+                78
+              ],
+              "accuracy": 0.944724,
+              "baseline": 0.376884,
+              "brier": 0.076354,
+              "baselineBrier": 0.646873,
+              "mae": 0.086131,
+              "proxyMae": 0.11918,
+              "proxyAccuracy": 0.949749
+            }
+          },
+          "nextNav": {
+            "retained": 226,
+            "displayed": 23,
+            "settled": 226,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 23,
+                "coverage": 0.608696,
+                "meanWidth": 3.545685
+              },
+              "n": 23,
+              "from": "2026-06-23",
+              "to": "2026-12-11",
+              "counts": [
+                15,
+                0,
+                8
+              ],
+              "accuracy": 0.434783,
+              "baseline": 0.391304,
+              "brier": 0.55948,
+              "baselineBrier": 0.580453,
+              "mae": 2.096323
+            }
+          }
+        },
+        "001092": {
+          "pendingNav": {
+            "retained": 226,
+            "displayed": 226,
+            "settled": 226,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 226,
+                "coverage": 0.792035,
+                "meanWidth": 3.098359
+              },
+              "n": 226,
+              "from": "2025-12-16",
+              "to": "2026-12-11",
+              "counts": [
+                91,
+                38,
+                97
+              ],
+              "accuracy": 0.539823,
+              "baseline": 0.39823,
+              "brier": 0.562067,
+              "baselineBrier": 0.632548,
+              "mae": 1.027188,
+              "proxyMae": 1.290886,
+              "proxyAccuracy": 0.5
+            }
+          },
+          "nextNav": {
+            "retained": 226,
+            "displayed": 1,
+            "settled": 226,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 1,
+                "coverage": 0,
+                "meanWidth": 3.711902
+              },
+              "n": 1,
+              "from": "2026-10-15",
+              "to": "2026-10-15",
+              "counts": [
+                1,
+                0,
+                0
+              ],
+              "accuracy": 0,
+              "baseline": 0,
+              "brier": 0.596413,
+              "baselineBrier": 0.588064,
+              "mae": 2.612897
+            }
+          }
+        },
+        "000934": {
+          "pendingNav": {
+            "retained": 228,
+            "displayed": 228,
+            "settled": 228,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 228,
+                "coverage": 0.75,
+                "meanWidth": 2.603408
+              },
+              "n": 228,
+              "from": "2025-12-16",
+              "to": "2026-12-11",
+              "counts": [
+                94,
+                35,
+                99
+              ],
+              "accuracy": 0.644737,
+              "baseline": 0.447368,
+              "brier": 0.471705,
+              "baselineBrier": 0.623016,
+              "mae": 0.942307,
+              "proxyMae": 0.994506,
+              "proxyAccuracy": 0.592105
+            }
+          },
+          "nextNav": {
+            "retained": 228,
+            "displayed": 0,
+            "settled": 228,
+            "displayedSettled": {
+              "n": 0
+            }
+          }
+        },
+        "006327": {
+          "pendingNav": {
+            "retained": 220,
+            "displayed": 219,
+            "settled": 220,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 219,
+                "coverage": 0.776256,
+                "meanWidth": 1.864652
+              },
+              "n": 219,
+              "from": "2025-12-16",
+              "to": "2026-12-11",
+              "counts": [
+                106,
+                39,
+                74
+              ],
+              "accuracy": 0.789954,
+              "baseline": 0.465753,
+              "brier": 0.293636,
+              "baselineBrier": 0.626021,
+              "mae": 0.577966,
+              "proxyMae": 0.63037,
+              "proxyAccuracy": 0.780822
+            }
+          },
+          "nextNav": {
+            "retained": 220,
+            "displayed": 4,
+            "settled": 220,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 4,
+                "coverage": 0.75,
+                "meanWidth": 5.056481
+              },
+              "n": 4,
+              "from": "2026-06-12",
+              "to": "2026-08-14",
+              "counts": [
+                2,
+                1,
+                1
+              ],
+              "accuracy": 0.5,
+              "baseline": 0.5,
+              "brier": 0.613958,
+              "baselineBrier": 0.635247,
+              "mae": 1.535424
+            }
+          }
+        },
+        "000369": {
+          "pendingNav": {
+            "retained": 193,
+            "displayed": 193,
+            "settled": 193,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 193,
+                "coverage": 0.823834,
+                "meanWidth": 1.886645
+              },
+              "n": 193,
+              "from": "2025-12-16",
+              "to": "2026-12-11",
+              "counts": [
+                77,
+                48,
+                68
+              ],
+              "accuracy": 0.528497,
+              "baseline": 0.357513,
+              "brier": 0.557542,
+              "baselineBrier": 0.669507,
+              "mae": 0.59753,
+              "proxyMae": 0.921971,
+              "proxyAccuracy": 0.336788
+            }
+          },
+          "nextNav": {
+            "retained": 193,
+            "displayed": 1,
+            "settled": 193,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 1,
+                "coverage": 1,
+                "meanWidth": 2.5003
+              },
+              "n": 1,
+              "from": "2026-10-29",
+              "to": "2026-10-29",
+              "counts": [
+                0,
+                0,
+                1
+              ],
+              "accuracy": 0,
+              "baseline": 0,
+              "brier": 0.659182,
+              "baselineBrier": 0.641378,
+              "mae": 0.98599
+            }
+          }
+        },
+        "000614": {
+          "pendingNav": {
+            "retained": 232,
+            "displayed": 232,
+            "settled": 232,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 232,
+                "coverage": 0.780172,
+                "meanWidth": 0.65691
+              },
+              "n": 232,
+              "from": "2025-12-16",
+              "to": "2026-12-11",
+              "counts": [
+                81,
+                68,
+                83
+              ],
+              "accuracy": 0.831897,
+              "baseline": 0.306034,
+              "brier": 0.237639,
+              "baselineBrier": 0.669705,
+              "mae": 0.20273,
+              "proxyMae": 0.292188,
+              "proxyAccuracy": 0.793103
+            }
+          },
+          "nextNav": {
+            "retained": 232,
+            "displayed": 69,
+            "settled": 232,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 69,
+                "coverage": 0.869565,
+                "meanWidth": 2.459467
+              },
+              "n": 69,
+              "from": "2026-01-08",
+              "to": "2026-12-07",
+              "counts": [
+                23,
+                21,
+                25
+              ],
+              "accuracy": 0.347826,
+              "baseline": 0.318841,
+              "brier": 0.677488,
+              "baselineBrier": 0.671866,
+              "mae": 0.67306
+            }
+          }
+        },
+        "000988": {
+          "pendingNav": {
+            "retained": 193,
+            "displayed": 193,
+            "settled": 193,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 193,
+                "coverage": 0.80829,
+                "meanWidth": 2.123563
+              },
+              "n": 193,
+              "from": "2025-12-16",
+              "to": "2026-12-11",
+              "counts": [
+                91,
+                35,
+                67
+              ],
+              "accuracy": 0.668394,
+              "baseline": 0.450777,
+              "brier": 0.439317,
+              "baselineBrier": 0.629001,
+              "mae": 0.646662,
+              "proxyMae": 1.002961,
+              "proxyAccuracy": 0.554404
+            }
+          },
+          "nextNav": {
+            "retained": 193,
+            "displayed": 16,
+            "settled": 193,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 16,
+                "coverage": 0.8125,
+                "meanWidth": 3.136498
+              },
+              "n": 16,
+              "from": "2025-12-16",
+              "to": "2026-02-03",
+              "counts": [
+                5,
+                5,
+                6
+              ],
+              "accuracy": 0.25,
+              "baseline": 0.1875,
+              "brier": 0.681665,
+              "baselineBrier": 0.679616,
+              "mae": 1.104658
+            }
+          }
+        }
+      },
+      "pendingNav": {
+        "retained": 2097,
+        "displayed": 2031,
+        "skips": {
+          "缺少完整的前期市场收盘或汇率": 303
+        },
+        "excluded": {},
+        "open": 0,
+        "allSettled": {
+          "errorBand": {
+            "n": 2097,
+            "coverage": 0.79876,
+            "meanWidth": 1.65593
+          },
+          "n": 2097,
+          "from": "2025-12-16",
+          "to": "2026-12-11",
+          "counts": [
+            855,
+            452,
+            790
+          ],
+          "accuracy": 0.732475,
+          "baseline": 0.399142,
+          "brier": 0.352565,
+          "baselineBrier": 0.643888,
+          "mae": 0.531146,
+          "proxyMae": 0.72218,
+          "proxyAccuracy": 0.650453,
+          "activeDays": 236,
+          "nonemptyTrials": 1000,
+          "reference": "currency-adjusted proxy",
+          "hitDifference95": [
+            0.060019,
+            0.104387
+          ],
+          "maeReduction95": [
+            0.157574,
+            0.224757
+          ]
+        },
+        "displayedSettled": {
+          "errorBand": {
+            "n": 2031,
+            "coverage": 0.799606,
+            "meanWidth": 1.69602
+          },
+          "n": 2031,
+          "from": "2025-12-16",
+          "to": "2026-12-11",
+          "counts": [
+            825,
+            441,
+            765
+          ],
+          "accuracy": 0.726243,
+          "baseline": 0.401773,
+          "brier": 0.360422,
+          "baselineBrier": 0.644103,
+          "mae": 0.543485,
+          "proxyMae": 0.738891,
+          "proxyAccuracy": 0.642048,
+          "activeDays": 236,
+          "nonemptyTrials": 1000,
+          "reference": "currency-adjusted proxy",
+          "hitDifference95": [
+            0.061561,
+            0.107022
+          ],
+          "maeReduction95": [
+            0.159344,
+            0.231138
+          ]
+        },
+        "windows": [
+          {
+            "from": "2025-12-16",
+            "through": "2026-04-17",
+            "displayedSettled": {
+              "errorBand": {
+                "n": 680,
+                "coverage": 0.773529,
+                "meanWidth": 1.476642
+              },
+              "n": 680,
+              "from": "2025-12-16",
+              "to": "2026-04-17",
+              "counts": [
+                264,
+                151,
+                265
+              ],
+              "accuracy": 0.739706,
+              "baseline": 0.389706,
+              "brier": 0.347799,
+              "baselineBrier": 0.654866,
+              "mae": 0.483029,
+              "proxyMae": 0.596411,
+              "proxyAccuracy": 0.652941
+            }
+          },
+          {
+            "from": "2026-04-20",
+            "through": "2026-08-13",
+            "displayedSettled": {
+              "errorBand": {
+                "n": 707,
+                "coverage": 0.794908,
+                "meanWidth": 1.738595
+              },
+              "n": 707,
+              "from": "2026-04-20",
+              "to": "2026-08-13",
+              "counts": [
+                275,
+                151,
+                281
+              ],
+              "accuracy": 0.72843,
+              "baseline": 0.401697,
+              "brier": 0.364816,
+              "baselineBrier": 0.641961,
+              "mae": 0.561838,
+              "proxyMae": 0.792265,
+              "proxyAccuracy": 0.639321
+            }
+          },
+          {
+            "from": "2026-08-14",
+            "through": "2026-12-11",
+            "displayedSettled": {
+              "errorBand": {
+                "n": 644,
+                "coverage": 0.832298,
+                "meanWidth": 1.880922
+              },
+              "n": 644,
+              "from": "2026-08-14",
+              "to": "2026-12-11",
+              "counts": [
+                286,
+                139,
+                219
+              ],
+              "accuracy": 0.709627,
+              "baseline": 0.414596,
+              "brier": 0.368927,
+              "baselineBrier": 0.635088,
+              "mae": 0.587172,
+              "proxyMae": 0.830741,
+              "proxyAccuracy": 0.63354
+            }
+          }
+        ]
+      },
+      "nextNav": {
+        "retained": 2097,
+        "displayed": 188,
+        "skips": {
+          "缺少完整的前期市场收盘或汇率": 303
+        },
+        "excluded": {},
+        "open": 0,
+        "allSettled": {
+          "errorBand": {
+            "n": 2097,
+            "coverage": 0.785408,
+            "meanWidth": 3.231051
+          },
+          "n": 2097,
+          "from": "2025-12-16",
+          "to": "2026-12-11",
+          "counts": [
+            819,
+            492,
+            786
+          ],
+          "accuracy": 0.390558,
+          "baseline": 0.391989,
+          "brier": 0.648614,
+          "baselineBrier": 0.648876,
+          "mae": 1.024913,
+          "activeDays": 236,
+          "nonemptyTrials": 1000,
+          "reference": "training frequency",
+          "hitDifference95": [
+            -0.015444,
+            0.013426
+          ],
+          "brierReduction95": [
+            -0.002319,
+            0.002718
+          ]
+        },
+        "displayedSettled": {
+          "errorBand": {
+            "n": 188,
+            "coverage": 0.781915,
+            "meanWidth": 2.467356
+          },
+          "n": 188,
+          "from": "2025-12-16",
+          "to": "2026-12-11",
+          "counts": [
+            70,
+            55,
+            63
+          ],
+          "accuracy": 0.340426,
+          "baseline": 0.340426,
+          "brier": 0.660717,
+          "baselineBrier": 0.660312,
+          "mae": 0.905027,
+          "activeDays": 141,
+          "nonemptyTrials": 1000,
+          "reference": "training frequency",
+          "hitDifference95": [
+            -0.063694,
+            0.070513
+          ],
+          "brierReduction95": [
+            -0.007296,
+            0.005672
+          ]
+        },
+        "windows": [
+          {
+            "from": "2025-12-16",
+            "through": "2026-04-17",
+            "displayedSettled": {
+              "errorBand": {
+                "n": 63,
+                "coverage": 0.857143,
+                "meanWidth": 2.446734
+              },
+              "n": 63,
+              "from": "2025-12-16",
+              "to": "2026-04-17",
+              "counts": [
+                19,
+                22,
+                22
+              ],
+              "accuracy": 0.285714,
+              "baseline": 0.333333,
+              "brier": 0.679286,
+              "baselineBrier": 0.673819,
+              "mae": 0.752115
+            }
+          },
+          {
+            "from": "2026-04-20",
+            "through": "2026-08-13",
+            "displayedSettled": {
+              "errorBand": {
+                "n": 38,
+                "coverage": 0.842105,
+                "meanWidth": 3.009627
+              },
+              "n": 38,
+              "from": "2026-04-20",
+              "to": "2026-08-13",
+              "counts": [
+                16,
+                8,
+                14
+              ],
+              "accuracy": 0.421053,
+              "baseline": 0.342105,
+              "brier": 0.654244,
+              "baselineBrier": 0.657457,
+              "mae": 0.873126
+            }
+          },
+          {
+            "from": "2026-08-14",
+            "through": "2026-12-11",
+            "displayedSettled": {
+              "errorBand": {
+                "n": 87,
+                "coverage": 0.701149,
+                "meanWidth": 2.245436
+              },
+              "n": 87,
+              "from": "2026-08-14",
+              "to": "2026-12-11",
+              "counts": [
+                35,
+                25,
+                27
+              ],
+              "accuracy": 0.344828,
+              "baseline": 0.344828,
+              "brier": 0.650098,
+              "baselineBrier": 0.651777,
+              "mae": 1.02969
+            }
+          }
+        ]
+      }
+    },
+    {
+      "lag": 1,
+      "days": 240,
+      "from": "2025-12-16",
+      "through": "2026-12-11",
+      "verifyThrough": "2026-12-16",
+      "snapshots": 2430,
+      "rechecked": 254676,
+      "attempts": 2400,
+      "byCode": {
+        "270023": {
+          "pendingNav": {
+            "retained": 0,
+            "displayed": 0,
+            "settled": 0,
+            "displayedSettled": {
+              "n": 0
+            }
+          },
+          "nextNav": {
+            "retained": 193,
+            "displayed": 0,
+            "settled": 193,
+            "displayedSettled": {
+              "n": 0
+            }
+          }
+        },
+        "486001": {
+          "pendingNav": {
+            "retained": 0,
+            "displayed": 0,
+            "settled": 0,
+            "displayedSettled": {
+              "n": 0
+            }
+          },
+          "nextNav": {
+            "retained": 193,
+            "displayed": 4,
+            "settled": 193,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 4,
+                "coverage": 0.75,
+                "meanWidth": 1.961152
+              },
+              "n": 4,
+              "from": "2025-12-18",
+              "to": "2025-12-31",
+              "counts": [
+                0,
+                2,
+                2
+              ],
+              "accuracy": 0.5,
+              "baseline": 0.5,
+              "brier": 0.670021,
+              "baselineBrier": 0.673202,
+              "mae": 0.745295
+            }
+          }
+        },
+        "519696": {
+          "pendingNav": {
+            "retained": 0,
+            "displayed": 0,
+            "settled": 0,
+            "displayedSettled": {
+              "n": 0
+            }
+          },
+          "nextNav": {
+            "retained": 193,
+            "displayed": 24,
+            "settled": 193,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 24,
+                "coverage": 0.833333,
+                "meanWidth": 1.897048
+              },
+              "n": 24,
+              "from": "2026-01-15",
+              "to": "2026-12-11",
+              "counts": [
+                8,
+                11,
+                5
+              ],
+              "accuracy": 0.333333,
+              "baseline": 0.416667,
+              "brier": 0.67035,
+              "baselineBrier": 0.67127,
+              "mae": 0.517272
+            }
+          }
+        },
+        "000834": {
+          "pendingNav": {
+            "retained": 0,
+            "displayed": 0,
+            "settled": 0,
+            "displayedSettled": {
+              "n": 0
+            }
+          },
+          "nextNav": {
+            "retained": 226,
+            "displayed": 44,
+            "settled": 226,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 44,
+                "coverage": 0.704545,
+                "meanWidth": 3.723899
+              },
+              "n": 44,
+              "from": "2026-06-23",
+              "to": "2026-12-11",
+              "counts": [
+                23,
+                4,
+                17
+              ],
+              "accuracy": 0.295455,
+              "baseline": 0.363636,
+              "brier": 0.61493,
+              "baselineBrier": 0.610573,
+              "mae": 1.523389
+            }
+          }
+        },
+        "001092": {
+          "pendingNav": {
+            "retained": 0,
+            "displayed": 0,
+            "settled": 0,
+            "displayedSettled": {
+              "n": 0
+            }
+          },
+          "nextNav": {
+            "retained": 226,
+            "displayed": 4,
+            "settled": 226,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 4,
+                "coverage": 0.75,
+                "meanWidth": 3.792899
+              },
+              "n": 4,
+              "from": "2026-04-29",
+              "to": "2026-10-23",
+              "counts": [
+                0,
+                0,
+                4
+              ],
+              "accuracy": 0.25,
+              "baseline": 0.5,
+              "brier": 0.575379,
+              "baselineBrier": 0.564249,
+              "mae": 1.314197
+            }
+          }
+        },
+        "000934": {
+          "pendingNav": {
+            "retained": 0,
+            "displayed": 0,
+            "settled": 0,
+            "displayedSettled": {
+              "n": 0
+            }
+          },
+          "nextNav": {
+            "retained": 228,
+            "displayed": 0,
+            "settled": 228,
+            "displayedSettled": {
+              "n": 0
+            }
+          }
+        },
+        "006327": {
+          "pendingNav": {
+            "retained": 0,
+            "displayed": 0,
+            "settled": 0,
+            "displayedSettled": {
+              "n": 0
+            }
+          },
+          "nextNav": {
+            "retained": 220,
+            "displayed": 1,
+            "settled": 220,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 1,
+                "coverage": 1,
+                "meanWidth": 5.333274
+              },
+              "n": 1,
+              "from": "2026-08-14",
+              "to": "2026-08-14",
+              "counts": [
+                0,
+                0,
+                1
+              ],
+              "accuracy": 0,
+              "baseline": 0,
+              "brier": 0.724136,
+              "baselineBrier": 0.704345,
+              "mae": 1.597813
+            }
+          }
+        },
+        "000369": {
+          "pendingNav": {
+            "retained": 0,
+            "displayed": 0,
+            "settled": 0,
+            "displayedSettled": {
+              "n": 0
+            }
+          },
+          "nextNav": {
+            "retained": 193,
+            "displayed": 6,
+            "settled": 193,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 6,
+                "coverage": 0.833333,
+                "meanWidth": 2.473166
+              },
+              "n": 6,
+              "from": "2026-10-22",
+              "to": "2026-10-29",
+              "counts": [
+                1,
+                3,
+                2
+              ],
+              "accuracy": 0.166667,
+              "baseline": 0.166667,
+              "brier": 0.749307,
+              "baselineBrier": 0.734718,
+              "mae": 0.657848
+            }
+          }
+        },
+        "000614": {
+          "pendingNav": {
+            "retained": 0,
+            "displayed": 0,
+            "settled": 0,
+            "displayedSettled": {
+              "n": 0
+            }
+          },
+          "nextNav": {
+            "retained": 232,
+            "displayed": 26,
+            "settled": 232,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 26,
+                "coverage": 0.769231,
+                "meanWidth": 2.119311
+              },
+              "n": 26,
+              "from": "2026-01-08",
+              "to": "2026-10-22",
+              "counts": [
+                12,
+                8,
+                6
+              ],
+              "accuracy": 0.384615,
+              "baseline": 0.461538,
+              "brier": 0.662732,
+              "baselineBrier": 0.665086,
+              "mae": 0.696832
+            }
+          }
+        },
+        "000988": {
+          "pendingNav": {
+            "retained": 0,
+            "displayed": 0,
+            "settled": 0,
+            "displayedSettled": {
+              "n": 0
+            }
+          },
+          "nextNav": {
+            "retained": 193,
+            "displayed": 19,
+            "settled": 193,
+            "displayedSettled": {
+              "errorBand": {
+                "n": 19,
+                "coverage": 0.789474,
+                "meanWidth": 3.139092
+              },
+              "n": 19,
+              "from": "2025-12-16",
+              "to": "2026-12-11",
+              "counts": [
+                6,
+                6,
+                7
+              ],
+              "accuracy": 0.263158,
+              "baseline": 0.210526,
+              "brier": 0.698025,
+              "baselineBrier": 0.689505,
+              "mae": 1.010341
+            }
+          }
+        }
+      },
+      "pendingNav": {
+        "retained": 0,
+        "displayed": 0,
+        "skips": {
+          "上期净值已披露": 2097,
+          "缺少完整的前期市场收盘或汇率": 303
+        },
+        "excluded": {},
+        "open": 0,
+        "allSettled": {
+          "n": 0
+        },
+        "displayedSettled": {
+          "n": 0
+        },
+        "windows": [
+          {
+            "from": "2025-12-16",
+            "through": "2026-04-17",
+            "displayedSettled": {
+              "n": 0
+            }
+          },
+          {
+            "from": "2026-04-20",
+            "through": "2026-08-13",
+            "displayedSettled": {
+              "n": 0
+            }
+          },
+          {
+            "from": "2026-08-14",
+            "through": "2026-12-11",
+            "displayedSettled": {
+              "n": 0
+            }
+          }
+        ]
+      },
+      "nextNav": {
+        "retained": 2097,
+        "displayed": 128,
+        "skips": {
+          "缺少完整的前期市场收盘或汇率": 303
+        },
+        "excluded": {},
+        "open": 0,
+        "allSettled": {
+          "errorBand": {
+            "n": 2097,
+            "coverage": 0.785408,
+            "meanWidth": 3.233553
+          },
+          "n": 2097,
+          "from": "2025-12-16",
+          "to": "2026-12-11",
+          "counts": [
+            819,
+            492,
+            786
+          ],
+          "accuracy": 0.386743,
+          "baseline": 0.386266,
+          "brier": 0.64889,
+          "baselineBrier": 0.649031,
+          "mae": 1.025385,
+          "activeDays": 236,
+          "nonemptyTrials": 1000,
+          "reference": "training frequency",
+          "hitDifference95": [
+            -0.011883,
+            0.013599
+          ],
+          "brierReduction95": [
+            -0.002274,
+            0.002572
+          ]
+        },
+        "displayedSettled": {
+          "errorBand": {
+            "n": 128,
+            "coverage": 0.765625,
+            "meanWidth": 2.869641
+          },
+          "n": 128,
+          "from": "2025-12-16",
+          "to": "2026-12-11",
+          "counts": [
+            50,
+            34,
+            44
+          ],
+          "accuracy": 0.3125,
+          "baseline": 0.367188,
+          "brier": 0.655003,
+          "baselineBrier": 0.651805,
+          "mae": 1.019849,
+          "activeDays": 96,
+          "nonemptyTrials": 1000,
+          "reference": "training frequency",
+          "hitDifference95": [
+            -0.11,
+            0.015267
+          ],
+          "brierReduction95": [
+            -0.013114,
+            0.005225
+          ]
+        },
+        "windows": [
+          {
+            "from": "2025-12-16",
+            "through": "2026-04-17",
+            "displayedSettled": {
+              "errorBand": {
+                "n": 43,
+                "coverage": 0.837209,
+                "meanWidth": 2.541383
+              },
+              "n": 43,
+              "from": "2025-12-16",
+              "to": "2026-03-09",
+              "counts": [
+                14,
+                16,
+                13
+              ],
+              "accuracy": 0.255814,
+              "baseline": 0.348837,
+              "brier": 0.675237,
+              "baselineBrier": 0.672755,
+              "mae": 0.780773
+            }
+          },
+          {
+            "from": "2026-04-20",
+            "through": "2026-08-13",
+            "displayedSettled": {
+              "errorBand": {
+                "n": 9,
+                "coverage": 0.777778,
+                "meanWidth": 3.449293
+              },
+              "n": 9,
+              "from": "2026-04-27",
+              "to": "2026-08-07",
+              "counts": [
+                5,
+                1,
+                3
+              ],
+              "accuracy": 0.333333,
+              "baseline": 0.333333,
+              "brier": 0.65874,
+              "baselineBrier": 0.64545,
+              "mae": 1.248983
+            }
+          },
+          {
+            "from": "2026-08-14",
+            "through": "2026-12-11",
+            "displayedSettled": {
+              "errorBand": {
+                "n": 76,
+                "coverage": 0.723684,
+                "meanWidth": 2.986722
+              },
+              "n": 76,
+              "from": "2026-08-14",
+              "to": "2026-12-11",
+              "counts": [
+                31,
+                17,
+                28
+              ],
+              "accuracy": 0.342105,
+              "baseline": 0.381579,
+              "brier": 0.643113,
+              "baselineBrier": 0.640704,
+              "mae": 1.127981
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
