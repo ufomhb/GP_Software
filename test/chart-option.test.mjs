@@ -227,13 +227,88 @@ test('图表跟随容器尺寸变化，忽略不可见或未变的尺寸，弹�
   };
   mod.areaChart(el, candles);
   assert.equal(watched,el);
+  let frame;
+  window.requestAnimationFrame = fn => { frame = fn; return 1; };
   const notify = (width,height) => callback([{target:el, contentRect:{width,height}}]);
   notify(0,0);
+  frame();
   notify(600,320);
+  frame();
   assert.equal(resized,0);
   notify(592,320);
   notify(600,296);
-  assert.equal(resized,2);
+  assert.equal(resized,0);
+  frame();
+  assert.equal(resized,1);
+  notify(400,296);
   mod.disposeChartsIn(el.parentNode);
+  frame();
+  assert.equal(resized,1);
   assert.equal(watched,null);
+});
+
+test('基金净值轴、提示框都保留四位小数，普通行情仍用两位，小字与特大字分级', async () => {
+  const { mod, echarts, el } = await mount();
+  const data = [{d:'2026-11-16',c:1.2344},{d:'2026-11-17',c:1.2345}];
+  document.documentElement.dataset.font = 's';
+  mod.areaChart(el,data,undefined,{axes:true});
+  const stock = echarts.calls.at(-1);
+  assert.equal(stock.yAxis.axisLabel.formatter(1.2345),'1.23');
+  document.documentElement.dataset.font = 'xl';
+  mod.areaChart(el,data,undefined,{axes:true,decimals:4});
+  const fund = echarts.calls.at(-1);
+  assert.equal(fund.yAxis.axisLabel.formatter(1.2345),'1.2345');
+  assert.match(fund.tooltip.formatter([{axisValue:data[1].d, value:data[1].c}]),/1\.2345/);
+  assert.ok(fund.xAxis.axisLabel.fontSize > stock.xAxis.axisLabel.fontSize);
+  assert.ok(fund.grid.left > stock.grid.left);
+});
+
+test('K 线转竖屏时图例分行且主副图不重叠，尺寸更新不重置选股者的缩放和指标', async () => {
+  const { mod, echarts, el } = await mount();
+  document.documentElement.dataset.font = 'xl';
+  el.className = 'modal-chart';
+  let width = 786;
+  Object.defineProperties(el,{clientWidth:{get:()=>width},clientHeight:{value:288}});
+  const series = Object.fromEntries(['ma5','ma10','ma20','ma60','macd','dif','dea'].map(k=>[k,candles.map(c=>c.c)]));
+  mod.candleChart(el,{candles,series},{indicator:'macd',zoomStartValue:10,zoomEndValue:39});
+  const wide = echarts.calls.at(-1);
+  assert.ok(!wide.legend.data.includes(''));
+  assert.ok(wide.dataZoom);
+  width = 294;
+  mod.resizeCharts();
+  const narrow = echarts.calls.at(-1);
+  assert.ok(narrow.legend.data.includes(''));
+  assert.ok(narrow.grid[0].top > wide.grid[0].top);
+  assert.equal(narrow.grid.length,3);
+  narrow.grid.forEach((g,i) => {
+    assert.ok(g.height > 0);
+    assert.ok(g.top + g.height < (narrow.grid[i+1]?.top ?? el.clientHeight));
+  });
+  assert.equal(narrow.dataZoom,undefined);
+  assert.equal(narrow.series,undefined);
+  width = 786;
+  mod.resizeCharts();
+  assert.deepEqual(echarts.calls.at(-1).legend.data, wide.legend.data);
+});
+
+test('分时图根据旋转后的可用宽度调整刻度，午休标签不挤在一起', async () => {
+  const { mod, echarts, el } = await mount();
+  document.documentElement.dataset.font = 'xl';
+  el.className = 'main-chart';
+  let width = 314;
+  Object.defineProperties(el,{clientWidth:{get:()=>width},clientHeight:{value:226}});
+  mod.intradayChart(el,{preClose:10, fullSession:true, candles:candles.map((c,i)=>({
+    ...c,d:'2026-12-10 10:'+String(i).padStart(2,'0')
+  }))});
+  const portrait = echarts.calls.at(-1);
+  const labels = opt => opt.xAxis[0].data.filter(t=>opt.xAxis[0].axisLabel.formatter(t));
+  assert.equal(labels(portrait).length,4);
+  assert.ok(portrait.grid[0].bottom > portrait.grid[1].height+portrait.xAxis[0].axisLabel.fontSize);
+  width = 790;
+  mod.resizeCharts();
+  const landscape = echarts.calls.at(-1);
+  assert.ok(labels(landscape).length > labels(portrait).length);
+  assert.ok(labels(landscape).includes('11:30'));
+  assert.ok(!labels(landscape).includes('13:00'));
+  assert.equal(landscape.series,undefined);
 });

@@ -12,6 +12,7 @@ try {
     '1.601318','1.600900','0.000858','0.000333','1.601398','1.600309']
     .map((secid,i)=>({secid,code:secid.slice(2),name:'布局样本'+(i+1)}));
   const funds=['510300','510500','159915'].map((code,i)=>({code,name:'测试基金'+(i+1)}));
+  if(process.argv.includes('--quotes')) funds.unshift({code:'001156', type:'open', name:'长名称回归样本成长灵活配置混合型基金A'});
   const holdings=Object.fromEntries(funds.map(({code},i)=>[code,{shares:500*(i+1),cost:3,
     addedAt:Date.now()-70*86400000,updatedAt:Date.now()}]));
   const r=await admin.post('/api/portfolio',{watchlist,funds,holdings});

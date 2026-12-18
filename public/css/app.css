@@ -1540,7 +1540,7 @@ strong { font-weight: 650; }
   .us-top { grid-template-columns: 1fr; }
   .us-hot-columns { grid-template-columns: 1fr; }
   .china-dist-row { grid-template-columns: 1fr; }
-  .csi300-ratio-body { grid-template-columns: 1fr; }
+  .csi300-ratio-body { grid-template-columns: minmax(0, 1fr); }
   .csi300-ratio-chart { width: 100%; }
   .csi300-ratio-line { height: 220px; }
   .csi300-fund-list { grid-template-columns: 1fr 1fr; }
@@ -2376,7 +2376,7 @@ strong { font-weight: 650; }
 .seg-sm button { padding: 4px 9px; font-size: 10px; }
 
 @media (max-width: 1180px) {
-  .metal-intraday-grid { grid-template-columns: 1fr; }
+  .metal-intraday-grid { grid-template-columns: minmax(0, 1fr); }
   .com-head-right { justify-content: flex-start; }
 }
 

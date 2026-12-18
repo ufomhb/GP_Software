@@ -31,7 +31,8 @@ function esc(v) {
 }
 
 // 滚动条、侧栏和弹窗会改变绘图区尺寸，即使浏览器窗口本身没有 resize。
-let plotObserver;
+let plotObserver, plotFrame = 0;
+const resizedPlots = new Map();
 const plotLayouts = new WeakMap();
 function axisFont() {
   return ({s:10, m:11, l:12, xl:13})[document.documentElement.dataset.font] || 11;
@@ -45,28 +46,42 @@ function fitChart(el, inst) {
   // 只更新几何和图例，让 ECharts 保留缩放、游标及用户隐藏的均线。
   inst.setOption(fit.layout(), {silent:true});
 }
+function flushPlotSizes() {
+  plotFrame = 0;
+  for (const [target, {width,height}] of resizedPlots) {
+    const inst = window.echarts?.getInstanceByDom(target);
+    if (!inst || !target.isConnected) {
+      plotObserver.unobserve(target);
+      continue;
+    }
+    if (width <= 0 || height <= 0) continue;
+    fitChart(target,inst);
+    if (Math.abs(inst.getWidth()-width) > 1 || Math.abs(inst.getHeight()-height) > 1) inst.resize();
+  }
+  resizedPlots.clear();
+}
+
 function observePlot(el) {
   if (!window.ResizeObserver) return;
+  // 一帧只应用一次最终宽高，避免在 ResizeObserver 回调里写入画布又触发父容器重排。
   plotObserver ??= new window.ResizeObserver(entries => {
-    for (const {target, contentRect} of entries) {
-      const inst = window.echarts?.getInstanceByDom(target);
-      if (!inst || !target.isConnected) {
-        plotObserver.unobserve(target);
-        continue;
-      }
-      const {width,height} = contentRect;
-      fitChart(target,inst);
-      if (width > 0 && height > 0 && (Math.abs(inst.getWidth()-width) > 1 || Math.abs(inst.getHeight()-height) > 1)) {
-        inst.resize();
-      }
-    }
+    for (const {target,contentRect} of entries) resizedPlots.set(target, contentRect);
+    if (!plotFrame) plotFrame = window.requestAnimationFrame(flushPlotSizes);
   });
   plotObserver.observe(el);
+}
+
+function forgetPlot(el) {
+  plotObserver?.unobserve(el);
+  resizedPlots.delete(el);
+  plotLayouts.delete(el);
+  el.classList?.remove('chart-host');
 }
 
 function getChart(el) {
   if (!el || !window.echarts) return null;
   let inst = window.echarts.getInstanceByDom(el);
+  el.classList?.add('chart-host');
   if (!inst) {
     inst = window.echarts.init(el, null, { renderer: 'canvas' });
     observePlot(el);
@@ -133,8 +148,7 @@ export function disposeChartsIn(root) {
   for (const el of nodes) {
     const inst = window.echarts.getInstanceByDom(el);
     if (inst) {
-      plotObserver?.unobserve(el);
-      plotLayouts.delete(el);
+      forgetPlot(el);
       try { inst.dispose(); n += 1; } catch { /* 单个实例销毁失败不影响其它 */ }
     }
   }
@@ -145,8 +159,7 @@ export function disposeChartsIn(root) {
 export function clearPlot(el, message = '') {
   if (!el) return;
   waitingCharts.delete(el);
-  plotObserver?.unobserve(el);
-  plotLayouts.delete(el);
+  forgetPlot(el);
   window.echarts?.getInstanceByDom(el)?.dispose();
   el.onclick = null;
   el.replaceChildren();
@@ -160,7 +173,7 @@ export function clearPlot(el, message = '') {
 
 export function resizeCharts() {
   if (!window.echarts) return;
-  document.querySelectorAll('.hero-chart,.main-chart,.modal-chart,.tall-chart,.gauge-chart,.pulse-gauge,.flow-chart,.distribution-chart,.fund-sector-chart,.csi300-ratio-chart,.csi300-ratio-line,.index-compare-chart,.index-mini-chart,.pa-pie,.umi-chart,.us-sector-chart,.pnl-chart,.paper-intraday,.paper-pnl-chart,.battle-gauge,.battle-chart,#stockFundChart,#sectorTreemap,#sectorBar,#metalIntradayGrid [id]').forEach((el) => {
+  document.querySelectorAll('.chart-host').forEach((el) => {
     const inst = window.echarts.getInstanceByDom(el);
     if (inst && el.clientWidth && el.clientHeight) {
       fitChart(el,inst);

@@ -32,6 +32,7 @@ class Feed:
         self.watch = {s['secid']: quote(s['secid'], i) for i, s in enumerate(watch)}
         self.slow = {}
         self.failed = set()
+        self.hold_stock = None
 
     def release(self, label):
         route, payload = self.slow.pop(label)
@@ -48,8 +49,24 @@ class Feed:
                                 'sessions': sessions, 'breadth': dict(up=5,flat=1,down=6)})
         elif endpoint == '/api/watchlist':
             route.fulfill(json=dict(items=[dict(quote=self.watch[k], advice=None) for k in args['secids'].split(',') if k in self.watch]))
+        elif endpoint == '/api/funds/watch':
+            route.fulfill(json=dict(items=[dict(code='001156', name='基金样本', type='open', price=1.1234, navPctToday=0.1)]))
+        elif endpoint == '/api/funds/stock-detail':
+            assert args['code'] == '001156'
+            route.fulfill(json=dict(code='001156', basic=dict(name='长名称回归样本成长灵活配置混合型证券投资基金A', ftype='混合型'),
+                info=dict(date=DAYS[-1], nav=1.1234, dayPct=0.1),
+                positions=[dict(code='600001', name='长名称股票样本', industry='电子设备制造业', pct=-10.83, weight=9.75, changeType='减持', change=-1.14),
+                           dict(code='600002', name='缺报价', pct=None, weight=7.2),
+                           dict(code='600003', name='缺权重', pct=2.7, weight=None),
+                           dict(code='600004', name='零值', pct=0, weight=0)],
+                history=[dict(d=d, c=1.0234 + i / 1000) for i, d in enumerate(DAYS[-101:])]))
         elif endpoint == '/api/stock':
-            route.fulfill(json=dict(quote=self.watch.get(key, quote(key)), kline=kline(key, 101), advice=None))
+            data = dict(quote=self.watch.get(key, quote(key)), kline=kline(key, 101), advice=None)
+            if self.hold_stock == key:
+                self.hold_stock = None
+                self.slow['stock'] = (route, data)
+            else:
+                route.fulfill(json=data)
         elif endpoint == '/api/kline':
             period = int(args['klt'])
             data = kline(key, period)
@@ -92,7 +109,7 @@ class Feed:
 def check_width(page):
     errors = page.evaluate("""() => {
       const d=document.documentElement;
-      const areas = [d,...document.querySelectorAll('.modal-stock,.plot-dialog,.quote-workbench .seg,.quote-workbench .plot-controls,.quote-workbench .plot-options,.quote-workbench .plot-range')];
+      const areas = [d,...document.querySelectorAll('.modal-stock,.fund-intel,.fund-intel-main,.fund-intel .holding-table,.fund-intel .holding-table th,.fund-intel .holding-table td,.plot-dialog,.quote-workbench .seg,.quote-workbench .plot-controls,.quote-workbench .plot-options,.quote-workbench .plot-range')];
       return areas.filter(el=>el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el=>[el.id||el.className,el.parentElement?.className,el.clientWidth,el.scrollWidth]);
     }""")
     assert not errors, errors
@@ -141,6 +158,10 @@ def scenario(browser, info, width, height):
         if width in (320,1024):
             p.evaluate("document.documentElement.dataset.theme='light'")
         if phone:
+            hit('[data-mtab="more"]')
+            hit('[data-shell-font="xl"]')
+            expect(find('html')).to_have_attribute('data-font', 'xl')
+            hit('.shell-sheet-modal .modal-close')
             hit('#mobileFind')
         else:
             p.keyboard.press('/')
@@ -217,8 +238,46 @@ def scenario(browser, info, width, height):
         chart('#stockKline')
         check_width(p)
         if phone:
+            # 放大后展开列表，严格沿用当前筛选与排序，不从原始自选首行重新开始。
+            expect(find('#stockWindow')).to_have_value('30')
+            expect(find('#stockStudy')).to_have_value('kdj')
+            find('#stockWindow').select_option('60')
+            find('#stockStudy').select_option('macd')
+            hit('[data-stock-list]')
+            expect(find('#stockShelf')).to_be_visible()
+            assert find('[data-shelf-id]').evaluate_all('rows=>rows.map(r=>r.dataset.shelfId)') == order
+            chart('#stockKline')
+            check_width(p)
+            # 延迟第二只，选择第三只后再放行第二只。旧响应不可覆盖新的标题、图表和预警。
+            feed.hold_stock = order[1]
+            with p.expect_request('**/api/stock?*secid='+order[1]+'&*'):
+                hit('[data-shelf-id="'+order[1]+'"]')
+            if height < 740:
+                expect(find('#stockShelf')).to_be_hidden()
+                hit('[data-stock-list]')
+            hit('[data-shelf-id="'+order[2]+'"]')
+            expect(find('.modal-title')).to_contain_text(order[2])
+            expect(find('.plot-dialog header b')).to_contain_text(order[2].split('.')[-1])
+            feed.release('stock')
+            p.wait_for_timeout(150)
+            expect(find('.modal-title')).to_contain_text(order[2])
+            expect(find('#modalAlertValue')).not_to_have_value('123.45')
+            expect(find('#stockWindow')).to_have_value('60')
+            expect(find('#stockStudy')).to_have_value('macd')
+            chart('#stockKline')
+            if height >= 740:
+                expect(find('#stockShelf [aria-current]')).to_have_attribute('data-shelf-id',order[2])
+                hit('[data-stock-list]')
+                chart('#stockKline')
+            for step in (1, 0):
+                hit('.plot-dialog [data-step="-1"]')
+                expect(find('.modal-title')).to_contain_text(order[step])
+                chart('#stockKline')
+            expect(find('#modalAlertValue')).to_have_value('123.45')
+            expect(find('.plot-dialog')).to_be_visible()
             p.set_viewport_size(dict(width=width,height=height))
             p.wait_for_timeout(350)
+            check_width(p)
         hit('#stockWorkbench [data-fqt="2"]')
         expect(find('#stockChartCaption')).to_contain_text('后复权')
         expect(find('.plot-dialog')).to_be_visible()
@@ -342,6 +401,34 @@ def scenario(browser, info, width, height):
         hit('#usWorkbench [data-ind="none"]')
         expect(find('#usWorkbench [data-bars="60"]')).to_have_attribute('aria-pressed','true')
         check_width(p)
+        view('fundwatch')
+        hit('#fundWatchTable [data-fund-code="001156"] td:first-child')
+        chart('#stockFundChart')
+        expect(find('.fund-intel .holding-table th')).to_have_text(['股票','今日涨跌','占净值','较上期'])
+        for no, (change, weight) in enumerate([('-10.83%','9.75%'),('--','7.20%'),('+2.70%','--'),('+0.00%','0.00%')]):
+            cells = find('.fund-intel .holding-table tbody tr').nth(no).locator('td')
+            expect(cells.nth(1)).to_have_text(change)
+            expect(cells.nth(2)).to_have_text(weight)
+        for n in [60, 20, 0]:
+            hit('[data-nav-count="'+str(n)+'"]')
+            chart('#stockFundChart')
+            expect(find('#stockFundRange')).to_contain_text(str(n or 101)+' 个净值日')
+            assert find('#stockFundChart').evaluate('e=>echarts.getInstanceByDom(e).getOption().series[0].data.length') == (n or 101)
+        check_width(p)
+        if phone:
+            for w,h in [(height,width),(width,height)]:
+                p.set_viewport_size(dict(width=w,height=h))
+                p.wait_for_timeout(320)
+                chart('#stockFundChart')
+                check_width(p)
+                left = find('.fund-nav-panel').bounding_box()
+                right = find('.fund-intel-positions').bounding_box()
+                if w >= 690:
+                    assert left['x']+left['width'] <= right['x']+1
+                else:
+                    assert left['y']+left['height'] <= right['y']+1
+        hit('.fund-intel .modal-close')
+        expect(find('.fund-intel')).to_have_count(0)
         assert not errors, errors
         print('OK', width, height, 'touch' if phone else 'desktop', flush=True)
     finally:

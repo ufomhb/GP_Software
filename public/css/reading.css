@@ -13,6 +13,9 @@ html[data-font=xl] {
   --read-caption:14px; --read-label:15px; --read-body:16px; --read-title:18px; --read-number:21px;
 }
 
+/* 画布采用容器分配的宽度，转回窄屏时不让旧画布的像素宽度撑大网格。 */
+.chart-host { min-width:0; contain:inline-size; }
+
 /* 开放式基金详情。限制的是表格所在网格，不让图表或历史长列撑大整个对话框。 */
 .fund-intel :is(.modal-body-grid,.fund-intel-main,.modal-side,section,.table-scroll,.modal-title,.modal-head > div) { min-width:0; }
 .fund-intel-main { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; align-content:start; }
@@ -171,7 +174,7 @@ html[data-font=xl] {
   .stock-plot-dialog #stockWorkbench .expand-plot { display:none; }
   #stockWorkbench .expand-plot::before { content:none; }
   .modal-stock #stockWorkbench #stockKline,.stock-plot-dialog #stockWorkbench #stockKline {
-    grid-column:2; grid-row:2; height:100%; width:100%; min-width:0; min-height:0;
+    overflow:clip; grid-column:2; grid-row:2; height:100%; width:100%; min-width:0; min-height:0;
   }
   #stockWorkbench.list-open .stock-shelf {
     display:flex; flex-direction:column; grid-column:1; grid-row:1/3; position:relative; min-height:0; overflow-y:auto;
@@ -301,7 +304,10 @@ html[data-font=xl] {
   #watchTable .watch-coverage { margin:0 0 2px; }
   #watchBreadth .breadth-meter { display:none; }
   #watchTable .table-scroll { min-height:0; max-height:none; overflow:visible; }
-  #watchTable .watch-stock-table:not(.is-sorting) td { height:46px; padding-block:3px; }
+  #watchTable .watch-stock-table:not(.is-sorting) td { height:46px; padding-block:1px; }
+  #watchTable .watch-stock-table:not(.is-sorting) td[data-col=rating] .t-sub { display:inline-block; margin:0 0 0 4px; }
+  #watchTable .watch-stock-table:not(.is-sorting) td[data-col=rating] .badge { padding:1px 4px; }
+  #watchTable .watch-stock-table:not(.is-sorting) td[data-col=rating] { text-align:right; }
   #watchTable .watch-stock-table:not(.is-sorting) th { padding-block:1px; top:env(safe-area-inset-top); }
   #watchTable .watch-stock-table:not(.is-sorting) th .watch-rank { min-height:36px; }
   #watchTable .watch-stock-table:not(.is-sorting) td:nth-child(3) { padding-block:6px; }
@@ -425,6 +431,7 @@ html[data-font=xl] {
 @media (max-width:780px) and (orientation:portrait) {
   .modal-stock .modal-title { flex-wrap:wrap; row-gap:4px; }
   .modal-stock .modal-title h2,.modal-stock .modal-title .code { overflow-wrap:anywhere; }
+  .modal-stock .modal-title .code span { display:none; }
   .modal-stock .modal-title .code,.modal-stock .stock-stepper,.plot-dialog .stock-stepper { font-size:var(--read-caption); }
   .modal-stock .modal-chg,.stock-stepper button { font-size:var(--read-body); }
   html[data-font] .quote-workbench .seg button { padding-inline:5px; font-size:var(--read-label); }
