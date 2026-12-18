@@ -98,7 +98,11 @@ export function bindStockStepper(overlay,stock,openNextStock,quotesForList) {
     const prefs = stock.listPrefs ??= {};
     const layout = () => !window.matchMedia('(min-width:740px)').matches || bench.clientWidth < 675 ? 'narrow'
       : bench.closest('.plot-dialog') ? 'expanded' : 'split';
+    let expandedPrice = null;
     function sync() {
+      const price = bench.closest('.plot-dialog')?.querySelector('.expanded-price');
+      if (price && price !== expandedPrice) swipe(price,go);
+      expandedPrice = price;
       const mode = layout();
       const landscape = window.matchMedia('(orientation:landscape) and (max-height:520px) and (max-width:1000px)').matches;
       const open = landscape && (prefs[mode] ?? mode==='split');

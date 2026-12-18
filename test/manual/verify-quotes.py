@@ -33,6 +33,7 @@ class Feed:
         self.slow = {}
         self.failed = set()
         self.hold_stock = None
+        self.fail_stock = None
 
     def release(self, label):
         route, payload = self.slow.pop(label)
@@ -62,7 +63,10 @@ class Feed:
                 history=[dict(d=d, c=1.0234 + i / 1000) for i, d in enumerate(DAYS[-101:])]))
         elif endpoint == '/api/stock':
             data = dict(quote=self.watch.get(key, quote(key)), kline=kline(key, 101), advice=None)
-            if self.hold_stock == key:
+            if self.fail_stock == key:
+                self.fail_stock = None
+                route.fulfill(status=503, json={'error':'暂缺'})
+            elif self.hold_stock == key:
                 self.hold_stock = None
                 self.slow['stock'] = (route, data)
             else:
@@ -230,7 +234,28 @@ def scenario(browser, info, width, height):
         hit('#stockWorkbench [data-bars="30"]')
         hit('#stockWorkbench [data-ind="kdj"]')
         expect(find('#stockWorkbench [data-bars="30"]')).to_have_attribute('aria-pressed','true')
-        hit('#stockWorkbench [data-expand-chart]')
+        if phone and width == 390:
+            # 模拟屏幕两边均预留 47px，覆盖 980px 桌面分栏与手机横屏的交界。
+            edge = p.add_style_tag(content="""@media (orientation:landscape) {
+               .overlay .modal.modal-stock {padding-inline:47px !important;}
+            }""")
+            for w,h in [(568,320),(740,360),(844,390),(1000,520)]:
+                p.set_viewport_size(dict(width=w,height=h))
+                p.wait_for_timeout(320)
+                chart('#stockKline')
+                check_width(p)
+                assert find('#stockShelf').is_visible() == (w >= 844), w
+                assert find('#stockWorkbench').evaluate("""bench=>{
+                  const top=bench.querySelector('#stockKline').getBoundingClientRect().top;
+                  const price=document.querySelector('.modal-stock .modal-price-row');
+                  return price.scrollWidth<=price.clientWidth+1 &&
+                    [...bench.querySelector('.plot-controls').children].every(b=>!b.clientWidth||b.getBoundingClientRect().bottom<=top+1);
+                }"""), ('stock-controls', w)
+            hit('#stockWorkbench [data-expand-chart]')
+            expect(find('.plot-dialog')).to_be_visible()
+            edge.evaluate('el=>el.remove()')
+        else:
+            hit('#stockWorkbench [data-expand-chart]')
         expect(find('.plot-dialog')).to_be_visible()
         if phone:
             p.set_viewport_size(dict(width=height,height=width))
@@ -248,6 +273,15 @@ def scenario(browser, info, width, height):
             assert find('[data-shelf-id]').evaluate_all('rows=>rows.map(r=>r.dataset.shelfId)') == order
             chart('#stockKline')
             check_width(p)
+            # 请求失败时继续显示原股，并能点同一行重试。
+            feed.fail_stock = order[1]
+            hit('[data-shelf-id="'+order[1]+'"]')
+            expect(find('.stock-switch-status')).to_contain_text('暂不可用')
+            expect(find('.modal-title')).to_contain_text(order[0])
+            expect(find('#modalAlertValue')).to_have_value('123.45')
+            chart('#stockKline')
+            if height < 740:
+                hit('[data-stock-list]')
             # 延迟第二只，选择第三只后再放行第二只。旧响应不可覆盖新的标题、图表和预警。
             feed.hold_stock = order[1]
             with p.expect_request('**/api/stock?*secid='+order[1]+'&*'):
@@ -373,6 +407,13 @@ def scenario(browser, info, width, height):
         hit('[data-hero-period="20"]')
         chart('#heroChart')
         assert find('#heroChart').evaluate('e=>echarts.getInstanceByDom(e).getOption().series[0].data.length') == 21
+        if phone:
+            # 应用设置直接更新打开的画布，无需切页。
+            hit('[data-mtab="more"]')
+            for font, axis in [('l',12),('xl',13)]:
+                hit('[data-shell-font="'+font+'"]')
+                assert find('#heroChart').evaluate('e=>echarts.getInstanceByDom(e).getOption().yAxis[0].axisLabel.fontSize') == axis
+            hit('.shell-sheet-modal .modal-close')
         hit('[data-hero-period="1"]')
         chart('#heroChart')
         expect(find('#heroRange')).to_contain_text('昨收 100.00')

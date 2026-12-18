@@ -60,13 +60,17 @@ function chartText(option, initial = false) {
   return patch;
 }
 
+function plotSize(el) {
+  const {font,theme} = document.documentElement.dataset;
+  return [el.clientWidth, el.clientHeight, font, theme].join('/');
+}
 function fitChart(el, inst) {
   const fit = plotLayouts.get(el);
   if (!fit || !el.clientWidth || !el.clientHeight) return;
-  const key = el.clientWidth + 'x' + el.clientHeight;
+  const key = plotSize(el);
   if (key === fit.size) return;
   fit.size = key;
-  // 只更新几何和图例，让 ECharts 保留缩放、游标及用户隐藏的均线。
+  // K 线仅更新网格和图例，让 ECharts 保留缩放、游标及用户隐藏的均线。
   inst.setOption(fit.layout(), {silent:true});
 }
 function flushPlotSizes() {
@@ -104,8 +108,15 @@ function forgetPlot(el) {
 function getChart(el) {
   if (!el || !window.echarts) return null;
   let inst = window.echarts.getInstanceByDom(el);
+  // 外层视图可能用空态替换了原画布。复用之前先检查绘图节点是否仍在。
+  if (inst?.getDom && !el.querySelector('canvas')) {
+    forgetPlot(el);
+    inst.dispose();
+    inst = null;
+  }
   el.classList?.add('chart-host');
   if (!inst) {
+    el.replaceChildren();
     inst = window.echarts.init(el, null, { renderer: 'canvas' });
     observePlot(el);
   }
@@ -152,7 +163,7 @@ function setOption(el, option, layout = null) {
   const inst = getChart(el);
   if (!inst) return null;
   if (layout) {
-    plotLayouts.set(el,{layout,size:el.clientWidth + 'x' + el.clientHeight});
+    plotLayouts.set(el,{layout,size:plotSize(el)});
     Object.assign(option,layout());
   } else plotLayouts.delete(el);
   chartText(option,true);
@@ -180,7 +191,7 @@ export function disposeChartsIn(root) {
 }
 
 // 数据缺失或切换标的时，同时清除未加载完的绘图任务和实例注册。
-export function clearPlot(el, message = '') {
+export function clearPlot(el, message = '', className = 'empty') {
   if (!el) return;
   waitingCharts.delete(el);
   forgetPlot(el);
@@ -189,7 +200,7 @@ export function clearPlot(el, message = '') {
   el.replaceChildren();
   if (message) {
     const status = document.createElement('div');
-    status.className = 'empty';
+    status.className = className;
     status.textContent = message;
     el.append(status);
   }
@@ -764,7 +775,7 @@ export function indexMiniChart(el, item) {
 export function csi300RatioLine(el, history) {
   const rows = Array.isArray(history) ? history.filter((x) => Number.isFinite(Number(x.ratio))) : [];
   if (rows.length < 2) {
-    if (el) el.innerHTML = '<div class="empty">暂无近半年占比数据</div>';
+    clearPlot(el, '暂无近半年占比数据');
     return null;
   }
   const dates = rows.map((x) => String(x.d).slice(5));
@@ -821,15 +832,42 @@ export function csi300RatioLine(el, history) {
 
 export function distributionChart(el, buckets, total = null) {
   if (!buckets || !buckets.length) {
-    if (el) el.innerHTML = '<div class="empty">暂无涨跌分布数据</div>';
+    clearPlot(el, '暂无涨跌分布数据');
     return null;
   }
   const labels = buckets.map((b) => b.label);
   const values = buckets.map((b) => b.count);
-  const colors = buckets.map((b) => (b.tone === 'up' ? C.up : b.tone === 'down' ? C.down : C.flat));
+  // 手机下为每个涨跌区间保留一行；空间足够时沿用横向排列的柱状图。
+  const layout = () => {
+    const font = axisFont();
+    const light = document.documentElement.dataset.theme === 'light';
+    const ink = light ? '#50647f' : '#9eafc6';
+    const horizontal = el.clientWidth > 0 && el.clientWidth < (font*4.3+4)*labels.length + 42;
+    const category = {
+      type:'category', data:labels, inverse:horizontal,
+      axisLine:{lineStyle:{color:C.line}}, axisTick:{show:false},
+      axisLabel:{color:ink, fontSize:font, interval:0, hideOverlap:true},
+    };
+    const amount = {
+      type:'value', show:!horizontal, name:horizontal ? '' : '家数',
+      nameTextStyle:{color:ink, fontSize:font}, axisLabel:{color:ink, fontSize:font, hideOverlap:true},
+      splitLine:{lineStyle:{color:C.split}},
+    };
+    const colors = light ? { up:'#ce3346',down:'#087f5c' } : { up:C.up,down:C.down };
+    return {
+      grid:{left:4,right:horizontal ? 4*font+10 : 18,top:horizontal ? 4 : 30,bottom:5,containLabel:true},
+      xAxis:horizontal ? amount : category,
+      yAxis:horizontal ? category : amount,
+      series:[{
+        type:'bar', barWidth:'56%', barMaxWidth:36,
+        data:values.map((v,i)=>({ value:v, itemStyle:{color:colors[buckets[i].tone] || C.flat,
+          borderRadius:horizontal ? [0,3,3,0] : [3,3,0,0]} })),
+        label:{show:true, position:horizontal ? 'right' : 'top', color:ink, fontSize:font},
+      }],
+    };
+  };
   return setOption(el, {
-    animationDuration: 500,
-    grid: { left: 5, right: 18, top: 28, bottom: 6, containLabel:true },
+    animationDuration:300, animationDurationUpdate:0,
     tooltip: {
       ...TOOLTIP,
       trigger: 'axis',
@@ -841,27 +879,7 @@ export function distributionChart(el, buckets, total = null) {
         return `<b>${esc(p.name)}</b><br/>${count} 家${share ? ` · 占比 ${share}%` : ''}`;
       },
     },
-    xAxis: {
-      type: 'category',
-      data: labels,
-      axisLine: { lineStyle: { color: C.line } },
-      axisTick: { show: false },
-      axisLabel: { color: C.muted, fontSize: 9, interval: 0 },
-    },
-    yAxis: {
-      type: 'value',
-      name: '家数',
-      nameTextStyle: { color: C.muted, fontSize: 9 },
-      splitLine: { lineStyle: { color: C.split } },
-      axisLabel: { color: C.muted, fontSize: 9 },
-    },
-    series: [{
-      type: 'bar',
-      data: values.map((v, i) => ({ value: v, itemStyle: { color: colors[i], borderRadius: [3, 3, 0, 0] } })),
-      barWidth: '56%',
-      label: { show: true, position: 'top', color: '#9fb2c9', fontSize: 9 },
-    }],
-  });
+  },layout);
 }
 
 export function sectorFlowBar(el, sectors, options = {}) {
@@ -914,7 +932,7 @@ export function allocationPie(el, slices) {
   const items = (Array.isArray(slices) ? slices : [])
     .filter((s) => s && Number(s.value) > 0);
   if (!items.length) {
-    if (el) el.innerHTML = '<div class="empty small">暂无配置建议</div>';
+    clearPlot(el, '暂无配置建议', 'empty small');
     return null;
   }
   const total = items.reduce((sum, s) => sum + Number(s.value), 0);
@@ -1048,7 +1066,7 @@ export function gaugeChart(el, score, tone = 'flat') {
 export function flowLine(el, flow) {
   const points = (flow && flow.points) || [];
   if (!points.length) {
-    el.innerHTML = '<div class="empty">暂无分时资金数据</div>';
+    clearPlot(el, '暂无分时资金数据');
     return null;
   }
   const last = points[points.length - 1].main;
@@ -1135,7 +1153,7 @@ export function sectorMiniChart(el, kline) {
 export function sealHistogram(el, bins) {
   const rows = Array.isArray(bins) ? bins : [];
   if (!rows.length) {
-    el.innerHTML = '<div class="empty">暂无封板数据</div>';
+    clearPlot(el, '暂无封板数据');
     return null;
   }
   return setOption(el, {
@@ -1199,7 +1217,7 @@ export function sealHistogram(el, bins) {
 export function auctionBars(el, buckets, total = 0) {
   const rows = (Array.isArray(buckets) ? buckets : []).filter((b) => Number(b.count) > 0);
   if (!rows.length) {
-    el.innerHTML = '<div class="empty">正在扫描全市场开盘价…</div>';
+    clearPlot(el, '正在扫描全市场开盘价…');
     return null;
   }
   const max = Math.max(...rows.map((b) => Number(b.count) || 0), 1);
@@ -1261,7 +1279,7 @@ export function auctionBars(el, buckets, total = 0) {
 export function timelineCumulative(el, events, playhead = null) {
   const list = (Array.isArray(events) ? events : []).slice().sort((a, b) => a.min - b.min);
   if (!list.length) {
-    el.innerHTML = '<div class="empty">暂无封板事件</div>';
+    clearPlot(el, '暂无封板事件');
     return null;
   }
   const series = [
@@ -1615,7 +1633,7 @@ export function usMiniChart(el, points, options = {}) {
   const list = (Array.isArray(points) ? points : []).filter((p) => Array.isArray(p) && Number.isFinite(Number(p[1])));
   if (!el) return null;
   if (list.length < 2) {
-    el.innerHTML = '<div class="umi-empty">该时段暂无成交</div>';
+    clearPlot(el, '该时段暂无成交', 'umi-empty');
     return null;
   }
   const preClose = Number(options.preClose);
@@ -1721,7 +1739,7 @@ export function usSectorFlowBar(el, items) {
   const list = (Array.isArray(items) ? items : []).filter((x) => Number.isFinite(Number(x.flowYi)));
   if (!el) return null;
   if (!list.length) {
-    el.innerHTML = '<div class="empty">暂无美股板块资金</div>';
+    clearPlot(el, '暂无美股板块资金');
     return null;
   }
   const sorted = [...list].sort((a, b) => b.flowYi - a.flowYi);
@@ -1770,7 +1788,7 @@ export function usIntradayChart(el, points, options = {}) {
   const list = (Array.isArray(points) ? points : []).filter((p) => Array.isArray(p) && Number.isFinite(Number(p[1])));
   if (!el) return null;
   if (list.length < 2) {
-    el.innerHTML = '<div class="empty">该时段暂无成交数据</div>';
+    clearPlot(el, '该时段暂无成交数据');
     return null;
   }
   const preClose = Number(options.preClose);
@@ -1882,14 +1900,21 @@ export function usIntradayChart(el, points, options = {}) {
 /* =========================================================
    自选基金盈亏（v2.8.0）：组合市值曲线 + 月度盈亏柱
    ========================================================= */
+// 只在无损时缩写大额刻度，避免相邻刻度因四舍五入显示成同一个数。
+function amountTick(n) {
+  if (!Number.isFinite(n)) return '--';
+  if (Math.abs(n) >= 100000 && n % 100 === 0) return +(n / 10000).toFixed(2) + '万';
+  return n.toLocaleString('zh-CN', { maximumFractionDigits:2 });
+}
+
 export function fundPnlAreaChart(el, points, options = {}) {
-  const rows = (Array.isArray(points) ? points : []).filter((p) => Number.isFinite(Number(p.v)));
+  const rows = (Array.isArray(points) ? points : []).filter(p => p?.v != null && p.v !== "" && Number.isFinite(Number(p.v)));
   if (!el) return null;
   if (rows.length < 2) {
-    el.innerHTML = `<div class="empty small">${esc(String(options.emptyText || '净值历史不足，暂时画不出曲线'))}</div>`;
+    clearPlot(el, options.emptyText || '净值历史不足，暂时画不出曲线', 'empty small');
     return null;
   }
-  const cost = Number.isFinite(Number(options.cost)) ? Number(options.cost) : null;
+  const cost = options.cost != null && Number.isFinite(Number(options.cost)) ? Number(options.cost) : null;
   const valueLabel = String(options.label || '组合市值');
   const costLabel = String(options.costLabel || '成本');
   const dates = rows.map((p) => String(p.d).slice(0, 10));
@@ -1927,13 +1952,13 @@ export function fundPnlAreaChart(el, points, options = {}) {
     },
     yAxis: {
       type: 'value',
-      scale: true,
+      scale: true, minInterval:0.01, splitNumber:4,
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: {
         color: C.muted,
         fontSize: 8,
-        formatter: (v) => (Math.abs(v) >= 10000 ? `${(v / 10000).toFixed(1)}万` : Number(v).toFixed(0)),
+        formatter: amountTick,
       },
       splitLine: { lineStyle: { color: C.split } },
     },
@@ -1956,8 +1981,8 @@ export function fundPnlAreaChart(el, points, options = {}) {
         label: {
           show: true,
           position: 'insideEndTop',
-          color: C.muted,
-          fontSize: 8,
+          color: document.documentElement.dataset.theme === 'light' ? '#50647f' : '#9eafc6',
+          fontSize: axisFont(),
           formatter: costLabel,
         },
         lineStyle: { color: 'rgba(245,196,81,.55)', width: 1, type: 'dashed' },
@@ -1968,10 +1993,10 @@ export function fundPnlAreaChart(el, points, options = {}) {
 }
 
 export function fundPnlMonthlyBars(el, months) {
-  const rows = (Array.isArray(months) ? months : []).filter((m) => m && Number.isFinite(Number(m.pnl)));
+  const rows = (Array.isArray(months) ? months : []).filter(m => m?.pnl != null && m.pnl !== "" && Number.isFinite(Number(m.pnl)));
   if (!el) return null;
   if (!rows.length) {
-    el.innerHTML = '<div class="empty small">还没有满月数据</div>';
+    clearPlot(el, '还没有满月数据', 'empty small');
     return null;
   }
   return setOption(el, {
@@ -1997,13 +2022,13 @@ export function fundPnlMonthlyBars(el, months) {
     },
     yAxis: {
       type: 'value',
-      scale: true,
+      scale: true, minInterval:0.01, splitNumber:4,
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: {
         color: C.muted,
         fontSize: 8,
-        formatter: (v) => (Math.abs(v) >= 10000 ? `${(v / 10000).toFixed(1)}万` : Number(v).toFixed(0)),
+        formatter: amountTick,
       },
       splitLine: { lineStyle: { color: C.split } },
     },
@@ -2049,7 +2074,7 @@ export function themeHistoryChart(el, points) {
   const rows = (Array.isArray(points) ? points : []).filter((p) => Number.isFinite(Number(p.v)));
   if (!el) return null;
   if (rows.length < 2) {
-    el.innerHTML = '<div class="empty">历史走势暂不可用</div>';
+    clearPlot(el, '历史走势暂不可用');
     return null;
   }
   const dates = rows.map((p) => String(p.d).slice(0, 10));
@@ -2109,7 +2134,7 @@ export function dualSeriesChart(el, options = {}) {
   const secondary = (options.secondary || []).filter((p) => Number.isFinite(Number(p.v)));
   if (!el) return null;
   if (primary.length < 2 && secondary.length < 2) {
-    el.innerHTML = '<div class="empty">区间数据不足，暂时画不出对比曲线</div>';
+    clearPlot(el, '区间数据不足，暂时画不出对比曲线');
     return null;
   }
   const { keys, filled } = alignByKeySeries([
@@ -2188,7 +2213,7 @@ export function intradayCompareChart(el, options = {}) {
   const mine = (options.portfolioPoints || []).filter((p) => p && p.t && Number.isFinite(Number(p.v)));
   if (!el) return null;
   if (!idx.length && !mine.length) {
-    el.innerHTML = '<div class="empty">盘中对比曲线暂不可用</div>';
+    clearPlot(el, '盘中对比曲线暂不可用');
     return null;
   }
   const { keys, filled } = (() => {
@@ -2271,7 +2296,7 @@ export function compareTrendChart(el, seriesList) {
     .filter((s) => s.points.length >= 2);
   if (!el) return null;
   if (list.length < 2) {
-    el.innerHTML = '<div class="empty">对比走势需要至少两只基金的历史净值</div>';
+    clearPlot(el, '对比走势需要至少两只基金的历史净值');
     return null;
   }
   const { keys, filled } = alignByKeySeries(list);

@@ -312,3 +312,51 @@ test('分时图根据旋转后的可用宽度调整刻度，午休标签不挤�
   assert.ok(!labels(landscape).includes('13:00'));
   assert.equal(landscape.series,undefined);
 });
+
+test('涨跌分布按宽度切换横条和竖柱，分类、数值与提示保持相同顺序', async () => {
+  const {mod, echarts, el} = await mount();
+  document.documentElement.dataset.font = 'xl';
+  let width = 285;
+  Object.defineProperties(el, {clientWidth:{get:()=>width},clientHeight:{value:300}});
+  const buckets = Array.from({length:11}, (_,i)=>({label:'分组'+i,count:i*4,tone:i<5?'up':'down'}));
+  mod.distributionChart(el,buckets,220);
+  const portrait = echarts.calls.at(-1);
+  assert.equal(portrait.yAxis.type,'category');
+  assert.equal(portrait.yAxis.inverse,true);
+  assert.deepEqual(portrait.yAxis.data,buckets.map(b=>b.label));
+  assert.match(portrait.tooltip.formatter([{name:'分组1',value:4}]),/分组1.*4 家/);
+  width = 804;
+  mod.resizeCharts();
+  const landscape = echarts.calls.at(-1);
+  assert.equal(landscape.xAxis.type,'category');
+  assert.deepEqual(landscape.xAxis.data,portrait.yAxis.data);
+  assert.deepEqual(landscape.series[0].data.map(p=>p.value),buckets.map(b=>b.count));
+});
+
+test('组合市值和月盈亏刻度保留足够精度，空数据释放旧图，缺报不会画成零', async () => {
+  const {mod, echarts, el} = await mount();
+  document.documentElement.dataset.font = 'xl';
+  mod.fundPnlAreaChart(el,[{d:'2026-11-01',v:13500},{d:'2026-11-02',v:null},{d:'2026-11-03',v:14000}],{cost:null});
+  const area = echarts.calls.at(-1);
+  assert.deepEqual(area.series[0].data,[13500,14000]);
+  assert.equal(area.series[0].markLine,undefined);
+  assert.equal(area.tooltip.textStyle.fontSize,14);
+  mod.fundPnlMonthlyBars(el,[{label:'11',pnl:null},{label:'12',pnl:-123.45}]);
+  const bars = echarts.calls.at(-1);
+  assert.equal(bars.series[0].data.length,1);
+  for (const graph of [area,bars]) {
+    const label = graph.yAxis.axisLabel;
+    assert.ok(label.hideOverlap);
+    assert.equal(label.fontSize,13);
+    assert.notEqual(label.formatter(13500),label.formatter(14000));
+    assert.notEqual(label.formatter(2.01),label.formatter(2.02));
+    assert.equal(label.formatter(-125000),'-12.5万');
+  }
+  let disposed = 0;
+  echarts.getInstanceByDom(el).dispose = ()=>disposed++;
+  mod.fundPnlAreaChart(el,[],{emptyText:'<i>尚无数据</i>'});
+  assert.equal(disposed,1);
+  assert.ok(!el.classList.contains('chart-host'));
+  assert.equal(el.querySelector('i'),null);
+  assert.equal(el.textContent,'<i>尚无数据</i>');
+});

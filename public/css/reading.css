@@ -115,6 +115,7 @@ html[data-font=xl] {
 .stock-plot-dialog .expanded-price .modal-price { font-size:var(--read-number); }
 .stock-plot-dialog .expanded-price .modal-chg { font-size:var(--read-body); }
 .stock-plot-dialog .stock-stepper { margin:0; }
+.stock-quote-line .modal-price-row,.stock-plot-dialog .expanded-price,.stock-stepper { touch-action:pan-y pinch-zoom; }
 @media (max-width:780px) and (orientation:portrait) {
   .stock-plot-dialog[open] { padding-inline:10px; }
   .stock-plot-dialog header { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 6px; }
