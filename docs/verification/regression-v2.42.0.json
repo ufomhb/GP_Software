@@ -1,0 +1,159 @@
+{
+  "version": "2.42.0",
+  "date": "2026-12-18",
+  "node": "v24.14.1",
+  "pythonPlaywright": "1.60.0",
+  "hardware": false,
+  "productionTraffic": false,
+  "scope": "隔离 SQLite 实例与临时用户。布局测试使用公开行情和固定样例，交互测试对主要行情接口模拟慢响应、缺报和重试。未进行 iOS 或 Android 真机测试。",
+  "commands": [
+    "node --no-warnings --test test/*.test.mjs test/manual/trace-watch-session.spec.mjs test/manual/qdii-rolling.spec.mjs",
+    "node --no-warnings scripts/selfcheck-p0.mjs",
+    "node --no-warnings scripts/selfcheck-store.mjs --fixture",
+    "node scripts/check-frontend-modules.mjs",
+    "node scripts/check-cross-module-calls.mjs",
+    "node --no-warnings test/manual/verify-mobile.mjs",
+    "node --no-warnings test/manual/verify-mobile.mjs --quotes"
+  ],
+  "browserRequirements": "最后两项分别在 GP_MOBILE_ENGINE=chromium 与 webkit 下执行。需要 Python Playwright 和已安装的浏览器，非默认安装位置可用 GP_CHROMIUM_PATH 与 PLAYWRIGHT_BROWSERS_PATH 指定。",
+  "tests": {
+    "tests": 822,
+    "pass": 822,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0,
+    "duration_ms": 87607.1431
+  },
+  "checks": {
+    "p0Passed": 39,
+    "storeFixturePassed": 24,
+    "moduleImports": true,
+    "crossModuleCalls": true,
+    "jsSyntaxFiles": 19
+  },
+  "layoutPages": [
+    "dashboard",
+    "china",
+    "global",
+    "us",
+    "commodities",
+    "sectors",
+    "funds",
+    "strategy",
+    "data",
+    "fundwatch",
+    "stockwatch",
+    "paper"
+  ],
+  "layoutViewports": [
+    [
+      320,
+      700
+    ],
+    [
+      360,
+      740
+    ],
+    [
+      390,
+      844
+    ],
+    [
+      430,
+      932
+    ],
+    [
+      768,
+      1024
+    ],
+    [
+      844,
+      390
+    ],
+    [
+      1440,
+      900
+    ]
+  ],
+  "interactionViewports": [
+    [
+      1440,
+      900
+    ],
+    [
+      390,
+      844
+    ],
+    [
+      320,
+      700
+    ],
+    [
+      1024,
+      768
+    ]
+  ],
+  "watchlistResizeSequence": [
+    [
+      1024,
+      768
+    ],
+    [
+      1280,
+      800
+    ],
+    [
+      1320,
+      800
+    ],
+    [
+      1024,
+      768
+    ]
+  ],
+  "engines": [
+    {
+      "engine": "chromium",
+      "layout": {
+        "engine": "chromium",
+        "deploymentTabLayouts": 10,
+        "hardware": false,
+        "passed": 84,
+        "pageErrors": 0,
+        "fundScroll": [
+          1977,
+          1977
+        ],
+        "cardClipping": false,
+        "jumpToTop": true
+      },
+      "interactions": {
+        "engine": "chromium",
+        "passed": 4,
+        "hardware": false
+      }
+    },
+    {
+      "engine": "webkit",
+      "layout": {
+        "engine": "webkit",
+        "deploymentTabLayouts": 10,
+        "hardware": false,
+        "passed": 84,
+        "pageErrors": 0,
+        "fundScroll": [
+          1977,
+          1977
+        ],
+        "cardClipping": false,
+        "jumpToTop": true
+      },
+      "interactions": {
+        "engine": "webkit",
+        "passed": 4,
+        "hardware": false
+      }
+    }
+  ]
+}
