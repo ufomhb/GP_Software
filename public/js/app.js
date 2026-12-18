@@ -373,9 +373,12 @@ function closeOverlay() {
     }
     return;
   }
+  const stock = state.stockModal;
   disposeChartsIn(root);
   root.innerHTML = '';
   document.body.style.overflow = '';
+  if (stock && state.view === 'stockwatch' && stock.browse?.includes(stock.secid)) selectWatchRow(stock.secid);
+  else if (stock?.returnFocus?.isConnected) stock.returnFocus.focus({preventScroll:true});
   state.paperHolding = null;
   // 详情弹窗关闭后清掉「当前个股」标记，避免指标切换去重绘一个不存在的弹窗
   state.stockModal = null;
@@ -922,7 +925,7 @@ function chooseIndex(secid) {
     state.cnStock = state.cnKline = state.cnZoom = null;
     renderChinaSnapshot();
   }
-  selectButton($('#cnIndexSeg'), $('#cnIndexSeg [data-secid="'+CSS.escape(secid)+'"]'));
+  selectButton($('#cnIndexSeg'), $$('#cnIndexSeg button').find(b => b.dataset.secid === secid));
   if (state.view !== 'china') navigate('china');
   else {
     loadChinaStock();
@@ -1146,7 +1149,7 @@ function renderChinaSnapshot() {
 }
 
 async function loadIndexCompare(force = false) {
-  if (!force && state.cnIndexCompare && withinTtl('indexCompare', state.cnIndexCompareAt)) { renderIndexCompare(); return; }
+  if (!force && state.cnIndexCompare && withinTtl('indexCompare', state.cnIndexCompareAt)) return;
   if (state.loading.has('indexcompare') && !force) return;
   state.loading.add('indexcompare');
   try {
@@ -1155,30 +1158,57 @@ async function loadIndexCompare(force = false) {
     state.cnIndexCompareAt = Date.now();
     renderIndexCompare();
   } catch (err) {
+    $('#compareCaption').textContent = state.cnIndexCompare ? '刷新失败，保留上次对比' : '对比数据暂不可用';
     handleLoadError('五大指数对比', err);
   } finally {
     state.loading.delete('indexcompare');
   }
 }
 
+const comparison = { mode:'relative', days:60, hidden:new Set() };
+
 function renderIndexCompare() {
   const el = $('#cnIndexCompare');
-  if (!el) return;
   const d = state.cnIndexCompare;
-  if (!d || !Array.isArray(d.items) || !d.items.length) {
-    el.innerHTML = '<div class="empty">正在加载五大指数走势…</div>';
+  const overlay = $('#relativeIndexChart');
+  const combined = comparison.mode === 'relative';
+  const legend = $('#compareLegend');
+  const caption = $('#compareCaption');
+  el.hidden = combined;
+  overlay.hidden = legend.hidden = $('#comparePeriods').hidden = !combined;
+  selectButton($('#compareMode'), $('#compareMode [data-compare-mode="'+comparison.mode+'"]'));
+  selectButton($('#comparePeriods'), $('#comparePeriods [data-compare-days="'+comparison.days+'"]'));
+  if (!d?.items?.length) {
+    caption.textContent = d ? '暂无对比数据' : '正在加载指数走势…';
+    clearPlot(overlay);
     return;
   }
+  if (combined) {
+    const series = compareReturns(d.items, comparison.days);
+    const light = document.documentElement.dataset.theme === 'light';
+    const colors = light ? ['#0676af','#b25407','#8544b6','#027466','#bb3256'] : ['#48c8ff','#ffc260','#c592ff','#43dbbd','#ff7996'];
+    series.forEach((s,i) => { s.color = colors[i % colors.length]; });
+    if (series.every(s => comparison.hidden.has(s.secid))) comparison.hidden.clear();
+    const focus = legend.contains(document.activeElement) && document.activeElement.dataset.seriesId;
+    legend.innerHTML = compareLegend(series, comparison.hidden);
+    if (focus) $$('button', legend).find(b => b.dataset.seriesId === focus)?.focus({preventScroll:true});
+    const rows = series[0]?.data;
+    caption.textContent = rows ? `${d.stale ? '缓存 · ' : ''}${rows[0][0]} – ${rows.at(-1)[0]} · 首日收盘为 0% · ${rows.length} 个交易日${series.length < 5 ? ' · 仅 '+series.length+' 个指数可用' : ''}` : '';
+    indexCompareChart(overlay, series.filter(s => !comparison.hidden.has(s.secid)));
+    return;
+  }
+  caption.textContent = '近一年独立坐标 · 选择指数查看主图';
+  disposeChartsIn(el);
   const money = (v) => Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   el.innerHTML = d.items.map((s) => {
-    const dayPct = Number(s.dayPct) || 0;
-    const spanPct = Number(s.changePct) || 0;
+    const dayPct = s.dayPct;
+    const spanPct = s.changePct;
     // 起止日期写进副标题，配合 X 轴上的 MM-DD 刻度说明「区间」到底是哪一段。
     const rows = Array.isArray(s.data) ? s.data : [];
     const firstD = rows.length ? String(rows[0][0]).slice(5, 10) : '';
     const lastD = rows.length ? String(rows[rows.length - 1][0]).slice(5, 10) : '';
     const span = firstD && lastD ? `${firstD}–${lastD}` : '近1年';
-    return `<article class="index-mini-card" data-index-secid="${esc(s.secid)}" title="点击切换到 ${esc(s.name)}">
+    return `<button type="button" class="index-mini-card" data-index-secid="${esc(s.secid)}" title="点击切换到 ${esc(s.name)}">
       <div class="imc-top">
         <div class="imc-ident"><div class="imc-name">${esc(s.name)}</div><div class="imc-code">${esc(s.code)} · ${esc(span)}</div></div>
         <div class="imc-quote"><b class="${toneClass(dayPct)}">${money(s.last)}</b><span class="${toneClass(dayPct)}">${pctFmt(dayPct)}</span></div>
@@ -1188,7 +1218,7 @@ function renderIndexCompare() {
         <span>高 ${money(s.high)}</span><span>低 ${money(s.low)}</span>
         <span>区间 <b class="${toneClass(spanPct)}">${pctFmt(spanPct)}</b></span>
       </div>
-    </article>`;
+    </button>`;
   }).join('');
   $$('.index-mini-card', el).forEach((card, i) => {
     indexMiniChart($('.index-mini-chart', card), d.items[i]);
@@ -2290,6 +2320,12 @@ async function loadSectorPeriod(force = false) {
   }
 }
 
+function renderHeatmap(data = currentSectorData()) {
+  const count = state.heatCount || (paperPhone?.matches ? 12 : 30);
+  selectButton($('#heatCount'), $('#heatCount [data-heat-count="'+count+'"]'));
+  sectorTreemap($('#sectorTreemap'), data?.items || [], count);
+}
+
 function renderSectorPage() {
   const data = currentSectorData();
   const summary = $('#sectorSummaryGrid');
@@ -2309,7 +2345,7 @@ function renderSectorPage() {
     if ($('#sectorHotList')) $('#sectorHotList').innerHTML = `<div class="empty">${msg}<br><button class="btn small mt8" data-sector-retry>重新加载</button></div>`;
     if ($('#sectorBar')) $('#sectorBar').innerHTML = '<div class="empty">暂无数据</div>';
     if ($('#sectorCompareChart')) $('#sectorCompareChart').innerHTML = '<div class="empty">暂无对比数据</div>';
-    if ($('#sectorTreemap')) $('#sectorTreemap').innerHTML = '<div class="empty">该周期暂无板块资金数据</div>';
+    clearPlot($('#sectorTreemap'), '该周期暂无板块资金数据');
     renderSectorTable();
     return;
   }
@@ -2332,7 +2368,7 @@ function renderSectorPage() {
       <div class="summary-card"><div class="sc-label">领涨板块 ${esc(label)}</div><div class="sc-value">${esc(top ? top.name : '--')}</div><div class="sc-sub ${toneClass(top && top.pct)}">${top ? pctFmt(top.pct) : '--'}</div></div>
       <div class="summary-card"><div class="sc-label">领跌板块 ${esc(label)}</div><div class="sc-value">${esc(worst ? worst.name : '--')}</div><div class="sc-sub ${toneClass(worst && worst.pct)}">${worst ? pctFmt(worst.pct) : '--'}</div></div>`;
   }
-  sectorTreemap($('#sectorTreemap'), data.items);
+  renderHeatmap(data);
   sectorFlowBar($('#sectorBar'), data.items, { limit: 10 });
   renderSectorCompare(data);
   renderSectorHot(data);
@@ -3880,8 +3916,49 @@ function filterWatchItems(items) {
     if (scope === 'alert') return state.alerts?.some(a=>a.secid===id && a.active);
     if (scope === 'missing') return q.priceMode==='missing';
     if (scope === 'unrated') return !advice;
+    if (['rising','falling','flat'].includes(scope)) {
+      if (!isNum(q.pct) || q.priceMode === 'missing') return false;
+      return scope === 'rising' ? q.pct > 0 : scope === 'falling' ? q.pct < 0 : Number(q.pct) === 0;
+    }
     return true;
   });
+}
+
+let visibleWatchRows = [];
+let previewTimer;
+
+function selectWatchRow(secid, focus = true) {
+  const row = $$('#watchTable tbody [data-stock-secid]').find(r => r.dataset.stockSecid === secid);
+  if (!row || state.watchSortMode) return;
+  state.watchSelected = secid;
+  renderWatchInspector(visibleWatchRows);
+  if (focus) {
+    row.focus({preventScroll:true});
+    row.scrollIntoView?.({block:'nearest', inline:'nearest', behavior:'instant'});
+  }
+}
+
+// 快速移动时只为停留的标的取一次短日线。手机与后台页不请求预览数据。
+function loadWatchPreview(q, box) {
+  clearTimeout(previewTimer);
+  if (window.innerWidth < 1280 || state.view !== 'stockwatch' || q.priceMode === 'missing') return;
+  const preview = box.querySelector('.watch-preview');
+  const fqt = currentFqt();
+  const valid = () => preview.isConnected && state.view === 'stockwatch' && !box.hidden && fqt === currentFqt();
+  previewTimer = setTimeout(async () => {
+    if (!valid()) return;
+    try {
+      const k = await getKlineCached(q.secid,101,30,fqt);
+      if (!valid()) return;
+      const prices = k.candles.map(c => c.c);
+      if (prices.length < 2 || !(prices[0] > 0)) throw Error('历史不足');
+      const pct = (prices.at(-1) / prices[0] - 1) * 100;
+      const range = k.candles[0].d.slice(5,10)+' – '+k.candles.at(-1).d.slice(5,10);
+      preview.innerHTML = `<span>${esc(range)}　<b class="${toneClass(pct)}">${pctFmt(pct)}</b></span>
+        ${sparkline(prices,pct > 0 ? COLORS.up : pct < 0 ? COLORS.down : COLORS.flat)}
+        <span>${k.stale ? '缓存 · ' : ''}近 ${prices.length} 日收盘 · ${esc(fqtHintText(k) || '不复权')}</span>`;
+    } catch { if (valid()) preview.textContent = '近期走势暂不可用'; }
+  },180);
 }
 
 function renderWatchInspector(rows) {
@@ -3895,14 +3972,26 @@ function renderWatchInspector(rows) {
   const orders = state.paper?.orders?.filter(o=>o.secid===q.secid && ['pending','partial'].includes(o.status)) || [];
   const alerts = state.alerts?.filter(a=>a.secid===q.secid && a.active) || [];
   const pair=(label,value)=>'<div><span>'+label+'</span><b>'+esc(value)+'</b></div>';
-  for (const row of $$('#watchTable tr[data-stock-secid]')) row.classList.toggle('is-inspected',row.dataset.stockSecid===q.secid);
+  for (const row of $$('#watchTable tr[data-stock-secid]')) {
+    const selected = row.dataset.stockSecid === q.secid;
+    row.classList.toggle('is-inspected',selected);
+    row.tabIndex = selected ? 0 : -1;
+    if (selected) row.setAttribute('aria-current','true');
+    else row.removeAttribute('aria-current');
+  }
   const price = q.priceMode === 'missing' ? '缺报价' : stockFmt(q.price);
-  box.innerHTML = '<h3>'+esc(q.name)+' <small>'+esc(q.code)+'</small></h3><strong>'+esc(price)+'</strong>'
+  const wasFocused = box.contains(document.activeElement);
+  const prev = box.dataset.secid === q.secid && box.querySelector('.watch-preview')?.innerHTML;
+  box.dataset.secid = q.secid;
+  box.innerHTML = '<h3>'+esc(q.name)+' <small>'+esc(q.code)+'</small></h3><strong>'+esc(price)+' <small class="'+toneClass(q.pct)+'">'+pctFmt(q.pct)+'</small></strong>'
     +'<p>'+esc([q.quoteSource,q.quoteDate,q.quoteAt && timeText(q.quoteAt),q.priceMode==='prevClose' && '按昨收估值'].filter(Boolean).join(' · ') || '无报价时间')+'</p>'
+    +'<div class="watch-preview">'+(prev || '')+'</div>'
     +pair('技术评分',av ? av.score+' 分 · '+av.rating.label : reason || '—') +pair('行业',q.industry || '—')
     +pair('模拟持仓',pos?pos.shares+' 股':state.paper?'无持仓':'待更新')+pair('持仓成本',pos?stockFmt(pos.cost):'—')
     +pair('未结委托',state.paper ? orders.length+' 笔':'待更新')+pair('已设预警',alerts.length+' 条')
     +'<button type="button" class="btn small" data-stock-secid="'+esc(q.secid)+'">查看 K 线与预警</button>';
+  if (wasFocused) box.querySelector('button').focus({preventScroll:true});
+  loadWatchPreview(q,box);
 }
 
 function watchScoreFields({advice:av,reason,scoreThrough,scoreMode,historyThrough}) {
@@ -3946,6 +4035,12 @@ function renderWatchTable(changedIds) {
   const el = $('#watchTable');
   if (!el) return;
   if ($('#watchCount')) $('#watchCount').textContent = `${state.watchlist.length} 只`;
+  const breadth = $('#watchBreadth');
+  if (!state.watchlist.length || !state.watchData) {
+    visibleWatchRows = [];
+    breadth.replaceChildren();
+    phoneUI?.watchStatus([]);
+  }
   if (!state.watchlist.length) {
     if ($('#watchInspector')) $('#watchInspector').hidden = true;
     el.innerHTML = `<div class="empty">自选列表为空。可以从上方搜索添加，或直接点击示例<div class="chip-row mt8" style="justify-content:center">
@@ -3962,7 +4057,14 @@ function renderWatchTable(changedIds) {
   const byId = new Map(items.filter(i => i?.quote).map(i => [i.quote.secid, i]));
   const allItems = state.watchlist.map(w => byId.get(w.secid) || { quote: { ...w, priceMode: 'missing' }, advice: null });
   const sorted = state.watchSortMode ? allItems : sortWatchRows(filterWatchItems(allItems),state.watchOrder);
+  visibleWatchRows = sorted;
   phoneUI?.watchStatus(sorted);
+  const counts = {up:0,flat:0,down:0};
+  for (const {quote} of sorted) {
+    if (quote.priceMode !== 'missing' && isNum(quote.pct)) counts[toneOf(quote.pct)]++;
+  }
+  breadth.hidden = !!state.watchSortMode || !sorted.length;
+  breadth.innerHTML = `<span class="tone-up">涨 ${counts.up}</span>　平 ${counts.flat}　<span class="tone-down">跌 ${counts.down}</span>${breadthMeter(counts)}`;
   const missing = sorted.filter(i => i.quote.priceMode === 'missing').length;
   const prev = sorted.filter(i => i.quote.priceMode === 'prevClose').length;
   const summary = [state.watchData?.stale ? '刷新失败，保留上次结果' : '',
@@ -3973,6 +4075,8 @@ function renderWatchTable(changedIds) {
   // v2.17.0：手机端「排序模式」——进入后每行只留大号 ↑↓，避免长按拖拽在手机上难用 / 拖不动
   const sorting = Boolean(state.watchSortMode);
   if (!sorting && Array.isArray(changedIds) && patchWatchScores(el,sorted,changedIds,summary.join(' · '))) return;
+  const focused = el.contains(document.activeElement) ? document.activeElement : null;
+  const focusedId = focused?.closest('tr')?.dataset.stockSecid;
   const scrolled = el.querySelector('.table-scroll')?.scrollLeft || 0;
   const watchTop = Array.isArray(changedIds) || !changedIds?.type ? el.querySelector('.table-scroll')?.scrollTop || 0 : 0;
   const title=(key,text)=>watchSortLabel(state.watchOrder,key,text,sorting);
@@ -4015,6 +4119,15 @@ function renderWatchTable(changedIds) {
   if(state.watchOrder) el.querySelector('[data-watch-rank][aria-pressed=true]')?.parentElement?.setAttribute('aria-sort', state.watchOrder.dir==='asc'?'ascending':'descending');
   el.querySelector('.table-scroll').scrollLeft = scrolled;
   renderWatchInspector(sorted);
+  if (focused) {
+    const row = $$('tr[data-stock-secid]',el).find(r => r.dataset.stockSecid === focusedId);
+    const replacement = focused.dataset.watchRank
+      ? $$('[data-watch-rank]',el).find(b => b.dataset.watchRank === focused.dataset.watchRank)
+      : focused.dataset.watchAction
+        ? row && $$('[data-watch-action]',row).find(b => b.dataset.watchAction === focused.dataset.watchAction)
+        : row;
+    replacement?.focus({preventScroll:true});
+  }
   bindWatchDrag(el);
   $$('[data-watch-sort-done]', el).forEach((btn) => btn.addEventListener('click', () => {
     state.watchSortMode = false;
@@ -10334,45 +10447,73 @@ function bindFundSearch(inputSel, popSel, btnSel) {
    搜索
    ========================================================= */
 let searchTimer = null;
+let searchRequest = 0;
+
+function dismissSearch() {
+  clearTimeout(searchTimer);
+  ++searchRequest;
+  $('#searchPop').hidden = true;
+  $('#searchInput').setAttribute('aria-expanded','false');
+  $('#searchInput').removeAttribute('aria-activedescendant');
+}
 
 async function runSearch(q) {
   q = String(q || '').trim();
   const pop = $('#searchPop');
   if (!pop) return;
-  if (!q) { state.searchItems=[];state.searchIndex=-1;pop.hidden = true; pop.innerHTML = ''; return; }
+  if (!q) {
+    state.searchItems=state.watchlist.slice(0,8);
+    state.searchIndex=state.searchItems.length ? 0 : -1;
+    if (state.searchItems.length) renderSearchPop('我的自选');
+    else dismissSearch();
+    return;
+  }
+  const ticket = ++searchRequest;
+  const current = () => ticket === searchRequest && $('#searchInput')?.value.trim() === q &&
+    (!paperPhone?.matches || $('.topbar.is-searching'));
   try {
     const data = await api(`/api/search?q=${encodeURIComponent(q)}`, 9000);
-    if ($('#searchInput')?.value.trim()!==q || (paperPhone?.matches && !$('.topbar.is-searching'))) return;
+    if (!current()) return;
     state.searchItems = (data.items || []).slice(0, 9);
     state.searchIndex = state.searchItems.length ? 0 : -1;
     renderSearchPop();
   } catch (err) {
+    if (!current()) return;
     pop.hidden = false;
+    $('#searchInput').setAttribute('aria-expanded','true');
     pop.innerHTML = `<div class="search-empty">${esc(err.message)}</div>`;
   }
 }
 
-function renderSearchPop() {
+function renderSearchPop(heading = '') {
   const pop = $('#searchPop');
   if (!pop) return;
+  const input = $('#searchInput');
+  input.setAttribute('aria-expanded','true');
+  input.removeAttribute('aria-activedescendant');
   if (!state.searchItems.length) {
     pop.hidden = false;
     pop.innerHTML = '<div class="search-empty">没有找到匹配的A 股/ 指数</div>';
     return;
   }
   pop.hidden = false;
-  pop.innerHTML = state.searchItems.map((item, i) => `
-    <button class="search-item ${i === state.searchIndex ? 'is-active' : ''}" data-search-secid="${esc(item.secid)}" data-search-code="${esc(item.code)}" data-search-name="${esc(item.name)}">
+  pop.innerHTML = (heading ? '<div class="recent-watch">'+esc(heading)+'</div>' : '') + state.searchItems.map((item, i) => `
+    <button type="button" role="option" id="searchMatch${i}" aria-selected="${i === state.searchIndex}" tabindex="-1" class="search-item ${i === state.searchIndex ? 'is-active' : ''}" data-search-secid="${esc(item.secid)}" data-search-code="${esc(item.code)}" data-search-name="${esc(item.name)}">
       <span><span class="s-name">${esc(cleanName(item.name))}</span> <span class="s-code">${esc(item.code)}</span></span>
       <span class="s-type">${esc(item.type || '')}</span>
     </button>`).join('');
+  const active = pop.querySelector('.is-active');
+  if (active) {
+    input.setAttribute('aria-activedescendant',active.id);
+    active.scrollIntoView?.({block:'nearest',behavior:'instant'});
+  }
 }
 
 function chooseSearchItem(item) {
   if (!item) return;
-  const pop = $('#searchPop');
-  if (pop) pop.hidden = true;
+  dismissSearch();
   $('#searchInput').value = '';
+  $('#searchInput').blur();
   phoneUI?.endSearch();
   openStock(item.secid, item.code, item.name);
 }
@@ -10382,8 +10523,11 @@ function chooseSearchItem(item) {
    ========================================================= */
 async function openStock(secid, code, name, opts={}) {
   if (!secid) return;
-  const ticket={secid,code:code||'',name:name||'',browse:opts.browse||phoneUI?.browse(secid)||[],alert:opts.alert};
+  const previous = opts.replace ? state.stockModal : null;
+  const ticket = { secid, code:code||'', name:name||'', browse:opts.browse||phoneUI?.browse(secid)||[],
+    alert:opts.alert, period:previous?.period || 101, returnFocus:previous?.returnFocus || document.activeElement };
   state.stockModal=ticket;
+  if (state.view === 'stockwatch' && ticket.browse.includes(secid)) selectWatchRow(secid, false);
   // 连续看股共用一条历史记录，返回一次回到原来的列表。
   if (opts.replace) history.replaceState({view:state.view,detail:{kind:'stock',key:secid}},'',detailHash('stock',secid));
   else if (!routeOpening) pushDetailRoute('stock', secid);
@@ -10407,17 +10551,94 @@ async function openStock(secid, code, name, opts={}) {
   }
 }
 
-/** 指标 / 复权切换后原地刷新个股详情（服务端按 fqt 缓存，重复调用代价很低） */
+// 周期和指标只更新绘图区。复权变更同时刷新日线模型，保留预警草稿。
+function drawStockChart(m) {
+  const el = $('#stockKline');
+  const bench = $('#stockWorkbench');
+  if (!el || !bench || !m.kline) return;
+  const k = m.kline;
+  const daily = m.period >= 101;
+  const minute = m.period === 1;
+  const dates = (k.candles || []).map(c => c.d);
+  const current = [kltLabel(m.period), dates.at(-1), k.stale && '缓存',
+    daily && k.fqtApplicable !== false && (fqtHintText(k) || '不复权')].filter(Boolean);
+  $('#stockChartCaption').textContent = current.join(' · ');
+  bench.querySelector('.plot-options').hidden = minute;
+  bench.querySelector('.modal-fqt-seg').hidden = !daily || k.fqtApplicable === false;
+  if (minute) {
+    intradayChart(el, { candles:k.candles, fullSession:true, index:k.fqtApplicable === false,
+      preClose:Number(k.preClose) || Number(m.quote.prevClose) });
+    return;
+  }
+  const {start,end} = initialWindow(dates, el.clientWidth, m.zoom);
+  const chart = candleChart(el,k,{ intraday:m.period === 60, indicator:currentIndicator(), zoomStartValue:start, zoomEndValue:end });
+  bindWindow(el,chart,dates,zoom => { m.zoom = zoom; });
+}
+
+async function changeStockPeriod(m, period) {
+  const bench = $('#stockWorkbench');
+  if (!bench) return;
+  const request = m.request = (m.request || 0) + 1;
+  if (m.period !== period) m.zoom = null;
+  m.period = period;
+  selectButton($('#stockPeriods'), $('#stockPeriods [data-stock-period="'+period+'"]'));
+  bench.querySelector('.plot-options').hidden = period === 1;
+  bench.querySelector('.modal-fqt-seg').hidden = period < 101 || m.daily?.fqtApplicable === false;
+  bench.querySelector('.plot-range').hidden = true;
+  m.kline = null;
+  clearPlot($('#stockKline'));
+  $('#stockChartCaption').textContent = '正在加载' + kltLabel(period) + '…';
+  try {
+    const k = period === 101 ? m.daily : await getKlineCached(m.secid,period,period === 1 ? 260 : period === 103 ? 132 : 240, period < 101 ? 0 : currentFqt());
+    if (!bench.isConnected || m.request !== request) return;
+    if (!k) throw Error('暂无走势');
+    m.kline = k;
+    drawStockChart(m);
+  } catch {
+    if (!bench.isConnected || m.request !== request) return;
+    $('#stockChartCaption').textContent = kltLabel(period) + '暂不可用';
+    clearPlot($('#stockKline'), '未获取到走势，可重新点选周期重试');
+  }
+}
+
 async function renderStockModalAgain() {
   const m = state.stockModal;
-  if (!m || !$('.overlay')) return;
+  const modal = $('.modal-stock');
+  if (!m || !modal) return;
+  const request = m.reload = (m.reload || 0) + 1;
+  const fqt = currentFqt();
+  ++m.request;
+  m.kline = null;
+  clearPlot($('#stockKline'), '正在切换复权口径…');
+  $('#stockChartCaption').textContent = '正在更新日线评分…';
+  $('#stockWorkbench .plot-range').hidden = true;
+  $('#stockPeriods').inert = true;
+  const active = () => modal.isConnected && m === state.stockModal && m.reload === request;
   try {
-    const data = await api(`/api/stock?secid=${encodeURIComponent(m.secid)}&risk=${state.settings.risk}&fqt=${currentFqt()}`);
-    if (!$('.modal-stock') || m!==state.stockModal) return;
-    disposeChartsIn($('.modal-stock'));
+    const data = await api(`/api/stock?secid=${encodeURIComponent(m.secid)}&risk=${state.settings.risk}&fqt=${fqt}`);
+    if (!active()) return;
+    const position = modal.scrollTop;
+    const kind = $('#modalAlertKind').value;
+    const op = $('#modalAlertOp .is-active')?.dataset.alertOp;
+    const value = $('#modalAlertValue').value;
+    const expanded = !!$('.plot-dialog');
+    if (expanded) $('.plot-dialog header button').click();
+    disposeChartsIn(modal);
     renderStockModal(data);
+    $('#modalAlertKind').value = kind;
+    $('#modalAlertKind').dispatchEvent(new Event('change'));
+    if (op) $$('#modalAlertOp button').find(b => b.dataset.alertOp === op)?.click();
+    $('#modalAlertValue').value = value;
+    $('.modal-stock').scrollTop = position;
+    if (expanded) expandChart($('#stockWorkbench [data-expand-chart]'));
   } catch (err) {
-    handleLoadError('个股详情', err);
+    if (!active()) return;
+    $('#stockPeriods').inert = false;
+    state.settings.fqt = m.fqt;
+    saveSettings();
+    syncKlineSegs();
+    changeStockPeriod(m,m.period);
+    handleLoadError('复权更新失败，已恢复原口径',err);
   }
 }
 
@@ -10426,33 +10647,44 @@ function renderStockModal(data) {
   const overlay = $('.overlay');
   if (!overlay) return;
   const inWatch = state.watchlist.some((w) => w.secid === q.secid);
-  overlay.innerHTML = `<div class="modal modal-stock">
+  const model = state.stockModal?.secid === q.secid ? state.stockModal : {secid:q.secid, period:101};
+  Object.assign(model, {quote:q, daily:kline, fqt:currentFqt()});
+  overlay.innerHTML = `<div class="modal modal-stock" role="dialog" aria-modal="true" aria-label="${esc(q.name)}详情" tabindex="-1">
     <div class="modal-head">
       <div>
         <div class="modal-title"><h2>${esc(cleanName(q.name))}</h2><span class="code">${esc(q.code)} · ${esc(q.secid)}</span>${a ? `<span class="badge tone-${a.rating.tone}">${esc(a.rating.label)}</span>` : ''}</div>
         <div class="muted small mt8">${esc(q.industry || '')} ${q.market === 1 ? '· 沪市' : q.market === 0 ? '· 深市' : ''}</div>
       </div>
-      <button class="modal-close" data-close>×</button>
+      <button class="modal-close" data-close aria-label="关闭个股详情">×</button>
     </div>
-    ${stockStepper(state.stockModal)}
+    ${stockStepper(model)}
     <div class="modal-price-row">
       <span class="modal-price ${toneClass(q.pct)}">${stockFmt(q.price)}</span>
       <span class="modal-chg ${toneClass(q.pct)}">${pctFmt(q.pct)} ${signedFmt(q.change)}</span>
       ${a ? `<span class="badge">评分 ${a.score} / 100</span>
       <span class="badge">参考仓位 ${esc(a.position.text)}</span>` : '<span class="badge">暂无评分</span>'}
     </div>
-    <div class="modal-kline-tools">
-      <div class="seg seg-sm modal-ind-seg" title="K 线副图指标">
-        ${INDICATOR_OPTIONS.map((o) => `<button data-ind="${o.key}" class="${currentIndicator() === o.key ? 'is-active' : ''}">${o.label}</button>`).join('')}
-      </div>
-      <div class="seg seg-sm modal-fqt-seg" title="复权口径">
-        ${FQT_OPTIONS.map((o) => `<button data-fqt="${o.v}" class="${currentFqt() === o.v ? 'is-active' : ''}">${o.label}</button>`).join('')}
-      </div>
-      <span class="muted small">${esc(fqtHintText(kline))}</span>
-    </div>
     <div class="modal-body-grid">
       <div>
-        <div id="stockKline" class="modal-chart"></div>
+        <div class="quote-workbench" id="stockWorkbench" data-title="${esc(q.name)} · ${esc(q.code)}">
+          <div class="plot-controls">
+            <div class="seg" id="stockPeriods" role="group" aria-label="个股周期">
+              ${[1,101,102,103,60].map(k => `<button type="button" data-stock-period="${k}">${kltLabel(k)}</button>`).join('')}
+            </div>
+            <button type="button" class="expand-plot" data-expand-chart>放大</button>
+          </div>
+          <div class="plot-options">
+            <div class="seg seg-sm modal-ind-seg" role="group" aria-label="技术指标">
+              ${INDICATOR_OPTIONS.map(o => `<button type="button" data-ind="${o.key}" class="${currentIndicator() === o.key ? 'is-active' : ''}">${o.label}</button>`).join('')}
+            </div>
+            <div class="seg seg-sm modal-fqt-seg" role="group" aria-label="复权口径">
+              ${FQT_OPTIONS.map(o => `<button type="button" data-fqt="${o.v}" class="${currentFqt() === o.v ? 'is-active' : ''}">${o.label}</button>`).join('')}
+            </div>
+          </div>
+          <div id="stockChartCaption" class="chart-caption"></div>
+          <div id="stockKline" class="modal-chart"></div>
+          <div class="plot-range" hidden></div>
+        </div>
         <div class="modal-kv">
           <div class="kv"><span>今开</span><b>${stockFmt(q.open)}</b></div>
           <div class="kv"><span>昨收</span><b>${stockFmt(q.prevClose)}</b></div>
@@ -10511,8 +10743,8 @@ function renderStockModal(data) {
     </div>
   </div>`;
 
-  bindStockStepper(overlay,state.stockModal,openStock);
-  if (paperPhone?.matches) {
+  bindStockStepper(overlay,model,openStock);
+  {
     const modal=overlay.querySelector('.modal-stock');
     const shortcuts=document.createElement('nav');
     shortcuts.className='phone-stock-links';
@@ -10530,7 +10762,13 @@ function renderStockModal(data) {
     shortcuts.append(buy);
     modal.append(shortcuts);
   }
-  candleChart($('#stockKline'), kline, { zoomStart: 25, indicator: currentIndicator() });
+  $('#stockKline').addEventListener('chartready', () => drawStockChart(model));
+  $('#stockPeriods').onclick = e => {
+    const button = e.target.closest('[data-stock-period]');
+    if (button) changeStockPeriod(model,Number(button.dataset.stockPeriod));
+  };
+  changeStockPeriod(model,model.period || 101);
+  overlay.querySelector('.modal-stock').focus({preventScroll:true});
   const watchBtn = $('#modalWatch');
   if (watchBtn) watchBtn.addEventListener('click', () => {
     if (addWatch({ secid: q.secid, code: q.code, name: q.name })) {
@@ -12237,9 +12475,47 @@ async function refreshCurrent(manual) {
    事件绑定
    ========================================================= */
 function bindEvents() {
+  const tickerToggle = $('#tickerToggle');
+  const setTickerPaused = paused => {
+    const track = $('#tickerTrack');
+    track.classList.toggle('is-paused', paused);
+    track.classList.toggle('is-playing', !paused);
+    tickerToggle.title = paused ? '继续行情滚动' : '暂停行情滚动';
+    tickerToggle.setAttribute('aria-label', tickerToggle.title);
+    tickerToggle.querySelector('span').textContent = paused ? '▶' : 'Ⅱ';
+  };
+  setTickerPaused(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  tickerToggle.onclick = () => setTickerPaused(!$('#tickerTrack').classList.contains('is-paused'));
+  $('#heroPeriods').onclick = e => {
+    const btn = e.target.closest('[data-hero-period]');
+    if (!btn) return;
+    state.heroPeriod = Number(btn.dataset.heroPeriod);
+    renderHero();
+  };
+  $('#heatCount').onclick = e => {
+    const btn = e.target.closest('[data-heat-count]');
+    if (!btn) return;
+    state.heatCount = Number(btn.dataset.heatCount);
+    renderHeatmap();
+  };
+  $('#indexComparison').addEventListener('click', e => {
+    const btn = e.target.closest('[data-compare-mode],[data-compare-days],[data-series-id]');
+    if (!btn) return;
+    const {compareMode,compareDays,seriesId} = btn.dataset;
+    if (compareMode) comparison.mode = compareMode;
+    if (compareDays) comparison.days = Number(compareDays);
+    if (seriesId) {
+      if (comparison.hidden.has(seriesId)) comparison.hidden.delete(seriesId);
+      else if ($$('#compareLegend [aria-pressed=true]').length > 1) comparison.hidden.add(seriesId);
+      else { toast('请至少保留一个指数','info'); return; }
+    }
+    renderIndexCompare();
+  });
   $$('.nav-tab').forEach((tab) => tab.addEventListener('click', () => navigate(tab.dataset.view)));
 
   document.addEventListener('click', (e) => {
+    const expand = e.target.closest('[data-expand-chart]');
+    if (expand) { expandChart(expand); return; }
     const indBtn = e.target.closest('[data-ind]');
     if (indBtn) {
       e.preventDefault();
@@ -12896,7 +13172,7 @@ function bindEvents() {
     state.cnKlt = Number(btn.dataset.klt);
     state.cnKline = null;
     state.cnZoom = null;
-    $$('#cnKltSeg button').forEach((b) => b.classList.toggle('is-active', b === btn));
+    selectButton($('#cnKltSeg'), btn);
     loadChinaChart(true);
   });
 
@@ -12979,12 +13255,13 @@ function bindEvents() {
     searchInput.addEventListener('input', (e) => {
       state.searchItems=[];
       state.searchIndex=-1;
-      clearTimeout(searchTimer);
+      dismissSearch();
       const q = e.target.value;
       searchTimer = setTimeout(() => runSearch(q), 230);
     });
     searchInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { $('#searchPop').hidden = true; searchInput.blur(); }
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') { dismissSearch(); searchInput.blur(); }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         if (!state.searchItems.length) return;
@@ -12998,7 +13275,7 @@ function bindEvents() {
       }
     });
     searchInput.addEventListener('focus', () => {
-      if (searchInput.value.trim()) runSearch(searchInput.value);
+      runSearch(searchInput.value);
     });
   }
   $('#searchPop') && $('#searchPop').addEventListener('click', (e) => {
@@ -13034,8 +13311,7 @@ function bindEvents() {
     const row = event.target.closest('tr[data-stock-secid]');
     if (!row || event.target.closest('button') || state.watchSortMode || window.innerWidth < 1280) return;
     event.stopPropagation();
-    state.watchSelected = row.dataset.stockSecid;
-    renderWatchTable();
+    selectWatchRow(row.dataset.stockSecid);
   });
   $('#watchSortBtn') && $('#watchSortBtn').addEventListener('click', () => {
     state.watchOrder=null;
@@ -13100,6 +13376,7 @@ function bindEvents() {
   window.visualViewport?.addEventListener('resize', syncPaperViewport);
   window.visualViewport?.addEventListener('scroll', syncPaperViewport);
   window.addEventListener('popstate', () => {
+    $('.plot-dialog header button')?.click();
     const route = parseHashRoute();
     if (route.detail) {
       openDetailRoute(route.detail);
@@ -13113,20 +13390,41 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+    if (e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey || $('.plot-dialog')) return;
+    const editing = document.activeElement?.closest('input,textarea,select,[contenteditable]');
+    const arrow = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    if (!editing && arrow && $('.modal-stock') && !topLayer()) {
+      const button = $('.stock-stepper [data-step="'+arrow+'"]');
+      if (button) { e.preventDefault(); button.click(); return; }
+    }
+    if (!editing && !$('.overlay') && state.view === 'stockwatch' && !state.watchSortMode) {
+      const row = document.activeElement?.closest('#watchTable tr[data-stock-secid]');
+      if (arrow && (row || document.activeElement === document.body || document.activeElement?.matches('.nav-tab'))) {
+        const ids = visibleWatchRows.map(r => r.quote.secid);
+        const i = ids.indexOf(row?.dataset.stockSecid ?? state.watchSelected);
+        const next = i < 0 ? 0 : Math.max(0,Math.min(ids.length-1,i+arrow));
+        if (ids[next]) { e.preventDefault(); selectWatchRow(ids[next]); return; }
+      }
+      if (e.key === 'Enter' && row && document.activeElement === row) {
+        e.preventDefault();
+        openStock(row.dataset.stockSecid);
+        return;
+      }
+    }
+    if (e.key === '/' && !editing && !$('.overlay')) {
       e.preventDefault();
       if (paperPhone?.matches) phoneUI?.search();
       else $('#searchInput').focus();
     }
     if (e.key === 'Escape') {
       if ($('#overlayRoot').children.length) closeOverlay();
-      else if ($('#searchPop')) $('#searchPop').hidden = true;
+      else if ($('#searchPop')) dismissSearch();
     }
   });
 
   document.addEventListener('click', (e) => {
     const box = $('#searchBox');
-    if (box && !box.contains(e.target) && !e.target.closest('#mobileFind,#watchPlus') && $('#searchPop')) $('#searchPop').hidden = true;
+    if (box && !box.contains(e.target) && !e.target.closest('#mobileFind,#watchPlus')) dismissSearch();
     const fundWrap = e.target.closest('.fund-search-wrap');
     if (!fundWrap) {
       if ($('#fundSearchPop')) $('#fundSearchPop').hidden = true;
@@ -13768,7 +14066,7 @@ function openPageDirectory() {
 }
 
 function bindMobileTabs() {
-  phoneUI=mobileShell({state,phone:paperPhone,navigate,saveSettings,renderWatchTable,openStock,closeOverlay,
+  phoneUI=mobileShell({state,phone:paperPhone,navigate,saveSettings,renderWatchTable,renderSearchPop,openStock,closeOverlay,
     openPaperBuyFromWatch,removeWatch,exportAll});
   $('#pageDirectory')?.addEventListener('click', openPageDirectory);
   const top = $('#jumpToTop');

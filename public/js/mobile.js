@@ -82,6 +82,7 @@ export function bindStockStepper(overlay,stock,openNextStock) {
     if (i>=0 && next && overlay.isConnected) openNextStock(next,'','',{browse:stock.browse,replace:true});
   }
   if (stepper) {
+    stepper.title='方向键 ↑ ↓ 切换股票';
     stepper.addEventListener('click',e=>{
       const btn=e.target.closest('[data-step]');
       if(btn && !btn.disabled) go(Number(btn.dataset.step));
@@ -116,6 +117,8 @@ export function mobileShell(ctx) {
     state.searchIndex=-1;
     $('#searchInput').value='';
     $('#searchPop').hidden=true;
+    $('#searchInput').setAttribute('aria-expanded','false');
+    $('#searchInput').removeAttribute('aria-activedescendant');
   }
   function search() {
     header.classList.add('is-searching');
@@ -126,8 +129,7 @@ export function mobileShell(ctx) {
       state.searchItems=state.watchlist.slice(0,8);
       state.searchIndex=0;
       const pop=$('#searchPop');
-      pop.innerHTML='<div class="recent-watch">我的自选</div>'+state.watchlist.slice(0,8).map(w=>
-        '<button type="button" class="search-item" data-search-secid="'+esc(w.secid)+'" data-search-name="'+esc(w.name)+'" data-search-code="'+esc(w.code)+'"><b>'+esc(w.name)+'</b><span>'+esc(w.code)+'</span></button>').join('');
+      ctx.renderSearchPop('我的自选');
       pop.hidden=false;
     }
   }
@@ -336,10 +338,10 @@ export function mobileShell(ctx) {
     $('#watchArrange').textContent=editing?'完成':'调序';
     $('#view-stockwatch').classList.toggle('is-arranging',editing);
     scope.disabled=editing;
+    $('#desktopWatchGroups').disabled=editing;
     for(const key of ['#watchGroupBtn','#watchFind','#watchPlus','#watchQuery']) $(key).disabled=editing;
   }
   function browse(secid) {
-    if (!phone?.matches) return [];
     const ids=state.view==='stockwatch'?visible:state.watchlist.map(w=>w.secid);
     return ids.includes(secid)?ids.slice():[];
   }
@@ -351,6 +353,7 @@ export function mobileShell(ctx) {
   }
   fillGroups();
   $('#watchGroupBtn').addEventListener('click',()=>groupEditor(scope.value));
+  $('#desktopWatchGroups').addEventListener('click',()=>groupEditor(scope.value));
   $('#watchFind').addEventListener('click',e=>{
     const show=$('#view-stockwatch').classList.toggle('is-filtering');
     e.currentTarget.setAttribute('aria-expanded',String(show));

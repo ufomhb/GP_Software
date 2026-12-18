@@ -939,9 +939,9 @@ export function sectorTreemap(el, sectors, limit = 60) {
       label:{
         show:true, color:'#fff', fontSize:limit <= 12 ? 13 : 11, lineHeight:17,
         overflow:'truncate', ellipsis:'…', padding:[1,2],
-        formatter:({data:d}) => d.name+'\\n'+fmt(d.pct,'%'),
+        formatter:({data:d}) => d.name+'\n'+fmt(d.pct,'%'),
       },
-      labelLayout:({rect}) => ({hideOverlap:true, width:Math.max(0,rect.width-6), height:Math.max(0,rect.height-4)}),
+      labelLayout:{hideOverlap:true},
       itemStyle:{ borderColor:document.documentElement.dataset.theme === 'light' ? '#fff' : '#0a111d', borderWidth:1, gapWidth:1 },
       data:items.map(s => ({
         name:s.name, value:s.amountYi, pct:s.pct, main:s.main, itemStyle:{color:heatColor(s.pct)},
