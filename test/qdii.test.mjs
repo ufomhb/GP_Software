@@ -376,3 +376,116 @@ test('单次净值接口完整性检查，异常才使用分页备用源，保�
   assert.equal(fallbacks,1);
   await assert.rejects(qdiiNav('1234&&',25,read,fallback),/参数/);
 });
+
+function laggingIndex() {
+  const base=setup();
+  const {series,n,today}=base;
+  const cn=series.quotes.cn, all=cn.candles;
+  const previous=all[n-1], current={...all[n],v:200};
+  cn.candles=all.slice(0,n);
+  const evidence={holidays:[],candles:[previous,current].map(p=>({...p})),
+    quote:{secid:'1.000001',quoteDate:today,quoteAt:series.at-4000,priceMode:'live',
+      prevClose:previous.c,price:current.c,volume:1000}};
+  return {...base,cn,evidence};
+}
+
+test('盘中上证日线滞后时用另一来源的真实日线和及时指数验证，仅日历变化，估算和预测值不受当日价格影响',async()=>{
+  const {series,cn,evidence,n,today,deps,state}=laggingIndex();
+  const before=structuredClone(cn);
+  assert.equal(q.analyze(series).ledger.length,0);
+  const valid=service.supplementCalendar(cn,evidence,series.at);
+  assert.deepEqual(cn,before);
+  assert.deepEqual(valid.candles.at(-1),{d:today,c:evidence.candles[1].c,availableAt:series.at});
+  assert.equal(q.calendarOf(valid,series.at).at(-1),today);
+  const compute=c=>q.analyze({...series,quotes:{...series.quotes,cn:c}});
+  const a=compute(valid);
+  assert.equal(a.ledger.length,2);
+  evidence.quote.price*=1.03;
+  evidence.candles[1].c*=1.03;
+  const b=compute(service.supplementCalendar(cn,evidence,series.at));
+  assert.deepEqual(a.ledger,b.ledger);
+  assert.ok(a.ledger.every(e=>e.through===cn.candles[n-1].d));
+  let seen=0;
+  const svc=service.createQdiiService({...deps,getQdiiCalendar:async()=>{seen++;return evidence;}},()=>bands);
+  const output=await svc.refresh();
+  assert.equal(seen,1);
+  assert.equal(output.qdii.partial,false);
+  assert.equal(output.qdii.items[0].sessionProof.quoteAt,evidence.quote.quoteAt);
+  assert.deepEqual(state.meta.qdii.funds[profile.code].ledger,a.ledger);
+  cn.candles=valid.candles;
+  await svc.refresh();
+  assert.equal(seen,1);
+  assert.deepEqual(state.meta.qdii.funds[profile.code].ledger,a.ledger);
+});
+
+test('拒绝过期、错指数、错昨收、停市、重复、未来与过时日历的开市补充',()=>{
+  const {series,cn,evidence,today}=laggingIndex();
+  const {at}=series;
+  const check=(o={},base=cn)=>service.supplementCalendar(base,{...evidence,...o},at);
+  assert.ok(check());
+  for (const patch of [{secid:'0.000001'},{quoteDate:'2020-01-01'},{quoteAt:at-90001},{quoteAt:at+1},
+    {priceMode:'prevClose'},{stale:true},{volume:0},{price:0},{prevClose:evidence.quote.prevClose+0.05}])
+    assert.equal(check({quote:{...evidence.quote,...patch}}),null);
+  const [last,bar]=evidence.candles;
+  for (const candles of [[bar],[last,last,bar],[last,bar,bar],[last,{...bar,v:0}],
+    [last,{...bar,availableAt:at+1}],[{...last,c:last.c-0.1},bar],[bar,last]])
+    assert.equal(check({candles}),null);
+  for (const holidays of [[today],[last.d],null]) assert.equal(check({holidays}),null);
+  for (const patch of [{updatedAt:at+1},{updatedAt:at-900001},{stale:true},
+    {candles:[...cn.candles,last]},{candles:[...cn.candles,{d:today,c:0}]},{candles:cn.candles.slice(0,-1)}])
+    assert.equal(check({},{...cn,...patch}),null);
+  for(const hh of ['09:30','12:00','14:55','20:30']){
+    const t=q.clock(today,hh);
+    assert.equal(service.supplementCalendar({...cn,updatedAt:t},{...evidence,quote:{...evidence.quote,quoteAt:t}},t),null);
+  }
+});
+
+test('开市核对不上时只回放，每十五分钟至多重试一次，恢复后不追改当天留存',async()=>{
+  const {series,deps,state,evidence}=laggingIndex();
+  let attempts=0;
+  const svc=service.createQdiiService({...deps,getQdiiCalendar:async()=>{
+    if(++attempts===1)throw new Error('离线');
+    return {...evidence,quote:{...evidence.quote,quoteAt:state.series.at-1000}};
+  }},()=>bands);
+  const output=await svc.refresh();
+  assert.equal(output.qdii.partial,true);
+  assert.equal(output.qdii.items[0].nextNav.actual.open,0);
+  assert.ok(output.qdii.items[0].pendingNav.history.n>0);
+  state.series=move(series,series.at+14*60000,series.points);
+  svc.tick(state.meta.quant);
+  assert.equal(svc.state().running,false);
+  state.series=move(series,series.at+15*60000,series.points);
+  svc.tick(state.meta.quant);
+  assert.equal(svc.state().running,true);
+  for(let i=0;i<250 && svc.state().running;i++) await new Promise(r=>setTimeout(r,15));
+  assert.equal(attempts,2);
+  assert.equal(state.meta.qdii.partial,false);
+  const rows=structuredClone(state.meta.qdii.funds[profile.code].ledger);
+  assert.equal(rows.length,2);
+  state.series=move(series,series.at+31*60000,series.points);
+  svc.tick(state.meta.quant);
+  assert.equal(svc.state().running,false);
+  await svc.refresh();
+  assert.deepEqual(state.meta.qdii.funds[profile.code].ledger,rows);
+});
+
+test('旧版同一时段开市未确认的记录可以续验，换日与失去写权限仍阻断',async()=>{
+  const {deps,state,evidence}=laggingIndex();
+  const old=service.createQdiiService(deps,()=>bands);
+  await old.refresh();
+  state.meta.qdii.partial=false;
+  const unchanged=structuredClone(state.meta);
+  const svc=service.createQdiiService({...deps,getQdiiCalendar:async()=>{state.write=false;return evidence;}},()=>bands);
+  svc.tick(state.meta.quant);
+  assert.equal(svc.state().running,true);
+  for(let i=0;i<250 && svc.state().running;i++) await new Promise(r=>setTimeout(r,15));
+  assert.equal(state.write,false);
+  assert.deepEqual(state.meta,unchanged);
+  state.write=true;
+  const next=service.createQdiiService({...deps,getQdiiCalendar:async()=>{
+    state.series.at+=86400000;return evidence;
+  }},()=>bands);
+  const changed=await next.refresh();
+  assert.equal(changed.ok,false);
+  assert.deepEqual(state.meta,unchanged);
+});

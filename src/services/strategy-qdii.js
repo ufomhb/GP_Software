@@ -2,7 +2,7 @@
 
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { createHash } = require('node:crypto');
-const { analyze, dayKey, clock, profileOf, MARKET, VERSION } = require('../../lib/quant/qdii');
+const { analyze, dayKey, clock, profileOf, MARKET, VERSION, calendarOf } = require('../../lib/quant/qdii');
 
 // 与自选基金列表的 30 只上限一致。历史导入的更多持仓按代码轮转，避免尾部永远不验证。
 const MAX_FUNDS = 30;
@@ -18,6 +18,30 @@ const universe = held => held
   .filter(r => r.held && /^\d{6}$/.test(r.code) && r.type !== 'etf' && !/^(51(?!9)|56|58|15|16|18)/.test(r.code))
   .map(r => ({ code:String(r.code), name:String(r.name || ''), ftype:String(r.ftype || '') }))
   .sort((a,b) => a.code.localeCompare(b.code));
+
+// 部分日线源盘中只发已收盘的日线。只在首选序列完整到前一交易日时补一条
+// 来自备用源的真实上证日线。实时报价用来核实时间与昨收，不能代替日线或进入模型特征。
+function supplementCalendar(cn, evidence, at) {
+  if (!cn || cn.stale || !Array.isArray(cn.candles) || !Array.isArray(evidence?.candles)) return null;
+  const { quote, candles, holidays } = evidence;
+  const { executableQuote, prevTradingDay } = require('./paper-automation');
+  const today = dayKey(at);
+  if (at < clock(today) || at >= clock(today,'14:55') || !Array.isArray(holidays)
+    || quote?.secid !== MARKET.cn[0] || !executableQuote(quote,at,holidays)
+    || ![quote.price,quote.prevClose,quote.volume].every(v=>Number.isFinite(v) && v>0)
+    || !Number.isFinite(cn.updatedAt) || cn.updatedAt < clock(today,'09:30')
+    || cn.updatedAt > at || at-cn.updatedAt > 15*60000) return null;
+  const previous = prevTradingDay(today,holidays);
+  const last = cn.candles.at(-1), base = candles.at(-2), current = candles.at(-1);
+  if (last?.d !== previous || base?.d !== previous || current?.d !== today
+    || calendarOf(cn,at).at(-1) !== previous || cn.candles.some(p=>p.d>=today)
+    || candles.filter(p=>p?.d===previous || p?.d===today).length!==2
+    || ![last.c,base.c,current.c,current.v].every(v=>Number.isFinite(v) && v>0)
+    || [base,current].some(p=>p.availableAt!=null && !(Number.isFinite(p.availableAt) && p.availableAt<=at))
+    || [last,base].some(p=>Math.abs(p.c-quote.prevClose)>0.02)) return null;
+  return {...cn, candles:cn.candles.concat({d:today,c:current.c,availableAt:at}),
+    proof:{day:today,previous,quoteAt:quote.quoteAt}};
+}
 
 function trainInWorker(input) {
   return new Promise((resolve, reject) => {
@@ -38,6 +62,8 @@ if (!isMainThread && workerData?.qdii) {
     const result = {};
     for (const e of entries) {
       const r = analyze({ ...e, quotes, bands, at, capturedAt });
+      if (quotes.cn?.proof && r.summary.session===quotes.cn.proof.day)
+        r.summary.sessionProof = quotes.cn.proof;
       // 指纹只含公开的估值日、价格和模型输入，不含账户、份额、成本或密钥。
       r.summary.digest = digest([e.profile, bands, e.points, ['cn',...e.profile.keys].map(k =>
         [k,(quotes[k]?.candles || []).filter(c => c.d < dayKey(at)).map(c => [c.d,c.c])])]);
@@ -61,7 +87,7 @@ async function mapTwo(items, fn) {
 }
 
 function createQdiiService(deps, getBands) {
-  const { currentHoldings, strategyStore, getKline, getQdiiNav, getQdiiBasic,
+  const { currentHoldings, strategyStore, getKline, getQdiiNav, getQdiiBasic, getQdiiCalendar,
     nowQdii = Date.now, canWrite = () => true } = deps;
   const enabled = Boolean(currentHoldings && getKline && getQdiiNav && getQdiiBasic);
   let running = false, lastAttempt = 0;
@@ -130,7 +156,14 @@ function createQdiiService(deps, getBands) {
           candles:row.candles.map(({d,c,availableAt}) => ({ d,c,availableAt })) };
       }
       const points = await mapTwo(selected, p => getQdiiNav(p.code));
+      const today=dayKey(capturedAt);
+      const captureWindow=capturedAt>=clock(today) && capturedAt<clock(today,'14:55');
+      let proof;
+      if (captureWindow && quotes.cn && getQdiiCalendar && !quotes.cn.candles.some(p=>p.d>=today)) {
+        try { proof=await getQdiiCalendar(); } catch { /* 不猜测开市，保留历史回放 */ }
+      }
       const at = nowQdii();
+      if (proof) quotes.cn=supplementCalendar(quotes.cn,proof,at) || quotes.cn;
       const entries = [];
       const failed = [...unresolved];
       for (let i = 0; i < selected.length; i++) {
@@ -164,8 +197,11 @@ function createQdiiService(deps, getBands) {
       const carried = sameSet ? (saved.items || []).filter(r=>!handled.has(r.code)) : [];
       const items = [...Object.values(updated).map(r => r.summary), ...failed, ...other, ...carried]
         .sort((a,b)=>a.code.localeCompare(b.code));
+      // 开市确认暂缺时同一时段允许稍后重试。防重、15 分钟间隔和最晚留存时间仍生效。
+      const calendarPending=captureWindow && entries.length>0 && (calendarOf(quotes.cn,at).at(-1)!==today
+        || quotes.cn.updatedAt<clock(today,'09:30') || at-quotes.cn.updatedAt>15*60000);
       const qdii = { version:VERSION, at, key, funds, items, missing, cursor:round.cursor, limited:round.remaining,
-        partial:Boolean(failed.length || missing || round.remaining) };
+        partial:Boolean(failed.length || missing || round.remaining || calendarPending) };
       strategyStore.saveMeta({ ...latest, qdii });
       return { ok:true, qdii:{ ...state(), running:false } };
     } finally { running = false; }
@@ -180,11 +216,14 @@ function createQdiiService(deps, getBands) {
       at >= clock(today,start) && at < clock(today,end));
     if (!slot) return;
     const saved = read();
-    if (saved.key === keyOf() && !saved.partial && saved.at >= clock(today,slot[0])) return;
+    if (saved.key === keyOf() && !saved.partial && saved.at >= clock(today,slot[0])) {
+      // 兼容已在旧版时段内核验过、开市确认失败但没有标为 partial 的记录。
+      if (slot[0]==='20:30' || !saved.items?.some(i=>i.nextNav && i.session!==today)) return;
+    }
     // 计算在独立线程，取数不阻塞本轮推送、记录与评价。失败不覆盖既有状态。
     refresh({auto:true}).catch(() => {});
   }
   return { state, refresh, tick };
 }
 
-module.exports = { createQdiiService, trainInWorker, universe, batch };
+module.exports = { createQdiiService, trainInWorker, universe, batch, supplementCalendar };

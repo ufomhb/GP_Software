@@ -3058,6 +3058,8 @@ function renderStrategyQdii(q = {}) {
     const heading = '<h3>' + esc(item.name || item.code) + ' <small>' + esc(item.code) + '</small></h3>';
     if (item.reason) return '<div class="qdii-item">' + heading + '<p>' + esc(item.reason) + '</p></div>';
     const hint = [item.group, item.currency + (item.hedged ? ' · 对冲' : ''), '最新净值日 ' + (item.navDate || '未知')];
+    if (item.sessionProof?.day===item.session && item.sessionProof?.quoteAt)
+      hint.push('备用上证日线与实时报价核对 ' + fmtDateTime(item.sessionProof.quoteAt));
     if (item.at && item.at!==q.at) hint.push('上批验证 ' + fmtDateTime(item.at));
     if (item.bands) hint.push('涨跌阈值 +' + item.bands.addBand + '% / −' + item.bands.cutBand + '%');
     return '<div class="qdii-item">' + heading + '<p class="muted">' + esc(hint.join(' · ')) +

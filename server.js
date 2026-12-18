@@ -8,7 +8,7 @@ const { exec } = require('node:child_process');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 
-const VERSION = '2.41.0';
+const VERSION = '2.41.1';
 const PORT = Number((process.argv.find(a=>a.startsWith('--port='))||'').split('=')[1] || process.env.PORT || 8090);
 const HOST = (process.argv.find(a=>a.startsWith('--host='))||'').split('=')[1] || process.env.HOST || '0.0.0.0';
 const writerGate = require('./src/lib/writer-gate').gate({
@@ -7555,6 +7555,12 @@ const strategyLog = createStrategyLog({
   getQdiiBasic: async code => {
     const info = await cached('qdii-basic:' + code, 86400000, () => fetchFundBasic(code));
     return info?.stale || String(info?.FCODE) !== code ? null : info;
+  },
+  getQdiiCalendar: async () => {
+    const [candles,indices] = await Promise.all([
+      fetchEastmoneyKline('1.000001',101,3,0), fetchQuoteList(['1.000001'],'qdii'),
+    ]);
+    return {candles, quote:indices.find(q=>q.secid==='1.000001'), holidays:loadPaperHolidays()};
   },
   getQdiiNav: async code => {
     // 真实留存不读 6 小时盈亏缓存。涨跌只用正式披露值，不从拆分、分红前后价格倒推。
