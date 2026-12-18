@@ -9244,9 +9244,9 @@ function renderStockFundModal(data, fallbackName) {
       </div>
       <div class="modal-side">
         <div class="fund-intel-estimate">
-          <div class="fi-label">盘中估值/ 最新净值</div>
+          <div class="fi-label">${estimate !== null ? '盘中估值' : '最新净值'}</div>
           <div class="fi-value ${toneClass(estimatePct ?? info.dayPct)}">${estimate !== null ? nf(estimate, 4) : nf(info.nav, 4)}</div>
-          <div class="fi-sub">${estimate !== null ? `${esc(info.estimateTime || '--')} · 估值 ${pctFmt(estimatePct)}` : '非交易时段或估值未更新，展示最新净值'}</div>
+          <div class="fi-sub">${estimate !== null ? `${info.estimateTime ? esc(info.estimateTime) + ' · ' : ''}估算涨跌 ${pctFmt(estimatePct)}` : '非交易时段或估值未更新，展示最新净值'}</div>
         </div>
         <div class="perf-grid">
           ${perfRows.map(([label, val, kind]) => `<div class="perf-item"><span>${label}</span><b class="${kind === 'ratio' ? '' : toneClass(val)}">${kind === 'ratio' ? (isNum(val) ? nf(val, 2) : '--') : kind === 'drawdown' ? (isNum(val) ? pctFmt(val) : '--') : pctFmt(val)}</b></div>`).join('')}
@@ -9256,9 +9256,9 @@ function renderStockFundModal(data, fallbackName) {
           <div class="mb-row"><span>基金公司</span><b>${esc(basic.company || '--')}</b></div>
           <div class="mb-row"><span>成立日期</span><b>${esc(basic.establish || '--')}</b></div>
           <div class="mb-row"><span>基金规模</span><b>${isNum(basic.size) ? `${nf(basic.size / 1e8, 2)} 亿` : '--'}</b></div>
-          <div class="mb-row"><span>风险等级</span><b>${esc(basic.risk || '--')} / 5</b></div>
+          <div class="mb-row"><span>风险等级</span><b>${basic.risk ? esc(basic.risk) + ' / 5' : '--'}</b></div>
           <div class="mb-row"><span>申购费率</span><b>${esc(basic.fee || '--')}</b></div>
-          <div class="mb-row"><span>业绩基准</span><b title="${esc(basic.benchmark || '')}">${esc((basic.benchmark || '--').slice(0, 28))}</b></div>
+          <div class="mb-row"><span>业绩基准</span><b title="${esc(basic.benchmark || '')}">${esc(basic.benchmark || '--')}</b></div>
         </div>
         <div class="modal-actions">
           <button class="btn primary" id="stockFundWatch" ${inWatch ? 'disabled' : ''}>${inWatch ? '已在自选' : '＋ 加入自选基金'}</button>

@@ -336,26 +336,35 @@ function renderFundWatchTable() {
         const av = x.advice;
         const hr = fundHoldingRow(x);
         return `<tr data-fund-code="${esc(x.code)}" data-fund-name="${esc(cleanName(name))}" data-fund-type="${esc(type)}">
-          <td><span class="t-name">${esc(cleanName(name))}</span><span class="t-code">${esc(x.code)}</span></td>
+          <td><button type="button" class="fund-watch-name" aria-label="查看${esc(cleanName(name))}详情"><span class="t-name">${esc(cleanName(name))}</span><span class="t-code">${esc(x.code)}</span></button>
+            ${sorting ? '' : '<button type="button" class="fund-tools-toggle" aria-expanded="false" aria-label="'+esc(cleanName(name))+'的操作">操作</button>'}</td>
           <td data-col="type"><span class="fund-tag ${type}">${type === 'etf' ? 'ETF' : '场外'}</span></td>
-          <td data-col="nav" class="t-price">${priceFmt(x.price)}${x.pctKind === 'holdings' || x.pctKind === 'etf' ? '<div class="t-sub">估算净值</div>' : ''}</td>
-          <td class="t-chg ${toneClass(x.navPctShow ?? x.navPctToday ?? (type === 'etf' ? x.pct : null))}">${fundDayPctCell(x)}</td>
-          <td data-col="est" class="t-chg">${fundEstimateCell(x)}</td>
+          <td data-col="nav" data-label="最新" class="t-price">${priceFmt(x.price)}${x.pctKind === 'holdings' || x.pctKind === 'etf' ? '<div class="t-sub">估算净值</div>' : ''}</td>
+          <td data-col="day" data-label="当日涨跌" class="t-chg ${toneClass(x.navPctShow ?? x.navPctToday ?? (type === 'etf' ? x.pct : null))}">${fundDayPctCell(x)}</td>
+          <td data-col="est" data-label="当日估值" class="t-chg">${fundEstimateCell(x)}</td>
           <td data-col="flow" class="t-chg ${toneClass(x.mainYi)}">${type === 'etf' ? yiFmt(x.mainYi) : '--'}</td>
-          <td data-col="mv" class="t-price">${hr.marketValue === null ? '<span class="muted">--</span>' : nf(hr.marketValue, 2)}</td>
-          <td class="t-chg ${toneClass(hr.profit)}">${hr.profit === null ? '<span class="muted">--</span>' : `${signedFmt(hr.profit, 2)}<div class="t-sub">${isNum(hr.profitPct) ? `${hr.profitPct >= 0 ? '+' : ''}${Number(hr.profitPct).toFixed(2)}%` : ''}</div>`}</td>
+          <td data-col="mv" data-label="持有市值" class="t-price">${hr.marketValue === null ? '<span class="muted">--</span>' : nf(hr.marketValue, 2)}</td>
+          <td data-col="profit" data-label="持有收益" class="t-chg ${toneClass(hr.profit)}">${hr.profit === null ? '<span class="muted">--</span>' : `${signedFmt(hr.profit, 2)}<div class="t-sub">${isNum(hr.profitPct) ? `${hr.profitPct >= 0 ? '+' : ''}${Number(hr.profitPct).toFixed(2)}%` : ''}</div>`}</td>
           <td data-col="score" class="t-price ${av && av.score >= 60 ? 'tone-up' : av && av.score < 45 ? 'tone-down' : ''}">${av ? av.score : '--'}</td>
           <td data-col="rating">${av ? `<span class="badge tone-${av.rating.tone}">${esc(av.rating.label)}</span><div class="t-sub">${esc(av.position.text)}</div>` : '--'}</td>
           <td><div class="fund-watch-actions">
-            <button data-fund-action="hold" data-code="${esc(x.code)}" data-name="${esc(cleanName(name))}" title="录入持仓">仓</button>
-            <button data-fund-action="detail" data-code="${esc(x.code)}" title="查看详情">K</button>
+            <button data-fund-action="hold" data-code="${esc(x.code)}" data-name="${esc(cleanName(name))}" title="录入持仓" aria-label="录入持仓">仓</button>
+            <button data-fund-action="detail" data-code="${esc(x.code)}" title="查看详情" aria-label="查看详情">K</button>
             <button data-fund-action="up" data-code="${esc(x.code)}" title="上移">↑</button>
             <button data-fund-action="down" data-code="${esc(x.code)}" title="下移">↓</button>
-            <button class="del" data-fund-action="remove" data-code="${esc(x.code)}" title="移除">×</button>
+            <button class="del" data-fund-action="remove" data-code="${esc(x.code)}" title="移除" aria-label="移出自选">×</button>
           </div></td>
         </tr>`;
       }).join('')}</tbody>
     </table></div>`;
+  for (const toggle of el.querySelectorAll('.fund-tools-toggle')) {
+    toggle.onclick = e => {
+      e.stopPropagation();
+      const opened = toggle.getAttribute('aria-expanded') === 'true';
+      toggle.setAttribute('aria-expanded', String(!opened));
+      toggle.textContent = opened ? '操作' : '收起';
+    };
+  }
   const done = el.querySelector('[data-fund-sort-done]');
   if (done) done.addEventListener('click', () => {
     state.fundSortMode = false;
