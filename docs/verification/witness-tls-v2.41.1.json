@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "at": "2026-12-18T03:51:10.487Z",
+  "transport": "loopback HTTPS",
+  "productionTraffic": false,
+  "systemTrustChanged": false,
+  "untrustedRejected": true,
+  "trustedChallenge": true,
+  "policyMismatchRejected": true,
+  "leaseGrantedToOwner": true,
+  "standbyRenewalRejected": true
+}
