@@ -90,9 +90,9 @@ export function bindWindow(el, chart, dates, rememberWindow) {
     const first = dates[start], last = dates[end];
     row.querySelector('span').textContent = first.slice(0,10) + ' – ' + last.slice(0,10);
     if (changed) {
-      const window = {startValue:first, endValue:last};
-      if (end === n - 1) window.followBars = count === n ? 0 : count;
-      rememberWindow(window);
+      const saved = {startValue:first, endValue:last};
+      if (end === n - 1) saved.followBars = count === n ? 0 : count;
+      rememberWindow(saved);
     }
   }
   row.onclick = e => {
