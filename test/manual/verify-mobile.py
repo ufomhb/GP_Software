@@ -8,6 +8,9 @@ from playwright.sync_api import sync_playwright
 
 
 SCREENS = [(320, 700), (360, 740), (390, 844), (430, 932), (768, 1024), (844, 390), (1440, 900)]
+# 大字回归交替切换横竖屏，确保宽图缩回窄容器，覆盖股票分栏的切换边界。
+READING_SCREENS = [(844, 390), (320, 700), (568, 320), (360, 740), (667, 375), (390, 844),
+                   (739, 360), (740, 360), (932, 430), (430, 932)]
 VIEWS = "dashboard china global us commodities sectors funds strategy data fundwatch stockwatch paper".split()
 # 固定一条长名称，防止外部基金接口缺少数据时裁切检查悄悄跳过。
 HEALTH = {
@@ -63,6 +66,28 @@ def check_cards(page, view, width):
           const b=current?.getBoundingClientRect();
           return !!b && b.left>=r.left-1 && b.right<=r.right+1;
         }"""), ("active-tab", width, view)
+
+
+def check_reading(page, view, width):
+    problems = page.evaluate("""() => {
+      const targets = ['.panel','.plot-controls','.plot-options','.plot-range','.plot-range .seg',
+        '.quote-workbench .seg','.hero-heading','#heroPeriods','#cnIndexSeg','.summary-card',
+        '.stat','.paper-balance','.paper-pages','.watch-summary','.phone-watch-tools',
+        '.index-card','.fund-summary-grid','.metal-mini-card','.metal-intraday-grid'];
+      const active = document.querySelector('.view.is-active');
+      const visible = e => e && e.clientWidth > 0 && e.clientHeight > 0;
+      const bad = [document.querySelector('.topbar'),document.querySelector('.mobile-tabs'),
+        ...active.querySelectorAll(targets.join(','))].filter(visible)
+        .filter(el => el.scrollWidth > el.clientWidth + 2)
+        .map(el => [el.id||el.className, el.clientWidth,el.scrollWidth]);
+      for (const el of active.querySelectorAll('#watchTable tbody tr:first-child td, .paper-balance b, .plot-controls button, .plot-range button')) {
+        if (visible(el) && el.scrollWidth > el.clientWidth+2) {
+          bad.push([el.tagName,el.textContent.trim().slice(0,16),el.clientWidth,el.scrollWidth]);
+        }
+      }
+      return bad.slice(0,6);
+    }""")
+    assert not problems, ("reading", view, width, problems)
 
 
 def check_deployment_tabs(page, base):
@@ -122,15 +147,24 @@ def run():
         page.route(base + "/api/portfolio/health?*", lambda route: route.fulfill(json=HEALTH))
         page.goto(base + "/#stockwatch", wait_until="domcontentloaded")
         page.locator("#watchTable tbody tr").nth(11).wait_for()
+        font = os.getenv("GP_MOBILE_FONT", "")
+        if font and font not in ("l", "xl"):
+            raise ValueError("大字回归请选择 l 或 xl")
+        screens = READING_SCREENS if font else SCREENS
+        if font:
+            page.locator('[data-mtab="more"]').tap()
+            page.locator('[data-shell-font="' + font + '"]').tap()
+            page.locator('.shell-sheet-modal .modal-close').tap()
+            assert page.locator('html').get_attribute("data-font") == font
         for view in VIEWS:
             visit(page, view)
-            for width, height in SCREENS:
+            for width, height in screens:
                 page.set_viewport_size({"width": width, "height": height})
-                page.evaluate("""w=>{
+                page.evaluate("""([w,font])=>{
                   const d=document.documentElement.dataset;
-                  d.theme=(w===360||w===768)?'light':'dark';
-                  d.font=w===430?'xl':'m';
-                }""", width)
+                  d.theme=[360,768,740,932].includes(w)?'light':'dark';
+                  if (!font) d.font=w===430?'xl':'m';
+                }""", [width, font])
                 page.wait_for_timeout(230)
                 w, scroll, top, bottom = page.evaluate("""()=>{
                   const d=document.documentElement;
@@ -140,6 +174,8 @@ def run():
                 mobile = width <= 780 or height < 520
                 assert w <= width+1 and scroll <= w+1, (view, width, w, scroll)
                 assert bool(top) == mobile and bool(bottom) == mobile, (view, width, top, bottom)
+                if font:
+                    check_reading(page, view, width)
                 if view in ("commodities", "fundwatch") and width <= 430:
                     check_cards(page, view, width)
             page.set_viewport_size({"width": 390, "height": 844})
@@ -157,7 +193,7 @@ def run():
         page.wait_for_function("scrollY===0")
         layouts = check_deployment_tabs(page, base)
         assert not errors, errors[:4]
-        print(json.dumps({"engine": engine, "deploymentTabLayouts": layouts, "hardware": False, "passed": len(SCREENS)*len(VIEWS), "pageErrors": len(errors),
+        print(json.dumps({"engine": engine, "deploymentTabLayouts": layouts, "hardware": False, "font": font or "mixed", "passed": len(screens)*len(VIEWS), "pageErrors": len(errors),
                           "fundScroll": [last, actual], "cardClipping": False, "jumpToTop": True}))
         browser.close()
 

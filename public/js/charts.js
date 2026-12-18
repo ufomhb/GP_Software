@@ -46,7 +46,7 @@ function fitChart(el, inst) {
   inst.setOption(fit.layout(), {silent:true});
 }
 function observePlot(el) {
-  if (!window.ResizeObserver || !el.matches('.main-chart,.modal-chart,.hero-chart,.index-compare-chart,#sectorTreemap,#sectorBar,#stockFundChart')) return;
+  if (!window.ResizeObserver) return;
   plotObserver ??= new window.ResizeObserver(entries => {
     for (const {target, contentRect} of entries) {
       const inst = window.echarts?.getInstanceByDom(target);
@@ -160,7 +160,7 @@ export function clearPlot(el, message = '') {
 
 export function resizeCharts() {
   if (!window.echarts) return;
-  document.querySelectorAll('.hero-chart,.main-chart,.modal-chart,.tall-chart,.gauge-chart,.pulse-gauge,.flow-chart,.distribution-chart,.fund-sector-chart,.csi300-ratio-chart,.csi300-ratio-line,.index-compare-chart,.index-mini-chart,.pa-pie,.umi-chart,.us-sector-chart,.pnl-chart,.paper-intraday,.paper-pnl-chart').forEach((el) => {
+  document.querySelectorAll('.hero-chart,.main-chart,.modal-chart,.tall-chart,.gauge-chart,.pulse-gauge,.flow-chart,.distribution-chart,.fund-sector-chart,.csi300-ratio-chart,.csi300-ratio-line,.index-compare-chart,.index-mini-chart,.pa-pie,.umi-chart,.us-sector-chart,.pnl-chart,.paper-intraday,.paper-pnl-chart,.battle-gauge,.battle-chart,#stockFundChart,#sectorTreemap,#sectorBar,#metalIntradayGrid [id]').forEach((el) => {
     const inst = window.echarts.getInstanceByDom(el);
     if (inst && el.clientWidth && el.clientHeight) {
       fitChart(el,inst);
@@ -631,6 +631,7 @@ export function indexCompareChart(el, items) {
   if (!items.length) { clearPlot(el, '共同交易日不足，暂不能比较'); return null; }
   const ink = document.documentElement.dataset.theme === 'light' ? '#50647f' : '#9eafc6';
   const pct = v => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '—';
+  const font = axisFont();
   return setOption(el, {
     animation:false,
     tooltip: {
@@ -638,14 +639,14 @@ export function indexCompareChart(el, items) {
       formatter:ps => !ps.length ? '' : '<strong>'+esc(ps[0].axisValue)+'</strong><br>' +
         ps.map(p => p.marker + esc(p.seriesName)+'　'+pct(p.value)).join('<br>'),
     },
-    grid:{ left:52, right:22, top:16, bottom:27 },
+    grid:{ left:4*font+8, right:2*font, top:16, bottom:font+17 },
     xAxis: {
       type:'category', data:items[0].data.map(([d]) => d), boundaryGap:false,
       axisLine:{ onZero:false, lineStyle:{color:C.line} }, axisTick:{show:false},
-      axisLabel:{ color:ink, fontSize:10, hideOverlap:true, formatter:v => v.slice(5) },
+      axisLabel:{ color:ink, fontSize:font, hideOverlap:true, formatter:v => v.slice(5) },
     },
     yAxis: {
-      type:'value', splitNumber:4, axisLabel:{ color:ink, fontSize:10, hideOverlap:true, formatter:v => +v.toFixed(2)+'%' },
+      type:'value', splitNumber:4, axisLabel:{ color:ink, fontSize:font, hideOverlap:true, formatter:v => +v.toFixed(2)+'%' },
       splitLine:{ lineStyle:{ color:'rgba(128,150,173,.17)' } },
     },
     series:items.map((s,i) => ({
@@ -853,8 +854,8 @@ export function sectorFlowBar(el, sectors, options = {}) {
     grid:{left:2, right:2, top:4, bottom:4, containLabel:true},
     xAxis:{type:'value', min:-bound, max:bound, show:false},
     yAxis:[
-      {...axis, position:'left', axisLabel:{interval:0, color:text, fontSize:11, width:el.clientWidth < 440 ? 70 : 104, overflow:'truncate'}},
-      {...axis, position:'right', axisLabel:{interval:0, fontSize:11, color:text, formatter:(_,i) => fmt(rows[i].main)}},
+      {...axis, position:'left', axisLabel:{interval:0, color:text, fontSize:axisFont(), width:el.clientWidth < 440 ? 6*axisFont() : 104, overflow:'truncate'}},
+      {...axis, position:'right', axisLabel:{interval:0, fontSize:axisFont(), color:text, formatter:(_,i) => fmt(rows[i].main)}},
     ],
     series:[{
       name:'主力净流入', type:'bar', barMaxWidth:13, barWidth:'56%',
@@ -958,7 +959,7 @@ export function sectorTreemap(el, items) {
     series:[{
       type:'treemap', squareRatio:1.12, animation:false, animationDurationUpdate:0, width:'100%', height:'100%', roam:false, nodeClick:false, breadcrumb:{show:false},
       label:{
-        show:true, color:'#fff', fontSize:dense ? 11 : compact ? 12 : 13, lineHeight:17,
+        show:true, color:'#fff', fontSize:axisFont() + (dense ? 0 : compact ? 1 : 2), lineHeight:axisFont()+6,
         overflow:'truncate', ellipsis:'…', padding:[1,2],
         formatter:({data:d}) => dense ? d.name : d.name+'\n'+fmt(d.pct,'%'),
       },
@@ -1419,24 +1420,38 @@ export function intradayChart(el, options = {}) {
   const yMax = hi + pad;
   const hasVolume = options.volume !== false && volumes.some((v) => v > 0);
   const pctLabel = v => Number.isFinite(preClose) ? (Math.abs(v-preClose) < 1e-8 ? '0.00%' : ((v/preClose-1)*100).toFixed(2)+'%') : '';
-  // v2.13.1：窄容器（手机分时图只有 340px 左右）里 10 个整点刻度会挤成一团，
-  // 按实际宽度降密度；宽屏仍是整点全标。
-  // v2.32.0：弹窗刚挂载时 clientWidth 可能还是 0（按 600 估算会把 10 个刻度塞进手机宽度），
-  // 拿不到宽度时直接按「窄屏」处理；再配合 axisLabel.hideOverlap 兜底。
-  // v2.32.0：11:30 与 13:00 在坐标轴上相邻，只保留 11:30，13:00 不写字。
-  const chartWidth = Number(el.clientWidth) || Math.round(el.getBoundingClientRect().width) || 0;
-  const markSet = !chartWidth || chartWidth < 380
-    ? new Set(['09:30', '11:00', '13:30', '15:00'])
-    : chartWidth < 520
-      ? new Set(['09:30', '10:30', '11:30', '13:30', '14:30', '15:00'])
-      : CN_INTRADAY_MARKS;
+  // 分时刻度取决于实际可绘宽度，横竖屏切换或开关股票列表时都要重算。
+  const font = axisFont();
+  const bounds = { left:Math.ceil((hi >= 10000 ? 4.5 : 3.9)*font)+9, right:Number.isFinite(preClose) ? 4*font+7 : 2*font };
+  const layout = () => {
+    const available = (el.clientWidth || 0) - bounds.left - bounds.right;
+    // 11:30 与 13:00 在交易时间轴相邻，仅标注午休的一端。
+    const marks = available < font*24
+      ? new Set(['09:30','11:00','13:30','15:00'])
+      : available < font*36
+        ? new Set(['09:30','10:30','11:30','13:30','14:30','15:00'])
+        : CN_INTRADAY_MARKS;
+    const volumeHeight = Math.max(24, Math.round(el.clientHeight * 0.16));
+    const timeLabels = fullSession
+      ? { interval:0, formatter:v => marks.has(v) ? v : '' }
+      : { interval:Math.max(1, Math.floor(times.length / Math.max(3, Math.min(8, Math.floor(available / (font * 4)))))) };
+    return {
+      grid: hasVolume
+        ? [{ ...bounds, top:12, bottom:volumeHeight+font+24 }, { ...bounds, height:volumeHeight, bottom:6 }]
+        : [{ ...bounds, top:12, bottom:font+16 }],
+      xAxis: [
+        { type:'category', data:axisLabels, boundaryGap:false, axisLine:{lineStyle:{color:C.line}}, axisTick:{show:false},
+          axisLabel:{ color:ink, fontSize:font, hideOverlap:true, ...timeLabels }, splitLine:{show:false} },
+        ...(hasVolume ? [{ type:'category', data:axisLabels, gridIndex:1, boundaryGap:false, show:false }] : []),
+      ],
+    };
+  };
   // v2.14.0：分时图买卖点（只有落在当前 X 轴标签上的点才画，避免错位）
   const tradeMarks = (Array.isArray(options.marks) ? options.marks : [])
     .map((m) => ({ at: String((m && m.at) || ''), price: Number(m && m.price), side: m && m.side === 'sell' ? 'sell' : 'buy' }))
     .filter((m) => m.at && axisLabels.includes(m.at) && Number.isFinite(m.price) && m.price > 0);
   const ink = document.documentElement.dataset.theme === 'light' ? '#50647f' : '#9eafc6';
-  const tick = { color:ink, fontSize:10, hideOverlap:true };
-  const bounds = { left:hi >= 10000 ? 59 : 49, right:Number.isFinite(preClose) ? 48 : 22 };
+  const tick = { color:ink, fontSize:font, hideOverlap:true };
   const splits = el.clientHeight < 230 ? 4 : 6;
   const priceAxis = { min:yMin, max:yMax, splitNumber:splits, axisLine:{show:false}, axisTick:{show:false} };
   // 将昨收对齐到双轴的同一刻度。单边走势多留几格给价格变化较大的一侧。
@@ -1469,16 +1484,6 @@ export function intradayChart(el, options = {}) {
       },
     },
     axisPointer: { link:[{xAxisIndex:'all'}] },
-    grid: hasVolume
-      ? [{ ...bounds, top:12, bottom:'29%' }, { ...bounds, top:'81%', bottom:8 }]
-      : [{ ...bounds, top:12, bottom:26 }],
-    xAxis: [
-      { type:'category', data:axisLabels, boundaryGap:false, axisLine:{lineStyle:{color:C.line}}, axisTick:{show:false},
-        axisLabel:{ color:ink, fontSize:10, hideOverlap:true, ...(fullSession
-          ? { interval:0, formatter:v => markSet.has(v) ? v : '' }
-          : { interval:Math.max(1,Math.floor(times.length/7)) }) }, splitLine:{show:false} },
-      ...(hasVolume ? [{ type:'category', data:axisLabels, gridIndex:1, boundaryGap:false, show:false }] : []),
-    ],
     yAxis: [
       { ...priceAxis, axisLabel:{ ...tick, formatter:v => Number(v).toFixed(2) }, splitLine:{ lineStyle:{color:'rgba(128,150,173,.16)'} } },
       { ...priceAxis, position:'right', axisLabel:{ ...tick, formatter:pctLabel, color:v => Math.abs(v-preClose) < 1e-8 ? ink : v > preClose ? C.up : v < preClose ? C.down : ink }, splitLine:{show:false} },
@@ -1508,7 +1513,7 @@ export function intradayChart(el, options = {}) {
                 ...(Number.isFinite(preClose) && preClose
                   ? [{
                       yAxis: preClose,
-                      label: { show:chartWidth >= 450, position:'insideEndTop', formatter:`昨收 ${preClose.toFixed(2)}`, color:ink, fontSize:10 },
+                      label: { position:'insideEndTop', formatter:() => el.clientWidth >= 450 ? `昨收 ${preClose.toFixed(2)}` : '', color:ink, fontSize:font },
                       lineStyle: { color: 'rgba(148,163,184,.55)', width: 1, type: 'dashed' },
                     }]
                   : []),
@@ -1561,7 +1566,7 @@ export function intradayChart(el, options = {}) {
           }]
         : []),
     ],
-  });
+  }, layout);
 }
 
 /* =========================================================

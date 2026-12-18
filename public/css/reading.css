@@ -219,6 +219,7 @@ html[data-font=xl] {
   #watchTable .watch-stock-table:not(.is-sorting) :is(th,td) {
     white-space:normal; width:auto; padding:4px 3px; min-width:0; line-height:1.38; overflow-wrap:anywhere;
   }
+  #watchTable .watch-stock-table:not(.is-sorting) :is(th,td):first-child { width:auto; }
   #watchTable .watch-stock-table:not(.is-sorting) :is(th,td):is([data-col=flow],[data-col=rating],[data-col=industry],[data-col=score]) { display:none; }
   #watchTable .watch-stock-table:not(.is-sorting) :is(th,td)[data-col=last] { width:28%; }
   #watchTable .watch-stock-table:not(.is-sorting) :is(th,td):nth-child(3) { width:25%; }
@@ -239,11 +240,11 @@ html[data-font=xl] {
   #watchTable .watch-stock-table.is-sorting .watch-actions button.move { display:inline-flex; width:42px; min-width:42px; align-items:center; justify-content:center; }
   #watchTable .watch-coverage,#watchBreadth,#view-stockwatch #watchSyncInfo { font-size:var(--read-caption); line-height:1.45; }
   #watchTable .watch-coverage { color:var(--text-2); }
-  #watchTable .watch-coverage.warn { color:var(--warn); }
+  #watchTable .watch-coverage.warn { color:var(--gold); }
   #view-stockwatch .watch-summary { flex-wrap:wrap; }
   #watchScope { font-size:var(--read-body); }
   #watchBreadth .breadth-meter { width:min(23vw,114px); }
-  @container watch (min-width:364px) {
+  @container watch (min-width:336px) {
     #watchTable .watch-stock-table:not(.is-sorting) :is(th,td)[data-col=score] { display:table-cell; width:15%; }
     #watchTable .watch-stock-table:not(.is-sorting) :is(th,td)[data-col=last] { width:23%; }
     #watchTable .watch-stock-table:not(.is-sorting) :is(th,td):nth-child(3) { width:22%; }
@@ -357,6 +358,11 @@ html[data-font=xl] {
   #view-stockwatch .phone-watch-tools { gap:1px; }
   .view .hero-grid { grid-template-columns:minmax(0,1.6fr) minmax(195px,1fr); }
   #heroRange { max-width:130px; }
+  #view-dashboard .hero-heading { grid-template-columns:minmax(0,1fr) auto; row-gap:2px; }
+  #view-dashboard .hero-name { grid-column:1/-1; flex-wrap:wrap; gap:3px; }
+  #view-dashboard .hero-price { grid-row:2; grid-column:1; }
+  #view-dashboard #heroPeriods { grid-row:2; grid-column:2; }
+  #view-dashboard #heroRange { grid-row:3; grid-column:1/-1; max-width:none; justify-self:start; text-align:left; }
   .view #indexGrid .idx-foot .spark { display:none; }
   .view #indexGrid .idx-stamp { font-size:12px; }
   #cnKltSeg button { min-width:43px; }
@@ -364,4 +370,93 @@ html[data-font=xl] {
   #view-china .quote-heading .quote-pill { flex-direction:row; gap:8px; }
   #view-china #cnChartSub { display:none; }
   .view .fund-summary-grid { grid-template-columns:repeat(auto-fit,minmax(min(146px,100%),1fr)); }
+}
+
+/* 大字模式优先显示完整数值。标题、注释和工具条可以换行，不缩小页面。 */
+@media (max-width:780px), (orientation:landscape) and (max-height:520px) and (max-width:1000px) {
+  html:is([data-font=l],[data-font=xl]) :is(.view,.modal-stock,.fund-intel,.plot-dialog) :is(.muted.small,.small,.data-stamp,.chart-caption,.badge,.sc-sub,.t-code,.t-sub) {
+    font-size:var(--read-caption); line-height:1.42;
+  }
+  html:is([data-font=l],[data-font=xl]) :is(.view .panel-head,.summary-card,.index-card) { min-width:0; }
+  html:is([data-font=l],[data-font=xl]) .view :is(.panel-head h3,.panel-head h2,.quote-heading h2) {
+    font-size:var(--read-title); line-height:1.4; overflow-wrap:anywhere;
+  }
+  html:is([data-font=l],[data-font=xl]) .view :is(.sc-label,.idx-name,.k-label,.us-idx-name,.s-label,.table .t-name,.empty) {
+    font-size:var(--read-label); line-height:1.42;
+  }
+  html:is([data-font=l],[data-font=xl]) .view :is(.summary-card .sc-value,.idx-price,.us-idx-price) {
+    font-size:var(--read-number); line-height:1.32; white-space:normal; overflow-wrap:anywhere;
+  }
+  html:is([data-font=l],[data-font=xl]) :is(.mobile-tabs .mtab span,.paper-stamp,.idx-code,.idx-stamp,.us-idx-code,.source-banner,.session-tag) {
+    font-size:var(--read-caption);
+  }
+  html:is([data-font=l],[data-font=xl]) :is(.view .seg button,.phone-watch-tools button,.phone-stock-links > *,#view-paper .paper-pages button) {
+    font-size:var(--read-label);
+  }
+  html[data-font] #heroPeriods button { font-size:var(--read-label); padding-inline:5px; }
+  html[data-font] #heroRange { font-size:var(--read-caption); line-height:1.4; }
+  .view #heroStats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .view #heroStats :is(.stat,.s-sub,.s-value) { min-width:0; line-height:1.4; white-space:normal; }
+  .view #heroStats .s-value { display:flex; flex-wrap:wrap; column-gap:5px; font-size:var(--read-body); }
+  .view #heroStats .s-value span { white-space:nowrap; }
+  .view #heroStats .s-sub { font-size:var(--read-caption); }
+  .view .hero-panel .hero-price { flex-wrap:wrap; }
+  .view .hero-price .change-pill { font-size:var(--read-label); }
+  #heroPeriods,#cnIndexSeg { gap:1px; }
+  #cnIndexSeg button { padding-inline:3px; }
+  #cnMoreIndex { font-size:var(--read-caption); }
+  html[data-font] #cnChartSub,html[data-font] .quote-heading .quote-pill small,html[data-font] #sectorStamp { font-size:var(--read-caption); }
+  html[data-font] .quote-workbench :is(.day-detail,.expand-plot),#compareLegend button { font-size:var(--read-caption); }
+  :is(#cnSnapshot .snapshot-item,.modal-stock .modal-kv .kv) { min-width:0; flex-wrap:wrap; gap:2px 6px; }
+  :is(#cnSnapshot .snapshot-item,.modal-stock .modal-kv .kv) :is(span,b) { font-size:var(--read-label); }
+  .modal-stock .modal-advice p { font-size:var(--read-body); line-height:1.6; }
+  #paperPanel :is(.paper-balance,.paper-stamp) { font-size:var(--read-caption); line-height:1.4; }
+  #paperPanel .paper-funds b { font-size:var(--read-label); }
+  #paperPanel .head-actions > button { font-size:var(--read-caption); }
+  #paperPanel .paper-mobile-title { flex-wrap:wrap; }
+  html[data-font] .mobile-tabs .mtab span,#view-stockwatch #watchTable .t-code,#stockWorkbench .chart-caption { font-size:var(--read-caption); }
+  #metalIntradayGrid { grid-template-columns:repeat(auto-fit,minmax(min(296px,100%),1fr)); }
+  #metalIntradayGrid .metal-mini-card { min-width:0; }
+  .metal-mini-card :is(.mmc-code,.mmc-quote span,.mmc-stats span,.mmc-stats b,.mmc-foot,.mmc-note) { font-size:var(--read-caption); overflow-wrap:anywhere; }
+  .metal-mini-card .mmc-name { font-size:var(--read-label); }
+  .metal-mini-card .mmc-head { flex-wrap:wrap; }
+  .metal-mini-card .mmc-stats { grid-template-columns:repeat(auto-fit,minmax(66px,1fr)); }
+}
+@media (max-width:780px) and (orientation:portrait) {
+  .modal-stock .modal-title { flex-wrap:wrap; row-gap:4px; }
+  .modal-stock .modal-title h2,.modal-stock .modal-title .code { overflow-wrap:anywhere; }
+  .modal-stock .modal-title .code,.modal-stock .stock-stepper,.plot-dialog .stock-stepper { font-size:var(--read-caption); }
+  .modal-stock .modal-chg,.stock-stepper button { font-size:var(--read-body); }
+  html[data-font] .quote-workbench .seg button { padding-inline:5px; font-size:var(--read-label); }
+  html[data-font] .quote-workbench .plot-options button { padding-inline:4px; font-size:var(--read-caption); }
+  #stockWorkbench .plot-options .seg { flex:auto; }
+  #stockWorkbench .plot-options .seg button { flex:1; }
+  .plot-range .chart-caption { white-space:normal; }
+  .view .quote-workbench .plot-range .seg,.modal-stock .plot-range .seg { flex-basis:205px; }
+  .view #heroPeriods { max-width:100%; }
+}
+@media (max-width:425px) {
+  html:is([data-font=l],[data-font=xl]) #cnIndexSeg:has(#cnMoreIndex.is-active) {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:100%;
+  }
+  html:is([data-font=l],[data-font=xl]) #cnIndexSeg #cnMoreIndex.is-active { width:100%; min-width:0; }
+  html:is([data-font=l],[data-font=xl]) #stockWorkbench .plot-options .seg { flex:1 1 181px; }
+  html:is([data-font=l],[data-font=xl]) .quote-workbench .plot-range .seg { flex-basis:100%; }
+}
+@media (max-width:375px) {
+  html:is([data-font=l],[data-font=xl]) #cnIndexSeg {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:100%;
+  }
+  html:is([data-font=l],[data-font=xl]) #cnIndexSeg #cnMoreIndex { width:100%; min-width:0; }
+  html:is([data-font=l],[data-font=xl]) #heroPeriods { grid-column:1/-1; width:100%; }
+  html:is([data-font=l],[data-font=xl]) #heroPeriods button { flex:1; }
+  html:is([data-font=l],[data-font=xl]) #heroRange { grid-column:1/-1; max-width:none; text-align:left; justify-self:start; }
+  #view-stockwatch #watchPlus span { display:none; }
+  #view-stockwatch #watchPlus { font-size:21px; min-width:40px; }
+  html[data-font] .quote-workbench .plot-controls .seg button { padding-inline:2px; }
+  html:is([data-font=l],[data-font=xl]) #paperPanel .head-actions { grid-template-columns:repeat(2,minmax(0,1fr)) 44px; }
+  html:is([data-font=l],[data-font=xl]) #paperPanel #paperBellBtn { grid-column:3; grid-row:1/3; align-self:center; }
+  html:is([data-font=l],[data-font=xl]) #paperPanel .paper-funds { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  html:is([data-font=l],[data-font=xl]) #paperPanel .paper-funds > div:nth-child(2) { text-align:right; }
+  html:is([data-font=l],[data-font=xl]) #paperPanel .paper-funds > :last-child { display:flex; align-items:baseline; justify-content:space-between; grid-column:1/-1; }
 }
