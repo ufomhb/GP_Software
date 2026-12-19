@@ -15,14 +15,16 @@ window.mountPaperResearch = function (ui) {
   const difference = x => Number.isFinite(x) ? (x > 0 ? '+' : '') + x.toFixed(2) + ' 个百分点' : '—';
   const fields = () => [...$('#quantRules').elements];
   const engineName = ui.quantEngineName;
-  const multi = () => ['multi','breadth'].includes(ui.quantEngine());
+  const multi = () => ['multi','breadth','trend'].includes(ui.quantEngine());
+  const trend = r => r.rules.engine === 'trend';
   const enhanced = r => r.rules.engine === 'breadth';
-  const priorKey = r => enhanced(r) ? 'multi' : 'adaptive';
+  const priorKey = r => trend(r) ? 'breadth' : enhanced(r) ? 'multi' : 'adaptive';
   const priorName = r => engineName(priorKey(r));
-  const models = r => [[r.rules.engine,'strategy'],[priorKey(r),'previous'],['rules','control']];
+  const models = r => [[r.rules.engine,'strategy'],[priorKey(r),'previous'],...(r.original ? [['multi','original']] : []),['rules','control']];
   const canPin = () => multi() && !intraday();
   const cutoff = () => canPin() ? $('#quantAsOf').value : '';
   const supplement = () => multi() && $('#quantPublicActions').checked;
+  const verifyHalts = () => canPin() && $('#quantPublicSuspensions').checked;
   const impact = () => multi() && $('#quantWithImpact').checked;
   const label = r => '买入 ≥ ' + r.buyScore + ' · 卖出 ≤ ' + r.sellScore + ' · 止盈 ' + r.takeProfit + '%';
   const status = msg => { $('#quantLabStatus').textContent = msg; };
@@ -40,6 +42,7 @@ window.mountPaperResearch = function (ui) {
     $('#quantPeriod').value='120';
     $('#quantAsOf').value='';
     $('#quantPublicActions').checked=false;
+    $('#quantPublicSuspensions').checked=false;
     $('#quantWithImpact').checked=false;
     $('#quantCostReport').hidden=true;
     $('#quantCostReport div').replaceChildren();
@@ -85,6 +88,7 @@ window.mountPaperResearch = function (ui) {
       || (report.coverage?.mode || 'current') !== $('#quantMode').value
       || (report.rules.engine || 'rules') !== ui.quantEngine()
       || (report.asOf || '') !== cutoff()
+      || !!report.suspensions !== verifyHalts()
       || !!report.actions !== supplement()
       || !!report.withImpact !== impact()
       || inputs.some(f => f.valueAsNumber !== report.rules[f.name]);
@@ -101,6 +105,8 @@ window.mountPaperResearch = function (ui) {
     $('#quantAsOf').disabled = busy || !canPin();
     $('#quantLatest').disabled = busy || !cutoff();
     $('#quantActionSetting').hidden = !multi();
+    $('#quantSuspensionSetting').hidden = !canPin();
+    $('#quantPublicSuspensions').disabled = busy || !canPin();
     $('#quantPublicActions').disabled = $('#quantWithImpact').disabled = busy || !multi();
     $('#quantDailyNote').hidden = intraday();
     $('#quantFiveNote').hidden = !intraday();
@@ -123,7 +129,7 @@ window.mountPaperResearch = function (ui) {
     const x = i * 1000 / Math.max(1, report.curve.length - 1);
     $('#quantLine')?.setAttribute('transform', 'translate(' + x + ',0)');
     const labels = [p.day, engineName(report.rules.engine) + ' ' + pct(p.pct),
-      p.previous != null && priorName(report) + ' ' + pct(p.previous), p.control != null && '技术评分 ' + pct(p.control),
+      p.previous != null && priorName(report) + ' ' + pct(p.previous), p.original != null && '原多周期 ' + pct(p.original), p.control != null && '技术评分 ' + pct(p.control),
       !pair && '等额 ' + pct(p.equal), !pair && p.index != null && '沪深 300 ' + pct(p.index),
       '方案收盘回撤 ' + pct(p.drawdown), p.estimated && '持仓缺价，沿用最近估值',
       p.members != null && '自选 ' + p.members + ' 只'].filter(Boolean);
@@ -132,11 +138,11 @@ window.mountPaperResearch = function (ui) {
   }
 
   function chart(curve) {
-    const colors = { pct: '#53cdff', equal: '#f5c451', index: '#b8a4ff', control: '#32d7ae', previous:'#ff9990' };
+    const colors = { pct: '#53cdff', equal: '#f5c451', index: '#b8a4ff', control: '#32d7ae', previous:'#ff9990', original:'#f897cd' };
     const keys = Object.keys(colors).filter(k => curve[0][k] != null && !(pair && ['index','equal'].includes(k)));
     $('#quantPair').hidden = !report.control;
     $('#quantPair').setAttribute('aria-pressed', String(pair));
-    $('#quantPair').textContent = pair ? '显示全部基准' : report.previous ? '只看三种策略' : '只看两种策略';
+    $('#quantPair').textContent = pair ? '显示全部基准' : report.original ? '只看四种策略' : report.previous ? '只看三种策略' : '只看两种策略';
     $('#quantIndexLegend').hidden = !report.index || pair;
     $('#quantEqualLegend').hidden = pair;
     const values = curve.flatMap(p => keys.map(k => p[k]));
@@ -178,7 +184,7 @@ window.mountPaperResearch = function (ui) {
     const issues = [
       !s.sells ? '没有已平仓交易' : s.pct <= 0 && '本期扣费收益未转正',
       !r.validation?.passed && '三段滚动对比未通过或样本不足',
-      (r.gaps || r.omitted.length || r.staleEnd || r.coverage?.missing || s.missingDays || r.control.missingDays || r.previous?.missingDays
+      (r.gaps || r.omitted.length || r.staleEnd || r.coverage?.missing || s.missingDays || r.control.missingDays || r.previous?.missingDays || r.original?.missingDays
         || r.interval?.marketGaps || r.interval?.available < r.interval?.expected) && '行情、估值或名单有缺口',
       scenarios.some(x => x.strategy.pct <= 0 || !x.strategy.sells) && '增加滑点后有亏损、持平或未平仓的情景',
       r.previous && s.pct <= r.control.pct && '扣费收益未超过技术评分',
@@ -215,15 +221,17 @@ window.mountPaperResearch = function (ui) {
     $('#quantBlocked').textContent = reasons.length ? '原滑点下未成交的信号按原因统计，'
       + reasons.map(b => b.reason + ' ' + b.count + ' 次').join('，') + '。' : '原滑点下未出现被拦截的交易意向。';
     if (!stress.hidden) {
-      const rows = [{ extra: 0, strategy: r.strategy, control: r.control, previous:r.previous }, ...r.stress];
+      const rows = [{ extra: 0, strategy: r.strategy, control: r.control, previous:r.previous, original:r.original }, ...r.stress];
       if (r.liquidity) rows.push(r.liquidity);
-      const plan = enhanced(r) ? '增强版' : r.previous ? '多周期' : '自适应';
-      const prior = enhanced(r) ? '原多周期' : '自适应';
+      const plan = trend(r) ? '趋势版' : enhanced(r) ? '增强版' : r.previous ? '多周期' : '自适应';
+      const prior = trend(r) ? '增强版' : enhanced(r) ? '原多周期' : '自适应';
       $('#quantStress div').innerHTML = ui.quantTable(
-        ['单边基础滑点', plan + '收益', plan + '回撤', '买 / 卖', ...(r.previous ? [prior+'收益',prior+'回撤'] : []), '技术评分收益', '技术评分回撤'],
+        ['单边基础滑点', plan + '收益', plan + '回撤', '买 / 卖', ...(r.previous ? [prior+'收益',prior+'回撤'] : []),
+          ...(r.original ? ['原多周期收益','原多周期回撤'] : []), '技术评分收益', '技术评分回撤'],
         rows.map(x => [(Number(r.fees.slippageBps || 0) + x.extra) + ' 基点' + (x === r.liquidity ? ' · 含冲击及限量' : ''), pct(x.strategy.pct),
           pct(x.strategy.mdd), nPair(x.strategy.buys, x.strategy.sells),
-          ...(r.previous ? [pct(x.previous?.pct),pct(x.previous?.mdd)] : []), pct(x.control.pct), pct(x.control.mdd)]));
+          ...(r.previous ? [pct(x.previous?.pct),pct(x.previous?.mdd)] : []),
+          ...(r.original ? [pct(x.original?.pct),pct(x.original?.mdd)] : []), pct(x.control.pct), pct(x.control.mdd)]));
     }
     const check = $('#quantEntryCheck');
     check.hidden = !r.entries;
@@ -242,7 +250,8 @@ window.mountPaperResearch = function (ui) {
     const preview = m.preview || [];
     $('#quantPreview').hidden = !preview.length;
     $('#quantModelSummary').textContent = [
-      enhanced(r) ? '谨慎档过滤短期上涨概率低于 47.5% 的信号，通过检验后才微调排序'
+      trend(r) ? '区分上升期与其他行情，四种策略使用相同成本、名单和回放区间'
+        : enhanced(r) ? '谨慎档过滤短期上涨概率低于 47.5% 的信号，通过检验后才微调排序'
         : r.previous && '短期预测仅在验证通过后微调排序，买卖主要依据中期信号和账户风控',
       (r.interval ? '每股每天只核对第一条有效预测。' : '') + '预测' + m.target + '的方向与涨跌幅',
       '已预测 ' + m.ready + ' 股日，事前验证通过 ' + m.qualified + ' 股日',
@@ -288,6 +297,47 @@ window.mountPaperResearch = function (ui) {
         + ([r.strategy,r.previous,r.control].some(v => v.missingDays) ? '持仓缺价的日期使用最近估值，拆分可能偏差。' : '');
   }
 
+  function suspensionReview(box,r) {
+    const check=r.validation, summary=check.review;
+    if (!r.suspensions || !summary) return;
+    const label=(name,v)=>name+' '+v.wins+'/3 段胜出，整组'+(v.passed?'通过':'未通过')+(v.all?'，三段全胜':'');
+    const info=document.createElement('p');
+    info.className='quant-scope';
+    info.textContent='停牌复核 · '+[label('本方案',summary),
+      check.previous?.review && label(priorName(r),check.previous.review),
+      check.original?.review && label('原多周期',check.original.review)].filter(Boolean).join('。')+'。';
+    const note=document.createElement('p');
+    note.className='admin-note';
+    note.textContent='东方财富公开记录 '+r.suspensions.from+' 至 '+r.suspensions.to+'，共 '+r.suspensions.records.length
+      +' 段全天停牌。只在窗内核对停牌起止、复牌成交和持仓连续性。按最近价估值，另将同时停牌仓位在收盘时折价 '
+      +summary.haircut+'% 测算压力回撤。候选压力回撤须低于停买线，且不高于技术评分原回撤才计胜。复牌跳空计入实际回放，复核不重做交易。';
+    box.append(info,note);
+    const details=document.createElement('details');
+    details.className='quant-notes';
+    const caption=document.createElement('summary');
+    caption.textContent='逐窗口核对持仓缺价、复牌跳空和压力回撤';
+    const table=document.createElement('div');
+    table.className='admin-table-wrap';
+    const lines=[];
+    const add=(title,view)=>{
+      for (const [name,k] of models(r)) {
+        const data=view[k==='strategy' && view.candidate ? 'candidate':k==='control' && view.baseline ? 'baseline':k];
+        const v=data?.review;
+        if (!v) continue;
+        const events=v.details.map(e=>ui.esc(e.secid.slice(2)+' · '+e.first+' 至 '+e.last+'，'+Number(e.days)+' 日，'
+          +(e.verified?'复牌 '+e.resume+'，开盘跳空 '+pct(e.jump):e.reason)));
+        if (v.conflicts.length) events.push(ui.esc('冲突代码 '+v.conflicts.join('、')));
+        lines.push([title,engineName(name),Number(data.missingDays)+' 日',v.complete ? '完整' : '未核实',
+          pct(v.maxWeight),pct(data.mdd),pct(v.stressMdd),events.join('<br>')||'—']);
+      }
+    };
+    add('全区间',r);
+    check.windows.forEach((w,i)=>add('窗口 '+(i+1),w));
+    table.innerHTML=ui.quantTable(['区间','方案','缺价','资料','停牌最高权重','原回撤','压力回撤','事件或原因'],lines);
+    details.append(caption,table);
+    box.append(details);
+  }
+
   function render(result) {
     const r = result.report;
     const s = r.strategy;
@@ -302,18 +352,19 @@ window.mountPaperResearch = function (ui) {
     $('#quantControlLegend').hidden = !r.control;
     $('#quantPreviousLegend').hidden = !r.previous;
     $('#quantPreviousLegend').textContent = priorName(r);
+    $('#quantOriginalLegend').hidden = !r.original;
     $('#quantPlanLegend').textContent = engineName(r.rules.engine);
     renderModel(r);
     const metrics = [
       ['扣费收益率', pct(s.pct)], ['最大回撤', pct(s.mdd)],
       r.control ? ['收益差 · 对技术评分', difference(r.excessControl)] : ['收益差 · 对沪深 300', difference(r.excessIndex)],
-      r.previous ? [enhanced(r) ? '收益差 · 对原多周期' : '收益差 · 对自适应', difference(r.excessPrevious)] : ['收益差 · 对等额持有', difference(r.excess)],
+      r.previous ? [trend(r) ? '收益差 · 对增强版' : enhanced(r) ? '收益差 · 对原多周期' : '收益差 · 对自适应', difference(r.excessPrevious)] : ['收益差 · 对等额持有', difference(r.excess)],
     ];
     $('#quantMetrics').innerHTML = metrics.map(([name, value]) => '<div class="admin-stat"><span>' + name + '</span><b>' + value + '</b></div>').join('');
     chart(r.curve);
     $('#quantCompare').innerHTML = ui.quantTable(['比较对象', '收益率', '最大回撤', '日均仓位', '买 / 卖', '费用（元）', '卖出胜率'], [
       ...[[s, engineName(r.rules.engine)], ...(r.previous ? [[r.previous, priorName(r)]] : []),
-        ...(r.control ? [[r.control, '技术评分']] : []), [r.equal, '自选等额持有']].map(([v, name]) =>
+        ...(r.original ? [[r.original,'原多周期']] : []), ...(r.control ? [[r.control, '技术评分']] : []), [r.equal, '自选等额持有']].map(([v, name]) =>
         [name, pct(v.pct), pct(v.mdd), pct(v.averageExposurePct)
           + (v.investedDays != null ? '<small>持仓 ' + Number(v.investedDays) + ' 日</small>' : ''),
           nPair(v.buys, v.sells), ui.quantMoney(v.fees), pct(v.winPct)]),
@@ -323,7 +374,7 @@ window.mountPaperResearch = function (ui) {
     const costs = $('#quantCostReport');
     costs.hidden = !s.costs;
     costs.open = false;
-    const accounts = [[s,engineName(r.rules.engine)],[r.previous,priorName(r)],[r.control,'技术评分'],[r.equal,'自选等额持有']];
+    const accounts = [[s,engineName(r.rules.engine)],[r.previous,priorName(r)],[r.original,'原多周期'],[r.control,'技术评分'],[r.equal,'自选等额持有']];
     $('#quantCostReport div').innerHTML = !s.costs ? '' : ui.quantTable(
       ['策略','到账现金（元）','送转股数','费税（元）','基础滑点（元）','成交冲击（元）','持仓缺价日'],
       accounts.filter(([v])=>v?.costs).map(([v,name])=>[name,ui.quantMoney(v.costs.cashDividend),
@@ -360,9 +411,10 @@ window.mountPaperResearch = function (ui) {
       s.haltedAt && '回撤停买 ' + ui.fmtDateTime(s.haltedAt),
       !r.index && '指数缺报，使用样本交易日并集，指数对比留空',
       r.staleEnd && '最新完整交易日缺失，结束日已提前',
-      (s.missingDays || r.equal?.missingDays || r.previous?.missingDays || r.control?.missingDays)
+      (s.missingDays || r.equal?.missingDays || r.previous?.missingDays || r.original?.missingDays || r.control?.missingDays)
         ? '持仓缺价，沿用最近可得估值。方案 '+(s.missingDays||0)+' 天，等额基准 '+(r.equal?.missingDays||0)+' 天'
           + (r.previous ? '，'+priorName(r)+' '+(r.previous.missingDays||0)+' 天' : '')
+          + (r.original ? '，原多周期 '+(r.original.missingDays||0)+' 天' : '')
           + (r.control ? '，技术评分 '+(r.control.missingDays||0)+' 天' : '') : '',
       result.changed && '自选、本金、交易规则或最新交易日已改变，请重新回测',
       ...r.omitted.map(i => (i.name || i.secid) + ' ' + i.reason),
@@ -385,13 +437,14 @@ window.mountPaperResearch = function (ui) {
       const info = document.createElement('p');
       info.className='quant-scope';
       const against = check.adaptive ? '技术评分' : check.search ? '原参数' : '期初等额持有';
-      info.textContent = !check.windows.length ? check.reason : '滚动验证 · '+check.wins+'/'+check.windows.length+' 段达标，相对'+against
+      info.textContent = !check.windows.length ? check.reason : (check.review?'严格滚动验证 · ':'滚动验证 · ')+check.wins+'/'+check.windows.length+' 段达标，相对'+against
         +'平均超额 '+Number(check.meanExcess).toFixed(2)+' 个百分点。'
         +(check.search && check.support != null ? '同一候选胜出 '+check.support+' 段。' : '')
         +(check.passed ? '整组通过。' : '整组未通过。')
         +(check.adaptive ? (check.wins===3 ? '三段全胜。' : '未达到三段全胜。') : '')
         +(check.issues?.length ? check.issues.join('，')+'。' : check.reason || '')
-        +(check.previous ? '原多周期 '+check.previous.wins+'/3 段达标，整组'+(check.previous.passed?'通过':'未通过')+'。' : '');
+        +(check.previous ? (trend(r)?'增强版 ':'原多周期 ')+check.previous.wins+'/3 段达标，整组'+(check.previous.passed?'通过':'未通过')+'。' : '')
+        +(check.original ? '原多周期 '+check.original.wins+'/3 段达标，整组'+(check.original.passed?'通过':'未通过')+'。' : '');
       windowBox.append(info);
       if (check.windows.length) {
         const table=document.createElement('div');
@@ -406,13 +459,19 @@ window.mountPaperResearch = function (ui) {
         const prior = !!check.previous;
         const metric = side => pct(side.pct)+'<small>回撤 '+pct(side.mdd)+' · 卖出 '+Number(side.sells)+'</small>';
         table.innerHTML=ui.quantTable(['检验区间',check.search?'训练截至 / 候选参数':'回放参数',check.search?'候选':'方案',
-          ...(prior?['原多周期']:[]),against,'沪深 300','超额','结果与原因'],
+          ...(prior?[trend(r)?'增强版':'原多周期']:[]),...(check.original?['原多周期']:[]),against,'沪深 300','超额',
+          check.review?'严格结果与原因':'结果与原因',...(check.review?['停牌复核']:[])],
           check.windows.map(w=>[ui.esc(w.from+' 至 '+w.to),
             check.adaptive ? '逐日更新' : (check.search?ui.esc(w.trainTo)+'<br>':'')+ui.esc(label(w.selected)),metric(w.candidate),
             ...(prior?[metric(w.previous)+'<small>'+(w.previousPassed?'达标':'未达标')+'</small>'+reason(w.previousIssues)]:[]),
+            ...(check.original?[metric(w.original)+'<small>'+(w.originalPassed?'达标':'未达标')+'</small>'+reason(w.originalIssues)]:[]),
             metric(check.search || check.adaptive ? w.baseline : w.hold),pct(w.index),difference(w.excess),
-            (!w.adequate?'样本或估值不足':w.passed?'达标':'未达标')+reason(w.issues)]));
+            (!w.adequate?'样本或估值不足':w.passed?'达标':'未达标')+reason(w.issues),
+            ...(check.review?[(w.review.passed?'达标':'未达标')+reason(w.review.issues)
+              +(w.previousReview?'<small>'+(trend(r)?'增强版':'原多周期')+(w.previousReview.passed?'达标':'未达标')+'</small>':'')
+              +(w.originalReview?'<small>原多周期'+(w.originalReview.passed?'达标':'未达标')+'</small>':'')]:[])]));
         windowBox.append(table);
+        suspensionReview(windowBox,r);
       }
     }
     const opt = r.tuning;
@@ -456,7 +515,7 @@ window.mountPaperResearch = function (ui) {
       if (running) {
         archive.disabled=true;
         $('#quantReport').hidden = true;
-        status(res.loadingActions ? '核对公开分红送转…' : res.phase === 'loading' ? (res.intraday ? '加载日线和 5 分钟线 ' : '加载日线 ') + res.done + '/' + res.total
+        status(res.loadingSuspensions ? '核对公开停复牌…' : res.loadingActions ? '核对公开分红送转…' : res.phase === 'loading' ? (res.intraday ? '加载日线和 5 分钟线 ' : '加载日线 ') + res.done + '/' + res.total
           : res.phase === 'queued' ? '任务已排队' : '正在计算收益、回撤与对照结果…');
         timer = setTimeout(() => load(), 1800);
         return;
@@ -464,7 +523,7 @@ window.mountPaperResearch = function (ui) {
       if (res.phase === 'done' || res.history?.length) {
         archive.innerHTML='<option value="">最近任务</option>'+(res.history || []).map(h=>
           '<option value="'+ui.esc(h.id)+'">'+ui.esc(ui.fmtDateTime(h.at)+' · '+engineName(h.engine)+' · '+(h.mode==='history'?'历史':'当前')
-            +' · '+h.days+' 日'+(h.intraday?'分时':'')+(h.publicActions?' · 补充分红':'')+(h.withImpact?' · 含冲击':'')+' · '+pct(h.pct))+'</option>').join('');
+            +' · '+h.days+' 日'+(h.intraday?'分时':'')+(h.publicActions?' · 补充分红':'')+(h.withImpact?' · 含冲击':'')+(h.publicSuspensions?' · 复核停牌':'')+' · '+pct(h.pct))+'</option>').join('');
         if (selected) archive.value=selected;
       }
       if (res.phase === 'done') {
@@ -472,6 +531,7 @@ window.mountPaperResearch = function (ui) {
         status((selected ? '归档报告' : res.scheduled ? '每周优化' : '最近回测') + ' · ' + engineName(res.report.rules.engine)
           + ' · ' + res.report.strategy.from + ' 至 ' + res.report.strategy.to
           + ' · ' + res.report.days + ' 个交易日' + (res.report.interval ? ' · 5 分钟回放' : ' · 日线')
+          + (res.report.suspensions ? ' · 含停复牌复核' : '')
           + (res.report.actions ? ' · 补充公开分派 ' + res.report.actions.added.length + ' 笔' : '')
           + ' · 生成于 ' + ui.fmtDateTime(res.at));
       } else {
@@ -499,11 +559,12 @@ window.mountPaperResearch = function (ui) {
     const period = intraday() ? { days: 10, interval: '5m' } : { days: Number($('#quantPeriod').value) };
     if (canPin() && !$('#quantAsOf').reportValidity()) return;
     load({ rules: current, ...period, optimize, ...(mode === 'history' ? { mode } : {}), ...(cutoff() ? { asOf:cutoff() } : {}),
+      ...(verifyHalts() ? {publicSuspensions:true} : {}),
       ...(supplement() ? { publicActions:true } : {}), ...(impact() ? { withImpact:true } : {}) });
   }
   $('#quantPeriod').onchange = $('#quantMode').onchange = () => buttons(pending);
   $('#quantAsOf').oninput = $('#quantAsOf').onchange = () => buttons(pending);
-  $('#quantPublicActions').onchange = $('#quantWithImpact').onchange = draft;
+  $('#quantPublicSuspensions').onchange = $('#quantPublicActions').onchange = $('#quantWithImpact').onchange = draft;
   $('#quantLatest').onclick = () => { $('#quantAsOf').value = ''; buttons(pending); };
   $('#quantRules').addEventListener('input', draft);
   $('#quantModelInputs').addEventListener('input', draft);

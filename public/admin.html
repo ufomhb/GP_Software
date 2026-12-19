@@ -761,6 +761,9 @@
             <label><input type="radio" name="quantEngine" value="breadth" id="quantEngineBreadth">
               <span><b>多周期量化 · 增强版</b><small>核对自选股上涨范围，分档调整仓位</small></span>
             </label>
+            <label><input type="radio" name="quantEngine" value="trend" id="quantEngineTrend">
+              <span><b>多周期量化 · 趋势版</b><small>区分上升趋势与短期波动，对比四种策略</small></span>
+            </label>
           </fieldset>
           <label class="quant-setting"><input type="checkbox" id="quantObserve">只观察信号，不写入模拟成交或自动调参</label>
           <p id="quantStatus" class="admin-note" role="status"></p>
@@ -793,6 +796,12 @@
             <p>条件不足时，单股预算与组合上限按谨慎档收紧，短期上涨概率低于 47.5% 则不新开仓。谨慎档按技术分排序，短期验证通过才用概率微调。最近 50 个已到期信号日须至少核对 30 次。即使验证未通过，中期条件仍可触发交易。</p>
             <p>指数近 10 日上涨不足 5 天且自选股缺乏半数支撑时退出。指数未站上 20 或 60 日均线时，需要上涨至少 5 天且自选股有半数支撑才保留仓位。急跌不新开仓。保留原版防追涨、十日情景成本门槛、止损和止盈。</p>
             <p>回撤用掉限额的 20% 后，按回撤收紧预算。达到限额一半时只剩四成预算，并退出低于 20 日均线的股票。谨慎档在这个基础上按四分之一预算试仓。总仓位上限约束新增买入，实际回撤可能超过停买线。</p>
+          </details>
+          <details class="quant-notes" id="quantTrendNotes" hidden><summary>趋势版如何识别上涨与控制回撤</summary>
+            <p>信号时沪深 300 高于 20 日均线，且高于 20 个交易日前的收盘价，才归入上升期。此时结合指数当日涨跌相对波动、距当日低点的幅度和个股近 5 日相对 60 日成交量修正看涨概率。核对目标是次日开盘至再下一个交易日开盘。</p>
+            <p>沿用增强版的市场广度和波动预算。原本允许完整预算、但指数 20 日涨幅未转正时，单股只用四分之一预算。谨慎档按增强版概率和技术分筛选。上升期指数近 10 日至少 5 天上涨，且修正后看涨概率超过 50% 时，可按谨慎档试仓。</p>
+            <p>谨慎档下指数低于 20 日均线超过一个日波动幅度，且短期支持不足时退出。盈利且五日动量为正时可暂缓一般市场信号退出。止损、止盈、防守退出和回撤停买优先，实际亏损可能超过停买线。</p>
+            <p>短期检验未通过时仍可能按中期信号交易。先观察信号，并用回测核对分红、冲击和停复牌。复核不改变模拟成交，也不自动调整参数。</p>
           </details>
         </article>
         <article class="admin-card" id="quantForward" hidden>
@@ -840,7 +849,7 @@
           <details class="quant-notes"><summary>查看买卖条件和盈亏口径</summary>
             <p>全户回撤从策略首次完整估值开始，包含手动持仓，扣除追加资金影响。持仓缺价时暂停新买入。回撤触线后保留卖出规则，跨日仍停买，需暂停并明确重设基准才能恢复。手动交易和其他交易计划不受此开关限制。</p>
             <p>自动优化默认关闭。开启后每周最后一个交易日 15:30 后，以最近 250 个交易日择参，仅在独立验证通过、行情完整且没有触发停买时更新。不会调整仓位、止损和回撤限制。</p>
-            <p>交易时段每分钟扫描一次，关闭页面仍继续。先处理卖出，再按选定策略排序开仓，不加仓。技术评分按实时快照和历史日线计算，评分走弱时卖出。两种量化方式只用评分线作对照。三种方式都保留成本止损、止盈。移出自选即停止管理，不清仓。</p>
+            <p>交易时段每分钟扫描一次，关闭页面仍继续。先处理卖出，再按选定策略排序开仓，不加仓。技术评分按实时快照和历史日线计算，评分走弱时卖出。量化模型用评分线作对照。各策略都保留成本止损、止盈。移出自选即停止管理，不清仓。</p>
             <p>跳过当日已成交、已有挂单或计划的股票，以及行情过期、数据不足、风险警示等标的。遵守 T+1、涨跌停、冻结和模拟盘费用规则。止损可能受交易限制影响，无法保证成交或收益。</p>
             <p>自动卖出盈亏按原模拟盘的持仓均价扣除费用计算，可能包含手动建仓。日内自动卖出净亏损触线后当日不再开仓。自选浮盈亏包含手动仓位，按最近扫描价估算，缺价时不汇总。重置模拟盘将清除策略和记录。</p>
           </details>
@@ -868,7 +877,11 @@
             <label class="quant-setting"><input type="checkbox" id="quantPublicActions" aria-describedby="quantActionHint">本次回测补充公开分红送转</label>
             <p class="admin-note" id="quantActionHint">勾选后按股票代码和日期向东方财富查询已实施分派，含预热期。按税前金额估算，和已登记记录冲突时停止。只影响本次回测，不写入账户或用于盘中交易。</p>
             <label class="quant-setting"><input type="checkbox" id="quantWithImpact" aria-describedby="quantCostHint">本次回测计入基础滑点和成交冲击</label>
-            <p class="admin-note" id="quantCostHint">三种策略均按单边至少 5 基点计，另加按委托金额估计的冲击。单笔数量不超过信号时已知成交额折算股数的 1%。不勾选时沿用账户设置。两项都勾选可同时核对分红和成交成本。</p>
+            <p class="admin-note" id="quantCostHint">各策略均按单边至少 5 基点计，另加按委托金额估计的冲击。单笔数量不超过信号时已知成交额折算股数的 1%。不勾选时沿用账户设置。</p>
+            <div id="quantSuspensionSetting">
+              <label class="quant-setting"><input type="checkbox" id="quantPublicSuspensions" aria-describedby="quantSuspensionHint">本次日线回测核对公开停复牌</label>
+              <p class="admin-note" id="quantSuspensionHint">按股票代码和日期向东方财富查询。仅在当前窗口内核实完整停牌、复牌成交和持仓后，另列停牌仓位折价 20% 的复核结果。原严格结论保留。缺报、尚未复牌或跨除权仍按资料不足处理。</p>
+            </div>
           </div>
           <p id="quantHistoryHint" class="quant-scope"></p>
           <p class="admin-note" id="quantDailyNote">从空仓开始，前一日收盘信号在次日开盘模拟成交。计入费税、滑点及登记分红送转。移出自选后保留仓位，仅继续估值。等额基准固定持有期初名单。</p>
@@ -884,6 +897,7 @@
             <p id="quantReview" role="status" class="quant-scope" hidden></p>
             <div class="quant-legend"><span id="quantPlanLegend">回测方案</span><span id="quantEqualLegend">自选等额持有</span><span id="quantIndexLegend">沪深 300</span><span id="quantControlLegend" hidden>技术评分</span>
               <span id="quantPreviousLegend" hidden>自适应量化</span>
+              <span id="quantOriginalLegend" hidden>原多周期</span>
               <button id="quantPair" type="button" class="admin-btn" aria-pressed="false" hidden>只看两种策略</button>
             </div>
             <div id="quantChart"></div>

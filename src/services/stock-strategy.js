@@ -25,7 +25,9 @@ function decide(args) {
   const t=p.trend, mode=Prior.regime(p);
   if (p.version!==Trend.VERSION || !mode || !t || !p.cycle || !p.quality
       || typeof t.rising!=='boolean' || typeof t.passed!=='boolean'
-      || ![t.r20,t.anchor,t.tilt,p.up,p.market.ma20].every(Number.isFinite)
+      || ![t.r20,t.relative,t.effect,t.anchor,t.tilt,p.up,p.market.ma20,p.market.volPct].every(Number.isFinite)
+      || t.relative<0 || t.relative>12 || !(p.market.volPct>0) || Math.abs(t.effect)>.08
+      || (!t.rising && t.effect!==0) || (t.rising && (t.r20<0 || p.market.ma20<0))
       || t.anchor<0 || t.anchor>1 || p.up<0 || p.up>1 || Math.abs(t.tilt)>2) return block('趋势或验证数据不完整');
   // 先用原有方向信号筛选中期机会，避免因短期回调预测一次性扩大组合风险。
   const rebound = !held && !mode.full && t.rising && p.breadth.rising>=5 && t.anchor<B.PRIOR && p.up>.5;
@@ -33,8 +35,9 @@ function decide(args) {
     quality:{ ...p.quality, passed:t.passed } };
   const d=Prior.decide({ ...args, rules:previous, prediction:anchor });
   if (d.blocked) return d;
-  if (!mode.full && p.market.ma20<=0 && p.up<B.PRIOR) {
-    const reason='广度转弱、指数低于二十日均线且短期方向不足';
+  // 轻微跌破均线时不额外退出。偏离超过一个日波动幅度且短期支持不足才收紧。
+  if (!mode.full && p.market.ma20 < -Math.max(.5,p.market.volPct) && p.up<B.PRIOR) {
+    const reason='谨慎档下指数跌离二十日均线超过一个日波动幅度，短期方向不足';
     return held ? { ...d, side:'sell', reason } : block(reason);
   }
   if (held) {
