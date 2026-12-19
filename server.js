@@ -8,7 +8,7 @@ const { exec } = require('node:child_process');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 
-const VERSION = '2.46.0';
+const VERSION = '2.47.0';
 const PORT = Number((process.argv.find(a=>a.startsWith('--port='))||'').split('=')[1] || process.env.PORT || 8090);
 const HOST = (process.argv.find(a=>a.startsWith('--host='))||'').split('=')[1] || process.env.HOST || '0.0.0.0';
 const writerGate = require('./src/lib/writer-gate').gate({

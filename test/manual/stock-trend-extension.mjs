@@ -48,7 +48,7 @@ export function extensionPlan(){
 const names=g=>extensionPlan().list.filter((_,i)=>i%3===g-20).map(([,code,name])=>({secid:'1.'+code,name,ratio:.1}));
 async function retry(fn){
   for(let attempt=0;;attempt++)try{return await fn();}
-  catch(e){if(attempt>=2)throw e;await pause(1400*(attempt+1));}
+  catch(e){if(attempt>=3)throw e;await pause([5000,30000,90000][attempt]);}
 }
 // 原日线服务未能完整返回全部名单。补测统一使用东方财富日线与成交额，不拼接个股价格。
 async function daily(secid){
@@ -78,7 +78,7 @@ async function prices(){
   for(const [i,{secid}]of all.entries()){
     const key='east-'+secid.slice(2);
     if(existsSync(path(key)))continue;
-    await pause(850);
+    await pause(2250);
     write(key,await retry(()=>daily(secid)));
     if(i%10===9)console.log('已核实',i+1,'只');
   }
