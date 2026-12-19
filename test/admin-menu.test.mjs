@@ -522,7 +522,9 @@ test('DOM：多周期默认观察，固定日期三方回测、预算敏感性�
     assert.deepEqual(queries[2],{rules:input.rules,asOf:input.end,days:120,optimize:false,publicActions:true});
     assert.equal(get('#quantDraftNotice').hidden,true);
     assert.equal(get('#quantActionReport').hidden,false);
-    assert.match(get('#quantActionReport').textContent,/东方财富.*1\.600001.*0.2800/);
+    assert.match(get('#quantActionReport p').textContent,/东方财富.*补充 1 笔/);
+    assert.deepEqual(Array.from(get('#quantActionReport tbody').querySelectorAll('td'),cell=>cell.textContent),
+      ['1.600001','2026-09-11','2026-09-14','0.2800','0']);
     assert.match(get('#quantAttributionNote').textContent,/省略/);
     assert.equal(posts.length,0);
     ui.window.confirm = msg => msg.includes('多周期量化观察');

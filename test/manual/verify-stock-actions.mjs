@@ -34,7 +34,9 @@ export function comparison(datasets, actions, log = () => {}) {
       if (!rawEventPrices) {
         row.panel = r.model.panel;
         row.intervals = r.model.panelIntervals;
-        row.entries = r.entries;
+        // 买入后开盘价的诊断只对日线定义。分时档案中没有这一字段。
+        if (d.market.minutes) assert.equal(r.entries,undefined);
+        else row.entries = r.entries;
       }
       log(name,group,row.from,row.events,row.stockDividends,...[row.strategy,row.previous,row.control].map(x=>x.pct+'/'+x.mdd),row.ready,row.common);
       rows.push(row);
