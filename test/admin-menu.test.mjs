@@ -619,6 +619,71 @@ test('DOM：增强版区分原多周期、技术评分和费用，只在明确�
   } finally { ui.window.close(); }
 });
 
+test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分时不提交停牌参数',async()=>{
+  const ui=mountAdmin(),get=selector=>ui.d.querySelector(selector);
+  try {
+    const x=sample();
+    x.rules={...adaptiveRules,engine:'trend'};
+    x.cfg.trading={volumeCap:true,volumeCapPct:1,slippageScale:true};
+    const report=BT.run({...x,suspensions:{source:'eastmoney',from:x.index[0].d,to:x.end,records:[]}});
+    // 提示文本只以纯文本呈现，不执行证券代码、来源或缺报原因中的标记。
+    report.validation.windows[0].baseline.review.details.push({secid:'1.<img src=x>',first:x.end,last:x.end,
+      days:1,verified:false,reason:'<img src=x>错误'});
+    const info={username:'tester',enabled:false,writable:true,rules:Q.DEFAULTS,eligible:1,
+      version:'',principal:x.principal,available:1,session:{open:true,label:'交易中'},
+      today:{buys:0,sells:0,realized:0},items:[],trades:[],count:0,realized:0,
+      model:{fourthEvidence:{...report.model,days:1,pending:1,excluded:0,from:x.end,to:x.end}}};
+    const queries=[],posts=[],reply=data=>({ok:true,json:async()=>structuredClone(data)});
+    get('#adminApp').hidden=false;
+    ui.window.fetch=async(url,{body}={})=>{
+      if(url==='/api/admin/paper/quant/backtest'){
+        if(body)queries.push(JSON.parse(body));
+        if(!queries.length||queries.at(-1).interval)return reply({phase:'idle'});
+        const actions={registered:0,overlap:0,added:[],from:report.strategy.from,to:x.end};
+        return reply({phase:'done',at:at(x.end),runId:'trend-1',report:{...report,withImpact:true,actions}});
+      }
+      if(url!=='/api/admin/paper/quant')return new Promise(()=>{});
+      if(body)posts.push(JSON.parse(body));
+      return reply(info);
+    };
+    ui.nav('paper');ui.tab('quant');await ui.tick();
+    get('#quantEngineTrend').click();
+    assert.equal(get('#quantObserve').checked,true);
+    assert.equal(get('#quantWithImpact').checked,true);
+    assert.equal(get('#quantPublicSuspensions').checked,false);
+    assert.equal(get('#quantPublicActions').checked,false);
+    assert.equal(get('#quantTrendNotes').hidden,false);
+    assert.equal(get('#quantBreadthNotes').hidden,true);
+    assert.match(get('#quantForwardStatus').textContent,/趋势版/);
+    get('#quantPublicSuspensions').click();
+    get('#quantPublicActions').click();
+    get('#quantRun').click();await ui.tick();
+    assert.deepEqual(queries,[{rules:x.rules,days:120,optimize:false,withImpact:true,publicActions:true,publicSuspensions:true}]);
+    assert.equal(get('#quantDraftNotice').hidden,true);
+    assert.equal(get('#quantReport').hidden,false,get('#quantLabStatus').textContent);
+    assert.equal(get('#quantOriginalLegend').hidden,false);
+    assert.match(get('#quantCompare').textContent,/趋势版.*增强版.*原多周期.*技术评分/);
+    assert.match(get('#quantModelScores').textContent,/上升期.*看涨后上涨.*上涨识别率/);
+    assert.match(get('#quantWindows').textContent,/严格滚动验证.*停牌复核.*压力回撤/);
+    assert.equal(get('#quantWindows').querySelectorAll('img').length,0);
+    assert.match(get('#quantWindows').textContent,/错误/);
+    assert.equal(get('#quantCostReport').querySelectorAll('tbody tr').length,5);
+    assert.match(get('#quantStress').textContent,/趋势版收益.*增强版收益.*原多周期收益.*技术评分收益/);
+    assert.doesNotMatch(get('#quantReport').textContent,/NaN|Infinity|undefined/);
+    get('#quantPair').click();
+    assert.equal(get('#quantEqualLegend').hidden,true);
+    get('#quantPeriod').value='5m';
+    get('#quantPeriod').dispatchEvent(new ui.window.Event('change',{bubbles:true}));
+    assert.equal(get('#quantSuspensionSetting').hidden,true);
+    assert.equal(get('#quantDraftNotice').hidden,false);
+    get('#quantRun').click();await ui.tick();
+    assert.equal(queries[1].interval,'5m');
+    assert.equal(queries[1].publicSuspensions,undefined);
+    assert.equal(posts.length,0);
+    assert.deepEqual(ui.errors,[]);
+  } finally {ui.window.close();}
+});
+
 test('DOM：更新履历渲染成一览表，点「详细」在弹窗里展开全文', async () => {
   const ui = mountAdmin();
   try {

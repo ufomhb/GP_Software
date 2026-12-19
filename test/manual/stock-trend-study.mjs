@@ -95,7 +95,10 @@ function signals(d){
     if(!rows.has(day))rows.set(day,{day,rising:p.trend.rising,all:empty(),common:empty()});
     const z=rows.get(day);
     assert.equal(z.rising,p.trend.rising);
-    assert.ok(p.through<day&&p.quality.through<day);
+    assert.equal(p.day,day);
+    assert.ok(p.through<day);
+    if(p.quality.n)assert.ok(p.quality.through<day);
+    else {assert.equal(p.quality.through,null);assert.equal(p.quality.passed,false);}
     const probs=[typeof r==='boolean'?Number(r):null,m.up,b.up,p.up];
     const y=Number(t.ret>0);
     for(const cell of [z.all,...(probs[0]==null?[]:[z.common])]){
