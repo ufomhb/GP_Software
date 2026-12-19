@@ -52,6 +52,11 @@ window.mountPaperResearch = function (ui) {
     $('#quantEntryCheck').hidden = true;
     $('#quantBudgetCheck div').replaceChildren();
     $('#quantBudgetCheck').hidden = true;
+    $('#quantAttribution').hidden = true;
+    $('#quantAttribution div').replaceChildren();
+    $('#quantFunnel').replaceChildren();
+    $('#quantAttributionNote').replaceChildren();
+    $('#quantCursor').removeAttribute('aria-valuetext');
     for (const key of ['Metrics', 'Readout', 'Compare', 'Coverage', 'Windows', 'Tuning', 'Fills', 'Chart', 'ModelSummary', 'ModelScores']) $('#quant' + key).replaceChildren();
     status('');
     buttons(true);
@@ -159,6 +164,8 @@ window.mountPaperResearch = function (ui) {
       r.previous && s.pct <= r.previous.pct && '扣费收益未超过自适应量化',
       m.panel && !m.panel.commonModel.n && '三方共同样本不足',
       m.panel?.commonModel.n && m.panel.commonModel.accuracy <= m.panel.commonPrevious.accuracy && '三方共同样本中，方向命中率未超过自适应量化',
+      m.panelIntervals?.previous.delta > 0 && Number.isFinite(m.panelIntervals.previous.low)
+        && m.panelIntervals.previous.low <= 0 && '相比自适应量化，命中率改善尚不确定',
       pair?.n && pair.modelHits <= pair.ruleHits && sample + '共同样本中，模型方向命中率未超过技术评分',
       estimate && (!Number.isFinite(estimate.low) ? '共同判断的日期不足，无法估计命中率差的区间'
         : estimate.delta > 0 && estimate.low <= 0 && sample + '共同样本命中率差区间包含零'),
@@ -221,6 +228,26 @@ window.mountPaperResearch = function (ui) {
     ]));
   }
 
+  function diagnostics(r) {
+    const box = $('#quantAttribution');
+    box.open = false;
+    const f = r.priorFunnel, a = r.attribution;
+    box.hidden = !f;
+    $('#quantFunnel').textContent = !f ? '' : '自适应量化共给出 ' + f.ready + ' 次日线预测。通过短期验证 ' + f.validated
+      + ' 次，排除指数急跌后 ' + f.calm + ' 次，其中看涨 ' + f.up + ' 次。预期涨幅超过缓冲的有 ' + f.edge + ' 次，分布在 '
+      + f.days + ' 个信号日。再考虑持仓、成本和交易限制后，实际买入 ' + r.previous.buys + ' 笔。';
+    $('#quantAttribution div').innerHTML = !a ? '' : ui.quantTable(
+      ['决策方式','平均仓位贡献','仓位时机','个股与执行','扣除费税','合计收益率'],
+      [['multi','strategy'],['adaptive','previous'],['rules','control']].map(([name,k]) => {
+        const x = a[k];
+        return [engineName(name),...['exposure','timing','stockAndExecution','fees'].map(field =>
+          (x[field] > 0 ? '+' : '') + Number(x[field]).toFixed(2)),pct(x.net)];
+      }));
+    $('#quantAttributionNote').textContent = !f ? '' : !a ? '区间涉及登记的公司行动，省略收益拆分。'
+      : '前四项以初始本金的百分点表示。按沪深 300 隔夜和日内涨跌估算平均持仓贡献，实际仓位随时间变化的影响列为仓位时机。个股与执行是剩余项，包含滑点、个股相对指数的涨跌及估值差异。拆分仅作解释，不能据此确定因果。'
+        + ([r.strategy,r.previous,r.control].some(v => v.missingDays) ? '持仓缺价的日期使用最近估值，拆分可能偏差。' : '');
+  }
+
   function render(result) {
     const r = result.report;
     const s = r.strategy;
@@ -252,6 +279,7 @@ window.mountPaperResearch = function (ui) {
       ['沪深 300 价格指数', pct(r.index?.pct), pct(r.index?.mdd), '—', '—', '—', '—'],
       ['现金', '0.00%', '0.00%', '0.00%', '—', '—', '—'],
     ]);
+    diagnostics(r);
     const budget = $('#quantBudgetCheck');
     budget.hidden = !r.reduced;
     budget.open = false;

@@ -92,10 +92,12 @@ function inspect(input, report, data) {
     const replay = BT.simulate(data,plan,0,input.days,{ details:true });
     assert.deepEqual(net(replay),net(report[key]));
     explain[key] = attribution(data,replay);
+    assert.deepEqual(report.attribution[key],selected(explain[key],['exposure','timing','stockAndExecution','fees','net']));
     assert.ok(Math.abs(['exposure','timing','stockAndExecution','fees'].reduce((s,k) => s+explain[key][k],0)-replay.pct) < .0003);
     if (key === 'previous') explain.rejected = replay.blockedBy;
   }
   explain.funnel = entryFunnel(BT.prepare({ ...input, rules:prior }),prior);
+  assert.deepEqual(report.priorFunnel,explain.funnel);
   return explain;
 }
 
@@ -112,6 +114,7 @@ export function compare(inputs, log = () => {}) {
       const panel = dailyPanel(data,days);
       assert.deepEqual(panel,report.model.panel);
       const reduced = BT.simulate(data, limited, 0,input.days,{details:true});
+      assert.deepEqual(net(reduced),net(report.reduced));
       const main = label === 'development' && g === 1 && w === 1;
       const row = { group:g, from:report.strategy.from, to:report.strategy.to, universe:report.universe, included:report.included,
         omitted:report.omitted.map(s => s.secid), gaps:report.gaps, interval:report.interval,

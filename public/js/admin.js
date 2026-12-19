@@ -3463,14 +3463,24 @@ function quantAccuracyTable(m) {
     + Number(uncertainty.minDays) + ' 天时，按连续 ' + Number(uncertainty.block)
     + ' 个核对日成组抽样，估计 95% 区间。区间包含零时，尚难判断哪种方法更准。</p>' : '';
   const p = m.panel;
+  const commonModel = p?.commonModel;
+  const flat = commonModel?.n ? (commonModel.n - commonModel.up) / commonModel.n : null;
   const common = !p ? '' : '<h4>同一股票、同一时点的方向命中率</h4>'
     + '<p class="admin-note">三方共同判断只统计技术评分也给出方向的样本。双模型对照包含技术评分观望的样本。平衡准确率对上涨和未涨两类的命中率取平均，减少行情单边偏向的影响。</p>'
+    + (flat == null ? '' : '<p class="quant-scope">在三方共同样本中，始终判断未涨的命中率为 ' + quantRate(flat)
+      + '，始终判断上涨为 ' + quantRate(1-flat) + '。' + (commonModel.accuracy <= Math.max(flat,1-flat)
+        ? '多周期方向命中率未超过样本中的多数方向。' : '') + '这是事后统计，不能作为事前预测。</p>')
     + quantTable(['样本范围', '决策方式', '核对次数', '方向命中', '平衡准确率', '看涨后上涨', 'Brier'],
       [['三方共同', 'multi', p.commonModel], ['三方共同', 'adaptive', p.commonPrevious], ['三方共同', 'rules', p.commonScore],
         ['双模型', 'multi', p.model], ['双模型', 'adaptive', p.previous]].map(([type,key,x]) =>
         [type, quantEngineName(key), Number(x.n), quantRate(x.accuracy), quantRate(x.balanced),
           quantRate(x.hitUp / x.predictedUp) + '<small>看涨 ' + Number(x.predictedUp) + ' 次</small>', number(x.brier)]));
-  return common + frequency + '<p class="admin-note">与技术评分对比时，达到买入线视为看涨，低于或等于卖出线视为未涨。两线之间的观望不计入共同样本。这里仅比较方向，实际交易还受持仓和风控影响。</p>' + matched + note;
+  const paired = !m.panelIntervals ? '' : '<p class="admin-note">以下只用三方共同样本。按连续 5 个核对日分组重采样，命中率差的 95% 区间包含零时，无法确认方向优势。</p>'
+    + quantTable(['三方共同样本','命中率差（百分点）','结论'], [['自适应量化',m.panelIntervals.previous],['技术评分',m.panelIntervals.control]]
+      .map(([name,x]) => ['多周期量化 − ' + name, interval(x), !Number.isFinite(x?.low) ? '核对日数不足'
+        : x.low > 0 ? '本期多周期较高' : x.high < 0 ? '本期多周期较低' : '区间包含零']));
+  return common + paired + (p ? '<h4>本模型全部预测与验证通过的样本</h4>' : '') + frequency
+    + '<p class="admin-note">与技术评分对比时，达到买入线视为看涨，低于或等于卖出线视为未涨。两线之间的观望不计入共同样本。这里仅比较方向，实际交易还受持仓和风控影响。</p>' + matched + note;
 }
 
 function quantReadRules() {

@@ -113,6 +113,14 @@ function mergePanels(panels) {
   return out;
 }
 
+function panelIntervals(panels) {
+  const hits = p => p.hitUp + p.hitOther;
+  const compareTo = key => uncertainty(panels.filter(p => p?.model.n).map(p => ({
+    comparison:{all:{ n:p.commonModel.n, modelHits:hits(p.commonModel), ruleHits:hits(p[key]) }},
+  }))).all;
+  return { previous:compareTo('commonPrevious'), control:compareTo('commonScore') };
+}
+
 function rates(panel) {
   const round = x => Math.round(1e6 * x) / 1e6;
   const out = {};
@@ -207,9 +215,10 @@ function summary(state, version = Model.VERSION) {
     recent: state.recent || [],
     pending: state.pending.reduce((n, batch) => n + batch.items.length, 0),
     excluded: days.reduce((n, d) => n + d.excluded, 0),
-    ...(version !== Model.VERSION ? { panel:rates(mergePanels(days.map(d => d.panel))) } : {}),
+    ...(version !== Model.VERSION ? { panel:rates(mergePanels(days.map(d => d.panel))),
+      panelIntervals:panelIntervals(days.map(d => d.panel)) } : {}),
     comparison: mergeComparison(days.map(d => d.comparison)), uncertainty: uncertainty(days.filter(d => d.all.n)),
     all: combine(days.map(d => d.all)), passed: combine(days.map(d => d.passed)) };
 }
 
-module.exports = { advance, summary, compare, uncertainty, referenceUp, panel, rates };
+module.exports = { advance, summary, compare, uncertainty, referenceUp, panel, rates, panelIntervals };

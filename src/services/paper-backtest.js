@@ -7,6 +7,7 @@ const A = require('./paper-automation');
 const Q = require('./paper-quant');
 const Strategy = require('./stock-strategy');
 const Evidence = require('./stock-evidence');
+const Diagnostics = require('./stock-diagnostics');
 const Minute = require('./paper-intraday');
 const Execution = require('./paper-quant-execution');
 const Model = require('../../lib/quant/stock-model');
@@ -95,6 +96,7 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
         gaps++;
         // 次日停牌只让成交和标签缺失，保留停牌前已经作出的有效预测。
         return { bar, score: null, active: true, points,
+          ...(signalReady && multi && !intraday ? { previousPrediction:study.signals.get(calendar[t]) } : {}),
           ...(signalReady && current ? { signalDay: calendar[t], prediction: current.signals.get(calendar[t]) } : {}) };
       }
       const last = bars[i];
@@ -145,7 +147,7 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
   return {dates,series,indexMap,useIndex,omitted,gaps,cfg,principal,events,coverage,sizes,interval:feed?.stats,multi};
 }
 
-function simulate(data, rules, start, end, { hold = false, details = false } = {}) {
+function simulate(data, rules, start, end, { hold = false, details = false, trace = null } = {}) {
   const { principal, cfg, dates, events, series } = data;
   const previous = data.multi && rules.engine === 'adaptive';
   let account = L.normalizeAccount(null, { globalInitial: principal });
@@ -242,6 +244,14 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
     if (missing) missingDays++;
     // 移出自选后仍有持仓时可能缺少 K 线，沿用最近可得价用于展示，不能当作完整估值通过调参。
     const { total: equity, marketValue } = L.accountTotals(account, marks);
+    if (trace) {
+      let opening = 0;
+      for (const [id,p] of Object.entries(account.positions)) if (p.shares > 0) {
+        const bar = byId.get(id).samples[i].bar;
+        opening += p.shares * (bar?.o ?? marks.get(id)?.price);
+      }
+      trace.record(data.indexMap.get(day), opening, marketValue);
+    }
     if (marketValue > 0) investedDays++;
     if (equity > 0) exposureSum += marketValue / equity;
     risk = observe(risk, equity, 0, hold ? 101 : rules.drawdownPct, Date.parse(day + 'T15:00:00+08:00'));
@@ -368,9 +378,11 @@ function assessment(data) {
       else excluded++;
     }
   }
-  const days = [...byDay.keys()].sort().map(d => ({ comparison: Evidence.compare(byDay.get(d)) }));
+  const days = [...byDay.keys()].sort().map(d => ({ comparison: Evidence.compare(byDay.get(d)),
+    ...(data.multi ? { panel:Evidence.panel(byDay.get(d)) } : {}) }));
   return { version: data.multi ? Multi.VERSION : Model.VERSION, target: Model.LABEL, ready, qualified, unavailable, pending, excluded,
-    ...(data.multi ? { panel:Evidence.rates(Evidence.panel(resolved)) } : {}),
+    ...(data.multi ? { panel:Evidence.rates(Evidence.panel(resolved)),
+      panelIntervals:Evidence.panelIntervals(days.map(d => d.panel)) } : {}),
     comparison: Evidence.compare(resolved), uncertainty: Evidence.uncertainty(days),
     all: Model.metrics(resolved), passed: Model.metrics(resolved.filter(r => r.passed)), preview };
 }
@@ -429,15 +441,22 @@ function run(input) {
   const rules = Q.settings(input.rules);
   const adaptive = Strategy.adaptive(rules);
   if (adaptive && input.optimize) throw new Error('量化模型每日重估，不参与规则参数搜索');
-  if (input.interval && (!adaptive || input.interval !== '5m' || input.days !== 10)) throw new Error('请选择量化模型近 10 日分时回放');
+  if (input.interval && (!adaptive || input.interval !== '5m' || input.days !== 10)) throw new Error('请选择自适应量化或多周期量化近 10 日分时回放');
   const data = prepare({ ...input, rules });
   const { dates, indexMap, useIndex, omitted, gaps } = data;
   data.end = input.end;
   const n = dates.length;
-  const strategy = simulate(data, rules, 0, n, { details: true });
+  const attribution = Diagnostics.canAttribute(data) ? {} : null;
+  const detailed = (key,settings) => {
+    const trace = attribution ? Diagnostics.exposureTrace(data.principal) : null;
+    const report = simulate(data, settings, 0, n, { details:true, trace });
+    if (trace) attribution[key] = trace.result(report);
+    return report;
+  };
+  const strategy = detailed('strategy',rules);
   const equal = simulate(data, rules, 0, n, { hold: true, details: true });
-  const control = adaptive ? simulate(data, ruleControl(rules), 0, n, { details: true }) : null;
-  const previous = data.multi ? simulate(data, { ...rules, engine:'adaptive' }, 0, n, { details:true }) : null;
+  const control = adaptive ? detailed('control',ruleControl(rules)) : null;
+  const previous = data.multi ? detailed('previous',{ ...rules, engine:'adaptive' }) : null;
   const indexOpen = useIndex ? indexMap.get(dates[0]).o : null;
   let indexRisk = null;
   const curve = strategy.curve.map((point, i) => {
@@ -463,7 +482,7 @@ function run(input) {
   return { rules, days: n, principal: input.principal, fees: input.cfg.fees, strategy, equal, index,
     ...(data.interval ? { interval: data.interval } : {}),
     ...(previous ? { previous, excessPrevious:L.round4(strategy.pct - previous.pct), reduced:budgetCheck(data,rules) } : {}),
-    ...(entries ? { entries } : {}),
+    ...(entries ? { entries, attribution, priorFunnel:Diagnostics.priorFunnel(data,rules) } : {}),
     ...(control ? { control, excessControl: L.round4(strategy.pct - control.pct),
       model: assessment(data), stress: stressTest(data, rules) } : {}),
     excess: L.round4(strategy.pct - equal.pct), excessIndex: index ? L.round4(strategy.pct - index.pct) : null,

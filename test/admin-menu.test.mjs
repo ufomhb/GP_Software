@@ -475,8 +475,15 @@ test('DOM：多周期默认观察，固定日期三方回测、预算敏感性�
     assert.equal(get('#quantReport').hidden,false,get('#quantLabStatus').textContent);
     assert.equal(get('#quantDraftNotice').hidden,true);
     assert.equal(count('#quantChart polyline'),5);
+    assert.match(get('#quantMetrics').textContent,/个百分点/);
     get('#quantPair').click();
     assert.equal(count('#quantChart polyline'),3);
+    assert.doesNotMatch(get('#quantReadout').textContent,/等额|沪深 300/);
+    assert.match(get('#quantCursor').getAttribute('aria-valuetext'),/多周期量化/);
+    assert.equal(count('#quantAttribution tbody tr'),3);
+    assert.match(get('#quantFunnel').textContent,/短期验证.*实际买入/);
+    assert.match(get('#quantModelScores').textContent,/三方共同样本.*95% 区间/);
+    assert.match(get('#quantModelScores').textContent,/始终判断未涨.*始终判断上涨/);
     assert.match(get('#quantCompare').textContent,/多周期量化.*自适应量化.*技术评分/);
     assert.match(get('#quantModelScores').textContent,/平衡准确率.*三方共同.*双模型/);
     assert.equal(count('#quantEntryCheck tbody tr'),6);
@@ -514,6 +521,8 @@ test('DOM：多周期默认观察，固定日期三方回测、预算敏感性�
     await ui.tick();
     assert.equal(get('#quantEntryCheck div').textContent,'');
     assert.equal(get('#quantBudgetCheck div').textContent,'');
+    assert.equal(get('#quantFunnel').textContent,'');
+    assert.equal(get('#quantCursor').getAttribute('aria-valuetext'),null);
     assert.equal(get('#quantAsOf').value,'');
     assert.deepEqual(ui.errors,[]);
   } finally { ui.window.close(); }

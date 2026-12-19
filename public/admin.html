@@ -874,6 +874,12 @@
             <input id="quantCursor" type="range" min="0" max="1" aria-label="按交易日查看累计收益">
             <p id="quantReadout" class="quant-scope"></p>
             <div id="quantCompare" class="admin-table-wrap"></div>
+            <details id="quantAttribution" class="quant-notes" hidden>
+              <summary>收益差距来自哪里</summary>
+              <p id="quantFunnel" class="quant-scope"></p>
+              <div class="admin-table-wrap"></div>
+              <p id="quantAttributionNote" class="admin-note"></p>
+            </details>
             <details id="quantBudgetCheck" class="quant-notes" hidden>
               <summary>降低风险预算后，收益和回撤如何变化</summary>
               <p class="admin-note">将单股波动预算和总仓位上限各减半，向下取整且最低为 1，重新从空仓回放。其余参数保持不变。此项对照不会自动修改设置，降低预算也可能增加亏损。</p>

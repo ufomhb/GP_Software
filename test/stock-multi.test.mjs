@@ -129,6 +129,13 @@ test('共同样本的平衡准确率按两类召回率等权，观望样本只�
   assert.equal(panel.commonScore.accuracy,1);
   assert.equal(panel.commonScore.brier,null);
   assert.equal(Evidence.rates(Evidence.panel([])).model.balanced,null);
+  const few = Evidence.panelIntervals([Evidence.panel(rows)]);
+  assert.equal(few.previous.delta,0);
+  assert.equal(few.control.delta,-.5);
+  assert.equal(few.previous.low,null);
+  const enough = Evidence.panelIntervals(Array(40).fill(Evidence.panel(rows)));
+  assert.equal(enough.control.high,-.5);
+  assert.equal(enough.previous.low,0);
 });
 
 test('三套策略共用取价并独立记账，日线和分时中两个旧基准与单独回测完全相同', () => {
@@ -172,6 +179,9 @@ test('三套策略共用取价并独立记账，日线和分时中两个旧基�
     const audit = attribution(prepared, BT.simulate(prepared,rules,0,r.days,{details:true}));
     assert.ok(Math.abs(audit.net-audit.exposure-audit.timing-audit.stockAndExecution-audit.fees)<.0003);
     assert.equal(entryFunnel(prepared,rules).ready,r.model.ready);
+    for (const key of Object.keys(r.attribution.strategy)) assert.equal(r.attribution.strategy[key],audit[key]);
+    assert.deepEqual(r.priorFunnel,entryFunnel(BT.prepare({...d,rules:prior}),prior));
+    assert.equal(r.model.panelIntervals.previous.days > 0,true);
   }
 });
 
@@ -183,6 +193,8 @@ test('风险对照不放宽用户预算，低于一的结果取一，不能降�
   assert.equal(r.reduced.exposurePct,4);
   d.rules.exposurePct = 1;
   assert.equal(BT.run(d).reduced,null);
+  d.events = [{ id:'split',secid:id, exDate:d.end, recordDate:d.index.at(-2).d }];
+  assert.equal(BT.run(d).attribution,null);
 });
 
 test('指定历史截止日只读截点之前的数据，报告可追溯，非法日期和历史缺失不得回退', async () => {
