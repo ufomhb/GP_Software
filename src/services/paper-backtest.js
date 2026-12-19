@@ -28,7 +28,7 @@ function barsOf(rows, end, strict) {
   return [...byDay.values()].filter(Boolean).sort((a, b) => a.d.localeCompare(b.d));
 }
 
-function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, rules, events = [], snapshots = null, holidays = [] }) {
+function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, rules, events = [], snapshots = null, holidays = [], rawEventPrices = false }) {
   const off = new Set(holidays);
   const adaptive = Strategy.adaptive(rules);
   const multi = Strategy.multi(rules);
@@ -73,10 +73,12 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
     const first = membership ? membership.find(m=>m.byId.has(secid))?.byId.get(secid) : stock;
     if (!first) continue;
     const grouped = intraday ? Minute.group(stock.minutes) : null;
+    // rawEventPrices 仅供离线复核旧口径，HTTP 参数白名单不接受此项。
+    const actions = events.filter(e => e.secid === secid && e.exDate <= end);
     const params = { bars, index: indexBars, from: calendar[0], limit: stock.boardLimit ?? first.ratio, intraday,
-      exDates: events.filter(e => e.secid === secid).map(e => e.exDate) };
+      exDates: actions.map(e => e.exDate) };
     const study = adaptive ? Model.walk(params) : null;
-    const current = multi ? Multi.walk(params) : study;
+    const current = multi ? Multi.walk({ ...params, events:rawEventPrices ? [] : actions }) : study;
     let valid = 0;
     const samples = dates.map((d, t) => {
       const bar = bars[lookup.get(d)];
@@ -107,6 +109,7 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
         : last.c * last.v * (stock.source === 'sina' ? 1 : 100);
       observed++; valid++;
       const sample = {bar,active:true,signalDay:last.d,prev:last.c,turnover,score,name:item.name,ratio:item.ratio};
+      if (multi && !rawEventPrices && params.exDates.includes(d)) sample.exDate = true;
       if (intraday) {
         sample.points = points;
         const first = points.find(p => p?.prediction?.ready);
@@ -187,6 +190,8 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
         if (intraday && (!Minute.tradable(frame) || traded.has(secid))) continue;
         const signal = intraday ? sample.points[frame - 1] : sample;
         if (!price || signal?.score == null || (hold && i !== start)) continue;
+        // 登记除权改变报价基准，不把除权前收盘的意向直接用于除权日开盘。
+        if (!intraday && !hold && sample.exDate && Strategy.multi(rules)) continue;
         const prediction = previous ? signal.previousPrediction : signal.prediction;
         const change = held ? ((intraday ? signal.price : sample.prev) / pos.cost - 1) * 100 : null;
         const decision = hold

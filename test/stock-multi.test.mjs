@@ -65,6 +65,48 @@ test('更改当日之后的量价和公司行动不改变信号，日线断档�
   assert.equal(Multi.update(context,bars[i-1],data.index[i]).ready,false);
 });
 
+test('现金分红和送转仅在除权日收盘后衔接特征，原价、过往信号、当日与跨除权标签不改写', () => {
+  const ex = i-6;
+  const before = bars[ex-1], cut = bars[ex].d;
+  const original = structuredClone(bars);
+  for (const [cashPerShare,shareRatio] of [[.35,0],[0,4],[.17,3]]) {
+    const event = {secid:id,exDate:cut,recordDate:before.d,cashPerShare,shareRatio};
+    const scale = (before.c - cashPerShare) / before.c / (1 + shareRatio/10);
+    const adjusted = bars.map((b,j) => j<ex ? b : {...b,c:b.c*scale,o:b.o*scale,l:b.l*scale,h:b.h*scale});
+    const raw = structuredClone(adjusted);
+    const params = { bars:adjusted,index:data.index,events:[event],exDates:[cut],from:bars[ex-4].d };
+    const a = Multi.walk(params), b = Multi.walk({bars,index:data.index,from:params.from});
+    for (let j=ex-4;j<ex;j++) assert.deepEqual(a.signals.get(bars[j].d),b.signals.get(bars[j].d));
+    assert.equal(a.signals.get(cut).ready,false);
+    const after = a.signals.get(day);
+    assert.equal(after.ready,true,after.reason);
+    for (const f of ['r20','r60','r120','ma20','vol60','rank']) assert.equal(after.cycle[f],point.cycle[f],f);
+    assert.equal(after.cycle.price,adjusted[i].c);
+    assert.equal(after.samples,point.samples-3);
+    const intraday = Multi.walk({...params,intraday:true});
+    assert.deepEqual(Multi.update(intraday.contexts.get(before.d),before,data.index[ex-1]),b.signals.get(before.d));
+    assert.equal(Multi.update(intraday.contexts.get(cut),adjusted[ex],data.index[ex]).ready,false);
+    assert.deepEqual(Multi.update(intraday.contexts.get(day),adjusted[i],data.index[i]),after);
+    const warm = Training.train({ day,corporate:[event],holidays:[],market:{candles:data.index},
+      stocks:[{secid:id,history:{candles:adjusted},multi:true,limit:.1}] }).get(id);
+    assert.deepEqual(Multi.update(warm.multi,adjusted[i],data.index[i]),after);
+    assert.deepEqual(adjusted,raw);
+  }
+  assert.deepEqual(bars,original);
+});
+
+test('冲突分派、登记日不符、除权日停牌或异常参考价不得强行复权', () => {
+  const ex = i - 25;
+  const event = {secid:id,exDate:bars[ex].d,recordDate:bars[ex-1].d,cashPerShare:.05};
+  const run = (events,b=bars) => Multi.walk({events,bars:b,index:data.index,from:day}).signals.get(day);
+  assert.equal(run([event]).ready,true);
+  assert.equal(run([event,event]).ready,false);
+  assert.equal(run([{...event,recordDate:bars[ex-2].d}]).ready,false);
+  assert.equal(run([{...event,shareRatio:100}]).ready,false);
+  assert.equal(run([{...event,cashPerShare:-.03}]).ready,false);
+  assert.equal(run([event],bars.filter((_,j)=>j!==ex)).ready,false);
+});
+
 test('多周期、旧量化和技术评分配置互不混用，短期未通过时不加权，不回退到技术分买入', () => {
   assert.deepEqual(Q.settings({ ...Q.DEFAULTS, engine:'multi' }),rules);
   assert.throws(()=>Q.settings({ ...rules, riskBps:0 }));

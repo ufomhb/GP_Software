@@ -7,8 +7,8 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import A from '../../src/services/paper-automation.js';
 import { members } from './stock-comparison-data.mjs';
 
-const snapshot = new URL('../../.probe/stock-actions-20261219.json.gz',import.meta.url);
-const cols = 'SECURITY_CODE,BONUS_IT_RATIO,BONUS_RATIO,IT_RATIO,PRETAX_BONUS_RMB,EQUITY_RECORD_DATE,EX_DIVIDEND_DATE,ASSIGN_PROGRESS,NOTICE_DATE';
+const snapshot = new URL('../../.probe/stock-actions-by-period-20261219.json.gz',import.meta.url);
+const cols = 'REPORT_DATE,SECURITY_CODE,BONUS_IT_RATIO,BONUS_RATIO,IT_RATIO,PRETAX_BONUS_RMB,EQUITY_RECORD_DATE,EX_DIVIDEND_DATE,ASSIGN_PROGRESS,NOTICE_DATE';
 
 export async function distributions() {
   const rows = [];
@@ -24,17 +24,21 @@ export async function distributions() {
     assert.ok(result?.data?.length && result.pages === 1 && result.data.length === result.count,message);
     rows.push(...result.data);
   }
-  return rows.sort((a,b) => a.EX_DIVIDEND_DATE.localeCompare(b.EX_DIVIDEND_DATE) || a.SECURITY_CODE.localeCompare(b.SECURITY_CODE));
+  return rows.sort((a,b) => a.EX_DIVIDEND_DATE.localeCompare(b.EX_DIVIDEND_DATE)
+    || a.SECURITY_CODE.localeCompare(b.SECURITY_CODE) || a.REPORT_DATE.localeCompare(b.REPORT_DATE));
 }
 
 export function convert(rows) {
   const lookup = new Map([1,2,3,4,5].flatMap(members).map(id => [id.slice(2),id]));
-  const events = [];
+  const events = [], seen = new Set();
   const skipped = [];
   for (const b of rows) {
     const secid = lookup.get(b.SECURITY_CODE);
     assert.ok(secid);
     const exDate = b.EX_DIVIDEND_DATE.slice(0,10);
+    const key = [secid,exDate,b.REPORT_DATE].join('/');
+    assert.ok(b.REPORT_DATE && !seen.has(key),'同一报告期除息记录重复');
+    seen.add(key);
     const recordDate = b.EQUITY_RECORD_DATE?.slice(0,10);
     const notice = b.NOTICE_DATE?.slice(0,10);
     if (b.ASSIGN_PROGRESS !== '实施分配' || !recordDate || !notice || !(notice <= recordDate && recordDate < exDate)) {
@@ -45,8 +49,14 @@ export function convert(rows) {
     const shareRatio = b.BONUS_IT_RATIO ?? ((b.BONUS_RATIO || 0) + (b.IT_RATIO || 0));
     assert.ok(Number.isFinite(cashPerShare) && cashPerShare >= 0 && Number.isFinite(shareRatio) && shareRatio >= 0);
     const e = A.sanitizeCorporateEvent({secid,exDate,recordDate,cashPerShare,shareRatio,createdAt:Date.parse(notice)});
-    if (!e) skipped.push({secid,exDate,reason:'无有效分派'});
-    else events.push(e);
+    if (!e) { skipped.push({secid,exDate,reason:'无有效分派'}); continue; }
+    // 中交设计 2022、2023 两个报告期同日发放，按登记日同一仓位合并现金。
+    const prev = events.at(-1);
+    if (prev?.id === e.id) {
+      assert.equal(e.recordDate,prev.recordDate);
+      assert.equal(e.shareRatio + prev.shareRatio,0);
+      prev.cashPerShare = Number((e.cashPerShare + prev.cashPerShare).toFixed(4));
+    } else events.push(e);
   }
   assert.equal(new Set(events.map(e => e.id)).size,events.length);
   // 以公司 2025-50 号实施公告抽查：登记日 5 月 29 日，除息日 5 月 30 日，每股 0.28 元。

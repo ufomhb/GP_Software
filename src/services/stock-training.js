@@ -28,10 +28,11 @@ function train({ stocks, market, day, holidays, corporate }) {
   for (const { secid, history, limit, multi } of stocks) {
     const bars = completed(history, day, off);
     if (bars.at(-1)?.d !== previous) continue;
-    const exDates = corporate.filter(e => e.secid === secid && e.exDate <= day).map(e => e.exDate);
+    const events = corporate.filter(e => e.secid === secid && e.exDate <= day);
+    const exDates = events.map(e => e.exDate);
     const input = { bars, index, exDates, limit, live:true };
     const context = Model.walk(input);
-    if (multi) context.multi = Multi.walk(input);
+    if (multi) context.multi = Multi.walk({ ...input,events });
     models.set(secid, context);
   }
   return models;

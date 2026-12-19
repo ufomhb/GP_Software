@@ -24,6 +24,8 @@ const engines = ['strategy','previous','control'];
 const root = new URL('../../', import.meta.url);
 const cache = new URL('.probe/stock-multi-20261219.json.gz', root);
 const archive = new URL('docs/verification/stock-multi-20261219.json', root);
+const code = ['lib/quant/stock-multi.js','src/services/stock-strategy.js','src/services/paper-quant-execution.js'];
+export const algorithms = () => Object.fromEntries(code.map(p => [p,digest(readFileSync(new URL(p,root),'utf8').replace(/\r\n/g,'\n'))]));
 const selected = (obj, keys) => Object.fromEntries(keys.map(k => [k,obj[k]]));
 const net = v => selected(v,['pct','mdd','missingDays','buys','sells','winPct','fees','averageExposurePct','investedDays','blocked','turnoverPct']);
 const draw = v => selected(v,['pct','mdd','buys','sells','missingDays']);
@@ -131,10 +133,9 @@ export function compare(inputs, log = () => {}) {
     groups[label] = { digest:digest(d), source:d.market.source, end:d.end,
       symbols:d.stocks.length, ...summarize(rows,days), rows };
   }
-  const code = ['lib/quant/stock-multi.js','src/services/stock-strategy.js','src/services/paper-quant-execution.js'];
   return { asOf:end, principal, cfg, rules, limited,
     symbols:'scripts/fixtures/session-universe.json', lists:[1,2,3,4,5].map(members),
-    algorithms:Object.fromEntries(code.map(p => [p,digest(readFileSync(new URL(p,root),'utf8').replace(/\r\n/g,'\n'))])),
+    algorithms:algorithms(),
     groups };
 }
 
@@ -171,7 +172,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     writeFileSync(archive,json,{flag:'wx'});
   } else {
     const expected = JSON.parse(readFileSync(archive,'utf8'));
-    assert.equal(digest(JSON.parse(json)),digest(expected),'行情指纹或回测值有变化，不能视为复现');
+    // 首次留组检验以后只增加了除权日的数据衔接。保留首次算法指纹，另校验发布版的指纹。
+    const adjusted = JSON.parse(readFileSync(new URL('docs/verification/stock-adjusted-20261219.json',root)));
+    assert.deepEqual(results.algorithms,adjusted.algorithms);
+    assert.equal(adjusted.base,digest(expected));
+    const { algorithms:original, ...baseline } = expected;
+    const { algorithms:released, ...replay } = JSON.parse(json);
+    assert.equal(digest(replay),digest(baseline),'行情指纹或回测值有变化，不能视为复现');
     console.log('已复核',digest(expected));
   }
 }

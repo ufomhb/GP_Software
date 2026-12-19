@@ -171,6 +171,21 @@ test('多周期默认观察，不同版本分开存证，只有明确取消观�
   assert.deepEqual(e.account,saved);
 });
 
+test('分派金额被修订时作废已预热的多周期模型，即使证券与除权日期未变', async () => {
+  const e = scenario();
+  const previous = data.index.findIndex(b => b.d === e.day)-5;
+  const event = {secid:id,exDate:data.index[previous].d,recordDate:data.index[previous-1].d,cashPerShare:.01};
+  e.events = [event];
+  await e.enable(false,{rules:{...rules,engine:'multi'}});
+  e.beforeQuote = () => { e.events = [{...event,cashPerShare:.05}]; };
+  await e.runner.tick();
+  assert.equal(e.account.trades.length,0);
+  assert.equal(e.runner.status(user).items[0].prediction.ready,false);
+  e.beforeQuote = undefined;
+  await e.runner.tick();
+  assert.equal(e.runner.status(user).items[0].prediction.ready,true);
+});
+
 test('多周期在指数过期、取价时暂停或切到备用实例时不提交模拟成交', async () => {
   for (const kind of ['stale','paused','standby']) {
     const e = scenario();

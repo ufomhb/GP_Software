@@ -22,7 +22,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
   const models = new Map();
   let modelKey = '';
   const signature = (day, holidays, corporate) => JSON.stringify([day, Array.from(holidays || []),
-    corporate.map(e => [e.secid, e.exDate])]);
+    corporate.map(e => [e.secid, e.exDate, e.recordDate, e.cashPerShare, e.shareRatio])]);
   let warming = false;
   let running = false;
   let historyDay = '', historyPrevious = '';
