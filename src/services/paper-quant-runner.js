@@ -2,6 +2,7 @@
 
 const { randomUUID } = require('node:crypto');
 const Q = require('./paper-quant');
+const Monitor = require('./paper-quant-monitor');
 const L = require('./paper-ledger');
 const A = require('./paper-automation');
 const Model = require('../../lib/quant/stock-model');
@@ -35,7 +36,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     return user;
   }
 
-  function status(actor) {
+  function status(actor, live = false) {
     const user = currentAdmin(actor.id);
     const account = accountOf(user);
     const state = account.adminAuto || {};
@@ -43,8 +44,12 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const today = Q.daily(state, L.shanghaiDateKey(now));
     const session = Q.session(now, holidaysOf());
     const watch = watchOf(user);
-    const report = reports.get(user.id) || state.lastScan;
-    const last = report && report.version === state.version ? report : null;
+    // 暂停会生成新版本号，盯盘页可回看刚暂停的版本。重新启动后绝不套用旧版判断。
+    const version = live && !state.enabled
+      ? state.versions?.at(-1)?.version || state.lastScan?.version || '' : state.version || '';
+    const recent = reports.get(user.id);
+    const report = recent?.version === version ? recent : state.lastScan;
+    const last = report && report.version === version ? report : null;
     const rows = new Map(last?.rows.map(r => [r.secid, r]));
     const frozen = L.frozenOf(account, config().fees);
     const items = watch.map(({ secid, name }) => {
@@ -55,6 +60,23 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         ...row, held: shares, cost: shares ? pos.cost : null,
         floating: shares && row?.price > 0 ? L.round2((row.price - pos.cost) * shares) : null };
     });
+    const multi = Strategy.multi(state.rules);
+    const shared = {
+      enabled: state.enabled === true, username: user.username, version: state.version || '',
+      rules: { ...Q.DEFAULTS, ...state.rules }, changedAt: state.changedAt || null,
+      venue: 'paper', risk: state.risk || null, incomplete: !!last?.incomplete, observeOnly: !!state.observeOnly,
+      writable: writable(), session, items, eligible: items.filter(i => Q.isStock(i.secid)).length,
+      lastAt: last?.at || null, error: last?.error || '', scored: items.filter(i => Number.isFinite(i.score)).length,
+      principal: L.round2(account.initial + account.capital.injected),
+      available: L.round2(Math.max(0, account.cash - frozen.cash)), today,
+    };
+    const modelStatus = {
+      ready: items.filter(i => i.prediction?.ready).length, passed: items.filter(i => i.prediction?.quality?.passed).length,
+      allocation: multi ? Strategy.allocation(state.rules, state.risk) : null,
+    };
+    if (live) {
+      return { ...shared, now, model: modelStatus, ...Monitor.view(account, version) };
+    }
     const attribution = new Map();
     for (const t of account.trades) {
       const source=t.source || 'manual';
@@ -67,7 +89,6 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     }
     const held = items.filter(i => i.held);
     const floating = held.some(i => i.floating == null) ? null : L.round2(held.reduce((n, i) => n + i.floating, 0));
-    const multi = Strategy.multi(state.rules);
     const evidence = Evidence.summary(state.evidence);
     const multiEvidence = Evidence.summary(state.multiEvidence, Multi.VERSION);
     const enhanced = Strategy.enhanced(state.rules);
@@ -76,24 +97,16 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const trendEvidence = TrendEvidence.summary(state.trendEvidence);
     const activeEvidence = trend ? trendEvidence : enhanced ? breadthEvidence : multi ? multiEvidence : evidence;
     return {
-      enabled: state.enabled === true, username: user.username, version: state.version || '',
-      rules: { ...Q.DEFAULTS, ...state.rules }, changedAt: state.changedAt || null,
-      venue: 'paper', adaptiveDefaults: Strategy.DEFAULTS,
-      model: { version: Strategy.version(state.rules), target: Model.LABEL, train: Model.TRAIN,
+      ...shared, adaptiveDefaults: Strategy.DEFAULTS,
+      model: { ...modelStatus, version: Strategy.version(state.rules), target: Model.LABEL, train: Model.TRAIN,
         calibrate:multi ? null : Model.CALIBRATE, test: Model.TEST,
-        ready: items.filter(i => i.prediction?.ready).length, passed: items.filter(i => i.prediction?.quality?.passed).length,
         evidence: activeEvidence, otherEvidence: trend ? breadthEvidence : enhanced ? multiEvidence : multi ? evidence : multiEvidence,
         thirdEvidence:trend ? multiEvidence : enhanced ? evidence : breadthEvidence,
-        fourthEvidence:trend ? evidence : trendEvidence,
-        allocation:multi ? Strategy.allocation(state.rules, state.risk) : null },
-      risk: state.risk || null, incomplete: !!last?.incomplete, autoTune: !!state.autoTune, tuneHistoryOnly:state.tuneHistoryOnly===true,
-      lastTune: state.lastTune || null, observeOnly:!!state.observeOnly, scans:state.scans || [],
-      versions:state.versions || [],
-      writable: writable(), session, items, eligible: items.filter(i => Q.isStock(i.secid)).length,
-      lastAt: last?.at || null, error: last?.error || '', scored: items.filter(i => Number.isFinite(i.score)).length,
-      principal: L.round2(account.initial + account.capital.injected),
-      available: L.round2(Math.max(0, account.cash - frozen.cash)), floating, held: held.length,
-      today, realized: state.realized || 0, count: state.count || 0, days: [...(state.days || [])].reverse(),
+        fourthEvidence:trend ? evidence : trendEvidence },
+      autoTune: !!state.autoTune, tuneHistoryOnly:state.tuneHistoryOnly===true,
+      lastTune: state.lastTune || null, scans:state.scans || [], versions:state.versions || [],
+      floating, held: held.length,
+      realized: state.realized || 0, count: state.count || 0, days: [...(state.days || [])].reverse(),
       attribution:[...attribution.values()],
       trades: account.trades.filter(t => t.source === 'quant').slice(-100).reverse(),
     };
@@ -258,7 +271,8 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
           modelPassed: rows.filter(r => r.prediction?.quality?.passed).length } : {}),
         skipped:rows.filter(r=>r.action==='skip').length, incomplete:result.incomplete }].slice(-30);
       const next = observation ? account : result.account;
-      next.adminAuto={...next.adminAuto,scans,lastScan:report};
+      const monitor = Monitor.advance(account, next, report, result.trades);
+      next.adminAuto={...next.adminAuto,scans,lastScan:report,monitor};
       if (adaptive) {
         const field = Strategy.trend(account.adminAuto.rules) ? 'trendEvidence'
           : Strategy.enhanced(account.adminAuto.rules) ? 'breadthEvidence'
@@ -327,7 +341,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     } finally { running = false; }
   }
 
-  return { status, change, disable, tick };
+  return { status, live: actor => status(actor, true), change, disable, tick };
 }
 
 module.exports = { createQuantRunner };

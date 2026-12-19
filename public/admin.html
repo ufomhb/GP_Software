@@ -10,6 +10,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1320'/%3E%3Cpath d='M14 42 26 26l9 10 15-18' stroke='%2338bdf8' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/css/app.css?v=2.47.0">
   <link rel="stylesheet" href="/css/admin.css?v=2.47.0&amp;tabs=2">
+  <link rel="stylesheet" href="/css/admin-quant-live.css?v=2.47.0">
 </head>
 <body class="admin-body">
   <!-- 登录 -->
@@ -744,7 +745,10 @@
         <article class="admin-card">
           <div class="admin-card-head">
             <h2>自选股自动交易 <span id="quantState" class="quant-badge">读取中</span></h2>
-            <button id="quantToggle" type="button" class="admin-btn primary" disabled>启动模拟交易</button>
+            <div class="admin-filter">
+              <button type="button" class="admin-btn" data-goto-sec="quantLive">量化盯盘 →</button>
+              <button id="quantToggle" type="button" class="admin-btn primary" disabled>启动模拟交易</button>
+            </div>
           </div>
           <p id="quantScope" class="quant-scope"></p>
           <fieldset class="quant-engines" id="quantEngines" disabled>
@@ -982,6 +986,71 @@
         </article>
       </section>
 
+      <!-- 自选股量化盯盘。与设置和回测分开，页面只读取本账号已经完成的决策。 -->
+      <section class="admin-section" id="sec-quantLive" data-group="paper" data-tab="quantLive" aria-label="量化盯盘">
+        <header class="ql-head">
+          <div>
+            <div class="ql-line">
+              <h2 id="qlMode">量化盯盘</h2>
+              <span id="qlStatus" role="status">正在同步</span>
+            </div>
+            <p id="qlSession"></p>
+          </div>
+          <div class="ql-line">
+            <span id="qlSync"></span>
+            <button type="button" class="admin-btn" data-goto-sec="quant">策略设置 →</button>
+          </div>
+        </header>
+        <p id="qlError" class="ql-notice" role="alert" hidden></p>
+        <p id="qlNotice" class="ql-notice" role="status" hidden></p>
+        <div id="qlBody" hidden>
+          <div id="qlMetrics" aria-label="盘中概览"></div>
+          <div class="ql-grid">
+            <article class="admin-card ql-plot">
+              <div class="ql-line ql-spread">
+                <h3>量化收益曲线</h3>
+                <div class="ql-switch" id="qlSeries" role="group" aria-label="曲线口径">
+                  <button type="button" data-series="pnl">策略盘中</button>
+                  <button type="button" data-series="meanPct">自选走势</button>
+                  <button type="button" data-series="history">累计已实现</button>
+                </div>
+              </div>
+              <div id="qlValue" class="ql-line"></div>
+              <div id="qlChart" aria-label="收益曲线"></div>
+              <p class="ql-foot" id="qlBasis"></p>
+            </article>
+            <article class="admin-card ql-activity">
+              <div class="ql-line ql-spread">
+                <h3>实时操作</h3>
+                <div class="ql-switch" id="qlFeedMode" role="group" aria-label="选择动态">
+                  <button type="button" data-feed="operations">模拟成交</button>
+                  <button type="button" data-feed="scans">扫描记录</button>
+                </div>
+              </div>
+              <div id="qlFeed" tabindex="0" aria-label="最近操作和扫描记录"></div>
+              <p class="ql-foot" id="qlFeedNote"></p>
+            </article>
+          </div>
+          <article class="admin-card ql-board">
+            <div class="ql-line ql-spread">
+              <div class="ql-line"><h3>实时分析与判断</h3><span id="qlCount"></span></div>
+              <div class="ql-tools">
+                <input id="qlSearch" type="search" placeholder="搜索股票名称或代码" aria-label="搜索股票名称或代码">
+                <select id="qlFilter" aria-label="筛选实时判断">
+                  <option value="all">全部自选</option>
+                  <option value="held">持仓中</option>
+                  <option value="action">本轮操作</option>
+                  <option value="hold">持有 / 观望</option>
+                  <option value="skip">跳过 / 受限</option>
+                </select>
+              </div>
+            </div>
+            <div id="qlAnalysis"></div>
+            <div id="qlRows"></div>
+          </article>
+        </div>
+      </section>
+
       <!-- 定时推送 -->
       <section class="admin-section" id="sec-push">
         <article class="admin-card">
@@ -1149,6 +1218,7 @@
   </div>
   <script src="/js/admin-research.js?v=2.47.0"></script>
   <script src="/js/admin-witness.js?v=2.47.0"></script>
+  <script src="/js/admin-quant-live.js?v=2.47.0"></script>
   <script src="/js/admin.js?v=2.47.0"></script>
   <dialog id="opsDialog" aria-labelledby="opsTitle">
     <form method="dialog"><div class="admin-card-head"><h2 id="opsTitle"></h2><button class="admin-btn" value="cancel">关闭</button></div></form>

@@ -129,13 +129,86 @@ function environment() {
     lock: fn => Promise.resolve().then(fn), quotesFor: async ids => {
       env.calls++;
       if (env.onQuote) await env.onQuote();
-      return ids.map(s => quote(s));
+      return ids.map(s => quote(s, env.quote));
     },
     historyFor: async () => history(), config: () => cfg, holidaysOf: () => [], corporateOf: () => [],
     ...common, writable: () => env.active, clock: () => env.now,
   });
   return env;
 }
+
+test('量化盯盘使用已完成扫描，按分钟盯市计费，缺价断线，加资和手动调仓不产生虚假收益', async () => {
+  const e = environment();
+  const view = () => e.runner.live(user);
+  const tick = async (price, patch = {}) => {
+    e.now += 60000;
+    e.quote = { price, high: Math.max(price,10), quoteAt: e.now, ...patch };
+    await e.runner.tick();
+    return view().curve.points.at(-1);
+  };
+  await e.runner.tick();
+  const snapshot = structuredClone(e.account);
+  assert.equal(view().curve.points[0].pnl, -5);
+  assert.equal(view().operations.length, 1);
+  assert.equal(view().items[0].changePct, 2.0408);
+  assert.deepEqual(e.account, snapshot);
+  assert.equal(e.calls, 1);
+  assert.equal(e.saves, 1);
+  await e.runner.tick();
+  assert.equal(view().curve.points.length, 1);
+  assert.equal(view().curve.points[0].buys, 1);
+  assert.equal((await tick(10.10)).pnl, 35);
+  e.account = L.applyCapitalInjection(e.account, {amount:50000,at:e.now}).account;
+  assert.equal((await tick(10.10)).pnl, 35);
+  assert.equal(view().curve.principal, 100000);
+  assert.equal((await tick(10.20, {stale:true})).pnl, null);
+  assert.equal(view().curve.missing, 1);
+  assert.equal((await tick(10.30)).pnl, 115);
+  e.account.positions[id].shares += 100;
+  assert.equal((await tick(10.40)).pnl, 115);
+  assert.equal(view().curve.rebased, 1);
+  assert.equal((await tick(10.41)).pnl, 120);
+  e.watch = [];
+  assert.equal((await tick(10.42)).pnl, 120);
+  assert.equal(view().items.length, 0);
+  e.watch = watch;
+  assert.equal((await tick(10.50)).pnl, 120);
+  const restored = environment();
+  restored.account = structuredClone(e.account);
+  assert.deepEqual(restored.runner.live(user).curve, view().curve);
+  const pause = await e.runner.change(user, { enabled: false });
+  assert.equal(view().enabled, false);
+  assert.equal(view().curve.points.at(-1).pnl, 120);
+  await e.runner.change(user, { enabled: true, confirm: true, version: pause.version, rules: Q.DEFAULTS });
+  assert.equal(view().curve, null);
+  assert.equal(view().lastAt, null);
+  assert.deepEqual(view().operations, []);
+  assert.equal((await tick(10.55)).pnl, 0);
+  e.now = now + 86400000;
+  assert.equal((await tick(10.65,{quoteDate:'2026-12-18'})).pnl, 0);
+  assert.equal(view().curve.points.length, 1);
+  assert.equal(view().curve.day, '2026-12-18');
+});
+
+test('盯盘将原持仓市价变动和自动卖出已实现盈亏分开，历史截断后累计仍与账本一致', async () => {
+  const e = environment();
+  e.account.positions[id] = { shares: 500, cost: 9.1 };
+  e.account.adminAuto.days = [{day:'2026-12-15', buys:0, sells:1, realized:5}];
+  e.account.adminAuto.realized = 123;
+  await e.runner.tick();
+  assert.equal(e.runner.live(user).curve.points[0].pnl, 0);
+  e.now += 60000;
+  e.quote = {price:10.35,high:10.35,quoteAt:e.now};
+  await e.runner.tick();
+  const board = e.runner.live(user);
+  const fee = e.account.trades[0].fee;
+  assert.equal(board.curve.points[1].pnl, L.round2(175-fee));
+  assert.equal(board.operations[0].realized, L.round2(625-fee));
+  assert.equal(board.history[0].cumulative, 123);
+  assert.equal(board.history.at(-1).cumulative, L.round2(123+625-fee));
+  assert.equal(board.operations[0].side, 'sell');
+  assert.match(board.operations[0].note, /止盈/);
+});
 
 test('并发扫描只提交一次，报价途中暂停、降权、重置、换主机、移除自选、跨休市均失效', async () => {
   const e = environment();
@@ -197,11 +270,14 @@ for (const mode of ['json', 'sqlite']) {
     t.after(() => app.stop());
     const admin = await bootstrapAdmin(app);
     const path = '/api/admin/paper/quant';
+    const live = path + '/live';
     const other = app.client();
     assert.equal((await other.get(path)).status, 401);
+    assert.equal((await other.get(live)).status, 401);
     const r = await other.post('/api/auth/register', { username: 'other', password: 'testpass123' });
     const otherId = r.body.user.id;
     assert.equal((await other.get(path)).status, 403);
+    assert.equal((await other.get(live)).status, 403);
     assert.equal((await other.post(path, { enabled: true })).status, 403);
     assert.equal((await admin.get(path)).body.enabled, false);
     const start = { enabled: true, version: '', confirm: true, rules: Q.DEFAULTS };
@@ -214,12 +290,19 @@ for (const mode of ['json', 'sqlite']) {
     const enabled = await admin.post(path, start);
     assert.equal(enabled.status, 200, enabled.text);
     assert.equal(enabled.body.available, orig.availableCash);
+    const snapshot = await admin.get(live);
+    assert.equal(snapshot.status, 200);
+    assert.equal(snapshot.body.version, enabled.body.version);
+    assert.equal(snapshot.body.curve, null);
+    assert.equal(snapshot.body.venue, 'paper');
+    assert.ok((await admin.post(live, { enabled: false })).status >= 400);
     assert.equal((await admin.post(path, start)).status, 409);
     assert.equal((await admin.get(path)).body.enabled, true);
     const role = role => admin.post('/api/admin/users/role', { id: otherId, role });
     await role('admin');
     assert.equal((await other.get(path)).body.enabled, false);
     assert.equal((await other.get(path)).body.items.length, 0);
+    assert.equal((await other.get(live + '?username=testadmin')).body.items.length, 0);
     await other.post('/api/portfolio', { watchlist: watch });
     assert.equal((await other.post(path, start)).status, 200);
     await role('user');
@@ -232,6 +315,8 @@ for (const mode of ['json', 'sqlite']) {
     assert.equal((await admin.post(path, { ...start, version: latest.version })).status, 200);
     assert.equal((await admin.post('/api/paper/reset', {})).status, 200);
     assert.equal((await admin.get(path)).body.enabled, false);
+    assert.equal((await admin.get(live)).body.curve, null);
+    assert.deepEqual((await admin.get(live)).body.operations, []);
   });
 }
 
@@ -248,6 +333,16 @@ test('只观察记录拟成交，不写入持仓、订单、盈亏和日内计�
   assert.match(d.items[0].reason,/拟买入/);
   for (const key of ['cash','positions','trades','orders','realized']) assert.deepEqual(e.account[key],before[key]);
   assert.equal(d.today.buys,0);
+  e.now+=60000;
+  e.quote={quoteAt:e.now};
+  await e.runner.tick();
+  const board=e.runner.live(user);
+  assert.equal(board.operations.length,1,'重复拟买入只记录首次出现');
+  assert.equal(board.operations[0].side,'buy');
+  assert.equal(board.curve.points.length,2);
+  assert.ok(board.curve.points.every(p=>p.pnl===null && Number.isFinite(p.meanPct)));
+  assert.equal(e.account.adminAuto.risk,undefined);
+  assert.equal(e.account.trades.length,0);
 });
 
 test('总仓位及行业仓位约束使用买入后权益，行业不明时不放行新开仓',()=>{

@@ -142,6 +142,8 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     row.reason = isStock(secid) ? quoteIssue(q, now, holidays, secid) : '仅支持沪深普通 A 股';
     if (row.reason) continue;
     row.price = q.price;
+    row.changePct = L.round4((q.price / q.prevClose - 1) * 100);
+    if (pendingEvents.has(secid)) row.pendingAction = true;
     const history = histories.get(secid);
     row.score = scoreOf(q, history, day, previous);
     if (adaptive && row.score != null) {
@@ -174,8 +176,9 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     if (held && change == null) { row.reason = '持仓成本缺失'; continue; }
     const decision = Strategy.decide({ held, change, score: row.score, rules, prediction: row.prediction, risk });
     row.reason = decision.reason;
+    // 保留执行检查前的意向，方便区分没有信号和有信号但被拦截。
+    row.intent = decision.side || '';
     if (adaptive) {
-      row.intent = decision.side || '';
       row.budgetPct = !held && decision.budgetPct ? L.round4(decision.budgetPct) : null;
       if (decision.cap != null) row.cap = L.round4(decision.cap);
     }

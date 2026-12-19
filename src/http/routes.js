@@ -545,6 +545,9 @@ async function handleAdmin(req, res, url) {
   if (p === '/api/admin/paper/quant' && req.method === 'GET') {
     return paperQuant.status(actor);
   }
+  if (p === '/api/admin/paper/quant/live' && req.method === 'GET') {
+    return paperQuant.live(actor);
+  }
   if (p === '/api/admin/paper/quant/backtest' && req.method === 'GET') {
     return paperResearch.status(actor,q.get('run')||'');
   }

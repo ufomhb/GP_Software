@@ -58,6 +58,7 @@ const SEC_GROUPS = {
     tabs: [
       { key: 'paper', label: '账户与设置' },
       { key: 'quant', label: '自选股自动交易' },
+      { key: 'quantLive', label: '量化盯盘' },
     ],
   },
   users: {
@@ -218,27 +219,32 @@ function toast(message, type = 'info', ms = 3600) {
 }
 
 function redirectToAdminLogin() {
+  livePanel?.stop();
   $('#adminApp').hidden = true;
   $('#adminLogin').hidden = false;
 }
 
-async function api(path, timeout = 20000) {
+async function api(path, timeout = 20000, signal) {
   const ctrl = new AbortController();
+  const cancel = () => ctrl.abort();
+  signal?.addEventListener('abort', cancel, { once: true });
   const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
     const res = await fetch(path, { cache: 'no-store', signal: ctrl.signal });
     const data = await res.json().catch(() => ({}));
+    if (signal?.aborted) throw new Error('已取消刷新');
     if (res.status === 401) {
       redirectToAdminLogin();
       throw new Error('登录已失效，请重新登录');
     }
-    if (!res.ok) throw new Error(data.error || `请求失败 (${res.status})`);
+    if (!res.ok) throw Object.assign(new Error(data.error || `请求失败 (${res.status})`), { status: res.status });
     return data;
   } catch (err) {
     if (err.name === 'AbortError') throw new Error('请求超时，请稍后重试');
     throw err;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
   }
 }
 
@@ -272,6 +278,7 @@ async function apiPost(path, body, timeout = 30000) {
 function isAdmin(role) { return role === 'admin' || role === 'super'; }
 
 function showApp() {
+  livePanel?.stop();
   quantData = null;
   quantSeq++;
   $('#adminLogin').hidden = true;
@@ -279,11 +286,12 @@ function showApp() {
   $('#adminUser').textContent = state.me.username;
   $('#adminRole').textContent = ROLE_LABELS[state.me.role] || state.me.role;
   $('#loginClear').hidden = state.me.role !== 'super';
-  switchSection('overview');
+  switchSection(location.hash === '#quantLive' ? 'quantLive' : 'overview');
 }
 
 function showLogin(message = '', ok = false) {
   witnessPanel?.stop();
+  livePanel?.stop();
   quantLab?.clear();
   $('#opsDialog')?.close?.();
   $('#opsContent')?.replaceChildren();
@@ -382,6 +390,10 @@ function switchSection(section) {
   const group = TAB_GROUP[section];
   if (group) state.groupTab[group] = section;
   state.section = section;
+  if (section !== 'quantLive') livePanel?.stop();
+  if (section === 'quantLive' || location.hash === '#quantLive') {
+    history.replaceState(null, '', location.pathname + location.search + (section === 'quantLive' ? '#quantLive' : ''));
+  }
   if (section !== 'quant') quantLab?.stop();
   // 两个部署板块 + 线上切换各自的进度轮询：离开就停，避免后台空转
   if (section !== 'deploy') clearTimeout(state.deployTimer);
@@ -436,6 +448,7 @@ function renderTabs(section) {
 }
 
 let witnessPanel=null;
+let livePanel=null;
 function loadSection(section) {
   const loaders = {
     overview: loadOverview,
@@ -452,6 +465,7 @@ function loadSection(section) {
     dataops: loadDataOps,
     paper: loadPaper,
     quant: loadQuant,
+    quantLive: () => livePanel?.load(),
     push: loadPush,
     source: loadSource,
     ui: loadUi,
@@ -4674,6 +4688,7 @@ function bindUi() {
 function bindChrome() {
   $('#adminLoginForm').addEventListener('submit', doLogin);
   $('#adminLogout').addEventListener('click', async () => {
+    livePanel?.stop();
     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     location.replace('/admin.html');
   });
@@ -4701,6 +4716,10 @@ function bindChrome() {
   bindStrategy();
   bindPaper();
   bindQuant();
+  livePanel = window.mountQuantLive?.({
+    $, api, esc, quantEngineName, quantPrediction,
+    active: () => state.section === 'quantLive' && !$('#adminApp').hidden,
+  });
   bindDataOps();
   bindUi();
   bindChangelog();

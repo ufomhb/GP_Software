@@ -68,7 +68,7 @@ test('五个分组菜单的子页 tab 与 section 一一对应', () => {
     system: ['system', 'logs', 'source'],
     deploy: ['deploy', 'deployImac', 'switch', 'witness'],
     strategy: ['strategy', 'dataops'],
-    paper: ['paper', 'quant'],
+    paper: ['paper', 'quant', 'quantLive'],
   };
   const found = {};
   for (const sec of sections()) {
@@ -144,6 +144,7 @@ function mountAdmin(initialFetch = () => new Promise(() => {})) {
   window.fetch = initialFetch;
   window.eval(readFileSync(join(ROOT, 'public', 'js', 'admin-research.js'), 'utf8'));
   window.eval(readFileSync(join(ROOT, 'public', 'js', 'admin-witness.js'), 'utf8'));
+  window.eval(readFileSync(join(ROOT, 'public', 'js', 'admin-quant-live.js'), 'utf8'));
   window.eval(js);
   const d = window.document;
   return {
@@ -271,7 +272,7 @@ test('DOM：模拟交易分组展示本人策略，启动需确认，暂停不�
       return { ok: true, json: async () => structuredClone(data) };
     };
     ui.nav('paper');
-    assert.equal(ui.tabs(), 'paper*,quant');
+    assert.equal(ui.tabs(), 'paper*,quant,quantLive');
     ui.tab('quant');
     await ui.tick();
     const button = ui.d.querySelector('#quantToggle');
