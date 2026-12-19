@@ -3416,8 +3416,9 @@ function quantPrediction(p, item = {}) {
     item.costPct != null && '往返成本 ' + quantPct(item.costPct) + '，净预期 ' + quantPct(p.expected - item.costPct),
     '沪深 300 ' + quantPct(p.market.pct) + (p.market.stress ? '，急跌限制开仓' : ''),
     p.marketAt && '指数报价 ' + fmtClock(p.marketAt) + ' · ' + p.marketSource,
-    '预期涨跌幅的主要贡献（百分点）',
-    ...(p.drivers || []).map(d => d.name + ' ' + (d.effect > 0 ? '+' : '') + Number(d.effect).toFixed(3)),
+    ...(p.calibration?.returns === 0 ? ['校准后收益权重为零，本次不采用因子收益预测。']
+      : ['预期涨跌幅的主要贡献（百分点）',
+        ...(p.drivers || []).map(d => d.name + ' ' + (d.effect > 0 ? '+' : '') + Number(d.effect).toFixed(3))]),
   ];
   return '<details class="quant-prediction"><summary>上涨概率 ' + quantRate(p.up) + ' · 预期 ' + quantPct(p.expected)
     + '<small class="' + (q.passed ? 'quant-pass' : 'quant-block') + '">' + (q.passed ? '验证通过' : '验证未通过')

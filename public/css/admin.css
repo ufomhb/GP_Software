@@ -970,7 +970,10 @@ body.admin-modal-open { overflow: hidden; }
 #quantChart svg { display: block; width: 100%; max-height: 340px; }
 #quantChart text { fill: var(--text-2); font: 13px var(--num); }
 #quantCursor { width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; }
-#sec-quant #quantCompare, #sec-quant #quantTuning .admin-table-wrap, #sec-quant #quantWindows .admin-table-wrap { max-height: none; }
+#sec-quant #quantCompare, #sec-quant #quantModelScores, #sec-quant #quantEvidence,
+#sec-quant #quantStress .admin-table-wrap, #sec-quant #quantTuning .admin-table-wrap,
+#sec-quant #quantWindows .admin-table-wrap { max-height: none; }
+#quantModelScores .admin-note, #quantEvidence .admin-note { margin:15px 0 8px; }
 #quantReadout { text-align: center; font-variant-numeric: tabular-nums; }
 #quantReadout, #quantTuning p, #quantUse { margin: 12px 0; }
 #quantTuning { border-left: 2px solid var(--accent); padding-left: 12px; }

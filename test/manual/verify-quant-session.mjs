@@ -11,8 +11,9 @@ import Q from '../../src/services/paper-quant.js';
 
 import { warmupFixture } from './quant-warmup-fixture.mjs';
 
-assert.ok(process.argv.length===2 || (process.argv.length===3 && process.argv[2]==='--paced-experiment'));
-const fixture=process.argv[2]?warmupFixture():null;
+assert.ok(process.argv.length===2 || (process.argv.length===3 && ['--adaptive','--paced-experiment'].includes(process.argv[2])));
+const adaptive=process.argv[2]==='--adaptive';
+const fixture=process.argv[2]==='--paced-experiment'?warmupFixture():null;
 const rounds=fixture?3:11;
 const initial=Date.now();
 assert.ok([initial,initial+12*60000].every(at=>Q.session(at,[]).open),'至少需要连续 12 分钟盘中时间');
@@ -33,7 +34,8 @@ try {
   assert.equal((await other.get(route)).status,401);
   assert.equal((await other.post('/api/auth/register',{username:'quantsample',password:randomBytes(20).toString('hex')})).status,200);
   assert.equal((await other.get(route)).status,403);
-  const enabled={enabled:true,version:'',confirm:true,rules:Q.DEFAULTS,observeOnly:true,autoTune:false};
+  const rules=adaptive?Q.settings({...Q.DEFAULTS,engine:'adaptive'}):Q.DEFAULTS;
+  const enabled={enabled:true,version:'',confirm:true,rules,observeOnly:true,autoTune:false};
   assert.equal((await other.post(route,enabled)).status,403);
   const watchlist=sample.map(secid=>({secid,code:secid.slice(2),name:'公开样本'}));
   const saved=await admin.post('/api/portfolio',{watchlist});
@@ -79,10 +81,23 @@ try {
     assert.equal(ages.length,s.scored);
     const row={at:s.at,elapsedMs:s.at-began,gapMs:prev?s.at-prev:null,watch:s.count,eligible:v.eligible,
       scored:s.scored,skipped:s.skipped,signals:s.signals,unscored,ageMs:timings(ages),providers,incomplete:s.incomplete};
+    if(adaptive){
+      const predicted=v.items.filter(i=>i.prediction?.ready);
+      assert.equal(v.venue,'paper');
+      assert.equal(v.rules.engine,'adaptive');
+      assert.equal(predicted.length,v.model.ready);
+      for(const {prediction:p} of predicted) {
+        assert.ok(p.through<p.day && p.calibration.through<p.day && (!p.quality.through || p.quality.through<p.day));
+        assert.ok(p.marketAt<=s.at && s.at-p.marketAt<=90000);
+        assert.ok(p.up>=0 && p.up<=1 && Number.isFinite(p.expected));
+      }
+      Object.assign(row,{model:v.model.version,ready:v.model.ready,passed:v.model.passed,pending:v.model.evidence.pending});
+    }
     result.rounds.push(row);
     console.error('observed '+result.rounds.length+' | scored '+s.scored+'/'+s.count+' | mock signals '+s.signals);
   }
   assert.equal(result.rounds.length,rounds);
+  if(adaptive)assert.ok(result.rounds.some(r=>r.ready>0 && r.pending>=r.ready),'本次未核实有效的盘中预测与留存');
   if(fixture)result.experiment=fixture.report(app.logs());
   const paused=await admin.post(route,{enabled:false});
   assert.ok(paused.status===200&&!paused.body.enabled);

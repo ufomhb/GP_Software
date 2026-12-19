@@ -71,7 +71,8 @@ window.mountPaperResearch = function (ui) {
     $('#quantHistoryHint').textContent = (historical
       ? '只按此前收盘时已保存的名单回放。首次留档前的日期不参与。'
       : '使用今天的自选回放过去，存在选股偏差。')
-      + (available?.first ? ' 可用记录始于 '+available.first+'，共 '+available.count+' 个名单版本。' : ' 暂无可用的历史名单。');
+      + (available?.first ? ' 首份记录适用于 ' + available.first + ' 起的交易日，共 ' + available.count + ' 个名单版本。'
+        : ' 暂无可用的历史名单。');
     $('#quantRun').disabled = blocked;
     $('#quantOptimize').disabled = blocked;
     $('#quantPeriod').disabled = busy;

@@ -1,0 +1,1097 @@
+{
+  "applicationVersion": "2.44.0",
+  "model": "stock-ridge-1",
+  "target": "下一交易日开盘至再下一交易日开盘",
+  "date": "2026-12-19",
+  "scope": "current",
+  "store": "temporary SQLite",
+  "accountUnchanged": true,
+  "temporaryAppRemoved": true,
+  "principal": 1000000,
+  "fees": {
+    "rate": 0.00025,
+    "min": 5,
+    "taxRate": 0.0005,
+    "slippageBps": 0,
+    "transferRate": 0
+  },
+  "rules": {
+    "engine": "adaptive",
+    "edgeBps": 10,
+    "riskBps": 10,
+    "buyScore": 75,
+    "sellScore": 40,
+    "stopLoss": 5,
+    "takeProfit": 12,
+    "budgetPct": 5,
+    "maxBuys": 3,
+    "lossPct": 2,
+    "drawdownPct": 10,
+    "exposurePct": 100,
+    "industryPct": 100
+  },
+  "results": [
+    {
+      "from": "2025-12-09",
+      "to": "2026-12-18",
+      "period": "daily",
+      "requested": 4,
+      "sources": {
+        "sohu": ["0.000001"],
+        "sina": ["1.600000","1.600519","0.000333"]
+      },
+      "omitted": [],
+      "gaps": 0,
+      "staleEnd": false,
+      "strategy": {
+        "pct": 0.3101,
+        "mdd": 0.6881,
+        "buys": 3,
+        "sells": 3,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 150.63,
+        "profit": 3101.37,
+        "winPct": 66.67,
+        "blocked": 14,
+        "blockedBy": [
+          {
+            "reason": "单股预算或可用现金不足",
+            "count": 11
+          },
+          {
+            "reason": "预期收益不足以覆盖往返成本和缓冲",
+            "count": 3
+          }
+        ]
+      },
+      "control": {
+        "pct": -0.2558,
+        "mdd": 1.4678,
+        "buys": 21,
+        "sells": 21,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 1017.35,
+        "profit": -2558.29,
+        "winPct": 38.1,
+        "blocked": 61,
+        "blockedBy": [
+          {
+            "reason": "单股预算或可用现金不足",
+            "count": 61
+          }
+        ]
+      },
+      "excessControl": 0.5659,
+      "equal": {
+        "pct": 2.6988,
+        "mdd": 14.5694,
+        "buys": 4,
+        "sells": 0,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 221.27,
+        "profit": 26987.74,
+        "winPct": null,
+        "blocked": 0,
+        "blockedBy": []
+      },
+      "index": {
+        "pct": -13.4598,
+        "mdd": 22.9546
+      },
+      "validation": {
+        "completed": 0,
+        "wins": 0,
+        "passed": false,
+        "reason": "部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整"
+      },
+      "diagnostics": {
+        "ready": 1000,
+        "qualified": 146,
+        "unavailable": 0,
+        "pending": 4,
+        "excluded": 0,
+        "comparison": {
+          "all": {
+            "n": 669,
+            "modelHits": 375,
+            "ruleHits": 363,
+            "modelOnly": 148,
+            "ruleOnly": 136
+          },
+          "passed": {
+            "n": 101,
+            "modelHits": 57,
+            "ruleHits": 58,
+            "modelOnly": 19,
+            "ruleOnly": 20
+          }
+        },
+        "all": {
+          "n": 996,
+          "accuracy": 0.541165,
+          "baseline": 0.553213,
+          "brier": 0.250993,
+          "baseBrier": 0.249369,
+          "mae": 0.952914
+        },
+        "passed": {
+          "n": 146,
+          "accuracy": 0.520548,
+          "baseline": 0.506849,
+          "brier": 0.254018,
+          "baseBrier": 0.256101,
+          "mae": 0.883735
+        }
+      },
+      "stress": [
+        {
+          "extraBps": 5,
+          "strategy": {
+            "pct": 0.2218,
+            "mdd": 0.6887,
+            "buys": 2,
+            "sells": 2,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 100.58,
+            "profit": 2218.42,
+            "winPct": 50,
+            "blocked": 16
+          },
+          "control": {
+            "pct": -0.378,
+            "mdd": 1.5397,
+            "buys": 21,
+            "sells": 21,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 1015.86,
+            "profit": -3779.84,
+            "winPct": 38.1,
+            "blocked": 61
+          }
+        },
+        {
+          "extraBps": 10,
+          "strategy": {
+            "pct": 0,
+            "mdd": 0,
+            "buys": 0,
+            "sells": 0,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 0,
+            "profit": 0,
+            "winPct": null,
+            "blocked": 20
+          },
+          "control": {
+            "pct": -0.4542,
+            "mdd": 1.5978,
+            "buys": 21,
+            "sells": 21,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 1013.88,
+            "profit": -4541.84,
+            "winPct": 38.1,
+            "blocked": 61
+          }
+        }
+      ]
+    },
+    {
+      "from": "2026-12-07",
+      "to": "2026-12-18",
+      "period": "5m",
+      "requested": 4,
+      "sources": {
+        "sina": ["0.000001","1.600000","1.600519","0.000333"]
+      },
+      "omitted": [],
+      "gaps": 0,
+      "staleEnd": false,
+      "interval": {
+        "period": "5m",
+        "marketGaps": 0,
+        "available": 1880,
+        "expected": 1880
+      },
+      "strategy": {
+        "pct": 0,
+        "mdd": 0,
+        "buys": 0,
+        "sells": 0,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 0,
+        "profit": 0,
+        "winPct": null,
+        "blocked": 0,
+        "blockedBy": []
+      },
+      "control": {
+        "pct": 0,
+        "mdd": 0,
+        "buys": 0,
+        "sells": 0,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 0,
+        "profit": 0,
+        "winPct": null,
+        "blocked": 312,
+        "blockedBy": [
+          {
+            "reason": "单股预算或可用现金不足",
+            "count": 312
+          }
+        ]
+      },
+      "excessControl": 0,
+      "equal": {
+        "pct": -0.8578,
+        "mdd": 1.9156,
+        "buys": 4,
+        "sells": 0,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 223.07,
+        "profit": -8578.07,
+        "winPct": null,
+        "blocked": 0,
+        "blockedBy": []
+      },
+      "index": {
+        "pct": -0.1021,
+        "mdd": 1.2246
+      },
+      "validation": {
+        "completed": 0,
+        "wins": 0,
+        "passed": false,
+        "reason": "可用历史不足 30 个交易日，只展示区间回放"
+      },
+      "diagnostics": {
+        "ready": 40,
+        "qualified": 0,
+        "unavailable": 0,
+        "pending": 8,
+        "excluded": 0,
+        "comparison": {
+          "all": {
+            "n": 19,
+            "modelHits": 10,
+            "ruleHits": 10,
+            "modelOnly": 2,
+            "ruleOnly": 2
+          },
+          "passed": {
+            "n": 0,
+            "modelHits": 0,
+            "ruleHits": 0,
+            "modelOnly": 0,
+            "ruleOnly": 0
+          }
+        },
+        "all": {
+          "n": 32,
+          "accuracy": 0.5,
+          "baseline": 0.53125,
+          "brier": 0.255576,
+          "baseBrier": 0.251756,
+          "mae": 0.800018
+        },
+        "passed": {
+          "n": 0,
+          "accuracy": null,
+          "baseline": null,
+          "brier": null,
+          "baseBrier": null,
+          "mae": null
+        }
+      },
+      "stress": [
+        {
+          "extraBps": 5,
+          "strategy": {
+            "pct": 0,
+            "mdd": 0,
+            "buys": 0,
+            "sells": 0,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 0,
+            "profit": 0,
+            "winPct": null,
+            "blocked": 0
+          },
+          "control": {
+            "pct": 0,
+            "mdd": 0,
+            "buys": 0,
+            "sells": 0,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 0,
+            "profit": 0,
+            "winPct": null,
+            "blocked": 312
+          }
+        },
+        {
+          "extraBps": 10,
+          "strategy": {
+            "pct": 0,
+            "mdd": 0,
+            "buys": 0,
+            "sells": 0,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 0,
+            "profit": 0,
+            "winPct": null,
+            "blocked": 0
+          },
+          "control": {
+            "pct": 0,
+            "mdd": 0,
+            "buys": 0,
+            "sells": 0,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 0,
+            "profit": 0,
+            "winPct": null,
+            "blocked": 312
+          }
+        }
+      ]
+    },
+    {
+      "from": "2025-12-09",
+      "to": "2026-12-18",
+      "period": "daily",
+      "requested": 10,
+      "sources": {
+        "sina": ["1.600036","1.601318","1.600276","0.300750","0.000858","0.002594","1.601088","1.600900","1.601398","0.000651"]
+      },
+      "omitted": [],
+      "gaps": 0,
+      "staleEnd": false,
+      "strategy": {
+        "pct": 0.1372,
+        "mdd": 1.2009,
+        "buys": 16,
+        "sells": 15,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 685.45,
+        "profit": 1371.55,
+        "winPct": 46.67,
+        "blocked": 18,
+        "blockedBy": [
+          {
+            "reason": "预期收益不足以覆盖往返成本和缓冲",
+            "count": 18
+          }
+        ]
+      },
+      "control": {
+        "pct": -3.1049,
+        "mdd": 3.6144,
+        "buys": 64,
+        "sells": 63,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 2936.21,
+        "profit": -31049.09,
+        "winPct": 26.98,
+        "blocked": 0,
+        "blockedBy": []
+      },
+      "excessControl": 3.2421,
+      "equal": {
+        "pct": -9.2026,
+        "mdd": 14.9167,
+        "buys": 10,
+        "sells": 0,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 238.07,
+        "profit": -92026.05,
+        "winPct": null,
+        "blocked": 0,
+        "blockedBy": []
+      },
+      "index": {
+        "pct": -13.4598,
+        "mdd": 22.9546
+      },
+      "validation": {
+        "completed": 2,
+        "wins": 2,
+        "passed": false,
+        "reason": "部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整"
+      },
+      "diagnostics": {
+        "ready": 2500,
+        "qualified": 415,
+        "unavailable": 0,
+        "pending": 10,
+        "excluded": 0,
+        "comparison": {
+          "all": {
+            "n": 1754,
+            "modelHits": 915,
+            "ruleHits": 881,
+            "modelOnly": 318,
+            "ruleOnly": 284
+          },
+          "passed": {
+            "n": 258,
+            "modelHits": 123,
+            "ruleHits": 125,
+            "modelOnly": 71,
+            "ruleOnly": 73
+          }
+        },
+        "all": {
+          "n": 2490,
+          "accuracy": 0.520884,
+          "baseline": 0.521687,
+          "brier": 0.251688,
+          "baseBrier": 0.250611,
+          "mae": 1.177746
+        },
+        "passed": {
+          "n": 415,
+          "accuracy": 0.46747,
+          "baseline": 0.501205,
+          "brier": 0.265481,
+          "baseBrier": 0.25462,
+          "mae": 1.086654
+        }
+      },
+      "stress": [
+        {
+          "extraBps": 5,
+          "strategy": {
+            "pct": 0.5728,
+            "mdd": 1.1351,
+            "buys": 11,
+            "sells": 10,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 487.72,
+            "profit": 5728.28,
+            "winPct": 60,
+            "blocked": 32
+          },
+          "control": {
+            "pct": -3.3663,
+            "mdd": 3.8058,
+            "buys": 64,
+            "sells": 63,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 2935.57,
+            "profit": -33663.37,
+            "winPct": 26.98,
+            "blocked": 0
+          }
+        },
+        {
+          "extraBps": 10,
+          "strategy": {
+            "pct": 0.0573,
+            "mdd": 0.548,
+            "buys": 5,
+            "sells": 5,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 227.87,
+            "profit": 573.13,
+            "winPct": 60,
+            "blocked": 51
+          },
+          "control": {
+            "pct": -3.6053,
+            "mdd": 3.9586,
+            "buys": 63,
+            "sells": 62,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 2886.86,
+            "profit": -36052.8,
+            "winPct": 25.81,
+            "blocked": 0
+          }
+        }
+      ]
+    },
+    {
+      "from": "2026-12-07",
+      "to": "2026-12-18",
+      "period": "5m",
+      "requested": 10,
+      "sources": {
+        "sina": ["1.600036","1.601318","1.600276","0.300750","0.000858","0.002594","1.601088","1.600900","1.601398","0.000651"]
+      },
+      "omitted": [],
+      "gaps": 0,
+      "staleEnd": false,
+      "interval": {
+        "period": "5m",
+        "marketGaps": 0,
+        "available": 4700,
+        "expected": 4700
+      },
+      "strategy": {
+        "pct": 0,
+        "mdd": 0,
+        "buys": 0,
+        "sells": 0,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 0,
+        "profit": 0,
+        "winPct": null,
+        "blocked": 0,
+        "blockedBy": []
+      },
+      "control": {
+        "pct": -0.4433,
+        "mdd": 0.5228,
+        "buys": 4,
+        "sells": 3,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 156.1,
+        "profit": -4433.1,
+        "winPct": 0,
+        "blocked": 0,
+        "blockedBy": []
+      },
+      "excessControl": 0.4433,
+      "equal": {
+        "pct": -0.621,
+        "mdd": 2.1289,
+        "buys": 10,
+        "sells": 0,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 239.91,
+        "profit": -6209.91,
+        "winPct": null,
+        "blocked": 0,
+        "blockedBy": []
+      },
+      "index": {
+        "pct": -0.1021,
+        "mdd": 1.2246
+      },
+      "validation": {
+        "completed": 0,
+        "wins": 0,
+        "passed": false,
+        "reason": "可用历史不足 30 个交易日，只展示区间回放"
+      },
+      "diagnostics": {
+        "ready": 100,
+        "qualified": 2,
+        "unavailable": 0,
+        "pending": 20,
+        "excluded": 0,
+        "comparison": {
+          "all": {
+            "n": 55,
+            "modelHits": 22,
+            "ruleHits": 26,
+            "modelOnly": 16,
+            "ruleOnly": 20
+          },
+          "passed": {
+            "n": 1,
+            "modelHits": 0,
+            "ruleHits": 1,
+            "modelOnly": 0,
+            "ruleOnly": 1
+          }
+        },
+        "all": {
+          "n": 80,
+          "accuracy": 0.45,
+          "baseline": 0.425,
+          "brier": 0.254915,
+          "baseBrier": 0.258112,
+          "mae": 1.137311
+        },
+        "passed": {
+          "n": 2,
+          "accuracy": 0.5,
+          "baseline": 0.5,
+          "brier": 0.224458,
+          "baseBrier": 0.246007,
+          "mae": 0.303913
+        }
+      },
+      "stress": [
+        {
+          "extraBps": 5,
+          "strategy": {
+            "pct": 0,
+            "mdd": 0,
+            "buys": 0,
+            "sells": 0,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 0,
+            "profit": 0,
+            "winPct": null,
+            "blocked": 0
+          },
+          "control": {
+            "pct": -0.4599,
+            "mdd": 0.5275,
+            "buys": 4,
+            "sells": 3,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 156.08,
+            "profit": -4599.07,
+            "winPct": 0,
+            "blocked": 0
+          }
+        },
+        {
+          "extraBps": 10,
+          "strategy": {
+            "pct": 0,
+            "mdd": 0,
+            "buys": 0,
+            "sells": 0,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 0,
+            "profit": 0,
+            "winPct": null,
+            "blocked": 0
+          },
+          "control": {
+            "pct": -0.4776,
+            "mdd": 0.5324,
+            "buys": 4,
+            "sells": 3,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 156.04,
+            "profit": -4776.03,
+            "winPct": 0,
+            "blocked": 0
+          }
+        }
+      ]
+    },
+    {
+      "from": "2025-12-09",
+      "to": "2026-12-18",
+      "period": "daily",
+      "requested": 40,
+      "sources": {
+        "sina": ["1.600021","0.300347","0.002457","1.600724","1.600801","1.601777","1.600103","1.601006","0.300015","1.600444","1.600048","1.600720","0.000913","1.600433","1.601111","1.600674","0.300244","0.002324","1.600732","0.002302","1.600099","1.600567","0.000538","1.600110","0.300404","0.300218","0.000981","0.000546","1.600877","1.600235","1.601628","0.000601","0.300238","0.002263","0.000014","0.000672","0.001696","0.002235","1.600987"]
+      },
+      "omitted": [
+        {
+          "secid": "0.000602",
+          "name": "金马集团",
+          "reason": "有效期内历史不足、停牌或标的不适用"
+        }
+      ],
+      "gaps": 256,
+      "staleEnd": false,
+      "strategy": {
+        "pct": -2.042,
+        "mdd": 2.632,
+        "buys": 46,
+        "sells": 44,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 1510.29,
+        "profit": -20420.21,
+        "winPct": 38.64,
+        "blocked": 33,
+        "blockedBy": [
+          {
+            "reason": "预期收益不足以覆盖往返成本和缓冲",
+            "count": 33
+          }
+        ]
+      },
+      "control": {
+        "pct": -2.9645,
+        "mdd": 11.2623,
+        "buys": 158,
+        "sells": 158,
+        "missingDays": 0,
+        "haltedAt": 1780642800000,
+        "fees": 7600.91,
+        "profit": -29644.64,
+        "winPct": 30.38,
+        "blocked": 1007,
+        "blockedBy": [
+          {
+            "reason": "回撤停买",
+            "count": 973
+          },
+          {
+            "reason": "达到每日买入上限",
+            "count": 27
+          },
+          {
+            "reason": "单股预算或可用现金不足",
+            "count": 3
+          },
+          {
+            "reason": "已涨停（11.24 元），涨停价不能买入",
+            "count": 1
+          },
+          {
+            "reason": "已涨停（20.49 元），涨停价不能买入",
+            "count": 1
+          },
+          {
+            "reason": "已涨停（7.4 元），涨停价不能买入",
+            "count": 1
+          },
+          {
+            "reason": "已涨停（4.31 元），涨停价不能买入",
+            "count": 1
+          }
+        ]
+      },
+      "excessControl": 0.9225,
+      "equal": {
+        "pct": -16.9847,
+        "mdd": 29.85,
+        "buys": 38,
+        "sells": 0,
+        "missingDays": 5,
+        "haltedAt": null,
+        "fees": 231.78,
+        "profit": -169846.76,
+        "winPct": null,
+        "blocked": 1,
+        "blockedBy": [
+          {
+            "reason": "已涨停（11.24 元），涨停价不能买入",
+            "count": 1
+          }
+        ]
+      },
+      "index": {
+        "pct": -13.4597,
+        "mdd": 22.9545
+      },
+      "validation": {
+        "completed": 3,
+        "wins": 3,
+        "passed": true,
+        "reason": ""
+      },
+      "diagnostics": {
+        "ready": 9645,
+        "qualified": 997,
+        "unavailable": 105,
+        "pending": 38,
+        "excluded": 2,
+        "comparison": {
+          "all": {
+            "n": 6893,
+            "modelHits": 3685,
+            "ruleHits": 3563,
+            "modelOnly": 1235,
+            "ruleOnly": 1113
+          },
+          "passed": {
+            "n": 706,
+            "modelHits": 364,
+            "ruleHits": 386,
+            "modelOnly": 149,
+            "ruleOnly": 171
+          }
+        },
+        "all": {
+          "n": 9605,
+          "accuracy": 0.531494,
+          "baseline": 0.5367,
+          "brier": 0.250667,
+          "baseBrier": 0.249209,
+          "mae": 1.972711
+        },
+        "passed": {
+          "n": 989,
+          "accuracy": 0.514661,
+          "baseline": 0.528817,
+          "brier": 0.255603,
+          "baseBrier": 0.248267,
+          "mae": 1.888828
+        }
+      },
+      "stress": [
+        {
+          "extraBps": 5,
+          "strategy": {
+            "pct": -0.8363,
+            "mdd": 1.7923,
+            "buys": 37,
+            "sells": 35,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 1142.96,
+            "profit": -8362.91,
+            "winPct": 37.14,
+            "blocked": 53
+          },
+          "control": {
+            "pct": -1.2046,
+            "mdd": 10.4285,
+            "buys": 128,
+            "sells": 128,
+            "missingDays": 0,
+            "haltedAt": 1777426200000,
+            "fees": 6216.88,
+            "profit": -12045.75,
+            "winPct": 32.81,
+            "blocked": 1152
+          }
+        },
+        {
+          "extraBps": 10,
+          "strategy": {
+            "pct": 0.1492,
+            "mdd": 1.1049,
+            "buys": 28,
+            "sells": 26,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 787.95,
+            "profit": 1492.1,
+            "winPct": 34.62,
+            "blocked": 73
+          },
+          "control": {
+            "pct": -3.3797,
+            "mdd": 10.9954,
+            "buys": 157,
+            "sells": 157,
+            "missingDays": 0,
+            "haltedAt": 1780363800000,
+            "fees": 7568.93,
+            "profit": -33796.82,
+            "winPct": 28.66,
+            "blocked": 1011
+          }
+        }
+      ]
+    },
+    {
+      "from": "2026-12-07",
+      "to": "2026-12-18",
+      "period": "5m",
+      "requested": 40,
+      "sources": {
+        "sina": ["1.600021","0.300347","0.002457","1.600724","1.600801","1.601777","1.600103","1.601006","0.300015","1.600444","1.600048","1.600720","0.000913","1.600433","1.601111","1.600674","0.300244","0.002324","1.600732","0.002302","1.600099","1.600567","0.000538","1.600110","0.300404","0.300218","0.000981","0.000546","1.600877","1.600235","1.601628","0.000601","0.300238","0.002263","0.000014","0.000672","0.001696","0.002235","1.600987"]
+      },
+      "omitted": [
+        {
+          "secid": "0.000602",
+          "name": "金马集团",
+          "reason": "有效期内历史不足、停牌或标的不适用"
+        }
+      ],
+      "gaps": 10,
+      "staleEnd": false,
+      "interval": {
+        "period": "5m",
+        "marketGaps": 0,
+        "available": 18310,
+        "expected": 18330
+      },
+      "strategy": {
+        "pct": -0.2201,
+        "mdd": 0.3848,
+        "buys": 7,
+        "sells": 6,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 244.85,
+        "profit": -2200.85,
+        "winPct": 16.67,
+        "blocked": 18,
+        "blockedBy": [
+          {
+            "reason": "预期收益不足以覆盖往返成本和缓冲",
+            "count": 18
+          }
+        ]
+      },
+      "control": {
+        "pct": -0.2065,
+        "mdd": 1.5283,
+        "buys": 24,
+        "sells": 7,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 561.88,
+        "profit": -2064.86,
+        "winPct": 28.57,
+        "blocked": 342,
+        "blockedBy": [
+          {
+            "reason": "达到每日买入上限",
+            "count": 257
+          },
+          {
+            "reason": "已涨停（3.93 元），涨停价不能买入",
+            "count": 41
+          },
+          {
+            "reason": "已涨停（11.32 元），涨停价不能买入",
+            "count": 34
+          },
+          {
+            "reason": "已涨停（4.32 元），涨停价不能买入",
+            "count": 5
+          },
+          {
+            "reason": "已涨停（7.46 元），涨停价不能买入",
+            "count": 5
+          }
+        ]
+      },
+      "excessControl": -0.0136,
+      "equal": {
+        "pct": 5.4084,
+        "mdd": 1.4644,
+        "buys": 39,
+        "sells": 0,
+        "missingDays": 0,
+        "haltedAt": null,
+        "fees": 238.63,
+        "profit": 54084.4,
+        "winPct": null,
+        "blocked": 0,
+        "blockedBy": []
+      },
+      "index": {
+        "pct": -0.1021,
+        "mdd": 1.2246
+      },
+      "validation": {
+        "completed": 0,
+        "wins": 0,
+        "passed": false,
+        "reason": "可用历史不足 30 个交易日，只展示区间回放"
+      },
+      "diagnostics": {
+        "ready": 380,
+        "qualified": 59,
+        "unavailable": 10,
+        "pending": 76,
+        "excluded": 0,
+        "comparison": {
+          "all": {
+            "n": 160,
+            "modelHits": 90,
+            "ruleHits": 76,
+            "modelOnly": 31,
+            "ruleOnly": 17
+          },
+          "passed": {
+            "n": 22,
+            "modelHits": 13,
+            "ruleHits": 11,
+            "modelOnly": 6,
+            "ruleOnly": 4
+          }
+        },
+        "all": {
+          "n": 304,
+          "accuracy": 0.523026,
+          "baseline": 0.513158,
+          "brier": 0.253695,
+          "baseBrier": 0.251233,
+          "mae": 1.889506
+        },
+        "passed": {
+          "n": 46,
+          "accuracy": 0.521739,
+          "baseline": 0.521739,
+          "brier": 0.249211,
+          "baseBrier": 0.245091,
+          "mae": 1.268985
+        }
+      },
+      "stress": [
+        {
+          "extraBps": 5,
+          "strategy": {
+            "pct": -0.2301,
+            "mdd": 0.3898,
+            "buys": 7,
+            "sells": 6,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 244.82,
+            "profit": -2300.81,
+            "winPct": 16.67,
+            "blocked": 18
+          },
+          "control": {
+            "pct": -0.2631,
+            "mdd": 1.5448,
+            "buys": 24,
+            "sells": 7,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 561.87,
+            "profit": -2630.85,
+            "winPct": 28.57,
+            "blocked": 342
+          }
+        },
+        {
+          "extraBps": 10,
+          "strategy": {
+            "pct": -0.1245,
+            "mdd": 0.2975,
+            "buys": 5,
+            "sells": 5,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 202.26,
+            "profit": -1245.26,
+            "winPct": 20,
+            "blocked": 83
+          },
+          "control": {
+            "pct": -0.3816,
+            "mdd": 1.5614,
+            "buys": 24,
+            "sells": 7,
+            "missingDays": 0,
+            "haltedAt": null,
+            "fees": 561.74,
+            "profit": -3815.73,
+            "winPct": 28.57,
+            "blocked": 342
+          }
+        }
+      ]
+    }
+  ]
+}
