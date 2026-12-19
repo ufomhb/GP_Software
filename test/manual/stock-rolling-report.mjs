@@ -35,10 +35,11 @@ function rolling(v) {
 
 export function reportData() {
   const main=read(), extra=read('-extra'), audit=read('-attribution'), trials=read('-checks');
-  const base=read('-plan'),challenge=read('-challenge');
+  const base=read('-plan'),challenge=read('-challenge'),capital=read('-capital');
   assert.equal(main.plan,hash(base));
   assert.equal(extra.plan,hash(challenge));
   assert.equal(challenge.base,main.plan);
+  assert.equal(capital.base,main.plan);
   assert.equal(extra.replace,false);
   const legacy=main.diagnostic.summary.legacy;
   assert.deepEqual([legacy.passed,legacy.won,legacy.controlMissing],[1,16,6]);
@@ -96,6 +97,12 @@ export function reportData() {
         rows.map(r=>r.g===12 ? audit.fresh.summary.correction.rows.find(v=>v.w===r.w) : r.annual||r));
     }
     if (name==='early')add('改按近期卖出税率，过户费为零',rows.map(r=>r.fixedCosts));
+    const sizing=capital.summary[name];
+    if (sizing)area.sizing=Object.entries(sizing).map(([id,{results,roll}])=>({
+      name:id==='discount'?'100 万 · 现金分红八折':(capital.scenarios[id][0]/10000).toLocaleString('en-US')+' 万',
+      pairs:map(k=>[results[k].mean,results[k].drawdown]),limits:results.enhanced.limits,lot:results.enhanced.lot,
+      fee:results.enhanced.feeBps,impact:results.enhanced.impactBps,passed:roll.enhanced.passed,
+    }));
     if (name==='second'||name==='early')area.trial=set.trial;
     for(const k of ['enhanced','multi'])assert.equal(s[k].passed,area.rows.filter(r=>r.rolling[k].passed).length);
     scopes[name]=area;

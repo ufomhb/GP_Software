@@ -102,6 +102,11 @@ main{padding:22px 0 4px}.box,.mode{background:white;border:1px solid var(--soft)
   <h3 class="sep">改变成交条件，重新撮合 <span class="tip">收益 / 最大回撤</span></h3>
   <div id="costs"></div>
   <p class="note">委托相对已知成交额越大，估计冲击越高。单笔超过已知成交额折算股数的 1% 时拒绝成交。成本变化可能改变持股、停买与后续交易，结果不一定单调。估算不包含真实排队、迟发红利或个人红利税差异。</p>
+  <details class="sep" id="capitalPanel">
+    <summary>资金规模和分红到账金额的影响 <span class="tip">修订部分历史风险警示状态，另计过户费</span></summary>
+    <div id="capitalTable"></div>
+    <p class="note">各格为收益 / 最大回撤。另列增强版按本金折算的平均费税和冲击，以及因单笔数量或成交量上限、买入预算或可用现金不足被拒的合计次数。以各期税费、单边 5 基点和冲击限量重新撮合。分红八折只对现金入账金额施压，保留完整分派对应的价格调整，未按个人持股期限逐笔计税。</p>
+  </details>
 </section>
 <section class="box" id="reasons">
   <h2><span class="num">05</span>哪些调整起了作用</h2>
@@ -278,6 +283,10 @@ function diagnostics(){
     byEngine(k=>[n(s.amounts[k].count),cash(a[k].cash),n(s.amounts[k].bonus),cash(a[k].fees),cash(a[k].slippage),cash(a[k].impact)]),'分红和成交成本'));
   write('costs',table(['情景','技术评分','原多周期','增强版'],s.scenarios.map(([name,x])=>
     tr([esc(name),...engines.map(k=>pair(x[k]))],name.startsWith('主检验')?'enhanced':'')).join(''),'变更成本后的完整回放'));
+  $('capitalPanel').hidden=!s.sizing;
+  write('capitalTable',s.sizing?table(['本金（元）','技术评分','原多周期','增强版','增强通过','费税 / 基点','冲击 / 基点','限量拒单','预算不足'],
+    s.sizing.map(row=>tr([esc(row.name),...engines.map(k=>pair(row.pairs[k])),
+      row.passed+' / '+a.n,f(row.fee),f(row.impact),n(row.limits),n(row.lot)])).join(''),'本金与分红情景'):'');
   $('reasons').hidden=!s.extras;
   if(s.extras){
     const x=s.extras;

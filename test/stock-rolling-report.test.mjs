@@ -92,6 +92,7 @@ test('交互报告本地加载，所有样本、成本口径、组合与 CSV 均
     assert.equal(q('main').querySelectorAll('button[data-scope]').length,7);
     assert.match(q('#stats').textContent,/9\.96%.*4\.07%/);
     assert.match(q('#accuracy').textContent,/54\.96%.*24\.59%/);
+    assert.match(q('#capitalTable').textContent,/10 万.*100 万.*1,000 万.*现金分红八折/);
     assert.equal(q('#rollSummary tbody tr:first-child strong').textContent,'1 / 9');
     assert.match(q('#rollSummary thead').textContent,/整组通过三段全胜胜出段数/);
     assert.equal(q('#rollSummary tr.enhanced td:nth-child(3)').textContent,'0 / 9');
@@ -112,6 +113,8 @@ test('交互报告本地加载，所有样本、成本口径、组合与 CSV 均
       q('[data-scope="'+name+'"]').click();
       assert.equal(q('#costMode').hidden,name!=='diagnostic');
       assert.equal(q('#which').options.length,s.rows.length);
+      assert.equal(q('#capitalPanel').hidden,!s.sizing);
+      assert.equal(all('#capitalTable tbody tr').length,s.sizing?4:0);
       for(const span of ['continuous','stability','annual']){
         q('[data-span="'+span+'"]').click();
         assert.ok(q('#stats').textContent.includes(s[span].enhanced.mean.toFixed(2)+'%'));
