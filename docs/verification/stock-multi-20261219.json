@@ -1,0 +1,881 @@
+{
+  "asOf": "2026-12-18",
+  "principal": 1000000,
+  "cfg": {
+    "fees": {
+      "rate": 0.00025,
+      "min": 5,
+      "taxRate": 0.0005,
+      "slippageBps": 0,
+      "transferRate": 0
+    },
+    "trading": {
+      "slippageScale": false,
+      "volumeCap": false
+    }
+  },
+  "rules": {
+    "engine": "multi",
+    "edgeBps": 10,
+    "riskBps": 10,
+    "buyScore": 75,
+    "sellScore": 40,
+    "stopLoss": 5,
+    "takeProfit": 12,
+    "budgetPct": 5,
+    "maxBuys": 3,
+    "lossPct": 2,
+    "drawdownPct": 10,
+    "exposurePct": 100,
+    "industryPct": 100
+  },
+  "limited": {
+    "engine": "multi",
+    "edgeBps": 10,
+    "riskBps": 5,
+    "buyScore": 75,
+    "sellScore": 40,
+    "stopLoss": 5,
+    "takeProfit": 12,
+    "budgetPct": 5,
+    "maxBuys": 3,
+    "lossPct": 2,
+    "drawdownPct": 10,
+    "exposurePct": 50,
+    "industryPct": 100
+  },
+  "symbols": "scripts/fixtures/session-universe.json",
+  "lists": [
+    [
+      "1.600021",
+      "0.300347",
+      "0.002457",
+      "1.600724",
+      "1.600801",
+      "1.601777",
+      "1.600103",
+      "1.601006",
+      "0.000602",
+      "0.300015",
+      "1.600444",
+      "1.600048",
+      "1.600720",
+      "0.000913",
+      "1.600433",
+      "1.601111",
+      "1.600674",
+      "0.300244",
+      "0.002324",
+      "1.600732",
+      "0.002302",
+      "1.600099",
+      "1.600567",
+      "0.000538",
+      "1.600110",
+      "0.300404",
+      "0.300218",
+      "0.000981",
+      "0.000546",
+      "1.600877",
+      "1.600235",
+      "1.601628",
+      "0.000601",
+      "0.300238",
+      "0.002263",
+      "0.000014",
+      "0.000672",
+      "0.001696",
+      "0.002235",
+      "1.600987"
+    ],
+    [
+      "0.000543",
+      "0.300206",
+      "0.300305",
+      "0.000573",
+      "1.600425",
+      "1.603766",
+      "0.000833",
+      "1.600505",
+      "1.600297",
+      "0.002735",
+      "0.000736",
+      "0.000401",
+      "0.002012",
+      "1.600436",
+      "1.600578",
+      "0.300318",
+      "1.603806",
+      "0.000861",
+      "0.000877",
+      "1.600163",
+      "1.600038",
+      "1.600101",
+      "0.300314",
+      "0.002243",
+      "1.600185",
+      "1.600449",
+      "1.600356",
+      "0.000729",
+      "0.000600",
+      "0.300003",
+      "0.300230",
+      "0.000897",
+      "0.000789",
+      "1.600966",
+      "0.000883",
+      "0.300061",
+      "0.002641",
+      "0.000517",
+      "1.600539",
+      "1.600963"
+    ],
+    [
+      "1.600649",
+      "0.001896",
+      "0.300412",
+      "0.002585",
+      "0.000809",
+      "1.600318",
+      "0.000815",
+      "1.600805",
+      "0.000993",
+      "0.002382",
+      "1.600589",
+      "0.000797",
+      "0.002233",
+      "1.600793",
+      "1.601899",
+      "0.000037",
+      "1.600763",
+      "1.600143",
+      "0.002244",
+      "1.600585",
+      "0.000820",
+      "0.002007",
+      "1.600864",
+      "0.300247",
+      "0.002522",
+      "0.000009",
+      "0.000935",
+      "0.002303",
+      "1.600660",
+      "1.600396",
+      "0.300030",
+      "1.600458",
+      "1.600606",
+      "1.601992",
+      "0.002067",
+      "0.000625",
+      "1.600769",
+      "0.300298",
+      "0.002343",
+      "1.600684"
+    ],
+    [
+      "1.600883",
+      "0.002511",
+      "1.600750",
+      "0.002039",
+      "1.600587",
+      "0.300169",
+      "1.600638",
+      "1.600881",
+      "0.002565",
+      "1.600600",
+      "1.600027",
+      "1.600055",
+      "0.000973",
+      "1.600665",
+      "1.600553",
+      "0.002521",
+      "0.000958",
+      "0.300171",
+      "0.300321",
+      "1.600463",
+      "0.002346",
+      "0.002078",
+      "1.600089",
+      "1.601991",
+      "0.002551",
+      "0.002108",
+      "0.000024",
+      "1.600802",
+      "1.600308",
+      "1.600160",
+      "0.000791",
+      "0.300246",
+      "0.000407",
+      "1.600748",
+      "1.600217",
+      "1.600050",
+      "0.000027",
+      "1.603309",
+      "0.000859"
+    ],
+    [
+      "1.600325",
+      "1.600668",
+      "1.601601",
+      "0.000539",
+      "0.002432",
+      "0.002676",
+      "1.600657",
+      "0.000885",
+      "1.600293",
+      "1.600236",
+      "0.002614",
+      "0.002420",
+      "0.000006",
+      "1.600216",
+      "0.000966",
+      "0.002223",
+      "0.300221",
+      "0.002146",
+      "1.600031",
+      "1.600744",
+      "0.300393",
+      "0.000558",
+      "1.600415",
+      "0.000690",
+      "1.600376",
+      "0.000768",
+      "1.600131",
+      "1.600807",
+      "1.601618",
+      "1.600642",
+      "0.000926",
+      "0.002001",
+      "1.600644",
+      "1.600862",
+      "1.601336",
+      "1.600863",
+      "0.000931",
+      "1.600062",
+      "1.600868",
+      "0.000863"
+    ]
+  ],
+  "algorithms": {
+    "lib/quant/stock-multi.js": "52c8decfbca57923f0d8381bf5e9c853997d0d82c526463cb63cd71e0a642047",
+    "src/services/stock-strategy.js": "80ec812ea03ea8bfbbb36170665a7eda6ed4fab5835e29f919264e007499f0b3",
+    "src/services/paper-quant-execution.js": "9b81368b639ef395e45a9f6cf44a7bf4b5374b4a649f276363592cb3622557bf"
+  },
+  "groups": {
+    "development": {
+      "digest": "7377d074d6399a2f7210f1b2100732cea177aef1e9f5bd2b6acdcf95169bb413",
+      "source": "sina",
+      "end": "2026-12-18",
+      "symbols": 80,
+      "windows": 6,
+      "strategies": {
+        "strategy": {
+          "meanPct": 6.896,
+          "medianPct": 5.2596,
+          "meanMdd": 5.5341,
+          "worstMdd": 6.571,
+          "positive": 5,
+          "worstPct": -1.6897,
+          "beats": 0,
+          "lowerMdd": 0,
+          "stressMean": [
+            6.4177,
+            4.9202
+          ]
+        },
+        "previous": {
+          "meanPct": -1.1482,
+          "medianPct": -2.042,
+          "meanMdd": 2.821,
+          "worstMdd": 3.8268,
+          "positive": 2,
+          "worstPct": -2.8393,
+          "beats": 6,
+          "lowerMdd": 0,
+          "stressMean": [
+            -0.726,
+            -0.4616
+          ]
+        },
+        "control": {
+          "meanPct": -2.0949,
+          "medianPct": -2.9645,
+          "meanMdd": 10.3389,
+          "worstMdd": 11.2623,
+          "positive": 1,
+          "worstPct": -9.8048,
+          "beats": 6,
+          "lowerMdd": 6,
+          "stressMean": [
+            -2.4849,
+            -6.0559
+          ]
+        },
+        "limited": {
+          "meanPct": 3.1872,
+          "medianPct": 4.4124,
+          "meanMdd": 4.1875,
+          "worstMdd": 5.7217,
+          "positive": 4,
+          "worstPct": -0.8381,
+          "beats": 5,
+          "lowerMdd": 0
+        },
+        "equal": {
+          "meanPct": -0.735,
+          "medianPct": 5.3672,
+          "meanMdd": 24.6224,
+          "worstMdd": 29.85,
+          "positive": 4,
+          "worstPct": -17.1611,
+          "beats": 5,
+          "lowerMdd": 6
+        },
+        "index": {
+          "meanPct": 4.4724,
+          "medianPct": 8.4995,
+          "meanMdd": 16.7787,
+          "worstMdd": 22.9546,
+          "positive": 4,
+          "worstPct": -13.4598,
+          "beats": 3,
+          "lowerMdd": 6
+        }
+      },
+      "panel": {
+        "model": {
+          "n": 55104,
+          "up": 25480,
+          "predictedUp": 16531,
+          "hitUp": 8268,
+          "hitOther": 21361,
+          "accuracy": 0.537692,
+          "balanced": 0.52278,
+          "brier": 0.248408
+        },
+        "previous": {
+          "n": 55104,
+          "up": 25480,
+          "predictedUp": 12743,
+          "hitUp": 5944,
+          "hitOther": 22825,
+          "accuracy": 0.522086,
+          "balanced": 0.501886,
+          "brier": 0.251627
+        },
+        "commonModel": {
+          "n": 37993,
+          "up": 17463,
+          "predictedUp": 11817,
+          "hitUp": 5882,
+          "hitOther": 14595,
+          "accuracy": 0.538968,
+          "balanced": 0.523869,
+          "brier": 0.248413
+        },
+        "commonPrevious": {
+          "n": 37993,
+          "up": 17463,
+          "predictedUp": 8600,
+          "hitUp": 3983,
+          "hitOther": 15913,
+          "accuracy": 0.523675,
+          "balanced": 0.501596,
+          "brier": 0.251461
+        },
+        "commonScore": {
+          "n": 37993,
+          "up": 17463,
+          "predictedUp": 13273,
+          "hitUp": 5957,
+          "hitOther": 13214,
+          "accuracy": 0.504593,
+          "balanced": 0.492382,
+          "brier": null
+        }
+      },
+      "intervals": {
+        "previous": {
+          "days": 747,
+          "delta": 0.015292,
+          "low": 0.002782,
+          "high": 0.028065
+        },
+        "control": {
+          "days": 747,
+          "delta": 0.034375,
+          "low": 0.015034,
+          "high": 0.053741
+        }
+      },
+      "rows": [
+        {"group":1,"from":"2023-11-16","to":"2024-11-27","universe":40,"included":39,"omitted":["0.000602"],"gaps":253,"strategy":{"pct":-1.6897,"mdd":6.4044,"missingDays":0,"buys":206,"sells":202,"winPct":38.61,"fees":4932.16,"averageExposurePct":14.7155,"investedDays":134,"blocked":595,"turnoverPct":891.81},"previous":{"pct":-2.8393,"mdd":3.5445,"missingDays":0,"buys":35,"sells":34,"winPct":29.41,"fees":1369.05,"averageExposurePct":5.5339,"investedDays":189,"blocked":21,"turnoverPct":276.94},"control":{"pct":-9.8048,"mdd":10.1649,"missingDays":0,"buys":148,"sells":148,"winPct":23.65,"fees":6828.32,"averageExposurePct":31.7282,"investedDays":147,"blocked":1271,"turnoverPct":1354.06},"limited":{"pct":1.1023,"mdd":3.5857,"missingDays":2,"buys":242,"sells":237,"winPct":41.35,"fees":4875.08,"averageExposurePct":14.3211,"investedDays":135,"blocked":803,"turnoverPct":866.22},"equal":{"pct":5.3672,"mdd":27.0325,"missingDays":2,"buys":39,"sells":0,"winPct":null,"fees":237.54,"averageExposurePct":94.4243,"investedDays":250,"blocked":0,"turnoverPct":95.01},"index":{"pct":8.4995,"mdd":15.0561},"panel":{"model":{"n":9453,"up":4318,"predictedUp":2497,"hitUp":1248,"hitOther":3886,"accuracy":0.543108,"balanced":0.522895,"brier":0.247867},"previous":{"n":9453,"up":4318,"predictedUp":1377,"hitUp":617,"hitOther":4375,"accuracy":0.528086,"balanced":0.497443,"brier":0.251766},"commonModel":{"n":6536,"up":2919,"predictedUp":1777,"hitUp":878,"hitOther":2718,"accuracy":0.550184,"balanced":0.52612,"brier":0.247288},"commonPrevious":{"n":6536,"up":2919,"predictedUp":960,"hitUp":427,"hitOther":3084,"accuracy":0.537179,"balanced":0.499462,"brier":0.250317},"commonScore":{"n":6536,"up":2919,"predictedUp":2322,"hitUp":1028,"hitOther":2323,"accuracy":0.512699,"balanced":0.49721,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":206,"up":96,"pending":0,"missing":0,"avgPct":0.2569},{"horizon":10,"n":201,"up":99,"pending":5,"missing":0,"avgPct":0.3753}],"previous":[{"horizon":1,"n":35,"up":10,"pending":0,"missing":0,"avgPct":-0.9193},{"horizon":10,"n":35,"up":18,"pending":0,"missing":0,"avgPct":0.3816}],"control":[{"horizon":1,"n":148,"up":73,"pending":0,"missing":0,"avgPct":-0.166},{"horizon":10,"n":148,"up":58,"pending":0,"missing":0,"avgPct":-0.4978}]},"validation":{"wins":1,"passed":false,"reason":"窗口改善不稳定或出现风险停买"},"stress":[{"extra":5,"strategy":{"pct":-0.2763,"mdd":5.7852,"buys":218,"sells":214,"missingDays":0},"previous":{"pct":-1.4467,"mdd":2.2888,"buys":31,"sells":30,"missingDays":0},"control":{"pct":-10.0534,"mdd":10.4215,"buys":151,"sells":151,"missingDays":0}},{"extra":10,"strategy":{"pct":-1.5117,"mdd":6.2313,"buys":205,"sells":201,"missingDays":0},"previous":{"pct":-0.7455,"mdd":1.5802,"buys":23,"sells":22,"missingDays":0},"control":{"pct":-10.4016,"mdd":10.7529,"buys":149,"sells":149,"missingDays":0}}]},
+        {"group":1,"from":"2024-11-28","to":"2025-12-08","universe":40,"included":39,"omitted":["0.000602"],"gaps":256,"strategy":{"pct":19.521,"mdd":3.6972,"missingDays":0,"buys":250,"sells":247,"winPct":48.99,"fees":10117.52,"averageExposurePct":55.8351,"investedDays":196,"blocked":847,"turnoverPct":2010.77},"previous":{"pct":0.7502,"mdd":2.7821,"missingDays":5,"buys":41,"sells":37,"winPct":37.84,"fees":1440.46,"averageExposurePct":7.8395,"investedDays":172,"blocked":24,"turnoverPct":295.79},"control":{"pct":14.7054,"mdd":9.4247,"missingDays":5,"buys":326,"sells":321,"winPct":33.33,"fees":14934.77,"averageExposurePct":62.7498,"investedDays":246,"blocked":130,"turnoverPct":2949.49},"limited":{"pct":6.5544,"mdd":2.5453,"missingDays":0,"buys":187,"sells":184,"winPct":44.02,"fees":5380.64,"averageExposurePct":33.2422,"investedDays":196,"blocked":1667,"turnoverPct":1046.62},"equal":{"pct":15.3077,"mdd":18.7556,"missingDays":5,"buys":39,"sells":0,"winPct":null,"fees":237.37,"averageExposurePct":95.0312,"investedDays":250,"blocked":0,"turnoverPct":94.84},"index":{"pct":18.3774,"mdd":12.3254},"panel":{"model":{"n":9483,"up":4470,"predictedUp":3225,"hitUp":1641,"hitOther":3429,"accuracy":0.534641,"balanced":0.525568,"brier":0.248601},"previous":{"n":9483,"up":4470,"predictedUp":3091,"hitUp":1506,"hitOther":3428,"accuracy":0.520299,"balanced":0.510367,"brier":0.251958},"commonModel":{"n":6386,"up":3012,"predictedUp":2221,"hitUp":1124,"hitOther":2277,"accuracy":0.532571,"balanced":0.52402,"brier":0.248764},"commonPrevious":{"n":6386,"up":3012,"predictedUp":2007,"hitUp":975,"hitOther":2342,"accuracy":0.519417,"balanced":0.508918,"brier":0.252159},"commonScore":{"n":6386,"up":3012,"predictedUp":2485,"hitUp":1135,"hitOther":2024,"accuracy":0.494676,"balanced":0.488354,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":247,"up":129,"pending":3,"missing":0,"avgPct":0.4701},{"horizon":10,"n":244,"up":129,"pending":6,"missing":0,"avgPct":2.5715}],"previous":[{"horizon":1,"n":41,"up":25,"pending":0,"missing":0,"avgPct":0.1758},{"horizon":10,"n":38,"up":18,"pending":3,"missing":0,"avgPct":2.3354}],"control":[{"horizon":1,"n":324,"up":151,"pending":2,"missing":0,"avgPct":0.2007},{"horizon":10,"n":322,"up":164,"pending":4,"missing":0,"avgPct":1.091}]},"validation":{"wins":0,"passed":false,"reason":"部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整"},"stress":[{"extra":5,"strategy":{"pct":17.0932,"mdd":3.8383,"buys":244,"sells":241,"missingDays":0},"previous":{"pct":-0.5508,"mdd":2.1411,"buys":34,"sells":31,"missingDays":5},"control":{"pct":13.5139,"mdd":9.6598,"buys":328,"sells":323,"missingDays":5}},{"extra":10,"strategy":{"pct":10.436,"mdd":4.4638,"buys":239,"sells":236,"missingDays":0},"previous":{"pct":-1.623,"mdd":2.7499,"buys":27,"sells":23,"missingDays":5},"control":{"pct":-4.8177,"mdd":10.285,"buys":110,"sells":110,"missingDays":0}}],"breakdown":{"strategy":{"avgExposurePct":55.8351,"investedDays":196,"exposure":11.1278,"timing":0.8043,"stockAndExecution":8.6006,"fees":-1.0118,"net":19.521,"avgHoldingDays":14.62,"completed":247,"wins":121,"averageWin":3169.2,"averageLoss":-1495,"open":3,"openProfit":106.44},"previous":{"avgExposurePct":7.8395,"investedDays":172,"exposure":1.4317,"timing":-1.185,"stockAndExecution":0.6475,"fees":-0.144,"net":0.7502,"avgHoldingDays":9.89,"completed":37,"wins":14,"averageWin":3868.88,"averageLoss":-2237.92,"open":4,"openProfit":4809.48},"rejected":[{"reason":"预期收益不足以覆盖往返成本和缓冲","count":24}],"control":{"avgExposurePct":62.7498,"investedDays":246,"exposure":11.9694,"timing":-5.131,"stockAndExecution":9.3604,"fees":-1.4935,"net":14.7054,"avgHoldingDays":11.01,"completed":321,"wins":107,"averageWin":6112.45,"averageLoss":-2436.84,"open":5,"openProfit":14505.75},"funnel":{"ready":9663,"validated":884,"calm":849,"up":322,"edge":162,"days":114}},"validationWindows":[{"from":"2025-04-18","to":"2025-06-19","days":41,"trainFrom":"2024-11-28","trainTo":"2025-04-17","selected":{"engine":"multi","edgeBps":10,"riskBps":10,"buyScore":75,"sellScore":40,"stopLoss":5,"takeProfit":12,"budgetPct":5,"maxBuys":3,"lossPct":2,"drawdownPct":10,"exposurePct":100,"industryPct":100},"baseline":{"from":"2025-04-18","to":"2025-06-19","equity":1010591.53,"profit":10591.53,"pct":1.0592,"mdd":2.8191,"haltedAt":null,"buys":51,"sells":39,"missingDays":0,"winPct":35.9,"fees":2004.52,"turnoverPct":425.28,"blocked":52},"candidate":{"from":"2025-04-18","to":"2025-06-19","equity":1004229.72,"profit":4229.72,"pct":0.423,"mdd":2.7594,"haltedAt":null,"buys":56,"sells":35,"missingDays":0,"winPct":60,"fees":1521.38,"turnoverPct":349.39,"blocked":242},"hold":{"from":"2025-04-18","to":"2025-06-19","equity":1041909.18,"profit":41909.18,"pct":4.1909,"mdd":2.5088,"haltedAt":null,"buys":39,"sells":0,"missingDays":0,"winPct":null,"fees":237.84,"turnoverPct":95.13,"blocked":0},"index":2.2087,"excess":-0.6362,"adequate":true,"passed":false},{"from":"2025-06-20","to":"2025-08-15","days":41,"trainFrom":"2024-11-28","trainTo":"2025-06-19","selected":{"engine":"multi","edgeBps":10,"riskBps":10,"buyScore":75,"sellScore":40,"stopLoss":5,"takeProfit":12,"budgetPct":5,"maxBuys":3,"lossPct":2,"drawdownPct":10,"exposurePct":100,"industryPct":100},"baseline":{"from":"2025-06-20","to":"2025-08-15","equity":1164094.87,"profit":164094.87,"pct":16.4095,"mdd":3.0523,"haltedAt":null,"buys":62,"sells":45,"missingDays":0,"winPct":51.11,"fees":2268.16,"turnoverPct":478.92,"blocked":71},"candidate":{"from":"2025-06-20","to":"2025-08-15","equity":1144450.18,"profit":144450.18,"pct":14.445,"mdd":1.7195,"haltedAt":null,"buys":48,"sells":27,"missingDays":0,"winPct":88.89,"fees":1539.85,"turnoverPct":348.96,"blocked":136},"hold":{"from":"2025-06-20","to":"2025-08-15","equity":1155316.57,"profit":155316.57,"pct":15.5317,"mdd":3.1257,"haltedAt":null,"buys":39,"sells":0,"missingDays":0,"winPct":null,"fees":239.49,"turnoverPct":95.78,"blocked":0},"index":9.4425,"excess":-1.9645,"adequate":true,"passed":false},{"from":"2025-08-18","to":"2025-12-08","days":75,"trainFrom":"2024-11-28","trainTo":"2025-08-15","selected":{"engine":"multi","edgeBps":10,"riskBps":10,"buyScore":75,"sellScore":40,"stopLoss":5,"takeProfit":12,"budgetPct":5,"maxBuys":3,"lossPct":2,"drawdownPct":10,"exposurePct":100,"industryPct":100},"baseline":{"from":"2025-08-18","to":"2025-12-08","equity":961509.85,"profit":-38490.15,"pct":-3.849,"mdd":9.7694,"haltedAt":null,"buys":111,"sells":106,"missingDays":5,"winPct":23.58,"fees":5214.39,"turnoverPct":1057.44,"blocked":45},"candidate":{"from":"2025-08-18","to":"2025-12-08","equity":1004678.3,"profit":4678.3,"pct":0.4678,"mdd":4.2485,"haltedAt":null,"buys":73,"sells":70,"missingDays":0,"winPct":40,"fees":2791.75,"turnoverPct":560.78,"blocked":191},"hold":{"from":"2025-08-18","to":"2025-12-08","equity":1036307.56,"profit":36307.56,"pct":3.6308,"mdd":7.6646,"haltedAt":null,"buys":39,"sells":0,"missingDays":5,"winPct":null,"fees":237.45,"turnoverPct":94.99,"blocked":0},"index":9.5658,"excess":4.3168,"adequate":false,"passed":false}],"monthly":[{"day":"2024-11-29","pct":0.0203,"control":0.0142,"previous":0,"index":0.3158,"equal":1.2609},{"day":"2024-12-31","pct":-0.7839,"control":-2.3447,"previous":-0.2561,"index":0.7852,"equal":-3.345},{"day":"2025-01-27","pct":-0.7398,"control":-2.9971,"previous":-0.3242,"index":-2.2328,"equal":-7.4233},{"day":"2025-02-28","pct":0.2051,"control":-0.2637,"previous":-0.2008,"index":-0.3638,"equal":-2.7452},{"day":"2025-03-31","pct":0.0822,"control":-0.9614,"previous":-0.4769,"index":-0.4341,"equal":-3.2393},{"day":"2025-04-30","pct":0.5377,"control":-4.5244,"previous":-1.2303,"index":-3.424,"equal":-7.1582},{"day":"2025-05-30","pct":2.946,"control":-2.9314,"previous":-1.3648,"index":-1.6398,"equal":-4.1135},{"day":"2025-06-30","pct":4.77,"control":1.3769,"previous":-0.701,"index":0.8152,"equal":2.849},{"day":"2025-07-31","pct":12.6096,"control":5.7922,"previous":-0.2474,"index":4.3885,"equal":4.5694},{"day":"2025-08-29","pct":17.7971,"control":15.729,"previous":-0.3129,"index":15.1759,"equal":11.6292},{"day":"2025-09-30","pct":17.6039,"control":20.3089,"previous":0.3681,"index":18.8625,"equal":17.3386},{"day":"2025-10-31","pct":19.084,"control":17.9689,"previous":0.9735,"index":18.8619,"equal":19.417},{"day":"2025-11-28","pct":19.5636,"control":14.0196,"previous":0.5599,"index":15.9418,"equal":15.8432},{"day":"2025-12-08","pct":19.521,"control":14.7054,"previous":0.7502,"index":18.3774,"equal":15.3077}]},
+        {"group":1,"from":"2025-12-09","to":"2026-12-18","universe":40,"included":39,"omitted":["0.000602"],"gaps":256,"strategy":{"pct":2.7231,"mdd":6.1767,"missingDays":0,"buys":226,"sells":226,"winPct":34.07,"fees":6400.98,"averageExposurePct":21.638,"investedDays":124,"blocked":669,"turnoverPct":1201.03},"previous":{"pct":-2.042,"mdd":2.632,"missingDays":0,"buys":46,"sells":44,"winPct":38.64,"fees":1510.29,"averageExposurePct":5.2541,"investedDays":183,"blocked":33,"turnoverPct":305.87},"control":{"pct":-2.9645,"mdd":11.2623,"missingDays":0,"buys":158,"sells":158,"winPct":30.38,"fees":7600.91,"averageExposurePct":26.3396,"investedDays":119,"blocked":1007,"turnoverPct":1517.34},"limited":{"pct":-0.2712,"mdd":5.6661,"missingDays":0,"buys":225,"sells":225,"winPct":31.11,"fees":4877.91,"averageExposurePct":15.1109,"investedDays":125,"blocked":965,"turnoverPct":836.82},"equal":{"pct":-16.9847,"mdd":29.85,"missingDays":5,"buys":38,"sells":0,"winPct":null,"fees":231.78,"averageExposurePct":92.3132,"investedDays":250,"blocked":1,"turnoverPct":92.71},"index":{"pct":-13.4598,"mdd":22.9546},"panel":{"model":{"n":9372,"up":4233,"predictedUp":2466,"hitUp":1200,"hitOther":3873,"accuracy":0.541293,"balanced":0.518568,"brier":0.248114},"previous":{"n":9372,"up":4233,"predictedUp":1904,"hitUp":883,"hitOther":4118,"accuracy":0.533611,"balanced":0.504961,"brier":0.250603},"commonModel":{"n":6745,"up":3026,"predictedUp":1862,"hitUp":910,"hitOther":2767,"accuracy":0.545145,"balanced":0.522372,"brier":0.247818},"commonPrevious":{"n":6745,"up":3026,"predictedUp":1316,"hitUp":607,"hitOther":3010,"accuracy":0.536249,"balanced":0.504976,"brier":0.250015},"commonScore":{"n":6745,"up":3026,"predictedUp":1978,"hitUp":874,"hitOther":2615,"accuracy":0.517272,"balanced":0.495988,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":226,"up":102,"pending":0,"missing":0,"avgPct":0.1437},{"horizon":10,"n":220,"up":96,"pending":6,"missing":0,"avgPct":-0.0813}],"previous":[{"horizon":1,"n":46,"up":21,"pending":0,"missing":0,"avgPct":0.2365},{"horizon":10,"n":44,"up":21,"pending":2,"missing":0,"avgPct":-0.0604}],"control":[{"horizon":1,"n":158,"up":73,"pending":0,"missing":0,"avgPct":-0.0634},{"horizon":10,"n":158,"up":73,"pending":0,"missing":0,"avgPct":0.2076}]},"validation":{"wins":1,"passed":false,"reason":"窗口改善不稳定或出现风险停买"},"stress":[{"extra":5,"strategy":{"pct":2.7638,"mdd":6.0645,"buys":227,"sells":227,"missingDays":0},"previous":{"pct":-0.8363,"mdd":1.7923,"buys":37,"sells":35,"missingDays":0},"control":{"pct":-1.2046,"mdd":10.4285,"buys":128,"sells":128,"missingDays":0}},{"extra":10,"strategy":{"pct":2.6721,"mdd":6.5203,"buys":223,"sells":223,"missingDays":0},"previous":{"pct":0.1492,"mdd":1.1049,"buys":28,"sells":26,"missingDays":0},"control":{"pct":-3.3797,"mdd":10.9954,"buys":157,"sells":157,"missingDays":0}}]},
+        {"group":2,"from":"2023-11-16","to":"2024-11-27","universe":40,"included":39,"omitted":["0.000877"],"gaps":432,"strategy":{"pct":5.2596,"mdd":5.6672,"missingDays":0,"buys":190,"sells":184,"winPct":44.57,"fees":4936.36,"averageExposurePct":13.3547,"investedDays":127,"blocked":600,"turnoverPct":946.32},"previous":{"pct":-2.129,"mdd":2.5293,"missingDays":0,"buys":22,"sells":22,"winPct":27.27,"fees":883.62,"averageExposurePct":2.58,"investedDays":125,"blocked":24,"turnoverPct":176.93},"control":{"pct":-9.706,"mdd":10.2179,"missingDays":0,"buys":54,"sells":54,"winPct":7.41,"fees":2522.15,"averageExposurePct":9.7754,"investedDays":55,"blocked":2055,"turnoverPct":507.19},"limited":{"pct":4.4124,"mdd":4.8743,"missingDays":0,"buys":240,"sells":234,"winPct":44.87,"fees":4687.68,"averageExposurePct":10.937,"investedDays":135,"blocked":799,"turnoverPct":812.23},"equal":{"pct":2.7575,"mdd":28.2458,"missingDays":88,"buys":38,"sells":0,"winPct":null,"fees":233.64,"averageExposurePct":92.6441,"investedDays":250,"blocked":1,"turnoverPct":93.45},"index":{"pct":8.4995,"mdd":15.0561},"panel":{"model":{"n":8950,"up":4181,"predictedUp":2650,"hitUp":1341,"hitOther":3460,"accuracy":0.536425,"balanced":0.523128,"brier":0.249246},"previous":{"n":8950,"up":4181,"predictedUp":1533,"hitUp":697,"hitOther":3933,"accuracy":0.517318,"balanced":0.495704,"brier":0.252543},"commonModel":{"n":6149,"up":2863,"predictedUp":1876,"hitUp":936,"hitOther":2346,"accuracy":0.533745,"balanced":0.520434,"brier":0.249701},"commonPrevious":{"n":6149,"up":2863,"predictedUp":1075,"hitUp":478,"hitOther":2689,"accuracy":0.515043,"balanced":0.492639,"brier":0.252949},"commonScore":{"n":6149,"up":2863,"predictedUp":2201,"hitUp":1024,"hitOther":2109,"accuracy":0.509514,"balanced":0.49974,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":190,"up":106,"pending":0,"missing":0,"avgPct":0.763},{"horizon":10,"n":186,"up":98,"pending":4,"missing":0,"avgPct":2.087}],"previous":[{"horizon":1,"n":22,"up":9,"pending":0,"missing":0,"avgPct":-0.7437},{"horizon":10,"n":21,"up":4,"pending":1,"missing":0,"avgPct":-3.9499}],"control":[{"horizon":1,"n":54,"up":27,"pending":0,"missing":0,"avgPct":0.0766},{"horizon":10,"n":54,"up":12,"pending":0,"missing":0,"avgPct":-4.2089}]},"validation":{"wins":1,"passed":false,"reason":"部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整"},"stress":[{"extra":5,"strategy":{"pct":4.1437,"mdd":5.9095,"buys":189,"sells":183,"missingDays":0},"previous":{"pct":-2.0178,"mdd":2.4185,"buys":21,"sells":21,"missingDays":0},"control":{"pct":-9.7955,"mdd":10.2855,"buys":54,"sells":54,"missingDays":0}},{"extra":10,"strategy":{"pct":4.0014,"mdd":5.9872,"buys":185,"sells":179,"missingDays":0},"previous":{"pct":-0.8681,"mdd":1.2008,"buys":12,"sells":12,"missingDays":0},"control":{"pct":-10.1848,"mdd":10.6198,"buys":54,"sells":54,"missingDays":0}}]},
+        {"group":2,"from":"2024-11-28","to":"2025-12-08","universe":40,"included":37,"omitted":["1.600297","0.000861","0.000877"],"gaps":765,"strategy":{"pct":11.2382,"mdd":4.688,"missingDays":0,"buys":249,"sells":246,"winPct":44.31,"fees":9279.68,"averageExposurePct":51.5067,"investedDays":196,"blocked":800,"turnoverPct":1848.71},"previous":{"pct":1.6412,"mdd":1.6111,"missingDays":0,"buys":50,"sells":47,"winPct":53.19,"fees":1994.65,"averageExposurePct":6.6455,"investedDays":195,"blocked":31,"turnoverPct":403.09},"control":{"pct":-4.2284,"mdd":10.3772,"missingDays":10,"buys":103,"sells":103,"winPct":29.13,"fees":4908.62,"averageExposurePct":19.6657,"investedDays":101,"blocked":1686,"turnoverPct":978.94},"limited":{"pct":8.1634,"mdd":2.7318,"missingDays":0,"buys":178,"sells":175,"winPct":42.29,"fees":4857.35,"averageExposurePct":32.8777,"investedDays":196,"blocked":1597,"turnoverPct":942.76},"equal":{"pct":6.3035,"mdd":14.6839,"missingDays":11,"buys":36,"sells":0,"winPct":null,"fees":220.71,"averageExposurePct":88.3845,"investedDays":250,"blocked":0,"turnoverPct":88.28},"index":{"pct":18.3774,"mdd":12.3254},"panel":{"model":{"n":8716,"up":4123,"predictedUp":3099,"hitUp":1584,"hitOther":3078,"accuracy":0.534878,"balanced":0.527168,"brier":0.248614},"previous":{"n":8716,"up":4123,"predictedUp":2866,"hitUp":1352,"hitOther":3079,"accuracy":0.508375,"balanced":0.499142,"brier":0.252713},"commonModel":{"n":5685,"up":2691,"predictedUp":2131,"hitUp":1091,"hitOther":1954,"accuracy":0.53562,"balanced":0.529032,"brier":0.248524},"commonPrevious":{"n":5685,"up":2691,"predictedUp":1856,"hitUp":858,"hitOther":1996,"accuracy":0.502023,"balanced":0.492754,"brier":0.253484},"commonScore":{"n":5685,"up":2691,"predictedUp":2263,"hitUp":989,"hitOther":1720,"accuracy":0.476517,"balanced":0.471002,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":246,"up":115,"pending":3,"missing":0,"avgPct":0.1383},{"horizon":10,"n":243,"up":127,"pending":6,"missing":0,"avgPct":0.9589}],"previous":[{"horizon":1,"n":50,"up":25,"pending":0,"missing":0,"avgPct":0.2425},{"horizon":10,"n":46,"up":25,"pending":4,"missing":0,"avgPct":0.3447}],"control":[{"horizon":1,"n":103,"up":45,"pending":0,"missing":0,"avgPct":-0.3145},{"horizon":10,"n":101,"up":38,"pending":0,"missing":2,"avgPct":-2.8754}]},"validation":{"wins":2,"passed":true,"reason":""},"stress":[{"extra":5,"strategy":{"pct":10.2217,"mdd":4.8119,"buys":248,"sells":245,"missingDays":0},"previous":{"pct":2.1499,"mdd":1.6123,"buys":43,"sells":41,"missingDays":0},"control":{"pct":-4.7565,"mdd":10.6444,"buys":103,"sells":103,"missingDays":10}},{"extra":10,"strategy":{"pct":10.649,"mdd":4.8211,"buys":252,"sells":249,"missingDays":0},"previous":{"pct":1.6685,"mdd":0.9091,"buys":30,"sells":28,"missingDays":0},"control":{"pct":-5.4078,"mdd":11.1881,"buys":103,"sells":103,"missingDays":10}}]},
+        {"group":2,"from":"2025-12-09","to":"2026-12-18","universe":40,"included":37,"omitted":["1.600297","0.000861","0.000877"],"gaps":763,"strategy":{"pct":4.3238,"mdd":6.571,"missingDays":0,"buys":224,"sells":224,"winPct":35.27,"fees":6182.33,"averageExposurePct":21.4378,"investedDays":126,"blocked":667,"turnoverPct":1143.65},"previous":{"pct":-2.27,"mdd":3.8268,"missingDays":0,"buys":51,"sells":48,"winPct":27.08,"fees":1751.44,"averageExposurePct":5.7891,"investedDays":167,"blocked":43,"turnoverPct":356.25},"control":{"pct":-0.571,"mdd":10.5866,"missingDays":0,"buys":238,"sells":238,"winPct":33.61,"fees":11360.95,"averageExposurePct":42.1429,"investedDays":189,"blocked":398,"turnoverPct":2259.75},"limited":{"pct":-0.8381,"mdd":5.7217,"missingDays":1,"buys":211,"sells":211,"winPct":29.86,"fees":4396.8,"averageExposurePct":15.2484,"investedDays":126,"blocked":951,"turnoverPct":745.37},"equal":{"pct":-17.1611,"mdd":29.1664,"missingDays":11,"buys":37,"sells":0,"winPct":null,"fees":225.87,"averageExposurePct":89.4174,"investedDays":250,"blocked":0,"turnoverPct":90.04},"index":{"pct":-13.4598,"mdd":22.9546},"panel":{"model":{"n":9130,"up":4155,"predictedUp":2594,"hitUp":1254,"hitOther":3635,"accuracy":0.535487,"balanced":0.516229,"brier":0.24805},"previous":{"n":9130,"up":4155,"predictedUp":1972,"hitUp":889,"hitOther":3892,"accuracy":0.523658,"balanced":0.498135,"brier":0.250256},"commonModel":{"n":6492,"up":2952,"predictedUp":1950,"hitUp":943,"hitOther":2533,"accuracy":0.535428,"balanced":0.517491,"brier":0.248499},"commonPrevious":{"n":6492,"up":2952,"predictedUp":1386,"hitUp":638,"hitOther":2792,"accuracy":0.528343,"balanced":0.502413,"brier":0.250247},"commonScore":{"n":6492,"up":2952,"predictedUp":2024,"hitUp":907,"hitOther":2423,"accuracy":0.512939,"balanced":0.495856,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":224,"up":115,"pending":0,"missing":0,"avgPct":0.0794},{"horizon":10,"n":219,"up":104,"pending":4,"missing":1,"avgPct":-0.1372}],"previous":[{"horizon":1,"n":51,"up":21,"pending":0,"missing":0,"avgPct":-0.351},{"horizon":10,"n":50,"up":18,"pending":1,"missing":0,"avgPct":-2.8394}],"control":[{"horizon":1,"n":238,"up":102,"pending":0,"missing":0,"avgPct":-0.174},{"horizon":10,"n":238,"up":107,"pending":0,"missing":0,"avgPct":-0.6625}]},"validation":{"wins":1,"passed":false,"reason":"窗口改善不稳定或出现风险停买"},"stress":[{"extra":5,"strategy":{"pct":4.5602,"mdd":6.4172,"buys":224,"sells":224,"missingDays":0},"previous":{"pct":-1.6543,"mdd":3.193,"buys":47,"sells":44,"missingDays":0},"control":{"pct":-2.613,"mdd":11.1499,"buys":238,"sells":238,"missingDays":0}},{"extra":10,"strategy":{"pct":3.2741,"mdd":6.8683,"buys":203,"sells":203,"missingDays":0},"previous":{"pct":-1.3505,"mdd":2.6848,"buys":38,"sells":36,"missingDays":0},"control":{"pct":-2.1438,"mdd":11.3501,"buys":238,"sells":238,"missingDays":0}}]}
+      ]
+    },
+    "holdout": {
+      "digest": "84f3e1159e0b49650be569ba5627be20950c2141acea1097acfaac51175d6440",
+      "source": "sohu",
+      "end": "2026-12-18",
+      "symbols": 119,
+      "windows": 9,
+      "strategies": {
+        "strategy": {
+          "meanPct": 6.8389,
+          "medianPct": 1.7935,
+          "meanMdd": 5.656,
+          "worstMdd": 7.016,
+          "positive": 8,
+          "worstPct": -1.9369,
+          "beats": 0,
+          "lowerMdd": 0,
+          "stressMean": [
+            5.7902,
+            5.8583
+          ]
+        },
+        "previous": {
+          "meanPct": -0.4042,
+          "medianPct": -0.6398,
+          "meanMdd": 3.6831,
+          "worstMdd": 5.7275,
+          "positive": 3,
+          "worstPct": -3.8765,
+          "beats": 9,
+          "lowerMdd": 1,
+          "stressMean": [
+            -0.2998,
+            -0.7533
+          ]
+        },
+        "control": {
+          "meanPct": -6.6472,
+          "medianPct": -8.0669,
+          "meanMdd": 11.3686,
+          "worstMdd": 15.5678,
+          "positive": 0,
+          "worstPct": -10.3914,
+          "beats": 9,
+          "lowerMdd": 9,
+          "stressMean": [
+            -6.2358,
+            -6.5577
+          ]
+        },
+        "limited": {
+          "meanPct": 4.3706,
+          "medianPct": 3.0371,
+          "meanMdd": 4.1264,
+          "worstMdd": 6.1109,
+          "positive": 6,
+          "worstPct": -2.6468,
+          "beats": 6,
+          "lowerMdd": 0
+        },
+        "equal": {
+          "meanPct": 1.6219,
+          "medianPct": 1.3295,
+          "meanMdd": 24.1569,
+          "worstMdd": 34.3781,
+          "positive": 5,
+          "worstPct": -19.88,
+          "beats": 6,
+          "lowerMdd": 9
+        },
+        "index": {
+          "meanPct": 4.4724,
+          "medianPct": 8.4994,
+          "meanMdd": 16.7787,
+          "worstMdd": 22.9545,
+          "positive": 6,
+          "worstPct": -13.4597,
+          "beats": 5,
+          "lowerMdd": 9
+        }
+      },
+      "panel": {
+        "model": {
+          "n": 84121,
+          "up": 39137,
+          "predictedUp": 26207,
+          "hitUp": 13179,
+          "hitOther": 31956,
+          "accuracy": 0.536549,
+          "balanced": 0.523563,
+          "brier": 0.248526
+        },
+        "previous": {
+          "n": 84121,
+          "up": 39137,
+          "predictedUp": 20464,
+          "hitUp": 9568,
+          "hitOther": 34088,
+          "accuracy": 0.518967,
+          "balanced": 0.501128,
+          "brier": 0.252
+        },
+        "commonModel": {
+          "n": 57650,
+          "up": 26684,
+          "predictedUp": 18740,
+          "hitUp": 9362,
+          "hitOther": 21588,
+          "accuracy": 0.53686,
+          "balanced": 0.523999,
+          "brier": 0.248446
+        },
+        "commonPrevious": {
+          "n": 57650,
+          "up": 26684,
+          "predictedUp": 13756,
+          "hitUp": 6415,
+          "hitOther": 23625,
+          "accuracy": 0.521075,
+          "balanced": 0.50167,
+          "brier": 0.25176
+        },
+        "commonScore": {
+          "n": 57650,
+          "up": 26684,
+          "predictedUp": 20669,
+          "hitUp": 9189,
+          "hitOther": 19486,
+          "accuracy": 0.497398,
+          "balanced": 0.486817,
+          "brier": null
+        }
+      },
+      "intervals": {
+        "previous": {
+          "days": 747,
+          "delta": 0.015785,
+          "low": 0.004705,
+          "high": 0.027333
+        },
+        "control": {
+          "days": 747,
+          "delta": 0.039462,
+          "low": 0.021325,
+          "high": 0.058059
+        }
+      },
+      "rows": [
+        {"group":3,"from":"2023-11-16","to":"2024-11-27","universe":40,"included":39,"omitted":["0.000820"],"gaps":258,"strategy":{"pct":0.5314,"mdd":6.2232,"missingDays":0,"buys":189,"sells":187,"winPct":41.18,"fees":4697.44,"averageExposurePct":13.239,"investedDays":132,"blocked":625,"turnoverPct":863.66},"previous":{"pct":-2.4628,"mdd":3.1451,"missingDays":0,"buys":23,"sells":22,"winPct":18.18,"fees":728.47,"averageExposurePct":2.8518,"investedDays":141,"blocked":13,"turnoverPct":147.89},"control":{"pct":-8.2028,"mdd":10.6746,"missingDays":1,"buys":173,"sells":173,"winPct":26.01,"fees":8229.29,"averageExposurePct":30.4909,"investedDays":143,"blocked":1371,"turnoverPct":1640.13},"limited":{"pct":3.0371,"mdd":4.3919,"missingDays":0,"buys":235,"sells":233,"winPct":43.78,"fees":4626.59,"averageExposurePct":11.7781,"investedDays":135,"blocked":803,"turnoverPct":799.27},"equal":{"pct":-0.54,"mdd":26.6716,"missingDays":4,"buys":39,"sells":0,"winPct":null,"fees":236.86,"averageExposurePct":93.7667,"investedDays":250,"blocked":0,"turnoverPct":94.51},"index":{"pct":8.4994,"mdd":15.0563},"panel":{"model":{"n":9259,"up":4338,"predictedUp":2723,"hitUp":1420,"hitOther":3618,"accuracy":0.544119,"balanced":0.531278,"brier":0.247949},"previous":{"n":9259,"up":4338,"predictedUp":1613,"hitUp":751,"hitOther":4059,"accuracy":0.519495,"balanced":0.498977,"brier":0.253161},"commonModel":{"n":6373,"up":2968,"predictedUp":1983,"hitUp":1039,"hitOther":2461,"accuracy":0.549192,"balanced":0.536414,"brier":0.247367},"commonPrevious":{"n":6373,"up":2968,"predictedUp":1117,"hitUp":536,"hitOther":2824,"accuracy":0.527224,"balanced":0.504981,"brier":0.253029},"commonScore":{"n":6373,"up":2968,"predictedUp":2332,"hitUp":1082,"hitOther":2155,"accuracy":0.507924,"balanced":0.498724,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":189,"up":98,"pending":0,"missing":0,"avgPct":0.5333},{"horizon":10,"n":185,"up":98,"pending":4,"missing":0,"avgPct":1.2682}],"previous":[{"horizon":1,"n":23,"up":8,"pending":0,"missing":0,"avgPct":-1.4104},{"horizon":10,"n":22,"up":4,"pending":1,"missing":0,"avgPct":-6.3489}],"control":[{"horizon":1,"n":173,"up":68,"pending":0,"missing":0,"avgPct":-0.3975},{"horizon":10,"n":171,"up":61,"pending":0,"missing":2,"avgPct":-2.4135}]},"validation":{"wins":1,"passed":false,"reason":"部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整"},"stress":[{"extra":5,"strategy":{"pct":0.1441,"mdd":6.2795,"buys":189,"sells":187,"missingDays":0},"previous":{"pct":-2.0202,"mdd":2.7581,"buys":19,"sells":19,"missingDays":0},"control":{"pct":-7.5884,"mdd":10.4592,"buys":170,"sells":170,"missingDays":0}},{"extra":10,"strategy":{"pct":-0.2274,"mdd":6.2382,"buys":186,"sells":184,"missingDays":0},"previous":{"pct":-1.8628,"mdd":2.5908,"buys":17,"sells":17,"missingDays":0},"control":{"pct":-8.2887,"mdd":10.1608,"buys":169,"sells":169,"missingDays":1}}]},
+        {"group":3,"from":"2024-11-28","to":"2025-12-08","universe":40,"included":39,"omitted":["0.000820"],"gaps":252,"strategy":{"pct":11.0352,"mdd":4.9781,"missingDays":0,"buys":268,"sells":265,"winPct":49.43,"fees":9651.03,"averageExposurePct":46.297,"investedDays":196,"blocked":574,"turnoverPct":1924.47},"previous":{"pct":-3.8765,"mdd":5.7275,"missingDays":0,"buys":69,"sells":67,"winPct":40.3,"fees":2693.4,"averageExposurePct":15.1307,"investedDays":236,"blocked":59,"turnoverPct":543.66},"control":{"pct":-7.1035,"mdd":11.4406,"missingDays":0,"buys":40,"sells":40,"winPct":15,"fees":1899.94,"averageExposurePct":5.3302,"investedDays":38,"blocked":2417,"turnoverPct":383.43},"limited":{"pct":11.7456,"mdd":3.0174,"missingDays":0,"buys":220,"sells":217,"winPct":50.23,"fees":5791.52,"averageExposurePct":31.139,"investedDays":196,"blocked":962,"turnoverPct":1118.76},"equal":{"pct":17.8023,"mdd":18.01,"missingDays":1,"buys":39,"sells":0,"winPct":null,"fees":238.69,"averageExposurePct":95.7717,"investedDays":250,"blocked":0,"turnoverPct":95.47},"index":{"pct":18.3774,"mdd":12.3254},"panel":{"model":{"n":9448,"up":4463,"predictedUp":3617,"hitUp":1849,"hitOther":3217,"accuracy":0.536198,"balanced":0.529816,"brier":0.248478},"previous":{"n":9448,"up":4463,"predictedUp":3410,"hitUp":1601,"hitOther":3176,"accuracy":0.50561,"balanced":0.497919,"brier":0.252844},"commonModel":{"n":6264,"up":2973,"predictedUp":2490,"hitUp":1283,"hitOther":2084,"accuracy":0.537516,"balanced":0.532396,"brier":0.248408},"commonPrevious":{"n":6264,"up":2973,"predictedUp":2232,"hitUp":1053,"hitOther":2112,"accuracy":0.505268,"balanced":0.497969,"brier":0.252616},"commonScore":{"n":6264,"up":2973,"predictedUp":2531,"hitUp":1130,"hitOther":1890,"accuracy":0.48212,"balanced":0.47719,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":265,"up":133,"pending":3,"missing":0,"avgPct":0.1364},{"horizon":10,"n":262,"up":136,"pending":6,"missing":0,"avgPct":0.3423}],"previous":[{"horizon":1,"n":69,"up":28,"pending":0,"missing":0,"avgPct":-0.2769},{"horizon":10,"n":65,"up":27,"pending":4,"missing":0,"avgPct":-1.2638}],"control":[{"horizon":1,"n":40,"up":15,"pending":0,"missing":0,"avgPct":-0.3842},{"horizon":10,"n":40,"up":12,"pending":0,"missing":0,"avgPct":-5.0269}]},"validation":{"wins":1,"passed":false,"reason":"部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整"},"stress":[{"extra":5,"strategy":{"pct":5.8359,"mdd":5.0317,"buys":273,"sells":270,"missingDays":0},"previous":{"pct":-4.6755,"mdd":6.0093,"buys":62,"sells":60,"missingDays":0},"control":{"pct":-7.1553,"mdd":11.4735,"buys":40,"sells":40,"missingDays":0}},{"extra":10,"strategy":{"pct":11.6265,"mdd":4.7603,"buys":270,"sells":267,"missingDays":0},"previous":{"pct":-3.8775,"mdd":4.689,"buys":49,"sells":47,"missingDays":0},"control":{"pct":-7.3664,"mdd":11.5819,"buys":40,"sells":40,"missingDays":0}}]},
+        {"group":3,"from":"2025-12-09","to":"2026-12-18","universe":40,"included":39,"omitted":["0.000820"],"gaps":250,"strategy":{"pct":1.7935,"mdd":7.016,"missingDays":0,"buys":210,"sells":210,"winPct":27.14,"fees":5157.27,"averageExposurePct":16.423,"investedDays":121,"blocked":541,"turnoverPct":874.84},"previous":{"pct":-0.5635,"mdd":4.5247,"missingDays":0,"buys":78,"sells":78,"winPct":44.87,"fees":2846.48,"averageExposurePct":6.1953,"investedDays":185,"blocked":46,"turnoverPct":564.88},"control":{"pct":-3.2576,"mdd":10.9441,"missingDays":0,"buys":282,"sells":282,"winPct":28.37,"fees":13236.92,"averageExposurePct":43.2142,"investedDays":206,"blocked":301,"turnoverPct":2621.9},"limited":{"pct":-1.2748,"mdd":5.9082,"missingDays":0,"buys":208,"sells":208,"winPct":26.92,"fees":4435.94,"averageExposurePct":13.3588,"investedDays":122,"blocked":859,"turnoverPct":752.4},"equal":{"pct":-14.7727,"mdd":34.3781,"missingDays":0,"buys":39,"sells":0,"winPct":null,"fees":237.63,"averageExposurePct":95.0469,"investedDays":250,"blocked":0,"turnoverPct":94.94},"index":{"pct":-13.4597,"mdd":22.9545},"panel":{"model":{"n":9419,"up":4231,"predictedUp":2559,"hitUp":1280,"hitOther":3909,"accuracy":0.550908,"balanced":0.527999,"brier":0.246959},"previous":{"n":9419,"up":4231,"predictedUp":1889,"hitUp":866,"hitOther":4165,"accuracy":0.534133,"balanced":0.503747,"brier":0.249919},"commonModel":{"n":6700,"up":2955,"predictedUp":1944,"hitUp":931,"hitOther":2732,"accuracy":0.546716,"balanced":0.522283,"brier":0.24725},"commonPrevious":{"n":6700,"up":2955,"predictedUp":1314,"hitUp":598,"hitOther":3029,"accuracy":0.541343,"balanced":0.50559,"brier":0.249152},"commonScore":{"n":6700,"up":2955,"predictedUp":1946,"hitUp":822,"hitOther":2621,"accuracy":0.513881,"balanced":0.48902,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":210,"up":88,"pending":0,"missing":0,"avgPct":-0.1772},{"horizon":10,"n":204,"up":95,"pending":6,"missing":0,"avgPct":-0.0109}],"previous":[{"horizon":1,"n":78,"up":35,"pending":0,"missing":0,"avgPct":0.207},{"horizon":10,"n":78,"up":41,"pending":0,"missing":0,"avgPct":2.0194}],"control":[{"horizon":1,"n":282,"up":129,"pending":0,"missing":0,"avgPct":-0.1397},{"horizon":10,"n":282,"up":128,"pending":0,"missing":0,"avgPct":-0.0402}]},"validation":{"wins":2,"passed":false,"reason":"窗口改善不稳定或出现风险停买"},"stress":[{"extra":5,"strategy":{"pct":1.3185,"mdd":7.0162,"buys":207,"sells":207,"missingDays":0},"previous":{"pct":0.988,"mdd":3.0804,"buys":68,"sells":68,"missingDays":0},"control":{"pct":-1.0358,"mdd":10.1152,"buys":243,"sells":243,"missingDays":0}},{"extra":10,"strategy":{"pct":1.1665,"mdd":6.9293,"buys":210,"sells":210,"missingDays":0},"previous":{"pct":0.2846,"mdd":2.5556,"buys":53,"sells":53,"missingDays":0},"control":{"pct":-1.5273,"mdd":10.855,"buys":212,"sells":212,"missingDays":0}}]},
+        {"group":4,"from":"2023-11-16","to":"2024-11-27","universe":39,"included":37,"omitted":["1.600553","0.000024"],"gaps":545,"strategy":{"pct":1.4383,"mdd":6.5242,"missingDays":9,"buys":189,"sells":180,"winPct":40,"fees":4628.4,"averageExposurePct":12.524,"investedDays":132,"blocked":533,"turnoverPct":851.81},"previous":{"pct":-0.6398,"mdd":1.8347,"missingDays":0,"buys":27,"sells":27,"winPct":44.44,"fees":962.79,"averageExposurePct":2.9517,"investedDays":146,"blocked":20,"turnoverPct":191.79},"control":{"pct":-8.5989,"mdd":10.4138,"missingDays":9,"buys":149,"sells":149,"winPct":28.19,"fees":6936.88,"averageExposurePct":30.921,"investedDays":141,"blocked":1241,"turnoverPct":1377.31},"limited":{"pct":1.9034,"mdd":4.4413,"missingDays":9,"buys":219,"sells":210,"winPct":42.86,"fees":4280.08,"averageExposurePct":10.8076,"investedDays":135,"blocked":779,"turnoverPct":730.77},"equal":{"pct":1.3295,"mdd":23.557,"missingDays":39,"buys":37,"sells":0,"winPct":null,"fees":231.84,"averageExposurePct":92.0636,"investedDays":250,"blocked":0,"turnoverPct":92.73},"index":{"pct":8.4994,"mdd":15.0563},"panel":{"model":{"n":8644,"up":4045,"predictedUp":2726,"hitUp":1382,"hitOther":3255,"accuracy":0.536441,"balanced":0.524709,"brier":0.249281},"previous":{"n":8644,"up":4045,"predictedUp":1592,"hitUp":742,"hitOther":3749,"accuracy":0.519551,"balanced":0.499307,"brier":0.253077},"commonModel":{"n":5877,"up":2744,"predictedUp":1960,"hitUp":985,"hitOther":2158,"accuracy":0.534797,"balanced":0.523881,"brier":0.249229},"commonPrevious":{"n":5877,"up":2744,"predictedUp":1084,"hitUp":504,"hitOther":2553,"accuracy":0.520163,"balanced":0.499274,"brier":0.252642},"commonScore":{"n":5877,"up":2744,"predictedUp":2130,"hitUp":988,"hitOther":1991,"accuracy":0.506891,"balanced":0.497776,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":189,"up":99,"pending":0,"missing":0,"avgPct":0.8172},{"horizon":10,"n":184,"up":104,"pending":3,"missing":2,"avgPct":1.7461}],"previous":[{"horizon":1,"n":27,"up":13,"pending":0,"missing":0,"avgPct":-0.2241},{"horizon":10,"n":27,"up":13,"pending":0,"missing":0,"avgPct":-0.9436}],"control":[{"horizon":1,"n":149,"up":61,"pending":0,"missing":0,"avgPct":-0.0955},{"horizon":10,"n":148,"up":55,"pending":0,"missing":1,"avgPct":-2.1717}]},"validation":{"wins":2,"passed":false,"reason":"部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整"},"stress":[{"extra":5,"strategy":{"pct":1.7053,"mdd":6.5231,"buys":188,"sells":179,"missingDays":9},"previous":{"pct":-1.158,"mdd":2.2093,"buys":24,"sells":24,"missingDays":0},"control":{"pct":-9.0725,"mdd":10.8465,"buys":154,"sells":154,"missingDays":9}},{"extra":10,"strategy":{"pct":1.2476,"mdd":6.5662,"buys":185,"sells":176,"missingDays":9},"previous":{"pct":-1.1414,"mdd":2.0524,"buys":20,"sells":20,"missingDays":0},"control":{"pct":-8.5324,"mdd":10.2504,"buys":149,"sells":149,"missingDays":9}}]},
+        {"group":4,"from":"2024-11-28","to":"2025-12-08","universe":39,"included":37,"omitted":["1.600553","0.000024"],"gaps":522,"strategy":{"pct":22.0931,"mdd":4.2189,"missingDays":10,"buys":229,"sells":226,"winPct":56.19,"fees":9467.58,"averageExposurePct":55.3502,"investedDays":196,"blocked":736,"turnoverPct":1881.11},"previous":{"pct":1.3253,"mdd":3.8708,"missingDays":0,"buys":62,"sells":57,"winPct":52.63,"fees":2302.94,"averageExposurePct":10.3904,"investedDays":202,"blocked":48,"turnoverPct":469.57},"control":{"pct":-8.0669,"mdd":10.8288,"missingDays":0,"buys":33,"sells":33,"winPct":12.12,"fees":1573.66,"averageExposurePct":5.7116,"investedDays":31,"blocked":2413,"turnoverPct":318.69},"limited":{"pct":10.5969,"mdd":2.2264,"missingDays":0,"buys":159,"sells":156,"winPct":56.41,"fees":4785.88,"averageExposurePct":33.3367,"investedDays":196,"blocked":1545,"turnoverPct":936.39},"equal":{"pct":27.2865,"mdd":15.666,"missingDays":20,"buys":37,"sells":0,"winPct":null,"fees":231.75,"averageExposurePct":93.0953,"investedDays":250,"blocked":0,"turnoverPct":92.69},"index":{"pct":18.3774,"mdd":12.3254},"panel":{"model":{"n":8989,"up":4304,"predictedUp":3173,"hitUp":1596,"hitOther":3108,"accuracy":0.523306,"balanced":0.517106,"brier":0.249065},"previous":{"n":8989,"up":4304,"predictedUp":3011,"hitUp":1446,"hitOther":3120,"accuracy":0.507954,"balanced":0.500961,"brier":0.252512},"commonModel":{"n":5826,"up":2770,"predictedUp":2130,"hitUp":1064,"hitOther":1990,"accuracy":0.524202,"balanced":0.517647,"brier":0.248976},"commonPrevious":{"n":5826,"up":2770,"predictedUp":1921,"hitUp":919,"hitOther":2054,"accuracy":0.510299,"balanced":0.501945,"brier":0.252167},"commonScore":{"n":5826,"up":2770,"predictedUp":2551,"hitUp":1106,"hitOther":1611,"accuracy":0.466358,"balanced":0.463219,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":226,"up":113,"pending":3,"missing":0,"avgPct":0.1397},{"horizon":10,"n":222,"up":131,"pending":6,"missing":1,"avgPct":1.768}],"previous":[{"horizon":1,"n":62,"up":27,"pending":0,"missing":0,"avgPct":-0.2404},{"horizon":10,"n":58,"up":24,"pending":4,"missing":0,"avgPct":-0.6228}],"control":[{"horizon":1,"n":33,"up":12,"pending":0,"missing":0,"avgPct":-2.409},{"horizon":10,"n":33,"up":10,"pending":0,"missing":0,"avgPct":-7.0725}]},"validation":{"wins":1,"passed":false,"reason":"部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整"},"stress":[{"extra":5,"strategy":{"pct":19.0595,"mdd":4.3732,"buys":228,"sells":225,"missingDays":10},"previous":{"pct":2.3347,"mdd":3.5005,"buys":59,"sells":54,"missingDays":0},"control":{"pct":-8.12,"mdd":10.8621,"buys":33,"sells":33,"missingDays":0}},{"extra":10,"strategy":{"pct":17.5684,"mdd":4.3949,"buys":219,"sells":216,"missingDays":10},"previous":{"pct":0.4147,"mdd":2.4336,"buys":35,"sells":33,"missingDays":10},"control":{"pct":-9.4152,"mdd":12.0762,"buys":33,"sells":33,"missingDays":0}}]},
+        {"group":4,"from":"2025-12-09","to":"2026-12-18","universe":39,"included":37,"omitted":["1.600553","0.000024"],"gaps":512,"strategy":{"pct":-1.9369,"mdd":6.6539,"missingDays":5,"buys":223,"sells":223,"winPct":34.98,"fees":6312.22,"averageExposurePct":23.5615,"investedDays":124,"blocked":677,"turnoverPct":1177.66},"previous":{"pct":-3.4508,"mdd":5.692,"missingDays":0,"buys":77,"sells":77,"winPct":33.77,"fees":2615.46,"averageExposurePct":7.015,"investedDays":181,"blocked":40,"turnoverPct":522.13},"control":{"pct":-5.6774,"mdd":10.3792,"missingDays":0,"buys":102,"sells":102,"winPct":25.49,"fees":4856.19,"averageExposurePct":19.0571,"investedDays":93,"blocked":1225,"turnoverPct":970.82},"limited":{"pct":-2.6468,"mdd":5.8387,"missingDays":5,"buys":219,"sells":219,"winPct":31.96,"fees":4764,"averageExposurePct":15.7889,"investedDays":124,"blocked":830,"turnoverPct":829.93},"equal":{"pct":-19.88,"mdd":29.8834,"missingDays":10,"buys":37,"sells":0,"winPct":null,"fees":233.05,"averageExposurePct":92.8817,"investedDays":250,"blocked":0,"turnoverPct":93.21},"index":{"pct":-13.4597,"mdd":22.9545},"panel":{"model":{"n":9059,"up":4148,"predictedUp":2851,"hitUp":1405,"hitOther":3465,"accuracy":0.537587,"balanced":0.522138,"brier":0.248189},"previous":{"n":9059,"up":4148,"predictedUp":2307,"hitUp":1072,"hitOther":3676,"accuracy":0.52412,"balanced":0.503481,"brier":0.250664},"commonModel":{"n":6467,"up":2921,"predictedUp":2140,"hitUp":1055,"hitOther":2461,"accuracy":0.543683,"balanced":0.5276,"brier":0.247874},"commonPrevious":{"n":6467,"up":2921,"predictedUp":1639,"hitUp":737,"hitOther":2644,"accuracy":0.522808,"balanced":0.49897,"brier":0.25077},"commonScore":{"n":6467,"up":2921,"predictedUp":1865,"hitUp":801,"hitOther":2482,"accuracy":0.507654,"balanced":0.487082,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":223,"up":104,"pending":0,"missing":0,"avgPct":0.0058},{"horizon":10,"n":217,"up":89,"pending":6,"missing":0,"avgPct":-0.3971}],"previous":[{"horizon":1,"n":77,"up":37,"pending":0,"missing":0,"avgPct":0.562},{"horizon":10,"n":76,"up":26,"pending":1,"missing":0,"avgPct":-2.2645}],"control":[{"horizon":1,"n":102,"up":45,"pending":0,"missing":0,"avgPct":-0.2278},{"horizon":10,"n":102,"up":49,"pending":0,"missing":0,"avgPct":0.455}]},"validation":{"wins":2,"passed":false,"reason":"部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整"},"stress":[{"extra":5,"strategy":{"pct":-2.2271,"mdd":6.3949,"buys":224,"sells":224,"missingDays":5},"previous":{"pct":-3.5974,"mdd":5.2542,"buys":76,"sells":76,"missingDays":0},"control":{"pct":-5.7417,"mdd":10.3357,"buys":103,"sells":103,"missingDays":0}},{"extra":10,"strategy":{"pct":-2.5188,"mdd":6.6102,"buys":220,"sells":220,"missingDays":5},"previous":{"pct":-1.0708,"mdd":3.3183,"buys":60,"sells":60,"missingDays":0},"control":{"pct":-6.2231,"mdd":10.6505,"buys":103,"sells":103,"missingDays":0}}]},
+        {"group":5,"from":"2023-11-16","to":"2024-11-27","universe":40,"included":40,"omitted":[],"gaps":3,"strategy":{"pct":14.2873,"mdd":4.0857,"missingDays":0,"buys":228,"sells":217,"winPct":46.54,"fees":7588.35,"averageExposurePct":25.2799,"investedDays":135,"blocked":755,"turnoverPct":1521.61},"previous":{"pct":4.388,"mdd":2.1556,"missingDays":0,"buys":38,"sells":38,"winPct":47.37,"fees":1624.38,"averageExposurePct":10.76,"investedDays":192,"blocked":35,"turnoverPct":322.42},"control":{"pct":-8.1334,"mdd":10.2787,"missingDays":0,"buys":68,"sells":68,"winPct":14.71,"fees":3218.43,"averageExposurePct":12.2964,"investedDays":70,"blocked":2288,"turnoverPct":644.19},"limited":{"pct":9.2355,"mdd":2.6842,"missingDays":0,"buys":223,"sells":212,"winPct":46.23,"fees":4848.26,"averageExposurePct":15.0313,"investedDays":135,"blocked":760,"turnoverPct":903.38},"equal":{"pct":9.0522,"mdd":19.9827,"missingDays":0,"buys":39,"sells":0,"winPct":null,"fees":237.88,"averageExposurePct":94.9524,"investedDays":250,"blocked":0,"turnoverPct":95.14},"index":{"pct":8.4994,"mdd":15.0563},"panel":{"model":{"n":9810,"up":4574,"predictedUp":2814,"hitUp":1431,"hitOther":3853,"accuracy":0.538634,"balanced":0.524361,"brier":0.248865},"previous":{"n":9810,"up":4574,"predictedUp":1826,"hitUp":856,"hitOther":4266,"accuracy":0.52212,"balanced":0.500944,"brier":0.252689},"commonModel":{"n":6678,"up":3095,"predictedUp":1996,"hitUp":1013,"hitOther":2600,"accuracy":0.54103,"balanced":0.526475,"brier":0.248838},"commonPrevious":{"n":6678,"up":3095,"predictedUp":1251,"hitUp":587,"hitOther":2919,"accuracy":0.525007,"balanced":0.502171,"brier":0.252211},"commonScore":{"n":6678,"up":3095,"predictedUp":2680,"hitUp":1220,"hitOther":2123,"accuracy":0.500599,"balanced":0.493352,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":225,"up":108,"pending":3,"missing":0,"avgPct":0.3761},{"horizon":10,"n":217,"up":119,"pending":11,"missing":0,"avgPct":1.6683}],"previous":[{"horizon":1,"n":38,"up":16,"pending":0,"missing":0,"avgPct":-0.1897},{"horizon":10,"n":38,"up":21,"pending":0,"missing":0,"avgPct":0.7028}],"control":[{"horizon":1,"n":68,"up":24,"pending":0,"missing":0,"avgPct":-0.742},{"horizon":10,"n":68,"up":23,"pending":0,"missing":0,"avgPct":-3.0651}]},"validation":{"wins":2,"passed":false,"reason":"窗口改善不稳定或出现风险停买"},"stress":[{"extra":5,"strategy":{"pct":14.0295,"mdd":4.071,"buys":224,"sells":213,"missingDays":0},"previous":{"pct":2.7538,"mdd":2.4145,"buys":35,"sells":35,"missingDays":0},"control":{"pct":-8.2089,"mdd":10.3109,"buys":66,"sells":66,"missingDays":0}},{"extra":10,"strategy":{"pct":12.3674,"mdd":4.3616,"buys":220,"sells":209,"missingDays":0},"previous":{"pct":0.6132,"mdd":2.3104,"buys":27,"sells":27,"missingDays":0},"control":{"pct":-8.5363,"mdd":10.5752,"buys":67,"sells":67,"missingDays":0}}]},
+        {"group":5,"from":"2024-11-28","to":"2025-12-08","universe":40,"included":40,"omitted":[],"gaps":9,"strategy":{"pct":11.4766,"mdd":4.3384,"missingDays":0,"buys":278,"sells":275,"winPct":43.64,"fees":10899.71,"averageExposurePct":56.9268,"investedDays":196,"blocked":948,"turnoverPct":2174.48},"previous":{"pct":3.6659,"mdd":2.5117,"missingDays":0,"buys":70,"sells":67,"winPct":50.75,"fees":2544.49,"averageExposurePct":11.8935,"investedDays":223,"blocked":39,"turnoverPct":513.55},"control":{"pct":-10.3914,"mdd":15.5678,"missingDays":0,"buys":103,"sells":103,"winPct":17.48,"fees":4791.64,"averageExposurePct":21.4014,"investedDays":119,"blocked":1864,"turnoverPct":957.15},"limited":{"pct":8.5038,"mdd":2.5182,"missingDays":0,"buys":185,"sells":182,"winPct":48.35,"fees":5427.12,"averageExposurePct":34.2487,"investedDays":196,"blocked":1882,"turnoverPct":1067.73},"equal":{"pct":12.8359,"mdd":18.3949,"missingDays":8,"buys":40,"sells":0,"winPct":null,"fees":244.57,"averageExposurePct":97.9404,"investedDays":250,"blocked":0,"turnoverPct":97.83},"index":{"pct":18.3774,"mdd":12.3254},"panel":{"model":{"n":9721,"up":4603,"predictedUp":3440,"hitUp":1735,"hitOther":3413,"accuracy":0.529575,"balanced":0.521895,"brier":0.24918},"previous":{"n":9721,"up":4603,"predictedUp":3360,"hitUp":1596,"hitOther":3354,"accuracy":0.509207,"balanced":0.501032,"brier":0.252073},"commonModel":{"n":6580,"up":3123,"predictedUp":2388,"hitUp":1189,"hitOther":2258,"accuracy":0.52386,"balanced":0.516946,"brier":0.249487},"commonPrevious":{"n":6580,"up":3123,"predictedUp":2200,"hitUp":1038,"hitOther":2295,"accuracy":0.506535,"balanced":0.498122,"brier":0.252245},"commonScore":{"n":6580,"up":3123,"predictedUp":2558,"hitUp":1134,"hitOther":2033,"accuracy":0.481307,"balanced":0.475597,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":275,"up":130,"pending":3,"missing":0,"avgPct":0.0404},{"horizon":10,"n":272,"up":129,"pending":6,"missing":0,"avgPct":0.4507}],"previous":[{"horizon":1,"n":70,"up":37,"pending":0,"missing":0,"avgPct":0.8643},{"horizon":10,"n":67,"up":33,"pending":3,"missing":0,"avgPct":1.5058}],"control":[{"horizon":1,"n":103,"up":36,"pending":0,"missing":0,"avgPct":-0.2188},{"horizon":10,"n":103,"up":33,"pending":0,"missing":0,"avgPct":-2.5449}]},"validation":{"wins":3,"passed":true,"reason":""},"stress":[{"extra":5,"strategy":{"pct":11.524,"mdd":4.2038,"buys":279,"sells":276,"missingDays":0},"previous":{"pct":3.3776,"mdd":2.1855,"buys":65,"sells":63,"missingDays":0},"control":{"pct":-10.0254,"mdd":15.2162,"buys":102,"sells":102,"missingDays":0}},{"extra":10,"strategy":{"pct":11.441,"mdd":4.292,"buys":284,"sells":281,"missingDays":0},"previous":{"pct":1.7905,"mdd":2.1728,"buys":49,"sells":47,"missingDays":0},"control":{"pct":-9.0399,"mdd":14.0101,"buys":94,"sells":94,"missingDays":0}}]},
+        {"group":5,"from":"2025-12-09","to":"2026-12-18","universe":40,"included":40,"omitted":[],"gaps":15,"strategy":{"pct":0.8314,"mdd":6.8653,"missingDays":0,"buys":232,"sells":232,"winPct":32.33,"fees":5732.06,"averageExposurePct":18.1372,"investedDays":126,"blocked":715,"turnoverPct":1011.65},"previous":{"pct":-2.0235,"mdd":3.6856,"missingDays":0,"buys":53,"sells":50,"winPct":36,"fees":1929.86,"averageExposurePct":4.9444,"investedDays":188,"blocked":36,"turnoverPct":390.51},"control":{"pct":-0.3929,"mdd":11.7894,"missingDays":3,"buys":197,"sells":197,"winPct":30.46,"fees":9388.18,"averageExposurePct":28.9468,"investedDays":166,"blocked":895,"turnoverPct":1869.05},"limited":{"pct":-1.7653,"mdd":6.1109,"missingDays":0,"buys":234,"sells":234,"winPct":26.92,"fees":4679.75,"averageExposurePct":14.1906,"investedDays":126,"blocked":895,"turnoverPct":767.01},"equal":{"pct":-18.5162,"mdd":30.8682,"missingDays":13,"buys":40,"sells":0,"winPct":null,"fees":243.39,"averageExposurePct":97.2245,"investedDays":250,"blocked":0,"turnoverPct":97.35},"index":{"pct":-13.4597,"mdd":22.9545},"panel":{"model":{"n":9772,"up":4431,"predictedUp":2304,"hitUp":1081,"hitOther":4118,"accuracy":0.53203,"balanced":0.50749,"brier":0.248784},"previous":{"n":9772,"up":4431,"predictedUp":1456,"hitUp":638,"hitOther":4523,"accuracy":0.528142,"balanced":0.495415,"brier":0.251138},"commonModel":{"n":6885,"up":3135,"predictedUp":1709,"hitUp":803,"hitOther":2844,"accuracy":0.529702,"balanced":0.50727,"brier":0.248691},"commonPrevious":{"n":6885,"up":3135,"predictedUp":998,"hitUp":443,"hitOther":3195,"accuracy":0.528395,"balanced":0.496654,"brier":0.251276},"commonScore":{"n":6885,"up":3135,"predictedUp":2076,"hitUp":906,"hitOther":2580,"accuracy":0.506318,"balanced":0.488498,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":232,"up":105,"pending":0,"missing":0,"avgPct":-0.2354},{"horizon":10,"n":226,"up":85,"pending":6,"missing":0,"avgPct":-1.8478}],"previous":[{"horizon":1,"n":52,"up":26,"pending":1,"missing":0,"avgPct":0.4866},{"horizon":10,"n":49,"up":23,"pending":4,"missing":0,"avgPct":-1.2762}],"control":[{"horizon":1,"n":196,"up":79,"pending":0,"missing":1,"avgPct":-0.3819},{"horizon":10,"n":196,"up":77,"pending":0,"missing":1,"avgPct":-1.1569}]},"validation":{"wins":2,"passed":false,"reason":"部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整"},"stress":[{"extra":5,"strategy":{"pct":0.7219,"mdd":6.8747,"buys":231,"sells":231,"missingDays":0},"previous":{"pct":-0.7014,"mdd":2.609,"buys":48,"sells":45,"missingDays":0},"control":{"pct":0.826,"mdd":10.5483,"buys":178,"sells":178,"missingDays":3}},{"extra":10,"strategy":{"pct":0.0532,"mdd":7.0049,"buys":225,"sells":225,"missingDays":0},"previous":{"pct":-1.9305,"mdd":2.1791,"buys":33,"sells":31,"missingDays":0},"control":{"pct":-0.09,"mdd":10.5074,"buys":177,"sells":177,"missingDays":3}}]}
+      ]
+    },
+    "past": {
+      "digest": "c589fc2e152f9ce248d6d11cd87b88cf1b29fa27b98cf44c74ddc2e79ae77abc",
+      "source": "tencent",
+      "end": "2023-11-15",
+      "symbols": 40,
+      "windows": 3,
+      "strategies": {
+        "strategy": {
+          "meanPct": -0.379,
+          "medianPct": -4.4388,
+          "meanMdd": 5.3513,
+          "worstMdd": 6.6965,
+          "positive": 1,
+          "worstPct": -4.7505,
+          "beats": 0,
+          "lowerMdd": 0,
+          "stressMean": [
+            -1.1957,
+            -1.5717
+          ]
+        },
+        "previous": {
+          "meanPct": 0.2395,
+          "medianPct": 0.7212,
+          "meanMdd": 2.0108,
+          "worstMdd": 2.5013,
+          "positive": 2,
+          "worstPct": -1.1112,
+          "beats": 1,
+          "lowerMdd": 0,
+          "stressMean": [
+            0.8004,
+            -0.3003
+          ]
+        },
+        "control": {
+          "meanPct": -1.3688,
+          "medianPct": -0.9341,
+          "meanMdd": 10.9185,
+          "worstMdd": 12.8769,
+          "positive": 1,
+          "worstPct": -5.2533,
+          "beats": 2,
+          "lowerMdd": 3,
+          "stressMean": [
+            -1.4992,
+            -1.6782
+          ]
+        },
+        "limited": {
+          "meanPct": -1.2297,
+          "medianPct": -2.7548,
+          "meanMdd": 4.3434,
+          "worstMdd": 5.6708,
+          "positive": 1,
+          "worstPct": -4.7554,
+          "beats": 2,
+          "lowerMdd": 0
+        },
+        "equal": {
+          "meanPct": 2.0465,
+          "medianPct": 0.1016,
+          "meanMdd": 16.0418,
+          "worstMdd": 21.1625,
+          "positive": 2,
+          "worstPct": -1.8602,
+          "beats": 1,
+          "lowerMdd": 3
+        },
+        "index": {
+          "meanPct": -8.1283,
+          "medianPct": -3.9225,
+          "meanMdd": 23.3782,
+          "worstMdd": 31.1494,
+          "positive": 1,
+          "worstPct": -23.8837,
+          "beats": 1,
+          "lowerMdd": 3
+        }
+      },
+      "panel": {
+        "model": {
+          "n": 25992,
+          "up": 12006,
+          "predictedUp": 8093,
+          "hitUp": 4008,
+          "hitOther": 9901,
+          "accuracy": 0.535126,
+          "balanced": 0.520878,
+          "brier": 0.248662
+        },
+        "previous": {
+          "n": 25992,
+          "up": 12006,
+          "predictedUp": 6414,
+          "hitUp": 3015,
+          "hitOther": 10587,
+          "accuracy": 0.523315,
+          "balanced": 0.504048,
+          "brier": 0.251391
+        },
+        "commonModel": {
+          "n": 18163,
+          "up": 8341,
+          "predictedUp": 5816,
+          "hitUp": 2875,
+          "hitOther": 6881,
+          "accuracy": 0.537136,
+          "balanced": 0.522627,
+          "brier": 0.248427
+        },
+        "commonPrevious": {
+          "n": 18163,
+          "up": 8341,
+          "predictedUp": 4385,
+          "hitUp": 2051,
+          "hitOther": 7488,
+          "accuracy": 0.525189,
+          "balanced": 0.504132,
+          "brier": 0.251342
+        },
+        "commonScore": {
+          "n": 18163,
+          "up": 8341,
+          "predictedUp": 6474,
+          "hitUp": 2835,
+          "hitOther": 6183,
+          "accuracy": 0.496504,
+          "balanced": 0.484696,
+          "brier": null
+        }
+      },
+      "intervals": {
+        "previous": {
+          "days": 747,
+          "delta": 0.011947,
+          "low": -0.000769,
+          "high": 0.023659
+        },
+        "control": {
+          "days": 747,
+          "delta": 0.040632,
+          "low": 0.023718,
+          "high": 0.057509
+        }
+      },
+      "rows": [
+        {"group":1,"from":"2020-10-16","to":"2021-10-26","universe":40,"included":39,"omitted":["0.000602"],"gaps":284,"strategy":{"pct":-4.7505,"mdd":6.4674,"missingDays":10,"buys":282,"sells":278,"winPct":30.94,"fees":5919.31,"averageExposurePct":16.8435,"investedDays":157,"blocked":515,"turnoverPct":1010.18},"previous":{"pct":0.7212,"mdd":2.2794,"missingDays":0,"buys":83,"sells":82,"winPct":47.56,"fees":3042.54,"averageExposurePct":9.1549,"investedDays":230,"blocked":47,"turnoverPct":607.33},"control":{"pct":2.0811,"mdd":9.1864,"missingDays":7,"buys":335,"sells":330,"winPct":33.03,"fees":15563.91,"averageExposurePct":62.8418,"investedDays":250,"blocked":100,"turnoverPct":3100.76},"limited":{"pct":-4.7554,"mdd":5.5887,"missingDays":11,"buys":284,"sells":280,"winPct":33.93,"fees":5247.86,"averageExposurePct":17.4888,"investedDays":170,"blocked":1064,"turnoverPct":855.03},"equal":{"pct":7.8982,"mdd":9.4896,"missingDays":19,"buys":39,"sells":0,"winPct":null,"fees":235.41,"averageExposurePct":94.3225,"investedDays":250,"blocked":0,"turnoverPct":94.16},"index":{"pct":3.4212,"mdd":20.3946},"panel":{"model":{"n":8501,"up":3939,"predictedUp":2471,"hitUp":1205,"hitOther":3296,"accuracy":0.529467,"balanced":0.514203,"brier":0.249364},"previous":{"n":8501,"up":3939,"predictedUp":2091,"hitUp":1028,"hitOther":3499,"accuracy":0.532526,"balanced":0.513984,"brier":0.251646},"commonModel":{"n":6018,"up":2767,"predictedUp":1758,"hitUp":845,"hitOther":2338,"accuracy":0.528913,"balanced":0.512274,"brier":0.249036},"commonPrevious":{"n":6018,"up":2767,"predictedUp":1458,"hitUp":721,"hitOther":2514,"accuracy":0.537554,"balanced":0.516936,"brier":0.251196},"commonScore":{"n":6018,"up":2767,"predictedUp":2170,"hitUp":961,"hitOther":2042,"accuracy":0.499003,"balanced":0.487711,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":282,"up":129,"pending":0,"missing":0,"avgPct":0.0903},{"horizon":10,"n":273,"up":130,"pending":9,"missing":0,"avgPct":0.674}],"previous":[{"horizon":1,"n":83,"up":42,"pending":0,"missing":0,"avgPct":-0.0099},{"horizon":10,"n":81,"up":33,"pending":1,"missing":1,"avgPct":-1.1432}],"control":[{"horizon":1,"n":334,"up":153,"pending":0,"missing":1,"avgPct":0.0962},{"horizon":10,"n":316,"up":144,"pending":10,"missing":9,"avgPct":0.0566}]},"validation":{"wins":0,"passed":false,"reason":"部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整"},"stress":[{"extra":5,"strategy":{"pct":-4.734,"mdd":6.4408,"buys":271,"sells":267,"missingDays":11},"previous":{"pct":0.8003,"mdd":2.1406,"buys":66,"sells":65,"missingDays":0},"control":{"pct":1.66,"mdd":9.1625,"buys":333,"sells":328,"missingDays":7}},{"extra":10,"strategy":{"pct":-5.4854,"mdd":6.728,"buys":253,"sells":249,"missingDays":11},"previous":{"pct":-0.5554,"mdd":1.8662,"buys":47,"sells":46,"missingDays":1},"control":{"pct":-0.6788,"mdd":9.765,"buys":333,"sells":328,"missingDays":7}}]},
+        {"group":1,"from":"2021-10-27","to":"2022-11-04","universe":40,"included":39,"omitted":["0.000602"],"gaps":294,"strategy":{"pct":8.0522,"mdd":2.8899,"missingDays":0,"buys":188,"sells":188,"winPct":52.66,"fees":7689.61,"averageExposurePct":19.644,"investedDays":93,"blocked":579,"turnoverPct":1530.89},"previous":{"pct":-1.1112,"mdd":2.5013,"missingDays":0,"buys":39,"sells":39,"winPct":41.03,"fees":1414.89,"averageExposurePct":3.889,"investedDays":176,"blocked":30,"turnoverPct":282.81},"control":{"pct":-0.9341,"mdd":12.8769,"missingDays":4,"buys":128,"sells":128,"winPct":34.38,"fees":6052.48,"averageExposurePct":24.3829,"investedDays":103,"blocked":1411,"turnoverPct":1204.8},"limited":{"pct":3.821,"mdd":1.7706,"missingDays":0,"buys":176,"sells":176,"winPct":53.41,"fees":4622.4,"averageExposurePct":11.3432,"investedDays":93,"blocked":618,"turnoverPct":885.74},"equal":{"pct":0.1016,"mdd":21.1625,"missingDays":38,"buys":39,"sells":0,"winPct":null,"fees":236.55,"averageExposurePct":94.2386,"investedDays":250,"blocked":0,"turnoverPct":94.12},"index":{"pct":-23.8837,"mdd":31.1494},"panel":{"model":{"n":8544,"up":4064,"predictedUp":2988,"hitUp":1489,"hitOther":2981,"accuracy":0.523174,"balanced":0.515895,"brier":0.249437},"previous":{"n":8544,"up":4064,"predictedUp":2325,"hitUp":1072,"hitOther":3227,"accuracy":0.50316,"balanced":0.492046,"brier":0.253115},"commonModel":{"n":5891,"up":2768,"predictedUp":2147,"hitUp":1071,"hitOther":2047,"accuracy":0.529282,"balanced":0.521191,"brier":0.249205},"commonPrevious":{"n":5891,"up":2768,"predictedUp":1557,"hitUp":701,"hitOther":2267,"accuracy":0.503819,"balanced":0.489578,"brier":0.252963},"commonScore":{"n":5891,"up":2768,"predictedUp":2168,"hitUp":946,"hitOther":1901,"accuracy":0.48328,"balanced":0.475236,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":188,"up":86,"pending":0,"missing":0,"avgPct":0.1984},{"horizon":10,"n":188,"up":105,"pending":0,"missing":0,"avgPct":1.0437}],"previous":[{"horizon":1,"n":39,"up":15,"pending":0,"missing":0,"avgPct":-0.3507},{"horizon":10,"n":39,"up":17,"pending":0,"missing":0,"avgPct":-0.5702}],"control":[{"horizon":1,"n":128,"up":51,"pending":0,"missing":0,"avgPct":-0.4227},{"horizon":10,"n":127,"up":61,"pending":0,"missing":1,"avgPct":-0.7581}]},"validation":{"wins":0,"passed":false,"reason":"部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整"},"stress":[{"extra":5,"strategy":{"pct":5.6953,"mdd":2.9927,"buys":186,"sells":186,"missingDays":0},"previous":{"pct":-0.1018,"mdd":1.8988,"buys":35,"sells":35,"missingDays":0},"control":{"pct":-0.7423,"mdd":12.511,"buys":129,"sells":129,"missingDays":4}},{"extra":10,"strategy":{"pct":5.5358,"mdd":2.8902,"buys":183,"sells":183,"missingDays":0},"previous":{"pct":-2.2909,"mdd":2.82,"buys":20,"sells":20,"missingDays":0},"control":{"pct":1.0173,"mdd":12.2111,"buys":123,"sells":123,"missingDays":4}}]},
+        {"group":1,"from":"2022-11-07","to":"2023-11-15","universe":40,"included":39,"omitted":["0.000602"],"gaps":256,"strategy":{"pct":-4.4388,"mdd":6.6965,"missingDays":0,"buys":245,"sells":234,"winPct":31.2,"fees":6426.4,"averageExposurePct":21.1292,"investedDays":135,"blocked":784,"turnoverPct":1204.65},"previous":{"pct":1.1085,"mdd":1.2516,"missingDays":0,"buys":26,"sells":24,"winPct":45.83,"fees":1065.6,"averageExposurePct":5.1278,"investedDays":191,"blocked":26,"turnoverPct":216.46},"control":{"pct":-5.2533,"mdd":10.6921,"missingDays":0,"buys":186,"sells":186,"winPct":30.65,"fees":8583.49,"averageExposurePct":43.9188,"investedDays":193,"blocked":722,"turnoverPct":1698.68},"limited":{"pct":-2.7548,"mdd":5.6708,"missingDays":1,"buys":216,"sells":202,"winPct":33.17,"fees":4779.7,"averageExposurePct":19.0862,"investedDays":135,"blocked":1248,"turnoverPct":887.45},"equal":{"pct":-1.8602,"mdd":17.4733,"missingDays":3,"buys":39,"sells":0,"winPct":null,"fees":236.11,"averageExposurePct":94.3993,"investedDays":250,"blocked":0,"turnoverPct":94.33},"index":{"pct":-3.9225,"mdd":18.5907},"panel":{"model":{"n":8947,"up":4003,"predictedUp":2634,"hitUp":1314,"hitOther":3624,"accuracy":0.551917,"balanced":0.530632,"brier":0.247256},"previous":{"n":8947,"up":4003,"predictedUp":1998,"hitUp":915,"hitOther":3861,"accuracy":0.53381,"balanced":0.504763,"brier":0.249503},"commonModel":{"n":6254,"up":2806,"predictedUp":1911,"hitUp":959,"hitOther":2496,"accuracy":0.552446,"balanced":0.532833,"brier":0.247108},"commonPrevious":{"n":6254,"up":2806,"predictedUp":1370,"hitUp":629,"hitOther":2707,"accuracy":0.533419,"balanced":0.504628,"brier":0.249955},"commonScore":{"n":6254,"up":2806,"predictedUp":2136,"hitUp":928,"hitOther":2240,"accuracy":0.506556,"balanced":0.490186,"brier":null}},"entries":{"strategy":[{"horizon":1,"n":245,"up":108,"pending":0,"missing":0,"avgPct":0.1016},{"horizon":10,"n":232,"up":120,"pending":13,"missing":0,"avgPct":0.1105}],"previous":[{"horizon":1,"n":26,"up":14,"pending":0,"missing":0,"avgPct":-0.2757},{"horizon":10,"n":26,"up":13,"pending":0,"missing":0,"avgPct":0.4922}],"control":[{"horizon":1,"n":186,"up":78,"pending":0,"missing":0,"avgPct":-0.3092},{"horizon":10,"n":186,"up":91,"pending":0,"missing":0,"avgPct":0.2684}]},"validation":{"wins":1,"passed":false,"reason":"部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整"},"stress":[{"extra":5,"strategy":{"pct":-4.5485,"mdd":6.7228,"buys":248,"sells":237,"missingDays":0},"previous":{"pct":1.7028,"mdd":1.2551,"buys":23,"sells":21,"missingDays":0},"control":{"pct":-5.4153,"mdd":10.3364,"buys":167,"sells":167,"missingDays":0}},{"extra":10,"strategy":{"pct":-4.7656,"mdd":6.7998,"buys":236,"sells":225,"missingDays":0},"previous":{"pct":1.9455,"mdd":1.0028,"buys":16,"sells":14,"missingDays":0},"control":{"pct":-5.373,"mdd":10.5304,"buys":164,"sells":164,"missingDays":0}}]}
+      ]
+    },
+    "minutes": {
+      "digest": "437ac3ae032f1af475da92cdc9883ebe0f0e7381874231bb14cd9409f097ec75",
+      "source": "sina",
+      "end": "2026-12-18",
+      "symbols": 40,
+      "windows": 1,
+      "strategies": {
+        "strategy": {
+          "meanPct": 0.0211,
+          "medianPct": 0.0211,
+          "meanMdd": 0.3097,
+          "worstMdd": 0.3097,
+          "positive": 1,
+          "worstPct": 0.0211,
+          "beats": 0,
+          "lowerMdd": 0,
+          "stressMean": [
+            -0.0267,
+            -0.0655
+          ]
+        },
+        "previous": {
+          "meanPct": -0.2201,
+          "medianPct": -0.2201,
+          "meanMdd": 0.3848,
+          "worstMdd": 0.3848,
+          "positive": 0,
+          "worstPct": -0.2201,
+          "beats": 1,
+          "lowerMdd": 1,
+          "stressMean": [
+            -0.2301,
+            -0.1245
+          ]
+        },
+        "control": {
+          "meanPct": -0.2065,
+          "medianPct": -0.2065,
+          "meanMdd": 1.5283,
+          "worstMdd": 1.5283,
+          "positive": 0,
+          "worstPct": -0.2065,
+          "beats": 1,
+          "lowerMdd": 1,
+          "stressMean": [
+            -0.2631,
+            -0.3816
+          ]
+        },
+        "limited": {
+          "meanPct": 0.009,
+          "medianPct": 0.009,
+          "meanMdd": 0.1548,
+          "worstMdd": 0.1548,
+          "positive": 1,
+          "worstPct": 0.009,
+          "beats": 1,
+          "lowerMdd": 0
+        },
+        "equal": {
+          "meanPct": 5.4084,
+          "medianPct": 5.4084,
+          "meanMdd": 1.4644,
+          "worstMdd": 1.4644,
+          "positive": 1,
+          "worstPct": 5.4084,
+          "beats": 0,
+          "lowerMdd": 1
+        },
+        "index": {
+          "meanPct": -0.1021,
+          "medianPct": -0.1021,
+          "meanMdd": 1.2246,
+          "worstMdd": 1.2246,
+          "positive": 0,
+          "worstPct": -0.1021,
+          "beats": 1,
+          "lowerMdd": 1
+        }
+      },
+      "panel": {
+        "model": {
+          "n": 296,
+          "up": 149,
+          "predictedUp": 69,
+          "hitUp": 30,
+          "hitOther": 108,
+          "accuracy": 0.466216,
+          "balanced": 0.468018,
+          "brier": 0.25052
+        },
+        "previous": {
+          "n": 296,
+          "up": 149,
+          "predictedUp": 58,
+          "hitUp": 34,
+          "hitOther": 123,
+          "accuracy": 0.530405,
+          "balanced": 0.532461,
+          "brier": 0.253308
+        },
+        "commonModel": {
+          "n": 156,
+          "up": 75,
+          "predictedUp": 46,
+          "hitUp": 20,
+          "hitOther": 55,
+          "accuracy": 0.480769,
+          "balanced": 0.47284,
+          "brier": 0.248999
+        },
+        "commonPrevious": {
+          "n": 156,
+          "up": 75,
+          "predictedUp": 26,
+          "hitUp": 17,
+          "hitOther": 72,
+          "accuracy": 0.570513,
+          "balanced": 0.557778,
+          "brier": 0.243753
+        },
+        "commonScore": {
+          "n": 156,
+          "up": 75,
+          "predictedUp": 32,
+          "hitUp": 12,
+          "hitOther": 61,
+          "accuracy": 0.467949,
+          "balanced": 0.456543,
+          "brier": null
+        }
+      },
+      "intervals": {
+        "previous": {
+          "days": 8,
+          "delta": -0.089744,
+          "low": null,
+          "high": null
+        },
+        "control": {
+          "days": 8,
+          "delta": 0.012821,
+          "low": null,
+          "high": null
+        }
+      },
+      "rows": [
+        {"group":1,"from":"2026-12-07","to":"2026-12-18","universe":40,"included":39,"omitted":["0.000602"],"gaps":10,"interval":{"period":"5m","marketGaps":0,"available":18310,"expected":18330},"strategy":{"pct":0.0211,"mdd":0.3097,"missingDays":0,"buys":18,"sells":15,"winPct":46.67,"fees":598.82,"averageExposurePct":6.8223,"investedDays":6,"blocked":2620,"turnoverPct":125.2},"previous":{"pct":-0.2201,"mdd":0.3848,"missingDays":0,"buys":7,"sells":6,"winPct":16.67,"fees":244.85,"averageExposurePct":6.4035,"investedDays":8,"blocked":18,"turnoverPct":51.54},"control":{"pct":-0.2065,"mdd":1.5283,"missingDays":0,"buys":24,"sells":7,"winPct":28.57,"fees":561.88,"averageExposurePct":48.8413,"investedDays":10,"blocked":342,"turnoverPct":154.04},"limited":{"pct":0.009,"mdd":0.1548,"missingDays":0,"buys":18,"sells":15,"winPct":46.67,"fees":321.33,"averageExposurePct":3.4056,"investedDays":6,"blocked":2620,"turnoverPct":62.45},"equal":{"pct":5.4084,"mdd":1.4644,"missingDays":0,"buys":39,"sells":0,"winPct":null,"fees":238.63,"averageExposurePct":95.6242,"investedDays":10,"blocked":0,"turnoverPct":95.45},"index":{"pct":-0.1021,"mdd":1.2246},"panel":{"model":{"n":296,"up":149,"predictedUp":69,"hitUp":30,"hitOther":108,"accuracy":0.466216,"balanced":0.468018,"brier":0.25052},"previous":{"n":296,"up":149,"predictedUp":58,"hitUp":34,"hitOther":123,"accuracy":0.530405,"balanced":0.532461,"brier":0.253308},"commonModel":{"n":156,"up":75,"predictedUp":46,"hitUp":20,"hitOther":55,"accuracy":0.480769,"balanced":0.47284,"brier":0.248999},"commonPrevious":{"n":156,"up":75,"predictedUp":26,"hitUp":17,"hitOther":72,"accuracy":0.570513,"balanced":0.557778,"brier":0.243753},"commonScore":{"n":156,"up":75,"predictedUp":32,"hitUp":12,"hitOther":61,"accuracy":0.467949,"balanced":0.456543,"brier":null}},"validation":{"wins":0,"passed":false,"reason":"可用历史不足 30 个交易日，只展示区间回放"},"stress":[{"extra":5,"strategy":{"pct":-0.0267,"mdd":0.322,"buys":18,"sells":15,"missingDays":0},"previous":{"pct":-0.2301,"mdd":0.3898,"buys":7,"sells":6,"missingDays":0},"control":{"pct":-0.2631,"mdd":1.5448,"buys":24,"sells":7,"missingDays":0}},{"extra":10,"strategy":{"pct":-0.0655,"mdd":0.3333,"buys":18,"sells":15,"missingDays":0},"previous":{"pct":-0.1245,"mdd":0.2975,"buys":5,"sells":5,"missingDays":0},"control":{"pct":-0.3816,"mdd":1.5614,"buys":24,"sells":7,"missingDays":0}}]}
+      ]
+    }
+  }
+}

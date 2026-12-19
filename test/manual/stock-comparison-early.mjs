@@ -1,6 +1,7 @@
 // 仅供手动复核。旧区间超出应用日线缓存深度，取独立行情源的未复权 day 字段。
 // 历史比较沿用同一固定名单和当前名称过滤，不能消除生存者偏差。
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { members } from './stock-comparison-data.mjs';
 import M from '../../lib/quant/stock-model.js';
 
@@ -11,7 +12,7 @@ async function segment(symbol, from, to) {
   const query = [symbol,'day',from,to,640,''].join(',');
   const url = 'https://proxy.finance.qq.com/ifzqgtimg/appstock/app/fqkline/get?param=' + encodeURIComponent(query);
   const res = await fetch(url, { signal:AbortSignal.timeout(15000) });
-  assert.ok(res.ok);
+  if (!res.ok) throw new Error('历史服务返回 HTTP ' + res.status + '，请稍后再试');
   const rows = (await res.json()).data?.[symbol]?.day;
   assert.ok(Array.isArray(rows), '缺少未复权行情');
   const bars = rows.map(([d,o,c,h,l,v]) => ({ d, o:Number(o), h:Number(h), l:Number(l),
@@ -24,23 +25,16 @@ async function segment(symbol, from, to) {
 export async function early(data) {
   const ids = members(1);
   const queue = [M.INDEX,...ids], feed = new Map();
-  async function worker() {
-    while (queue.length) {
-      const id = queue.shift();
-      const symbol = (id.startsWith('1.') ? 'sh' : 'sz') + id.slice(2);
-      const bars = [], missing = [];
-      for (const [from,to] of ranges) {
-        try { bars.push(...await segment(symbol,from,to)); }
-        catch {
-          try { bars.push(...await segment(symbol,from,to)); }
-          catch { missing.push([from,to]); }
-        }
-      }
-      bars.forEach((b,i) => { b.pct = i ? (b.c / bars[i-1].c - 1) * 100 : null; });
-      feed.set(id,{ source:'tencent', bars, missing });
+  for (const id of queue) {
+    const symbol = (id.startsWith('1.') ? 'sh' : 'sz') + id.slice(2);
+    const bars = [], missing = [];
+    for (const [from,to] of ranges) {
+      await delay(500);
+      bars.push(...await segment(symbol,from,to));
     }
+    bars.forEach((b,i) => { b.pct = i ? (b.c / bars[i-1].c - 1) * 100 : null; });
+    feed.set(id,{ source:'tencent', bars, missing });
   }
-  await Promise.all(Array.from({ length:3 },worker));
   const market = feed.get(M.INDEX);
   assert.equal(market.bars.at(-1)?.d, end);
   assert.ok(market.bars.length >= M.HISTORY + 750);

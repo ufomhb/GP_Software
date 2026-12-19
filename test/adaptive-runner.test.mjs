@@ -7,6 +7,7 @@ import { createQuantRunner } from '../src/services/paper-quant-runner.js';
 import Q from '../src/services/paper-quant.js';
 import L from '../src/services/paper-ledger.js';
 import M from '../lib/quant/stock-model.js';
+import Multi from '../lib/quant/stock-multi.js';
 import Evidence from '../src/services/stock-evidence.js';
 import Training from '../src/services/stock-training.js';
 import { at, security, sample, rules, id, quote, market, cfg } from './helpers/adaptive-stock.mjs';
@@ -108,6 +109,80 @@ test('盘中只观察到模拟成交使用同一模型，训练按日共享、�
   assert.equal(e.requests.length, 6);
   await e.runner.tick();
   assert.deepEqual(e.runner.status(user).model.evidence, evidence);
+});
+
+test('多周期默认观察，不同版本分开存证，只有明确取消观察后才记入模拟账本', async () => {
+  const e = scenario();
+  const multi = { ...rules, engine:'multi' };
+  const start = { enabled:true, rules:multi, confirm:true, version:'' };
+  await assert.rejects(e.runner.change(user, { ...start, autoTune:true }), /自动调参/);
+  const observed = await e.runner.change(user,start);
+  assert.equal(observed.observeOnly,true);
+  assert.equal(observed.model.version,Multi.VERSION);
+  const cash = e.account.cash;
+  await Promise.all([e.runner.tick(),e.runner.tick()]);
+  const status = e.runner.status(user);
+  const row = status.items[0];
+  assert.equal(row.prediction.version,Multi.VERSION);
+  assert.equal(row.prediction.ready,true,row.reason);
+  assert.equal(row.prediction.quality.passed,false);
+  assert.equal(row.prediction.cycle.tilt,0);
+  assert.equal(row.planned,'buy',row.reason);
+  assert.equal(row.action,'hold');
+  assert.equal(row.cap,100);
+  assert.ok(Number.isFinite(row.previousUp));
+  assert.equal(status.model.evidence.pending,1);
+  assert.equal(status.model.otherEvidence,null);
+  assert.equal(status.model.allocation.factor,1);
+  assert.equal(e.account.cash,cash);
+  assert.equal(e.account.trades.length,0);
+  assert.equal(e.account.adminAuto.risk,undefined);
+  const first = structuredClone(e.account.adminAuto.multiEvidence);
+  assert.equal(first.pending[0].items[0].previousUp,row.previousUp);
+  await e.pause();
+  await e.enable(true);
+  await e.runner.tick();
+  const old = e.runner.status(user);
+  assert.equal(old.model.version,M.VERSION);
+  assert.equal(old.model.evidence.pending,1);
+  assert.equal(old.model.otherEvidence.pending,1);
+  assert.equal(old.items[0].prediction.up,row.previousUp);
+  assert.deepEqual(e.account.adminAuto.multiEvidence,first);
+  await e.pause();
+  await e.enable(false,{rules:multi});
+  await e.runner.tick();
+  assert.equal(e.account.trades.length,1);
+  assert.equal(e.account.trades[0].shares,row.shares);
+  assert.deepEqual(e.account.trades[0].signal.prediction,row.prediction);
+  assert.equal(e.account.trades[0].signal.rules.engine,'multi');
+  assert.deepEqual(e.account.adminAuto.multiEvidence,first);
+  e.day = '2026-12-04';
+  await e.runner.tick();
+  const model = e.runner.status(user).model;
+  assert.equal(model.evidence.all.n,1);
+  assert.equal(model.evidence.panel.model.n,1);
+  assert.equal(model.evidence.panel.previous.n,1);
+  assert.equal(model.evidence.recent[0].previousUp,row.previousUp);
+  assert.equal(model.otherEvidence.all.n,0);
+  assert.equal(model.otherEvidence.pending,1);
+  await e.pause();
+  const saved = structuredClone(e.account);
+  await e.runner.tick();
+  assert.deepEqual(e.account,saved);
+});
+
+test('多周期在指数过期、取价时暂停或切到备用实例时不提交模拟成交', async () => {
+  for (const kind of ['stale','paused','standby']) {
+    const e = scenario();
+    await e.enable(false,{rules:{...rules,engine:'multi'}});
+    if (kind === 'stale') e.quote = { [M.INDEX]:{quoteAt:at(day)-91000} };
+    if (kind === 'paused') e.beforeQuote = () => e.pause();
+    if (kind === 'standby') e.beforeQuote = () => { e.active = false; };
+    await e.runner.tick();
+    assert.equal(e.account.trades.length,0,kind);
+    assert.equal(e.account.adminAuto.multiEvidence?.pending.length || 0,0);
+    if (kind === 'stale') assert.match(e.runner.status(user).items[0].reason,/过期/);
+  }
 });
 
 test('默认观察和显式观察都禁止清除回撤停买状态，只有确认模拟成交后可以重设', async () => {
