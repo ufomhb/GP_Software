@@ -495,6 +495,9 @@ test('DOM：多周期默认观察，固定日期三方回测、预算敏感性�
     assert.equal(count('#quantBudgetCheck tbody tr'),2);
     assert.match(get('#quantBudgetCheck').textContent,/降低预算.*5 基点.*50.00%/);
     assert.match(get('#quantStress').textContent,/多周期收益.*自适应收益.*技术评分收益/);
+    assert.equal(count('#quantStress tbody tr'),4);
+    assert.equal(get('#quantImpactNote').hidden,false);
+    assert.match(get('#quantStress tbody tr:last-child').textContent,/含冲击及限量/);
     assert.equal(count('#quantPreview img'),0);
     assert.match(get('#quantPreview').textContent,/十日情景.*上涨概率的主要贡献/);
     assert.doesNotMatch(get('#quantReport').textContent,/NaN|Infinity|undefined/);

@@ -1,0 +1,1512 @@
+{
+  "base": "fc3e1b9cd10cdef344464d9cd3d581c24177abe4d347803344a5229e28f9fabf",
+  "actions": "f4a5358a3a7f0b2a6bb6b3c351ae49daec72230f6cbe096a10184b11174e5fb3",
+  "fillCosts": {
+    "fees": {
+      "rate": 0.00025,
+      "min": 5,
+      "taxRate": 0.0005,
+      "slippageBps": 5,
+      "transferRate": 0
+    },
+    "trading": {
+      "slippageScale": true,
+      "volumeCap": true,
+      "volumeCapPct": 1
+    }
+  },
+  "status": [
+    {
+      "secid": "0.000877",
+      "before": "天山股份",
+      "after": "ST天山",
+      "pause": "2026-12-03",
+      "effective": "2026-12-04"
+    },
+    {
+      "secid": "0.000820",
+      "before": "神雾节能",
+      "after": "*ST节能",
+      "pause": "2025-04-29",
+      "effective": "2025-04-30"
+    }
+  ],
+  "rows": [
+    {
+      "key": "development",
+      "group": 1,
+      "from": "2023-11-16",
+      "to": "2024-11-27",
+      "previousNoBuffer": {
+        "pct": -2.0014,
+        "mdd": 2.7262,
+        "exposure": 7.0299,
+        "buys": 47,
+        "sells": 46,
+        "win": 43.48,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": -3.4243,
+        "mdd": 4.9426,
+        "exposure": 14.3988,
+        "buys": 70,
+        "sells": 69,
+        "win": 30.43,
+        "missing": 2,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": -0.3209,
+          "mdd": 5.4115,
+          "exposure": 17.1846,
+          "buys": 215,
+          "sells": 211,
+          "win": 40.28,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": 0.3211,
+          "mdd": 2.0754,
+          "exposure": 5.8186,
+          "buys": 26,
+          "sells": 24,
+          "win": 33.33,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -10.2164,
+          "mdd": 10.5752,
+          "exposure": 31.5946,
+          "buys": 152,
+          "sells": 152,
+          "win": 24.34,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": 3.1103,
+          "mdd": 3.0385,
+          "exposure": 14.537,
+          "buys": 240,
+          "sells": 235,
+          "win": 41.7,
+          "missing": 2,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "development",
+      "group": 1,
+      "from": "2024-11-28",
+      "to": "2025-12-08",
+      "previousNoBuffer": {
+        "pct": 0.086,
+        "mdd": 2.3525,
+        "exposure": 8.519,
+        "buys": 57,
+        "sells": 52,
+        "win": 40.38,
+        "missing": 5,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": -0.9047,
+        "mdd": 7.5293,
+        "exposure": 29.0356,
+        "buys": 127,
+        "sells": 113,
+        "win": 34.51,
+        "missing": 5,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": 15.584,
+          "mdd": 3.9033,
+          "exposure": 56.6742,
+          "buys": 242,
+          "sells": 239,
+          "win": 46.86,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": -1.5979,
+          "mdd": 2.9948,
+          "exposure": 5.0951,
+          "buys": 33,
+          "sells": 29,
+          "win": 27.59,
+          "missing": 5,
+          "halted": false
+        },
+        "control": {
+          "pct": 16.8905,
+          "mdd": 9.1495,
+          "exposure": 62.61,
+          "buys": 328,
+          "sells": 323,
+          "win": 34.06,
+          "missing": 5,
+          "halted": false
+        },
+        "limited": {
+          "pct": 6.7258,
+          "mdd": 2.105,
+          "exposure": 33.3448,
+          "buys": 162,
+          "sells": 159,
+          "win": 45.91,
+          "missing": 0,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "development",
+      "group": 1,
+      "from": "2025-12-09",
+      "to": "2026-12-18",
+      "previousNoBuffer": {
+        "pct": -1.7388,
+        "mdd": 2.8045,
+        "exposure": 7.0998,
+        "buys": 64,
+        "sells": 63,
+        "win": 44.44,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": -10.2579,
+        "mdd": 11.7925,
+        "exposure": 12.5254,
+        "buys": 101,
+        "sells": 100,
+        "win": 23,
+        "missing": 0,
+        "halted": true
+      },
+      "costs": {
+        "strategy": {
+          "pct": 3.0448,
+          "mdd": 6.4336,
+          "exposure": 20.961,
+          "buys": 236,
+          "sells": 236,
+          "win": 32.63,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": -0.8436,
+          "mdd": 1.8491,
+          "exposure": 3.104,
+          "buys": 28,
+          "sells": 27,
+          "win": 33.33,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -1.1038,
+          "mdd": 10.3746,
+          "exposure": 22.8363,
+          "buys": 128,
+          "sells": 128,
+          "win": 32.81,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": -2.6008,
+          "mdd": 5.9772,
+          "exposure": 15.4514,
+          "buys": 224,
+          "sells": 224,
+          "win": 27.68,
+          "missing": 0,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "development",
+      "group": 2,
+      "from": "2023-11-16",
+      "to": "2024-11-27",
+      "previousNoBuffer": {
+        "pct": -4.6295,
+        "mdd": 4.8763,
+        "exposure": 3.6436,
+        "buys": 43,
+        "sells": 43,
+        "win": 34.88,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": -3.0493,
+        "mdd": 6.7455,
+        "exposure": 7.7412,
+        "buys": 63,
+        "sells": 60,
+        "win": 31.67,
+        "missing": 0,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": 4.5301,
+          "mdd": 5.7922,
+          "exposure": 13.635,
+          "buys": 200,
+          "sells": 193,
+          "win": 43.52,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": -1.1959,
+          "mdd": 1.9484,
+          "exposure": 2.5548,
+          "buys": 15,
+          "sells": 15,
+          "win": 20,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -9.802,
+          "mdd": 10.292,
+          "exposure": 9.7797,
+          "buys": 54,
+          "sells": 54,
+          "win": 7.41,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": 1.8439,
+          "mdd": 5.0492,
+          "exposure": 9.3219,
+          "buys": 242,
+          "sells": 235,
+          "win": 40,
+          "missing": 0,
+          "halted": false
+        }
+      },
+      "historical": {
+        "strategy": {
+          "pct": 3.1222,
+          "mdd": 5.9774,
+          "exposure": 13.8091,
+          "buys": 201,
+          "sells": 194,
+          "win": 42.78,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": -1.446,
+          "mdd": 2.1966,
+          "exposure": 2.8391,
+          "buys": 18,
+          "sells": 18,
+          "win": 22.22,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -9.802,
+          "mdd": 10.292,
+          "exposure": 9.7797,
+          "buys": 54,
+          "sells": 54,
+          "win": 7.41,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": 0.1881,
+          "mdd": 5.4138,
+          "exposure": 8.4527,
+          "buys": 214,
+          "sells": 207,
+          "win": 39.13,
+          "missing": 0,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "development",
+      "group": 2,
+      "from": "2024-11-28",
+      "to": "2025-12-08",
+      "previousNoBuffer": {
+        "pct": 0.2123,
+        "mdd": 2.3285,
+        "exposure": 7.0925,
+        "buys": 72,
+        "sells": 68,
+        "win": 54.41,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": -4.7161,
+        "mdd": 6.858,
+        "exposure": 20.2508,
+        "buys": 117,
+        "sells": 108,
+        "win": 35.19,
+        "missing": 0,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": 14.263,
+          "mdd": 4.3243,
+          "exposure": 52.0394,
+          "buys": 257,
+          "sells": 254,
+          "win": 44.49,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": 1.0671,
+          "mdd": 1.4294,
+          "exposure": 3.3065,
+          "buys": 33,
+          "sells": 31,
+          "win": 51.61,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -4.7618,
+          "mdd": 10.6495,
+          "exposure": 19.8354,
+          "buys": 103,
+          "sells": 103,
+          "win": 28.16,
+          "missing": 10,
+          "halted": true
+        },
+        "limited": {
+          "pct": 8.2872,
+          "mdd": 2.3319,
+          "exposure": 32.9427,
+          "buys": 173,
+          "sells": 170,
+          "win": 42.35,
+          "missing": 0,
+          "halted": false
+        }
+      },
+      "historical": {
+        "strategy": {
+          "pct": 13.8179,
+          "mdd": 4.74,
+          "exposure": 51.9504,
+          "buys": 261,
+          "sells": 258,
+          "win": 43.8,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": 1.0671,
+          "mdd": 1.4294,
+          "exposure": 3.3065,
+          "buys": 33,
+          "sells": 31,
+          "win": 51.61,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -3.055,
+          "mdd": 10.0162,
+          "exposure": 20.0408,
+          "buys": 104,
+          "sells": 104,
+          "win": 27.88,
+          "missing": 10,
+          "halted": true
+        },
+        "limited": {
+          "pct": 9.0414,
+          "mdd": 2.4664,
+          "exposure": 33.0479,
+          "buys": 172,
+          "sells": 169,
+          "win": 43.2,
+          "missing": 0,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "development",
+      "group": 2,
+      "from": "2025-12-09",
+      "to": "2026-12-18",
+      "previousNoBuffer": {
+        "pct": -2.3031,
+        "mdd": 4.3193,
+        "exposure": 7.3073,
+        "buys": 73,
+        "sells": 70,
+        "win": 34.29,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": -5.0837,
+        "mdd": 8.4754,
+        "exposure": 18.0865,
+        "buys": 98,
+        "sells": 96,
+        "win": 26.04,
+        "missing": 0,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": 4.5432,
+          "mdd": 6.4571,
+          "exposure": 21.831,
+          "buys": 222,
+          "sells": 222,
+          "win": 33.78,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": -0.2086,
+          "mdd": 1.5026,
+          "exposure": 2.7552,
+          "buys": 30,
+          "sells": 29,
+          "win": 34.48,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -1.0325,
+          "mdd": 10.3959,
+          "exposure": 41.892,
+          "buys": 237,
+          "sells": 237,
+          "win": 35.02,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": -0.9394,
+          "mdd": 5.8316,
+          "exposure": 15.1444,
+          "buys": 211,
+          "sells": 211,
+          "win": 29.38,
+          "missing": 1,
+          "halted": false
+        }
+      },
+      "historical": {
+        "strategy": {
+          "pct": 3.8824,
+          "mdd": 6.681,
+          "exposure": 21.8041,
+          "buys": 220,
+          "sells": 220,
+          "win": 34.09,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": -0.2086,
+          "mdd": 1.5026,
+          "exposure": 2.7552,
+          "buys": 30,
+          "sells": 29,
+          "win": 34.48,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -1.977,
+          "mdd": 10.5362,
+          "exposure": 43.1042,
+          "buys": 242,
+          "sells": 242,
+          "win": 34.71,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": -1.6457,
+          "mdd": 5.8644,
+          "exposure": 15.3088,
+          "buys": 202,
+          "sells": 202,
+          "win": 29.7,
+          "missing": 1,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "holdout",
+      "group": 3,
+      "from": "2023-11-16",
+      "to": "2024-11-27",
+      "previousNoBuffer": {
+        "pct": -3.2202,
+        "mdd": 4.561,
+        "exposure": 3.5669,
+        "buys": 32,
+        "sells": 31,
+        "win": 29.03,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": -5.2864,
+        "mdd": 6.3924,
+        "exposure": 11.1006,
+        "buys": 57,
+        "sells": 56,
+        "win": 17.86,
+        "missing": 0,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": 0.6135,
+          "mdd": 6.2817,
+          "exposure": 13.2147,
+          "buys": 191,
+          "sells": 189,
+          "win": 42.33,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": -2.1602,
+          "mdd": 2.9072,
+          "exposure": 2.947,
+          "buys": 19,
+          "sells": 19,
+          "win": 21.05,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -8.1863,
+          "mdd": 10.4622,
+          "exposure": 30.6779,
+          "buys": 171,
+          "sells": 171,
+          "win": 26.32,
+          "missing": 1,
+          "halted": true
+        },
+        "limited": {
+          "pct": 3.3615,
+          "mdd": 4.3975,
+          "exposure": 11.7553,
+          "buys": 233,
+          "sells": 231,
+          "win": 44.59,
+          "missing": 0,
+          "halted": false
+        }
+      },
+      "historical": {
+        "strategy": {
+          "pct": -0.7951,
+          "mdd": 6.5746,
+          "exposure": 12.6524,
+          "buys": 193,
+          "sells": 191,
+          "win": 41.36,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": -1.7306,
+          "mdd": 2.4779,
+          "exposure": 3.0353,
+          "buys": 20,
+          "sells": 20,
+          "win": 25,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -9.3009,
+          "mdd": 10.4405,
+          "exposure": 31.1043,
+          "buys": 176,
+          "sells": 176,
+          "win": 26.14,
+          "missing": 1,
+          "halted": true
+        },
+        "limited": {
+          "pct": 2.4042,
+          "mdd": 4.5818,
+          "exposure": 11.6281,
+          "buys": 242,
+          "sells": 240,
+          "win": 42.92,
+          "missing": 0,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "holdout",
+      "group": 3,
+      "from": "2024-11-28",
+      "to": "2025-12-08",
+      "previousNoBuffer": {
+        "pct": -1.3171,
+        "mdd": 4.5723,
+        "exposure": 16.2423,
+        "buys": 106,
+        "sells": 105,
+        "win": 47.62,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": -4.1511,
+        "mdd": 8.9187,
+        "exposure": 29.5004,
+        "buys": 147,
+        "sells": 143,
+        "win": 35.66,
+        "missing": 0,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": 13.0546,
+          "mdd": 4.7559,
+          "exposure": 46.2908,
+          "buys": 273,
+          "sells": 270,
+          "win": 49.26,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": -3.0411,
+          "mdd": 3.6714,
+          "exposure": 11.3653,
+          "buys": 39,
+          "sells": 37,
+          "win": 35.14,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -7.1553,
+          "mdd": 11.4735,
+          "exposure": 5.3309,
+          "buys": 40,
+          "sells": 40,
+          "win": 15,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": 12.1251,
+          "mdd": 3.0124,
+          "exposure": 30.7711,
+          "buys": 224,
+          "sells": 221,
+          "win": 50.23,
+          "missing": 0,
+          "halted": false
+        }
+      },
+      "historical": {
+        "strategy": {
+          "pct": 3.0662,
+          "mdd": 5.2384,
+          "exposure": 41.1343,
+          "buys": 268,
+          "sells": 264,
+          "win": 43.94,
+          "missing": 1,
+          "halted": false
+        },
+        "previous": {
+          "pct": -3.0411,
+          "mdd": 3.6714,
+          "exposure": 11.3653,
+          "buys": 39,
+          "sells": 37,
+          "win": 35.14,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -7.0439,
+          "mdd": 11.3673,
+          "exposure": 5.3601,
+          "buys": 41,
+          "sells": 41,
+          "win": 14.63,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": 11.4863,
+          "mdd": 2.9525,
+          "exposure": 30.9619,
+          "buys": 225,
+          "sells": 221,
+          "win": 50.23,
+          "missing": 1,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "holdout",
+      "group": 3,
+      "from": "2025-12-09",
+      "to": "2026-12-18",
+      "previousNoBuffer": {
+        "pct": 1.1842,
+        "mdd": 4.0218,
+        "exposure": 8.5886,
+        "buys": 102,
+        "sells": 101,
+        "win": 49.5,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": -5.7655,
+        "mdd": 9.6607,
+        "exposure": 14.4795,
+        "buys": 155,
+        "sells": 154,
+        "win": 36.36,
+        "missing": 0,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": 2.1041,
+          "mdd": 6.9127,
+          "exposure": 16.7704,
+          "buys": 211,
+          "sells": 211,
+          "win": 27.96,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": 1.1144,
+          "mdd": 2.8557,
+          "exposure": 3.7436,
+          "buys": 59,
+          "sells": 59,
+          "win": 50.85,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -3.4149,
+          "mdd": 10.9531,
+          "exposure": 43.1982,
+          "buys": 280,
+          "sells": 280,
+          "win": 28.57,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": -1.3423,
+          "mdd": 5.9805,
+          "exposure": 13.4113,
+          "buys": 204,
+          "sells": 204,
+          "win": 26.47,
+          "missing": 0,
+          "halted": false
+        }
+      },
+      "historical": {
+        "strategy": {
+          "pct": 2.1041,
+          "mdd": 6.9127,
+          "exposure": 16.7704,
+          "buys": 211,
+          "sells": 211,
+          "win": 27.96,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": 1.1144,
+          "mdd": 2.8557,
+          "exposure": 3.7436,
+          "buys": 59,
+          "sells": 59,
+          "win": 50.85,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -3.4149,
+          "mdd": 10.9531,
+          "exposure": 43.1982,
+          "buys": 280,
+          "sells": 280,
+          "win": 28.57,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": -1.3423,
+          "mdd": 5.9805,
+          "exposure": 13.4113,
+          "buys": 204,
+          "sells": 204,
+          "win": 26.47,
+          "missing": 0,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "holdout",
+      "group": 4,
+      "from": "2023-11-16",
+      "to": "2024-11-27",
+      "previousNoBuffer": {
+        "pct": -4.1431,
+        "mdd": 5.2422,
+        "exposure": 5.0543,
+        "buys": 39,
+        "sells": 39,
+        "win": 30.77,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": -3.2748,
+        "mdd": 5.0723,
+        "exposure": 9.6939,
+        "buys": 60,
+        "sells": 59,
+        "win": 37.29,
+        "missing": 10,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": 1.1107,
+          "mdd": 6.5641,
+          "exposure": 12.4028,
+          "buys": 190,
+          "sells": 181,
+          "win": 41.44,
+          "missing": 9,
+          "halted": false
+        },
+        "previous": {
+          "pct": -0.1638,
+          "mdd": 1.8062,
+          "exposure": 2.4046,
+          "buys": 22,
+          "sells": 22,
+          "win": 40.91,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -8.677,
+          "mdd": 10.5511,
+          "exposure": 32.335,
+          "buys": 156,
+          "sells": 156,
+          "win": 28.21,
+          "missing": 9,
+          "halted": true
+        },
+        "limited": {
+          "pct": 1.7557,
+          "mdd": 4.4663,
+          "exposure": 10.7073,
+          "buys": 219,
+          "sells": 210,
+          "win": 43.81,
+          "missing": 9,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "holdout",
+      "group": 4,
+      "from": "2024-11-28",
+      "to": "2025-12-08",
+      "previousNoBuffer": {
+        "pct": 2.5743,
+        "mdd": 2.3904,
+        "exposure": 12.496,
+        "buys": 90,
+        "sells": 86,
+        "win": 50,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": 5.9637,
+        "mdd": 4.1824,
+        "exposure": 29.894,
+        "buys": 120,
+        "sells": 112,
+        "win": 45.54,
+        "missing": 10,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": 20.901,
+          "mdd": 3.7345,
+          "exposure": 55.4974,
+          "buys": 225,
+          "sells": 222,
+          "win": 54.95,
+          "missing": 10,
+          "halted": false
+        },
+        "previous": {
+          "pct": 0.0992,
+          "mdd": 2.6678,
+          "exposure": 7.6265,
+          "buys": 37,
+          "sells": 34,
+          "win": 50,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -8.1249,
+          "mdd": 10.8668,
+          "exposure": 5.7134,
+          "buys": 33,
+          "sells": 33,
+          "win": 12.12,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": 9.2148,
+          "mdd": 2.5007,
+          "exposure": 32.9062,
+          "buys": 162,
+          "sells": 159,
+          "win": 51.57,
+          "missing": 0,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "holdout",
+      "group": 4,
+      "from": "2025-12-09",
+      "to": "2026-12-18",
+      "previousNoBuffer": {
+        "pct": -3.138,
+        "mdd": 5.9336,
+        "exposure": 8.5095,
+        "buys": 104,
+        "sells": 104,
+        "win": 36.54,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": -4.4909,
+        "mdd": 8.0604,
+        "exposure": 13.7418,
+        "buys": 131,
+        "sells": 130,
+        "win": 30,
+        "missing": 0,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": -1.7632,
+          "mdd": 6.4269,
+          "exposure": 21.8707,
+          "buys": 222,
+          "sells": 222,
+          "win": 36.04,
+          "missing": 5,
+          "halted": false
+        },
+        "previous": {
+          "pct": -1.7694,
+          "mdd": 3.1723,
+          "exposure": 4.3728,
+          "buys": 49,
+          "sells": 49,
+          "win": 34.69,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -5.7084,
+          "mdd": 10.3907,
+          "exposure": 18.8144,
+          "buys": 102,
+          "sells": 102,
+          "win": 26.47,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": -2.7381,
+          "mdd": 5.8199,
+          "exposure": 15.6512,
+          "buys": 222,
+          "sells": 222,
+          "win": 31.53,
+          "missing": 5,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "holdout",
+      "group": 5,
+      "from": "2023-11-16",
+      "to": "2024-11-27",
+      "previousNoBuffer": {
+        "pct": 2.5974,
+        "mdd": 3.1194,
+        "exposure": 10.7711,
+        "buys": 63,
+        "sells": 63,
+        "win": 44.44,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": 5.6292,
+        "mdd": 5.4253,
+        "exposure": 21.6667,
+        "buys": 80,
+        "sells": 79,
+        "win": 40.51,
+        "missing": 0,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": 16.7944,
+          "mdd": 4.0622,
+          "exposure": 25.5474,
+          "buys": 222,
+          "sells": 211,
+          "win": 47.87,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": 1.6873,
+          "mdd": 1.3981,
+          "exposure": 4.8906,
+          "buys": 27,
+          "sells": 27,
+          "win": 48.15,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -8.2049,
+          "mdd": 10.307,
+          "exposure": 12.2738,
+          "buys": 66,
+          "sells": 66,
+          "win": 16.67,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": 11.1122,
+          "mdd": 2.3704,
+          "exposure": 15.1614,
+          "buys": 219,
+          "sells": 208,
+          "win": 47.6,
+          "missing": 0,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "holdout",
+      "group": 5,
+      "from": "2024-11-28",
+      "to": "2025-12-08",
+      "previousNoBuffer": {
+        "pct": 1.5796,
+        "mdd": 3.0794,
+        "exposure": 14.465,
+        "buys": 92,
+        "sells": 87,
+        "win": 45.98,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": 5.4695,
+        "mdd": 4.8083,
+        "exposure": 27.3939,
+        "buys": 151,
+        "sells": 144,
+        "win": 43.06,
+        "missing": 0,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": 14.6738,
+          "mdd": 4.2526,
+          "exposure": 58.3938,
+          "buys": 282,
+          "sells": 279,
+          "win": 44.8,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": 2.4363,
+          "mdd": 2.0782,
+          "exposure": 9.0354,
+          "buys": 54,
+          "sells": 53,
+          "win": 47.17,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -10.0312,
+          "mdd": 15.2217,
+          "exposure": 21.4253,
+          "buys": 102,
+          "sells": 102,
+          "win": 18.63,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": 9.2521,
+          "mdd": 2.3302,
+          "exposure": 34.0334,
+          "buys": 189,
+          "sells": 186,
+          "win": 49.46,
+          "missing": 0,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "holdout",
+      "group": 5,
+      "from": "2025-12-09",
+      "to": "2026-12-18",
+      "previousNoBuffer": {
+        "pct": -1.2897,
+        "mdd": 3.3604,
+        "exposure": 6.6604,
+        "buys": 71,
+        "sells": 67,
+        "win": 49.25,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": -0.75,
+        "mdd": 3.1485,
+        "exposure": 10.6803,
+        "buys": 110,
+        "sells": 104,
+        "win": 39.42,
+        "missing": 0,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": 0.2578,
+          "mdd": 7.073,
+          "exposure": 17.9032,
+          "buys": 230,
+          "sells": 230,
+          "win": 28.26,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": -0.3082,
+          "mdd": 1.7943,
+          "exposure": 3.436,
+          "buys": 39,
+          "sells": 35,
+          "win": 42.86,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": 0.4627,
+          "mdd": 10.599,
+          "exposure": 25.0769,
+          "buys": 178,
+          "sells": 178,
+          "win": 30.9,
+          "missing": 3,
+          "halted": true
+        },
+        "limited": {
+          "pct": -2.0859,
+          "mdd": 6.0728,
+          "exposure": 13.513,
+          "buys": 229,
+          "sells": 229,
+          "win": 24.89,
+          "missing": 0,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "past",
+      "group": 1,
+      "from": "2020-10-16",
+      "to": "2021-10-26",
+      "previousNoBuffer": {
+        "pct": -0.0305,
+        "mdd": 3.3505,
+        "exposure": 10.0089,
+        "buys": 106,
+        "sells": 105,
+        "win": 44.76,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": 1.6557,
+        "mdd": 2.0827,
+        "exposure": 19.0482,
+        "buys": 149,
+        "sells": 143,
+        "win": 41.96,
+        "missing": 3,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": -5.3503,
+          "mdd": 6.3244,
+          "exposure": 17.1084,
+          "buys": 277,
+          "sells": 273,
+          "win": 29.3,
+          "missing": 11,
+          "halted": false
+        },
+        "previous": {
+          "pct": 0.172,
+          "mdd": 1.58,
+          "exposure": 6.3174,
+          "buys": 44,
+          "sells": 43,
+          "win": 41.86,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": 4.6244,
+          "mdd": 9.0161,
+          "exposure": 62.4375,
+          "buys": 335,
+          "sells": 330,
+          "win": 33.03,
+          "missing": 7,
+          "halted": false
+        },
+        "limited": {
+          "pct": -3.0151,
+          "mdd": 4.951,
+          "exposure": 23.4431,
+          "buys": 303,
+          "sells": 288,
+          "win": 36.46,
+          "missing": 10,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "past",
+      "group": 1,
+      "from": "2021-10-27",
+      "to": "2022-11-04",
+      "previousNoBuffer": {
+        "pct": -2.798,
+        "mdd": 3.4177,
+        "exposure": 5.082,
+        "buys": 63,
+        "sells": 62,
+        "win": 41.94,
+        "missing": 8,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": -8.8282,
+        "mdd": 10.1304,
+        "exposure": 10.5059,
+        "buys": 102,
+        "sells": 102,
+        "win": 26.47,
+        "missing": 0,
+        "halted": true
+      },
+      "costs": {
+        "strategy": {
+          "pct": 7.2334,
+          "mdd": 3.5373,
+          "exposure": 21.1383,
+          "buys": 192,
+          "sells": 192,
+          "win": 52.6,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": -0.6678,
+          "mdd": 1.4055,
+          "exposure": 1.9466,
+          "buys": 29,
+          "sells": 29,
+          "win": 51.72,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -1.2914,
+          "mdd": 12.9814,
+          "exposure": 24.3868,
+          "buys": 128,
+          "sells": 128,
+          "win": 34.38,
+          "missing": 4,
+          "halted": true
+        },
+        "limited": {
+          "pct": 4.0756,
+          "mdd": 1.9494,
+          "exposure": 12.1698,
+          "buys": 179,
+          "sells": 179,
+          "win": 53.07,
+          "missing": 0,
+          "halted": false
+        }
+      }
+    },
+    {
+      "key": "past",
+      "group": 1,
+      "from": "2022-11-07",
+      "to": "2023-11-15",
+      "previousNoBuffer": {
+        "pct": 0.9549,
+        "mdd": 1.9962,
+        "exposure": 5.8169,
+        "buys": 40,
+        "sells": 40,
+        "win": 40,
+        "missing": 0,
+        "halted": false
+      },
+      "previousRelaxed": {
+        "pct": 0.8625,
+        "mdd": 3.2205,
+        "exposure": 19.0661,
+        "buys": 75,
+        "sells": 71,
+        "win": 35.21,
+        "missing": 0,
+        "halted": false
+      },
+      "costs": {
+        "strategy": {
+          "pct": -4.8357,
+          "mdd": 6.8094,
+          "exposure": 22.415,
+          "buys": 246,
+          "sells": 236,
+          "win": 32.63,
+          "missing": 0,
+          "halted": false
+        },
+        "previous": {
+          "pct": 0.6776,
+          "mdd": 1.11,
+          "exposure": 1.7436,
+          "buys": 13,
+          "sells": 11,
+          "win": 54.55,
+          "missing": 0,
+          "halted": false
+        },
+        "control": {
+          "pct": -7.0276,
+          "mdd": 10.691,
+          "exposure": 48.5089,
+          "buys": 213,
+          "sells": 213,
+          "win": 29.58,
+          "missing": 0,
+          "halted": true
+        },
+        "limited": {
+          "pct": -2.3067,
+          "mdd": 5.8659,
+          "exposure": 18.8502,
+          "buys": 214,
+          "sells": 202,
+          "win": 34.16,
+          "missing": 1,
+          "halted": false
+        }
+      }
+    }
+  ]
+}

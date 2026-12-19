@@ -23,6 +23,7 @@ const ids = (
 assert.equal(new Set(ids).size,50);
 const novel = ids.filter(id=>!previouslyUsed(id));
 const archive = new URL('../../docs/verification/stock-vintage-20261219.json',import.meta.url);
+const timeline = new URL('stock-vintage-status-20261219.json',archive);
 const cache = new URL('../../.probe/stock-vintage-20261219.json.gz',import.meta.url);
 const read = file => JSON.parse(readFileSync(new URL(file,archive)));
 const base = read('stock-multi-20261219.json');
@@ -55,7 +56,19 @@ function measure(data,rules,limited,cfg) {
 // 每个 250 日窗口分别建账，再独立跑 750 日，防止重置回撤高点和停买状态扭曲结论。
 // 主检验使用未出现在前几轮研究中的股票，补充分红，单边 5 基点再加成交冲击和 1% 成交份额上限。
 // 另报全名单、原口径和补充分红零滑点，禁止事后从中选择结果或修改策略。
-export function examine(snapshot,log=()=>{}) {
+// 2026 年 4 月 30 日停牌，5 月 6 日起实施风险警示。此前不能倒用今天的 *ST 名称排除该股。
+// 公告 https://static.cninfo.com.cn/finalpage/2026-04-30/1225266560.PDF#page=2
+// 已有持仓按系统原逻辑继续估值，不假定可以在停牌日卖出。
+function statusEvents(stocks,end) {
+  const first = '2023-08-30', change = '2026-04-30';
+  return [first,change].filter(date=>date<=end).map(date=>({
+    date, at:Date.parse(date+'T09:00:00+08:00'),
+    items:stocks.map(({secid,name,ratio})=>secid==='1.600745'
+      ? {secid,name:date===first ? '闻泰科技' : '*ST闻泰',ratio:date===first ? .1 : .05} : {secid,name,ratio}),
+  }));
+}
+
+export function examine(snapshot,log=()=>{},historical=false) {
   assert.equal(digest(base),reference.base);
   assert.deepEqual(algorithms(),reference.algorithms);
   const {data,rows} = snapshot, {rules,limited,principal,cfg} = base;
@@ -71,7 +84,8 @@ export function examine(snapshot,log=()=>{}) {
       const select = b => b.filter(a=>a.d<=end).slice(-days-M.HISTORY);
       const index = select(market);
       const stocks = data.stocks.filter(s=>universe.includes(s.secid)).map(s=>({...s,bars:select(s.bars)}));
-      const input = {index,stocks,days,end,principal,cfg,rules,optimize:false};
+      const input = {index,stocks,days,end,principal,cfg,rules,optimize:false,
+        ...(historical?{ snapshots:statusEvents(stocks,end) }:{})};
       const events = actions.filter(e=>universe.includes(e.secid) && e.exDate>=index[0].d && e.exDate<=end);
       const raw = BT.prepare(input);
       const report = BT.run({...input,events,cfg:fillCosts});
@@ -103,8 +117,22 @@ if (process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)
   const input = JSON.parse(gunzipSync(readFileSync(cache),{maxOutputLength:20*1024*1024}));
   if(mode==='--fetch') console.log('固定名单',ids.length,'只，全新股票',novel.length,'只，快照',digest(input));
   else {
-    const result = examine(input,console.log);
-    if(mode==='--export') writeFileSync(archive,JSON.stringify(result,null,2)+'\n',{flag:'wx'});
-    else assert.deepEqual(result,read(archive));
+    const historical=process.argv.includes('--timeline');
+    const target=historical?timeline:archive;
+    const result = examine(input,console.log,historical);
+    if(historical) {
+      const current=read(archive);
+      assert.equal(current.inputs,result.inputs);
+      result.today=digest(current);
+      result.status={secid:'1.600745',suspended:'2026-04-30',warning:'2026-05-06'};
+      for (const [i,r] of result.results.entries()) {
+        const original=current.results[i];
+        assert.equal(r.included,original.included+1);
+        assert.equal(r.from,original.from);
+        assert.equal(r.end,original.end);
+      }
+    }
+    if(mode==='--export') writeFileSync(target,JSON.stringify(result,null,2)+'\n',{flag:'wx'});
+    else assert.deepEqual(result,read(target));
   }
 }

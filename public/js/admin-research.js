@@ -48,6 +48,7 @@ window.mountPaperResearch = function (ui) {
     $('#quantModelResult').hidden = true;
     $('#quantStress').hidden = true;
     $('#quantStress div').replaceChildren();
+    $('#quantImpactNote').hidden = true;
     $('#quantBlocked').textContent = '';
     $('#quantDraftNotice').hidden = true;
     $('#quantReview').hidden = true;
@@ -162,15 +163,23 @@ window.mountPaperResearch = function (ui) {
     const sample = r.previous ? '全部' : '通过验证的';
     const pair = m.comparison?.[basis];
     const estimate = m.uncertainty?.[basis];
+    const common = m.panel?.commonModel;
+    const scenarios = [...(r.stress || []), ...(r.liquidity ? [r.liquidity] : [])];
     const issues = [
       !s.sells ? '没有已平仓交易' : s.pct <= 0 && '本期扣费收益未转正',
       !r.validation?.passed && '三段滚动对比未通过或样本不足',
       (r.gaps || r.omitted.length || r.staleEnd || r.coverage?.missing || s.missingDays || r.control.missingDays || r.previous?.missingDays
         || r.interval?.marketGaps || r.interval?.available < r.interval?.expected) && '行情、估值或名单有缺口',
-      (r.stress || []).some(x => x.strategy.pct <= 0 || !x.strategy.sells) && '增加滑点后有亏损、持平或未平仓的情景',
+      scenarios.some(x => x.strategy.pct <= 0 || !x.strategy.sells) && '增加滑点后有亏损、持平或未平仓的情景',
+      r.previous && s.pct <= r.control.pct && '扣费收益未超过技术评分',
+      r.previous && s.pct > r.control.pct && scenarios.some(x => x.strategy.pct <= x.control.pct)
+        && '增加交易成本后，部分情景不再跑赢技术评分',
+      r.previous && s.mdd > r.control.mdd && '最大回撤高于技术评分',
       r.previous && s.mdd > r.previous.mdd && '最大回撤高于自适应量化',
       r.previous && s.pct <= r.previous.pct && '扣费收益未超过自适应量化',
       m.panel && !m.panel.commonModel.n && '三方共同样本不足',
+      common?.n && common.hitUp + common.hitOther <= Math.max(common.up,common.n-common.up)
+        && '方向命中率未超过始终猜占比更高的方向',
       m.panel?.commonModel.n && m.panel.commonModel.accuracy <= m.panel.commonPrevious.accuracy && '三方共同样本中，方向命中率未超过自适应量化',
       m.panelIntervals?.previous.delta > 0 && Number.isFinite(m.panelIntervals.previous.low)
         && m.panelIntervals.previous.low <= 0 && '相比自适应量化，命中率改善尚不确定',
@@ -190,16 +199,18 @@ window.mountPaperResearch = function (ui) {
     const stress = $('#quantStress');
     stress.hidden = !r.stress?.length;
     stress.open = false;
+    $('#quantImpactNote').hidden = !r.liquidity;
     $('#quantStress div').replaceChildren();
     const reasons = r.strategy.blockedBy || [];
     $('#quantBlocked').textContent = reasons.length ? '原滑点下未成交的信号按原因统计，'
       + reasons.map(b => b.reason + ' ' + b.count + ' 次').join('，') + '。' : '原滑点下未出现被拦截的交易意向。';
     if (!stress.hidden) {
       const rows = [{ extra: 0, strategy: r.strategy, control: r.control, previous:r.previous }, ...r.stress];
+      if (r.liquidity) rows.push(r.liquidity);
       const plan = r.previous ? '多周期' : '自适应';
       $('#quantStress div').innerHTML = ui.quantTable(
         ['单边基础滑点', plan + '收益', plan + '回撤', '买 / 卖', ...(r.previous ? ['自适应收益','自适应回撤'] : []), '技术评分收益', '技术评分回撤'],
-        rows.map(x => [(Number(r.fees.slippageBps || 0) + x.extra) + ' 基点', pct(x.strategy.pct),
+        rows.map(x => [(Number(r.fees.slippageBps || 0) + x.extra) + ' 基点' + (x === r.liquidity ? ' · 含冲击及限量' : ''), pct(x.strategy.pct),
           pct(x.strategy.mdd), nPair(x.strategy.buys, x.strategy.sells),
           ...(r.previous ? [pct(x.previous?.pct),pct(x.previous?.mdd)] : []), pct(x.control.pct), pct(x.control.mdd)]));
     }

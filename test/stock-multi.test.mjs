@@ -210,6 +210,17 @@ test('三套策略共用取价并独立记账，日线和分时中两个旧基�
       assert.deepEqual(x.previous,old.stress[i].strategy);
       assert.deepEqual(x.control,old.stress[i].control);
     }
+    assert.equal(old.liquidity,undefined);
+    const before=structuredClone(d.cfg);
+    const priceImpact={...d.cfg,fees:{...d.cfg.fees,slippageBps:(d.cfg.fees.slippageBps||0)+5},
+      trading:{...d.cfg.trading,slippageScale:true,volumeCap:true,volumeCapPct:1}};
+    const adverse=BT.prepare({...d,cfg:priceImpact});
+    assert.equal(r.liquidity.extra,5);
+    assert.deepEqual(r.liquidity.strategy,BT.simulate(adverse,rules,0,d.days));
+    assert.deepEqual(r.liquidity.previous,BT.simulate(adverse,prior,0,d.days));
+    assert.deepEqual(r.liquidity.control,BT.simulate(adverse,Q.DEFAULTS,0,d.days));
+    assert.equal(BT.run({...d,cfg:priceImpact}).liquidity,undefined);
+    assert.deepEqual(d.cfg,before);
     if (minutes) { assert.equal(r.entries,undefined); continue; }
     for (const key of ['strategy','previous','control']) for (const v of r.entries[key]) {
       assert.equal(v.n+v.pending+v.missing,r[key].buys);

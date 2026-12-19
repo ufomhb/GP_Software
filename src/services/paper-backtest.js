@@ -420,16 +420,26 @@ function entryCheck(data, fills) {
 
 // 固定情景只用于检验摩擦成本的敏感性，不按回放结果选择参数。
 // 加价后重新走成本过滤、整手预算与完整的账本路径，不能在原收益上直接减固定费用。
-function stressTest(data, rules) {
+function stressScenario(data, rules, extra, impact = false) {
   const { cfg } = data;
   const base = Number(cfg.fees.slippageBps) || 0;
-  return [5, 10].filter(extra => base + extra <= (cfg.trading.slippageScale ? 200 : 500)).map(extra => {
-    const fees = { ...cfg.fees, slippageBps: base + extra };
-    const scenario = { ...data, cfg: { ...cfg, fees } };
-    const run = settings => simulate(scenario, settings, 0, data.dates.length);
-    return { extra, strategy: run(rules), control: run(ruleControl(rules)),
-      ...(data.multi ? { previous: run({ ...rules, engine:'adaptive' }) } : {}) };
-  });
+  const trading = impact ? { ...cfg.trading, slippageScale:true, volumeCap:true, volumeCapPct:1 } : cfg.trading;
+  if (base + extra > (trading.slippageScale ? 200 : 500)) return null;
+  const fees = { ...cfg.fees, slippageBps: base + extra };
+  const scenario = { ...data, cfg: { ...cfg, trading, fees } };
+  const run = settings => simulate(scenario, settings, 0, data.dates.length);
+  return { extra, strategy: run(rules), control: run(ruleControl(rules)),
+    ...(data.multi ? { previous: run({ ...rules, engine:'adaptive' }) } : {}) };
+}
+
+function stressTest(data, rules) {
+  const stress = [5,10].map(extra => stressScenario(data,rules,extra)).filter(Boolean);
+  const trading = data.cfg.trading;
+  if (!data.multi || (trading.slippageScale && trading.volumeCap && trading.volumeCapPct === 1)) return { stress };
+  // 单独叠加按委托金额估算的冲击，并把单笔数量限制在信号时可知成交额的 1% 以内。
+  // 使用前一交易日或上一根分时快照的成交额，不读取当日最终成交额。
+  const liquidity = stressScenario(data,rules,5,true);
+  return liquidity ? { stress, liquidity } : { stress };
 }
 
 // 固定降低预算做一次完整的路径对照。仓位、整手、费用与回撤都会改变后续决策。
@@ -489,7 +499,7 @@ function run(input) {
     ...(previous ? { previous, excessPrevious:L.round4(strategy.pct - previous.pct), reduced:budgetCheck(data,rules) } : {}),
     ...(entries ? { entries, attribution, priorFunnel:Diagnostics.priorFunnel(data,rules) } : {}),
     ...(control ? { control, excessControl: L.round4(strategy.pct - control.pct),
-      model: assessment(data), stress: stressTest(data, rules) } : {}),
+      model: assessment(data), ...stressTest(data, rules) } : {}),
     excess: L.round4(strategy.pct - equal.pct), excessIndex: index ? L.round4(strategy.pct - index.pct) : null,
     universe:data.coverage.universe, coverage:data.coverage, validation:check, included: data.series.length, omitted, gaps, curve, fills,
     names: data.series.map(s => s.secid), staleEnd: dates.at(-1) !== input.end,

@@ -909,6 +909,7 @@
             <details id="quantStress" class="quant-notes" hidden>
               <summary>滑点压力测试与未成交原因</summary>
               <p class="admin-note">分别提高每次买入和卖出的基础滑点，重新计算成本门槛、下单数量和净收益。滑点增加时，部分交易可能不再触发。</p>
+              <p id="quantImpactNote" class="admin-note" hidden>「含冲击」一行在原单边基础滑点上加 5 个基点，按委托额占成交额的比例估算额外滑点。单笔数量超过成交额折算股数的 1% 时不成交。日线用前一交易日成交额，分时用发出信号时的累计成交额。这是压力情景，无法还原真实盘口。</p>
               <div class="admin-table-wrap"></div>
               <p id="quantBlocked" class="admin-note"></p>
             </details>
