@@ -41,7 +41,7 @@ export function extensionPlan(){
   const {recordedAt,list,...fixed}=JSON.parse(readFileSync(archive,'utf8'));
   assert.deepEqual(fixed,spec);
   check(list);
-  return {recordedAt,list,...fixed};
+  return {recordedAt,...fixed,list};
 }
 const names=g=>extensionPlan().list.filter((_,i)=>i%3===g-20).map(([,code,name])=>({secid:'1.'+code,name,ratio:.1}));
 async function retry(fn){

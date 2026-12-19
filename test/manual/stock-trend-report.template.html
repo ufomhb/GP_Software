@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>多周期量化 · 趋势版｜回测与停牌复核</title>
+<style>
+:root{--ink:#12273f;--soft:#51667a;--bg:#f1f5f7;--line:#dbe4e9;--blue:#285e9a;--teal:#006b60;--pale:#e3f3ef;--warn:#9a4d1b;--warm:#fff1df}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
+header{background:#122c43;color:white}
+main,.wrap,footer{max-width:1272px;margin:auto;padding:0 34px}
+header .wrap{padding-top:19px;padding-bottom:31px}
+.flex,nav,.choices,.pill,.brand{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.flex{justify-content:space-between}
+.brand{gap:11px;font-size:13px;letter-spacing:.08em;color:#cae2ee}
+.brand svg{width:29px;height:29px}
+.brand b{font-weight:600;color:#fff}
+.trace{font-size:12px;letter-spacing:.05em;color:#c5d9e6}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,3vw,36px);font-weight:650;letter-spacing:.02em;line-height:1.4}
+h2{font-size:20px;letter-spacing:.01em}h3{font-size:16px;margin-bottom:6px}
+.title{align-items:flex-end;margin-top:20px}
+#subtitle{color:#c3dce9;margin-top:7px}
+label{font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:8px}
+button,select{font:inherit;color:inherit;cursor:pointer}
+select{max-width:100%;padding:9px 34px 9px 13px;border:1px solid #b7c9d3;border-radius:7px;background:white;color:var(--ink)}
+header select{background:#204058;border-color:#59768a;color:#fff;min-width:227px;font-size:14px}
+button{background:none;border:0;font-size:14px}
+button:hover{color:var(--teal)}
+:focus-visible{outline:3px solid #de8730;outline-offset:3px}
+nav{gap:24px;border-bottom:1px solid #ccd9e0;flex-wrap:nowrap;overflow-x:auto}
+nav button{padding:15px 2px 13px;white-space:nowrap;border-bottom:3px solid transparent;font-weight:600;font-size:15px;color:var(--soft)}
+nav button[aria-pressed=true]{border-color:var(--teal);color:var(--teal)}
+#note{margin:14px 0 18px;line-height:1.7;color:var(--soft)}
+.block,article{background:#fff;border:1px solid var(--line);border-radius:12px}
+.block{padding:22px 25px 20px;margin-bottom:18px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:18px}
+article{padding:16px 19px;position:relative}
+article b{display:block;font-size:clamp(25px,2.3vw,32px);line-height:1.45;margin:4px 0;font-weight:650;letter-spacing:-.025em}
+article:first-child{background:var(--teal);border-color:var(--teal);color:#fff}
+article:first-child small{color:#d3eee7}
+article span{font-size:13px;font-weight:600}
+small,.sub{color:var(--soft);font-size:13px;display:block;line-height:1.65}
+.sub{margin-top:6px}
+.choices{gap:2px;background:#edf2f5;padding:3px;border-radius:8px}
+.choices button{font-size:13px;min-height:32px;padding:4px 11px;color:var(--soft);border-radius:6px;white-space:nowrap}
+.choices button[aria-pressed=true]{background:#fff;box-shadow:0 1px 3px #0f344420;color:var(--teal);font-weight:650}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.grid>*{min-width:0}
+.sheet{overflow:auto;margin:15px 0 9px;border:1px solid var(--line);border-radius:9px}
+table{border-collapse:separate;border-spacing:0;width:100%;text-align:right;white-space:nowrap}
+td,th{padding:11px 13px;vertical-align:middle}
+th{color:#496175;background:#f0f5f8;font-weight:600;font-size:13px}
+td{border-top:1px solid #e6edf1}
+td:first-child,th:first-child{text-align:left;position:sticky;left:0;z-index:2}
+td:first-child{background:#fff;font-weight:550}
+tbody tr.active td{background:#ecf8f4}
+tbody tr:hover td{background:#f2f8fb}
+table small{font-size:12px}
+.chart{width:28%;min-width:205px}
+.track{display:flex;align-items:center;gap:8px}
+.track strong{text-align:right;min-width:65px}
+.rail{height:12px;background:#e9eff4;position:relative;flex:1;border-radius:2px}
+.rail i,.rail em{position:absolute;top:0;bottom:0;border-radius:2px}
+.rail em{width:1px;top:-3px;bottom:-3px;background:#8899a6}
+.good{color:var(--teal)}.bad{color:var(--warn)}
+.badge{padding:3px 8px;display:inline-block;border-radius:5px;font-size:12px;background:#eef1f4;color:var(--soft);font-weight:600}
+.badge.good{background:#d7f0e8;color:#006653}
+.badge.warn{background:var(--warm);color:var(--warn)}
+.pill{display:inline-flex;gap:6px}
+.callout{margin-top:14px;padding:13px 16px;border-left:3px solid #db853f;background:#ffF7ec;color:#76441e;font-size:14px;border-radius:0 7px 7px 0}
+.callout.info{background:#eaf4fa;border-color:#5e8dab;color:#294f6c}
+.legend{font-weight:600;color:var(--teal)}
+.dial{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.link{color:#165998;text-decoration:underline;text-underline-offset:3px;padding:3px 0;font-weight:600}
+.matrix td:nth-child(2),.matrix th:nth-child(2){text-align:left}
+.reason{white-space:normal;min-width:162px;text-align:left;font-size:13px;max-width:235px}
+.dot{display:inline-block;vertical-align:middle;color:var(--teal);background:#d7f0e8;font-size:12px;min-width:36px;padding:3px 6px;border-radius:5px;text-align:center}
+.dot.miss{background:var(--warm);color:#995020}.dot.loss{background:#edf1f5;color:#496175}
+.details{padding:13px 0 0;list-style:none;margin:0}
+.details li{border-top:1px solid var(--line);padding:10px 0}
+.details li:last-child{padding-bottom:1px}
+.details strong{display:inline-block;margin-right:6px}
+.anchor{scroll-margin-top:18px}
+.explain p{margin-top:8px;max-width:88ch}
+.explain h3{margin-top:19px}
+.explain h3:first-child{margin-top:0}
+footer{font-size:12px;color:var(--soft);padding-bottom:28px;overflow-wrap:anywhere;line-height:1.9}
+[hidden]{display:none!important}
+@media(max-width:900px){.grid{grid-template-columns:1fr;gap:0}.kpis{grid-template-columns:1fr 1fr}main,.wrap,footer{padding:0 21px}.block{padding:18px}.flex{gap:10px}.trace{font-size:11px}footer{padding-bottom:25px}}
+@media(max-width:560px){main,.wrap,footer{padding-left:13px;padding-right:13px}header .wrap{padding-top:13px;padding-bottom:18px}.trace{display:none}.title{margin-top:15px}.title label,header select{width:100%}.title label{white-space:nowrap}.block{padding:15px 12px;border-radius:10px}.kpis{gap:8px}article{padding:12px 10px}article span,article small{font-size:12px}article b{font-size:25px}.choices button{font-size:12px;padding:4px 8px}td,th{padding:10px}nav{gap:16px}nav button{font-size:14px}h2{font-size:18px}.callout{font-size:13px}.sheet{margin-top:12px}.sub{font-size:12px}}
+@media print{body{background:white;font-size:11px}.block,article{break-inside:avoid;border-color:#ccc}header,header select,article:first-child{background:white;color:var(--ink)}.brand,.brand b,.trace,#subtitle,article:first-child small{color:var(--soft)}nav button[aria-pressed=false],.choices button[aria-pressed=false]{display:none}td,th{padding:5px;white-space:normal}.chart{min-width:120px}.sheet{overflow:visible}.track{display:block}.rail{display:none}main,.wrap,footer{max-width:none;padding:0}.block{padding:12px}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<div class="flex"><div class="brand"><svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke-linecap="round"><rect x="1" y="1" width="30" height="30" rx="8" fill="#27506a"/><path d="M8 23v-7m8 7V8m8 15V12" stroke="#8de1cc" stroke-width="3.5"/></svg><b>多周期量化</b> /  趋势版回测</div><span class="trace">研究版 2.47.0　·　离线报告　·　2026 年 12 月 19 日</span></div>
+<div class="flex title"><div><h1>上涨判断、收益与回撤</h1><p id="subtitle"></p></div>
+<label>样本<select id="scope" aria-label="选择样本"></select></label></div>
+</div></header>
+<main>
+<nav aria-label="报告章节">
+<button data-page="overview">策略对比</button><button data-page="rolling">逐窗复核</button>
+<button data-page="budget">开仓预算</button><button data-page="costs">成本与压力</button><button data-page="method">口径说明</button>
+</nav>
+<p id="note"></p>
+<div id="screen" aria-live="polite"></div>
+<noscript>本地交互视图需要启用 JavaScript。可直接阅读随附的中文回测说明和归档数据。</noscript>
+</main>
+<footer>报告不读取账户、不联网、不下单。固定历史样本的结果不能保证未来收益。<br>归档 SHA-256　<span id="fingerprint"></span></footer>
+<script type="application/json" id="dataset">@@REPORT@@</script>
+<script>
+'use strict';
+const report=JSON.parse(document.getElementById('dataset').textContent);
+const $=s=>document.querySelector(s);
+const names={control:'技术评分',multi:'原多周期',breadth:'增强版',trend:'趋势版'};
+const titles={split:'单股 3%',capped:'单股 4%',fast:'单股 5%'};
+const arms=Object.keys(names),strategies=arms.slice(1);
+const number=(x,d=2)=>Number.isFinite(x)?x.toLocaleString('zh-CN',{maximumFractionDigits:d,minimumFractionDigits:d}):'—';
+const pct=x=>Number.isFinite(x)?number(x)+'%':'—';
+const sign=x=>Number.isFinite(x)?(x>0?'+':'')+number(x):'—';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const badge=(t,c='')=>'<span class="badge '+c+'">'+t+'</span>';
+const join=values=>values.filter(x=>x!==undefined&&x!==null).join('');
+const sub=text=>'<small>'+text+'</small>';
+const tip=(text,info=false)=>'<div class="callout'+(info?' info':'')+'">'+text+'</div>';
+const color=k=>k==='trend'?'active':'';
+const tile=(label,value,desc)=>'<article><span>'+label+'</span><b>'+value+'</b>'+sub(desc)+'</article>';
+const kpis=items=>'<div class="kpis">'+join(items)+'</div>';
+const block=(heading,body,controls='',id='')=>'<section class="block anchor"'+(id?' id="'+id+'"':'')+'><div class="flex"><h2>'+heading+'</h2>'+controls+'</div>'+body+'</section>';
+const choices=(key,list)=>'<div class="choices">'+Object.entries(list).map(([k,v])=>'<button data-key="'+key+'" data-val="'+k+'" aria-pressed="'+(state[key]===k)+'">'+v+'</button>').join('')+'</div>';
+const table=(heads,rows,cls='')=>'<div class="sheet" tabindex="0"><table class="'+cls+'"><thead><tr>'+heads.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(([klass,...row])=>'<tr class="'+klass+'">'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+const frac=(v,n)=>v+'/'+n;
+const rowId=r=>'G'+r.g+' · '+r.to.slice(0,4);
+const address=r=>'G'+r.g+' / '+r.from+' 至 '+r.to;
+const ratios=x=>pct(x.pct)+sub('回撤 '+pct(x.mdd));
+const pass=v=>v.passed?badge(v.all?'三窗全胜':'通过','good'):badge('未通过',v.completed<3?'warn':'');
+const initial=location.hash.slice(1).split('/');
+const state={scope:report.scopes[initial[0]]?initial[0]:'nine',page:['overview','rolling','budget','costs','method'].includes(initial[1])?initial[1]:'overview',metric:'all',phase:'rising',sample:'common',engine:'trend',pick:0};
+const current=()=>report.scopes[state.scope];
+function chart(v,min,max,fill){
+  const width=max-min||1,zero=100*(-min)/width;
+  return '<div class="track"><div class="rail" aria-hidden="true"><i style="left:'+(zero+100*Math.min(v,0)/width)+'%;width:'+(100*Math.abs(v)/width)+'%;background:'+(v<0?'#bd7841':fill)+'"></i><em style="left:'+zero+'%"></em></div><strong>'+pct(v)+'</strong></div>';
+}
