@@ -78,6 +78,40 @@ test('封存方案、未重复股票、全部三段和追加试验结果可由�
   }
 });
 
+test('本金与现金分红压力情景的均值、限量、费税和通过组数逐项来自各账户',()=>{
+  const {scenarios,rows,summary}=read('-capital');
+  assert.deepEqual(scenarios,{small:[100000,1],standard:[1000000,1],large:[10000000,1],discount:[1000000,.8]});
+  assert.equal(rows.length,33);
+  assert.equal(new Set(rows.map(r=>r.g+'-'+r.w)).size,33);
+  for(const [scope,s] of Object.entries(summary)){
+    const selected=report.scopes[scope].rows.map(x=>rows.find(r=>r.g===x.g&&r.w===x.w));
+    assert.ok(selected.every(Boolean));
+    for(const [id,[principal]] of Object.entries(scenarios)){
+      const {results,roll}=s[id],a=selected.map(r=>r[id]);
+      assert.equal(results.n,a.length);
+      for(const k of keys){
+        const sum=f=>a.reduce((n,r)=>n+f(r[k]),0);
+        const x=results[k];
+        assert.ok(Math.abs(sum(r=>r.pct)/a.length-x.mean)<1e-6);
+        assert.ok(Math.abs(sum(r=>r.mdd)/a.length-x.drawdown)<1e-6);
+        assert.equal(x.limits,sum(r=>r.limits));
+        assert.equal(x.lot,sum(r=>r.lot));
+        assert.ok(Math.abs(sum(r=>r.fees)*10000/principal/a.length-x.feeBps)<1e-4);
+        assert.ok(Math.abs(sum(r=>r.costs.impact)*10000/principal/a.length-x.impactBps)<1e-4);
+        if(k!=='control'){
+          assert.equal(roll[k].passed,a.filter(r=>r.validation[k].passed).length);
+          assert.equal(roll[k].won,a.reduce((n,r)=>n+r.validation[k].wins,0));
+        }
+      }
+    }
+  }
+  const {small,standard,large}=summary.diagnostic;
+  assert.equal(standard.results.enhanced.mean.toFixed(2),'9.52');
+  assert.equal(summary.fresh.standard.roll.enhanced.passed,6);
+  assert.ok(small.results.enhanced.lot>standard.results.enhanced.lot);
+  assert.ok(large.results.enhanced.impactBps>standard.results.enhanced.impactBps);
+});
+
 test('交互报告本地加载，所有样本、成本口径、组合与 CSV 均可操作',()=>{
   const html=file('','html').replace(/\r\n/g,'\n');
   assert.equal(html,renderReport());
