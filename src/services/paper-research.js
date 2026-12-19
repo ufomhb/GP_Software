@@ -9,7 +9,7 @@ const H = require('./watch-history');
 const Model = require('../../lib/quant/stock-model');
 const Strategy = require('./stock-strategy');
 const Actions = require('./stock-actions');
-const Suspensions = require('./stock-suspensions');
+const Suspensions = require('./stock-halt-sources');
 
 if (!isMainThread && workerData?.paperResearch) {
   try { parentPort.postMessage({ result: require('./paper-backtest').run(workerData.input) }); }
@@ -167,12 +167,14 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
       let suspensions;
       if (context.publicSuspensions) {
         const market = fetched.get(Model.INDEX)?.bars;
-          // 与日线回放相同的截止日。原始数据可能含盘中当日、重复日期或节假日。
-          const from = market?.map(b=>String(b?.d).slice(0,10))
-            .filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d<=end).sort().at(0);
+        // 与日线回放相同的截止日和交易日，重复日期不用于推算停复牌。
+        const calendar = market?.map(b=>String(b?.d).slice(0,10))
+          .filter(d=>d<=end&&A.isTradingDay(d,holidays)).sort().slice(-days);
+        const from = calendar?.[0];
         if (!from) throw error(400,'缺少沪深 300 交易日，无法核对停复牌');
         job.loadingSuspensions = true;
-        suspensions = await verifyHalts({ids:stocks.map(s=>s.secid),from,to:end,check});
+        suspensions = await verifyHalts({ids:stocks.map(s=>s.secid),from,to:end,check,calendar,
+          stocks:stocks.map(({secid})=>({secid,bars:fetched.get(secid)?.bars}))});
         check();
         delete job.loadingSuspensions;
       }

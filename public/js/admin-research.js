@@ -191,6 +191,8 @@ window.mountPaperResearch = function (ui) {
       r.previous && s.pct > r.control.pct && scenarios.some(x => x.strategy.pct <= x.control.pct)
         && '增加交易成本后，部分情景不再跑赢技术评分',
       r.previous && s.mdd > r.control.mdd && '最大回撤高于技术评分',
+      r.original && s.pct <= r.original.pct && '扣费收益未超过原多周期',
+      r.original && s.mdd > r.original.mdd && '最大回撤高于原多周期',
       r.previous && s.mdd > r.previous.mdd && '最大回撤高于' + priorName(r),
       r.previous && s.pct <= r.previous.pct && '扣费收益未超过' + priorName(r),
       m.panel && !m.panel.commonModel.n && '三方共同样本不足',
@@ -308,8 +310,12 @@ window.mountPaperResearch = function (ui) {
       check.original?.review && label('原多周期',check.original.review)].filter(Boolean).join('。')+'。';
     const note=document.createElement('p');
     note.className='admin-note';
-    note.textContent='东方财富公开记录 '+r.suspensions.from+' 至 '+r.suspensions.to+'，共 '+r.suspensions.records.length
-      +' 段全天停牌。只在窗内核对停牌起止、复牌成交和持仓连续性。按最近价估值，另将同时停牌仓位在收盘时折价 '
+    const exchange=r.suspensions.exchange;
+    note.textContent='公开停复牌记录 '+r.suspensions.from+' 至 '+r.suspensions.to+'，共 '+r.suspensions.records.length
+      +' 段全天停牌。东方财富汇总可能漏掉同一证券较早的记录。'
+      +(exchange?'上交所复核 '+exchange.checked+'/'+exchange.gaps+' 段，补证 '+exchange.added+' 段。':'')
+      +(exchange?.unavailable?'上交所数据未能完整读取，其余缺口保留未核实状态。':'')
+      +'只在窗内核对停牌起止、复牌成交和持仓连续性。按最近价估值，另将同时停牌仓位在收盘时折价 '
       +summary.haircut+'% 测算压力回撤。候选压力回撤须低于停买线，且不高于技术评分原回撤才计胜。复牌跳空计入实际回放，复核不重做交易。';
     box.append(info,note);
     const details=document.createElement('details');
