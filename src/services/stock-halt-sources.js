@@ -3,6 +3,7 @@
 // 东财汇总可能只返回同一证券最近一段停牌。对沪市仍未覆盖的完整缺口，
 // 用上交所的公开交易提示逐段补证。只看原始日历和缺口，不读取持仓或策略。
 const H = require('./stock-suspensions');
+const Calendar = require('./stock-halt-calendar');
 const M = require('../../lib/quant/stock-model');
 const Q = require('./paper-quant');
 const date = d => typeof d==='string' && /^\d{4}-\d\d-\d\d$/.test(d)
@@ -11,11 +12,11 @@ const compact = d => d.replaceAll('-','');
 const sh = id => typeof id==='string' && id.startsWith('1.6') && Q.isStock(id);
 const fail = () => { throw new Error('上交所停复牌区间未核实'); };
 
-function candidates({calendar,stocks,records}){
+function candidates({calendar,stocks,records},eligible=sh){
   const gaps=[];
   if (!calendar?.length || !calendar.every((d,i)=>date(d)&&(!i||d>calendar[i-1]))) return gaps;
   for (const {secid,bars} of stocks) {
-    if (!sh(secid)||!Array.isArray(bars))continue;
+    if (!eligible(secid)||!Array.isArray(bars))continue;
     const seen=new Map();
     for (const b of bars) {
       const day=String(b?.d).slice(0,10);
@@ -28,7 +29,7 @@ function candidates({calendar,stocks,records}){
       while(i+1<calendar.length&&!seen.has(calendar[i+1]))i++;
       const last=calendar[i],resume=calendar[i+1];
       if (!resume||!valid(seen.get(resume)))continue;
-      if (records.some(r=>r.secid===secid&&r.start<=last&&r.last>=start))continue;
+      if (records.some(r=>r.secid===secid&&r.start<=resume&&r.resume>=start))continue;
       gaps.push({secid,start,last,resume,days:calendar.slice(a,i+1)});
     }
   }
@@ -88,8 +89,15 @@ function confirm(gap,rows){
 async function supplement({ids,from,to,check,transport,calendar,stocks,exchange=fetch}){
   const base=await H.supplement({ids,from,to,check,transport});
   if(!calendar||!stocks)return base;
-  const gaps=candidates({calendar:calendar.filter(d=>from<=d&&d<=to),
-    stocks:stocks.filter(s=>ids.includes(s.secid)),records:base.records});
+  const options={calendar:calendar.filter(d=>from<=d&&d<=to),
+    stocks:stocks.filter(s=>ids.includes(s.secid)),records:base.records};
+  const other=candidates(options,Calendar.sz);
+  if(other.length){
+    const extra=await Calendar.supplement({gaps:other,from,to,check,transport});
+    base.calendar=extra.detail;
+    base.records.push(...extra.records);
+  }
+  const gaps=candidates(options);
   if(!gaps.length)return base;
   const detail={gaps:gaps.length,checked:0,added:0,unavailable:false};
   for(const gap of gaps){

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {plan,arms,pack,studies} from './stock-trend-input.mjs';
 import {cached} from './stock-trend-replay.mjs';
 import {checked} from './stock-trend-audit.mjs';
+import {readCalendar} from './stock-trend-calendar.mjs';
 import {readExchange} from './stock-trend-exchange.mjs';
 import {digest} from './stock-comparison-data.mjs';
 import {paired,signalProfile,sum,mean,round} from './stock-trend-paired.mjs';
@@ -107,7 +108,7 @@ function merge(row,v){
 function group(g){
   const primary=cached(g),audit=checked(g);
   assert.equal(digest(primary),audit.base);
-  const meta={...primary.meta,sse:audit.sse,replay:audit.base,ledger:digest(audit)};
+  const meta={...primary.meta,sse:audit.sse,sz:audit.sz,replay:audit.base,ledger:digest(audit)};
   const data=primary.periods.map((p,w)=>({...p,row:merge(p.row,audit.runs[w])}));
   return {meta,periods:data.slice(0,3),continuous:data[3].row};
 }
@@ -120,7 +121,7 @@ export function summarize(raw){
   const summary={
     annual:section(years),windows:section(windows),continuous:view(continuous.map(year)),stability:section(stability),
     clean:view(compare(r=>arms.every(k=>r.annual[k].review.complete))),
-    costs:totals(rows),longCosts:totals(continuous),episodes:episodes(rows),
+    costs:totals(rows),longCosts:totals(continuous),episodes:episodes(rows),windowEpisodes:episodes(windows.map(annual=>({annual}))),
     validation:validation(rows),signals:signalProfile(signals,arms),paired:paired(periods,arms,plan),
     stress:price(Object.keys(rows[0].stress).map(key=>[key,r=>r.stress[key]])),
     adjusted:rows[0].adjusted?view(rows.map(x=>x.adjusted)):null,
@@ -146,5 +147,5 @@ export function collect(log=()=>{}){
     }
     log(name,cohorts[name].summary);
   }
-  return {version:plan.version,plan:digest(plan),exchange:digest(readExchange()),cohorts,data};
+  return {version:plan.version,plan:digest(plan),exchange:digest(readExchange()),calendar:digest(readCalendar().meta),cohorts,data};
 }

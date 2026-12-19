@@ -310,9 +310,11 @@ window.mountPaperResearch = function (ui) {
       check.original?.review && label('原多周期',check.original.review)].filter(Boolean).join('。')+'。';
     const note=document.createElement('p');
     note.className='admin-note';
-    const exchange=r.suspensions.exchange;
+    const {exchange,calendar}=r.suspensions;
     note.textContent='公开停复牌记录 '+r.suspensions.from+' 至 '+r.suspensions.to+'，共 '+r.suspensions.records.length
       +' 段全天停牌。东方财富汇总可能漏掉同一证券较早的记录。'
+      +(calendar?'深市个股日历复核 '+calendar.checked+'/'+calendar.gaps+' 段，补证 '+calendar.added+' 段。':'')
+      +(calendar?.unavailable?'深市日历未能完整读取，其余缺口保留未核实状态。':'')
       +(exchange?'上交所复核 '+exchange.checked+'/'+exchange.gaps+' 段，补证 '+exchange.added+' 段。':'')
       +(exchange?.unavailable?'上交所数据未能完整读取，其余缺口保留未核实状态。':'')
       +'只在窗内核对停牌起止、复牌成交和持仓连续性。按最近价估值，另将同时停牌仓位在收盘时折价 '
@@ -330,8 +332,12 @@ window.mountPaperResearch = function (ui) {
         const data=view[k==='strategy' && view.candidate ? 'candidate':k==='control' && view.baseline ? 'baseline':k];
         const v=data?.review;
         if (!v) continue;
-        const events=v.details.map(e=>ui.esc(e.secid.slice(2)+' · '+e.first+' 至 '+e.last+'，'+Number(e.days)+' 日，'
-          +(e.verified?'复牌 '+e.resume+'，开盘跳空 '+pct(e.jump):e.reason)));
+        const events=v.details.map(e=>{
+          const record=r.suspensions.records.find(x=>x.secid===e.secid&&x.start===e.first&&x.last===e.last&&x.resume===e.resume);
+          const origin=record?.source==='sse'?'上交所':record?.source==='eastmoney-calendar'?'东方财富个股日历':'东方财富停复牌表';
+          return ui.esc(e.secid.slice(2)+' · '+e.first+' 至 '+e.last+'，'+Number(e.days)+' 日，'
+            +(e.verified?'复牌 '+e.resume+'，开盘跳空 '+pct(e.jump)+'（'+origin+'）':e.reason));
+        });
         if (v.conflicts.length) events.push(ui.esc('冲突代码 '+v.conflicts.join('、')));
         lines.push([title,engineName(name),Number(data.missingDays)+' 日',v.complete ? '完整' : '未核实',
           pct(v.maxWeight),pct(data.mdd),pct(v.stressMdd),events.join('<br>')||'—']);

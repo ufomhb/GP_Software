@@ -8,28 +8,33 @@ import {fileURLToPath} from 'node:url';
 import {Worker,isMainThread,workerData,parentPort} from 'node:worker_threads';
 import {plan,arms,pack,input,tradingHistory,history} from './stock-trend-input.mjs';
 import {readExchange,confirmSupplement} from './stock-trend-exchange.mjs';
+import {readCalendar,confirmCalendar} from './stock-trend-calendar.mjs';
 import {digest} from './stock-comparison-data.mjs';
 import {groups,cached} from './stock-trend-replay.mjs';
 import BT from '../../src/services/paper-backtest.js';
 import L from '../../src/services/paper-ledger.js';
 
-const correction=readExchange();
-const key=digest([plan,digest(correction),...['./stock-trend-audit.mjs','./stock-trend-input.mjs','../../src/services/stock-halt-sources.js']
+const correction=readExchange(),calendar=readCalendar();
+const key=digest([plan,digest(correction),digest(calendar.meta),...['./stock-trend-audit.mjs','./stock-trend-input.mjs',
+  './stock-trend-exchange.mjs','./stock-trend-calendar.mjs',
+  '../../src/services/stock-halt-sources.js','../../src/services/stock-halt-calendar.js']
   .map(p=>readFileSync(new URL(p,import.meta.url),'utf8').replace(/\r\n/g,'\n'))]);
 const file=g=>new URL('../../.probe/stock-trend-checks/'+key+'-'+g+'.json.gz',import.meta.url);
 export const checked=g=>JSON.parse(gunzipSync(readFileSync(file(g)),{maxOutputLength:8*1024*1024}));
 
-function ledger(d,k,original,terminals){
-  const report=BT.simulate(d,plan.arms[k],0,d.dates.length,{details:true});
+function ledger(d,k,original,terminals,start=0,end=d.dates.length){
+  const dates=d.dates.slice(start,end);
+  const report=BT.simulate(d,plan.arms[k],start,end,{details:true});
   for(const f of ['equity','pct','mdd','costs','fees','averageExposurePct','missingDays','haltedAt']){
-    assert.deepEqual(report[f],original[f]);
+    if(f in original)assert.deepEqual(report[f],original[f]);
   }
   const {fills,curve,review}=report;
-  assert.equal(digest(fills.map(f=>[f.day,f.signalDay,f.secid,f.side,f.price,f.shares,f.fee,f.slippage,f.impact])),original.fillHash);
+  const fillHash=digest(fills.map(f=>[f.day,f.signalDay,f.secid,f.side,f.price,f.shares,f.fee,f.slippage,f.impact]));
+  if(original.fillHash)assert.equal(fillHash,original.fillHash);
   const shares=new Map(),prices=new Map(),register=new Map(),exposure=[];
   let cash=d.principal,dividends=0,bonus=0,events=0;
   const moves={};
-  for(const [i,day] of d.dates.entries()){
+  for(const [i,day] of dates.entries()){
     for(const event of d.events)if(event.exDate===day){
       const entitled=register.get(event.id);
       if(!entitled)continue;
@@ -55,7 +60,7 @@ function ledger(d,k,original,terminals){
       }
     }
     for(const event of d.events)if(event.recordDate===day)register.set(event.id,shares.get(event.secid)||0);
-    for(const s of d.series)if(s.samples[i].bar)prices.set(s.secid,s.samples[i].bar.c);
+    for(const s of d.series)if(s.samples[start+i].bar)prices.set(s.secid,s.samples[start+i].bar.c);
     let value=0;
     for(const [id,n]of shares)if(n)value+=n*prices.get(id);
     assert.equal(L.round2(value+cash),curve[i].equity,day+' '+k+' 现金与收盘持仓不平 '+(value+cash-curve[i].equity));
@@ -70,16 +75,20 @@ function ledger(d,k,original,terminals){
     secid,last,shares:shares.get(secid),close:prices.get(secid),
     writeOff:L.round4(100*shares.get(secid)*prices.get(secid)/d.principal)}));
   const episode=(start,end)=>{
-    const i=d.dates.indexOf(start),j=d.dates.indexOf(end);
+    const i=dates.indexOf(start),j=dates.indexOf(end);
     if(i<=0||j<i)return null;
-    return {before:d.dates[i-1],from:start,to:end,days:j-i+1,
+    return {before:dates[i-1],from:start,to:end,days:j-i+1,
       initial:L.round4(exposure[i-1]),mean:L.round4(exposure.slice(i,j+1).reduce((s,n)=>s+n,0)/(j-i+1)),
       contribution:L.round4(100*(curve[j].equity-curve[i-1].equity)/d.principal)};
   };
-  return {review,stale,moves,episodes:[episode('2024-09-24','2024-10-08'),episode('2025-06-03','2025-08-29')].filter(Boolean)};
+  const audit={review,stale,moves,fillHash,averageExposurePct:report.averageExposurePct,
+    episodes:[episode('2024-09-24','2024-10-08'),episode('2025-06-03','2025-08-29')].filter(Boolean)};
+  if(original.fillHash)return audit;
+  const {costs,fees,buys,blockedBy,winPct}=report;
+  return {...audit,costs,fees,buys,winPct,blockedBy:blockedBy.slice(0,3)};
 }
 
-function recheck(d,row){
+function recheck(d,row,terminals){
   const prior={},windows=row.windows.map(()=>({}));
   for(const k of arms.slice(1)){
     const check=BT.rolling(d,plan.arms[k],false);
@@ -92,6 +101,13 @@ function recheck(d,row){
         windows[i][name]={review:r.review,...(name!=='control'?{audit:w.review}:{})};
       }
       assert.equal(w.passed,row.windows[i][k].passed);
+    }
+  }
+  for(const [j,[start,end]]of plan.rolling.entries()){
+    for(const k of arms){
+      const detail=ledger(d,k,row.windows[j][k],terminals,start,end);
+      assert.deepEqual(windows[j][k].review,detail.review);
+      Object.assign(windows[j][k],detail);
     }
   }
   return {prior,windows};
@@ -108,16 +124,17 @@ function scale(d,money){
 function verifyGroup(g){
   const raw=tradingHistory(g),original=cached(g);
   const sse=confirmSupplement(correction,g,raw);
-  const extended={...raw,records:[...raw.records,...sse]};
+  const sz=confirmCalendar(calendar,g,raw);
+  const extended={...raw,records:[...raw.records,...sse,...sz]};
   const runs=original.periods.map(({row})=>{
     const w=row.w,d=BT.prepare(input(extended,g,w));
     const annual=pack(k=>ledger(d,k,row.annual[k],original.meta.terminals));
     if(w===3)return {annual};
-    const validation=recheck(d,row);
+    const validation=recheck(d,row,original.meta.terminals);
     const capital=history(g)?null:Object.fromEntries([100000,5000000,10000000].map(n=>[n,scale(d,n)]));
     return {annual,...validation,capital};
   });
-  const result={base:digest(original),sse,runs};
+  const result={base:digest(original),sse,sz,runs};
   mkdirSync(new URL('.',file(g)),{recursive:true});
   if(existsSync(file(g)))assert.equal(digest(checked(g)),digest(result));
   else writeFileSync(file(g),gzipSync(JSON.stringify(result)),{flag:'wx'});
