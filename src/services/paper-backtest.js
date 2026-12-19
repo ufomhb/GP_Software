@@ -6,6 +6,7 @@ const L = require('./paper-ledger');
 const A = require('./paper-automation');
 const Q = require('./paper-quant');
 const Strategy = require('./stock-strategy');
+const Evidence = require('./stock-evidence');
 const Minute = require('./paper-intraday');
 const Execution = require('./paper-quant-execution');
 const Model = require('../../lib/quant/stock-model');
@@ -90,18 +91,21 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
       const last = bars[i];
       const pct = (last.c / bars[i - 1].c - 1) * 100;
       const score = stockAdvice({ name:item.name, code:secid.slice(2), pct, price:last.c },
-        bars.slice(Math.max(0, i - 119), i + 1)).score;
+        bars.slice(Math.max(0, i - 119), i + 1), { scoreOnly: true }).score;
       const turnover = last.a > 0 ? last.a * (stock.source === 'sohu' ? 10000 : 1)
         : last.c * last.v * (stock.source === 'sina' ? 1 : 100);
       observed++; valid++;
       const sample = {bar,active:true,signalDay:last.d,prev:last.c,turnover,score,name:item.name,ratio:item.ratio};
       if (intraday) {
         sample.points = points;
-        sample.prediction = points.find(p => p?.prediction?.ready)?.prediction;
+        const first = points.find(p => p?.prediction?.ready);
+        sample.prediction = first?.prediction;
+        sample.referenceUp = Evidence.referenceUp(first?.score, rules);
         sample.outcome = study.outcomes.get(d);
         sample.signalDay = d;
       } else if (study) {
         sample.prediction = study.signals.get(last.d) || Model.unavailable('模型历史不足');
+        sample.referenceUp = Evidence.referenceUp(score, rules);
         // 成熟收益独立存放，只用于事后统计，不传给决策或撮合。
         sample.outcome = study.outcomes.get(last.d);
       }
@@ -336,12 +340,14 @@ function assessment(data) {
       ready++;
       if (p.quality.passed) qualified++;
       if (sample.outcome) {
-        resolved.push({ up: p.up, base: p.base, expected: p.expected, ret: sample.outcome.ret, passed: p.quality.passed });
+        resolved.push({ up: p.up, base: p.base, expected: p.expected, ret: sample.outcome.ret,
+          passed: p.quality.passed, referenceUp: sample.referenceUp });
       } else if (sample.signalDay >= data.dates.at(-2) || data.dates.length === 1) pending++;
       else excluded++;
     }
   }
   return { version: Model.VERSION, target: Model.LABEL, ready, qualified, unavailable, pending, excluded,
+    comparison: Evidence.compare(resolved),
     all: Model.metrics(resolved), passed: Model.metrics(resolved.filter(r => r.passed)), preview };
 }
 

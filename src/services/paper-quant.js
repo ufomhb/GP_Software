@@ -81,7 +81,7 @@ function scoreOf(q, history, day, previous) {
       || bars.some((b, i) => ![b.c, b.h, b.l, b.o].every(x => Number.isFinite(x) && x > 0)
         || (i && String(b.d) <= String(bars[i - 1].d)))) return null;
   bars.push(intradayBar(q, day, history.source));
-  const score = stockAdvice(q, bars).score;
+  const score = stockAdvice(q, bars, { scoreOnly: true }).score;
   return Number.isFinite(score) ? score : null;
 }
 

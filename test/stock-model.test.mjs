@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import M from '../lib/quant/stock-model.js';
 import Training from '../src/services/stock-training.js';
+import { stockAdvice } from '../lib/engine.js';
 import Strategy from '../src/services/stock-strategy.js';
 import Execution from '../src/services/paper-quant-execution.js';
 import Q from '../src/services/paper-quant.js';
@@ -24,6 +25,9 @@ test('逐日训练和验证只读取当时已经完成的标签，实时预热�
   assert.ok(historical.ready && historical.quality.passed);
   assert.equal(historical.samples, M.TRAIN);
   assert.equal(historical.quality.n, M.TEST);
+  assert.equal(historical.calibration.n, M.CALIBRATE);
+  assert.equal(historical.calibration.through, prior);
+  for (const key of ['direction', 'returns']) assert.ok(historical.calibration[key] >= 0 && historical.calibration[key] <= 1);
   assert.equal(historical.through, prior);
   assert.equal(historical.quality.through, prior);
   const stream = (await Training.compute(input(day))).get(id);
@@ -36,6 +40,33 @@ test('逐日训练和验证只读取当时已经完成的标签，实时预热�
   assert.deepEqual(M.walk({ bars: newer, index: data.index, from: day }).signals.get(day), live);
   assert.deepEqual(Training.train(input(day)).get(id), stream);
   assert.ok(live.drivers.length && live.drivers.every(d => Number.isFinite(d.effect)));
+});
+
+test('校准只向历史频率和零收益收缩，校准不足、时间越界或没有正向增益不能下单', () => {
+  const context = Training.train(input(day)).get(id);
+  const get = calibration => M.update({ ...context, model: { ...context.model, calibration } },
+    series[point], data.index[point]);
+  const original = { ...context.model.calibration, direction: 1, returns: 1 };
+  const p = get(original);
+  const half = get({ ...original, direction: .5, returns: .5 });
+  assert.ok(Math.abs(half.expected - p.expected / 2) < 1e-6);
+  assert.ok(Math.abs(half.up - (p.up + p.base) / 2) < 1e-6);
+  const none = get({ ...original, direction: 0, returns: 0 });
+  assert.equal(none.expected, 0);
+  assert.equal(none.up, p.base);
+  assert.equal(none.quality.passed, false);
+  assert.equal(get({ ...original, through: day }).ready, false);
+  assert.equal(get(null).ready, false);
+});
+
+test('扫描用的精简评分与完整技术分析在不同价格走势和资金流条件下完全相同', () => {
+  for (let i = 120; i < series.length; i += 12) {
+    const rows = series.slice(i - 120, i);
+    for (const mainPct of [null, 6, -20]) {
+      const q = { price: rows.at(-1).c, name: '测试', mainPct, pct: i % 24 ? 9.91 : -3.1 };
+      assert.deepEqual(stockAdvice(q, rows, { scoreOnly: true }), { score: stockAdvice(q, rows).score });
+    }
+  }
 });
 
 test('同一组历史权重下，个股实时价量和指数变化各会改变输出，模型未看缓存当天日线', () => {

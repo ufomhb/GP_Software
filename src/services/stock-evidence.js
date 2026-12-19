@@ -6,7 +6,42 @@ const Model = require('../../lib/quant/stock-model');
 const { completed } = require('./stock-training');
 const A = require('./paper-automation');
 
-function advance(prior, { day, rows, histories, corporate, holidays }) {
+// 评分线之间没有方向判断。只在同股、同时点、同一兑现区间比较，不把观望判成看跌。
+function referenceUp(score, rules) {
+  if (!rules || !Number.isFinite(score)) return null;
+  if (score >= rules.buyScore) return true;
+  if (score <= rules.sellScore) return false;
+  return null;
+}
+
+function matched(rows) {
+  const result = { n: 0, modelHits: 0, ruleHits: 0, modelOnly: 0, ruleOnly: 0 };
+  for (const r of rows) {
+    if (typeof r.referenceUp !== 'boolean' || !Number.isFinite(r.ret) || !Number.isFinite(r.up)) continue;
+    const model = (r.up > .5) === (r.ret > 0);
+    const rule = r.referenceUp === (r.ret > 0);
+    result.n++;
+    result.modelHits += Number(model);
+    result.ruleHits += Number(rule);
+    result.modelOnly += Number(model && !rule);
+    result.ruleOnly += Number(!model && rule);
+  }
+  return result;
+}
+
+const compare = rows => ({ all: matched(rows), passed: matched(rows.filter(r => r.passed)) });
+
+function mergeComparison(comparisons) {
+  const result = compare([]);
+  for (const group of comparisons) if (group) {
+    for (const key of ['all', 'passed']) for (const field of Object.keys(result[key])) {
+      result[key][field] += group[key][field];
+    }
+  }
+  return result;
+}
+
+function advance(prior, { day, rows, histories, corporate, holidays, rules }) {
   const state = prior?.version === Model.VERSION ? prior : {};
   const settled = new Map((state.settled || []).map(batch => [batch.day, batch]));
   const pending = [];
@@ -42,26 +77,30 @@ function advance(prior, { day, rows, histories, corporate, holidays }) {
     if (waiting.length) pending.push({ day: batch.day, items: waiting });
     if (waiting.length === batch.items.length) continue;
     const old = settled.get(batch.day);
-    const merge = (prior, rows) => prior ? combine([prior, Model.metrics(rows)]) : Model.metrics(rows);
+    const merge = (prior, rows) => combine([prior, Model.metrics(rows, false)].filter(Boolean), false);
     settled.set(batch.day, { day: batch.day, end: old?.end || (mature ? end : null),
       excluded: (old?.excluded || 0) + batch.items.length - observed.length - waiting.length,
+      comparison: mergeComparison([old?.comparison, compare(observed)]),
       all: merge(old?.all, observed), passed: merge(old?.passed, observed.filter(r => r.passed)) });
   }
   const seen = new Set(today.map(r => r.secid));
-  for (const { secid, prediction: p, quoteAt } of rows) {
+  for (const { secid, prediction: p, quoteAt, score } of rows) {
     if (seen.has(secid) || !p?.ready || p.version !== Model.VERSION || p.day !== day) continue;
     seen.add(secid);
-    today.push({ secid, at: quoteAt, up: p.up, base: p.base, expected: p.expected, passed: p.quality.passed });
+    today.push({ secid, at: quoteAt, up: p.up, base: p.base, expected: p.expected, passed: p.quality.passed,
+      referenceUp: referenceUp(score, rules) });
   }
   if (today.length) pending.push({ day, items: today });
   return { version: Model.VERSION, pending, settled: [...settled.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-60) };
 }
 
-function combine(list) {
+function combine(list, rounded = true) {
   const result = Model.metrics([]);
   result.n = list.reduce((s, v) => s + v.n, 0);
   if (result.n) for (const key of Object.keys(result)) {
-    if (key !== 'n') result[key] = list.reduce((s, v) => s + v.n * v[key], 0) / result.n;
+    if (key === 'n') continue;
+    const avg = list.reduce((s, v) => s + v.n * v[key], 0) / result.n;
+    result[key] = rounded ? Math.round(avg * 1e6) / 1e6 : avg;
   }
   return result;
 }
@@ -72,7 +111,8 @@ function summary(state) {
   return { version: state.version, days: days.length, from: days[0]?.day, to: days.at(-1)?.day,
     pending: state.pending.reduce((n, batch) => n + batch.items.length, 0),
     excluded: days.reduce((n, d) => n + d.excluded, 0),
+    comparison: mergeComparison(days.map(d => d.comparison)),
     all: combine(days.map(d => d.all)), passed: combine(days.map(d => d.passed)) };
 }
 
-module.exports = { advance, summary };
+module.exports = { advance, summary, compare, referenceUp };

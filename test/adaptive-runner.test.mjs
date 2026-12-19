@@ -130,6 +130,12 @@ test('指数缺失、行情过期与模型未验证不会降级到规则买入�
   const stale = new Map(quotes);
   stale.set(M.INDEX, { ...quotes.get(M.INDEX), quoteAt: at(day) - 91000 });
   assert.match(run({ quotes: stale }).rows[0].reason, /沪深 300.*过期/);
+  const ex = new Map(quotes);
+  ex.set(id, { ...quotes.get(id), name: 'XD周期样本', prevClose: quotes.get(id).prevClose - .35 });
+  const invalid = run({ quotes: ex });
+  assert.equal(invalid.trades.length, 0);
+  assert.equal(invalid.rows[0].prediction, undefined);
+  assert.match(invalid.rows[0].reason, /昨收不符/);
   const noMarket = new Map([[id, quotes.get(id)]]);
   assert.equal(run({ quotes: noMarket }).trades.length, 0);
   const account = run({ models: null }).account;
@@ -166,6 +172,33 @@ test('同日留存不挑最好时点，除权、停牌、过期缺价均单列�
   assert.equal(Evidence.summary(save(pending, next, { histories: new Map() })).pending, 1);
   assert.equal(Evidence.summary(save(pending, '2027-01-04', { histories: new Map() })).excluded, 1);
   assert.equal(Evidence.summary({ ...pending, version: 'old' }), null);
+});
+
+test('同一信号日分批核对，离开自选和临时缺报不拖延其他股票，也不重复计入汇总', () => {
+  const other = '0.000002';
+  const rows = [id, other].map((secid, i) => ({ secid, quoteAt: at(day), prediction: { version: M.VERSION,
+    ready: true, day, up: i ? .8 : .4, base: .5, expected: i ? 1 : -1, quality: { passed: !i } } }));
+  const date = '2026-12-04';
+  const { histories } = market(data, date);
+  const context = { day: date, rows: [], histories, holidays: [], corporate: [] };
+  const saved = Evidence.advance(null, { ...context, rows, day });
+  const partial = Evidence.advance(saved, context);
+  const interim = Evidence.summary(partial);
+  assert.equal(interim.days, 1);
+  assert.equal(interim.all.n, 1);
+  assert.equal(interim.pending, 1);
+  assert.equal(interim.excluded, 0);
+  assert.deepEqual(Evidence.advance(partial, context), partial);
+  histories.set(other, histories.get(id));
+  const accepted = Evidence.advance(partial, context);
+  const full = Evidence.summary(accepted);
+  assert.equal(full.all.n, 2);
+  assert.equal(full.all.accuracy, .5);
+  assert.equal(full.passed.n, 1);
+  assert.equal(full.pending, 0);
+  assert.equal(full.days, 1);
+  assert.deepEqual(Evidence.advance(accepted, context), accepted);
+  assert.deepEqual(Evidence.summary(Evidence.advance(saved, context)), full);
 });
 
 test('经后端定时任务读取东财实时价和新浪日线，在临时 SQLite 中观察、成交一次、暂停并保持可追溯', async t => {

@@ -242,7 +242,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       const next = observation ? account : result.account;
       next.adminAuto={...next.adminAuto,scans,lastScan:report};
       if (adaptive) next.adminAuto.evidence = Evidence.advance(account.adminAuto.evidence,
-        { day, rows, histories, corporate, holidays });
+        { day, rows, histories, corporate, holidays, rules: account.adminAuto.rules });
       save(current,next,{touch:!observation && !!result.trades.length});
       reports.set(user.id,report);
       return report;
