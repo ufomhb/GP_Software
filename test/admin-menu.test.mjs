@@ -678,6 +678,9 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
     assert.equal(get('#quantTrialReport').hidden,false);
     assert.match(get('#quantTrialReport').textContent,/固定对照.*同档对照.*5 笔 \/ 4%.*8 基点 \/ 80%/s);
     assert.equal(get('#quantTrialReport').querySelectorAll('tbody tr').length,4);
+    assert.equal(get('#quantTrialReport').textContent.match(/三窗平均超额/g)?.length,7);
+    assert.match(get('#quantWindows').textContent,/增强版 .+平均超额.+原多周期 .+平均超额/);
+    assert.match(css,/#sec-quant #quantTrialReport \.admin-table-wrap[^{]*\{ max-height: none;/);
     assert.equal(get('#quantWindows').querySelectorAll('img').length,0);
     assert.match(get('#quantWindows').textContent,/错误/);
     assert.match(get('#quantWindows').textContent,/深市个股日历复核 1\/1.*上交所数据未能完整读取/);

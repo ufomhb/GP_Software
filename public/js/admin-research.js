@@ -12,7 +12,7 @@ window.mountPaperResearch = function (ui) {
     const v=Number(x);
     return v.toFixed(v && Math.abs(v)<0.005 ? 4 : 2)+'%';
   };
-  const difference = x => Number.isFinite(x) ? (x > 0 ? '+' : '') + x.toFixed(2) + ' 个百分点' : '—';
+  const difference = x => Number.isFinite(x) ? (x > 0 ? '+' : '') + x.toFixed(x && Math.abs(x)<0.01 ? 4 : 2) + ' 个百分点' : '—';
   const fields = () => [...$('#quantRules').elements];
   const engineName = ui.quantEngineName;
   const multi = () => ['multi','breadth','trend'].includes(ui.quantEngine());
@@ -368,7 +368,8 @@ window.mountPaperResearch = function (ui) {
       +(v.missingDays?' · 缺价 '+Number(v.missingDays)+' 日':'')+'</small>';
     const label=v=>Number(v.wins)+'/3 胜，'+(v.passed?'通过':'未通过')
       +(v.completed<3?'（'+Number(v.completed)+'/3 资料充分）':'');
-    const checks=v=>!v?'不足三窗':'严格 '+label(v)+(v.review?'<small>复核 '+label(v.review)+'</small>':'');
+    const checks=v=>!v?'不足三窗':'严格 '+label(v)+(v.review?'<small>复核 '+label(v.review)+'</small>':'')
+      +'<small>三窗平均超额 '+difference(v.meanExcess)+'</small>';
     const rows=[{settings:r.rules,results:{trend:r.strategy,breadth:r.previous,multi:r.original,control:r.control},
       fixed:r.validation.windows.length===3?r.validation:null},...Object.values(r.budgetTrials)];
     table.innerHTML=ui.quantTable(['每日笔数 / 单股预算','波动预算 / 组合上限','趋势版','增强版','原多周期','技术评分','固定对照','同档对照'],
@@ -479,14 +480,16 @@ window.mountPaperResearch = function (ui) {
       const info = document.createElement('p');
       info.className='quant-scope';
       const against = check.adaptive ? '技术评分' : check.search ? '原参数' : '期初等额持有';
+      const earlier = (name,v) => v ? name+' '+v.wins+'/3 段达标，整组'+(v.passed?'通过':'未通过')
+        +'，平均超额 '+difference(v.meanExcess)+'。'+(v.issues?.length?v.issues.join('，')+'。':'') : '';
       info.textContent = !check.windows.length ? check.reason : (check.review?'严格滚动验证 · ':'滚动验证 · ')+check.wins+'/'+check.windows.length+' 段达标，相对'+against
-        +'平均超额 '+Number(check.meanExcess).toFixed(2)+' 个百分点。'
+        +'平均超额 '+difference(check.meanExcess)+'。'
         +(check.search && check.support != null ? '同一候选胜出 '+check.support+' 段。' : '')
         +(check.passed ? '整组通过。' : '整组未通过。')
         +(check.adaptive ? (check.wins===3 ? '三段全胜。' : '未达到三段全胜。') : '')
         +(check.issues?.length ? check.issues.join('，')+'。' : check.reason || '')
-        +(check.previous ? (trend(r)?'增强版 ':'原多周期 ')+check.previous.wins+'/3 段达标，整组'+(check.previous.passed?'通过':'未通过')+'。' : '')
-        +(check.original ? '原多周期 '+check.original.wins+'/3 段达标，整组'+(check.original.passed?'通过':'未通过')+'。' : '');
+        +earlier(trend(r)?'增强版':'原多周期',check.previous)
+        +earlier('原多周期',check.original);
       windowBox.append(info);
       if (check.windows.length) {
         const table=document.createElement('div');

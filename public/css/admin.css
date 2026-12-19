@@ -995,7 +995,8 @@ body.admin-modal-open { overflow: hidden; }
 #sec-quant #quantCompare, #sec-quant #quantModelScores, #sec-quant #quantEvidence,
 #sec-quant #quantStress .admin-table-wrap, #sec-quant #quantTuning .admin-table-wrap,
 #sec-quant #quantWindows .admin-table-wrap, #sec-quant #quantEntryCheck .admin-table-wrap,
-#sec-quant #quantBudgetCheck .admin-table-wrap, #sec-quant #quantAttribution .admin-table-wrap { max-height: none; }
+#sec-quant #quantTrialReport .admin-table-wrap, #sec-quant #quantBudgetCheck .admin-table-wrap,
+#sec-quant #quantAttribution .admin-table-wrap { max-height: none; }
 #quantModelScores .admin-note, #quantEvidence .admin-note { margin:15px 0 8px; }
 #quantReadout { display:flex; flex-wrap:wrap; justify-content:center; gap:3px 14px; font-variant-numeric:tabular-nums; }
 #quantReadout, #quantTuning p, #quantUse { margin: 12px 0; }
