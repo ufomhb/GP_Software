@@ -1,0 +1,2157 @@
+{
+  "inputs": "26d6e8d1b8df516a601af22f2e4e8b62ca8ab975a2ddb706dc49fb8b71c09289",
+  "base": "fc3e1b9cd10cdef344464d9cd3d581c24177abe4d347803344a5229e28f9fabf",
+  "algorithms": {
+    "lib/quant/stock-multi.js": "9196ab3e3edab4dcfed8bc5f82ae309e91f7a1933976250777f095d824e48fb8",
+    "src/services/stock-strategy.js": "80ec812ea03ea8bfbbb36170665a7eda6ed4fab5835e29f919264e007499f0b3",
+    "src/services/paper-quant-execution.js": "9b81368b639ef395e45a9f6cf44a7bf4b5374b4a649f276363592cb3622557bf"
+  },
+  "ids": [
+    "1.600519",
+    "1.601318",
+    "1.600036",
+    "1.601166",
+    "1.600900",
+    "1.600276",
+    "1.600030",
+    "1.601899",
+    "1.600887",
+    "1.601012",
+    "1.601398",
+    "1.600309",
+    "1.603259",
+    "1.600028",
+    "1.601668",
+    "1.601288",
+    "1.601888",
+    "1.601088",
+    "1.600031",
+    "1.600048",
+    "1.600406",
+    "1.600438",
+    "1.600050",
+    "1.600809",
+    "1.600690",
+    "1.601728",
+    "1.688111",
+    "1.600089",
+    "1.600436",
+    "1.601857",
+    "1.603501",
+    "1.603288",
+    "1.601390",
+    "1.600905",
+    "1.603986",
+    "1.601225",
+    "1.600104",
+    "1.600111",
+    "1.601919",
+    "1.603799",
+    "1.601628",
+    "1.600893",
+    "1.688599",
+    "1.600745",
+    "1.600010",
+    "1.601669",
+    "1.600196",
+    "1.601066",
+    "1.601633",
+    "1.603260"
+  ],
+  "novel": [
+    "1.601166",
+    "1.600030",
+    "1.600887",
+    "1.601012",
+    "1.600309",
+    "1.603259",
+    "1.600028",
+    "1.601668",
+    "1.601288",
+    "1.601888",
+    "1.600406",
+    "1.600438",
+    "1.600809",
+    "1.600690",
+    "1.601728",
+    "1.688111",
+    "1.601857",
+    "1.603501",
+    "1.603288",
+    "1.601390",
+    "1.600905",
+    "1.603986",
+    "1.601225",
+    "1.600104",
+    "1.600111",
+    "1.601919",
+    "1.603799",
+    "1.600893",
+    "1.688599",
+    "1.600745",
+    "1.600010",
+    "1.601669",
+    "1.600196",
+    "1.601066",
+    "1.601633",
+    "1.603260"
+  ],
+  "published": "2023-08-30",
+  "end": "2026-12-18",
+  "fillCosts": {
+    "fees": {
+      "rate": 0.00025,
+      "min": 5,
+      "taxRate": 0.0005,
+      "slippageBps": 5,
+      "transferRate": 0
+    },
+    "trading": {
+      "slippageScale": true,
+      "volumeCap": true,
+      "volumeCapPct": 1
+    }
+  },
+  "results": [
+    {
+      "name": "new",
+      "days": 250,
+      "from": "2023-11-16",
+      "end": "2024-11-27",
+      "included": 35,
+      "total": 36,
+      "omitted": [
+        "1.600745"
+      ],
+      "events": 42,
+      "gaps": 250,
+      "index": {
+        "pct": 8.4995,
+        "mdd": 15.0561
+      },
+      "noActions": {
+        "strategy": {
+          "pct": 2.1669,
+          "mdd": 4.5889,
+          "buys": 202,
+          "sells": 189,
+          "exposure": 25.0058,
+          "missingDays": 0,
+          "winPct": 40.74,
+          "fees": 6546.12,
+          "halted": false
+        },
+        "previous": {
+          "pct": -1.5049,
+          "mdd": 2.1787,
+          "buys": 15,
+          "sells": 15,
+          "exposure": 2.0968,
+          "missingDays": 0,
+          "winPct": 20,
+          "fees": 647.45,
+          "halted": false
+        },
+        "control": {
+          "pct": -2.9228,
+          "mdd": 10.6605,
+          "buys": 167,
+          "sells": 167,
+          "exposure": 43.6828,
+          "missingDays": 0,
+          "winPct": 29.34,
+          "fees": 7703.23,
+          "halted": true
+        },
+        "limited": {
+          "pct": 3.688,
+          "mdd": 2.7674,
+          "buys": 196,
+          "sells": 183,
+          "exposure": 16.698,
+          "missingDays": 0,
+          "winPct": 40.98,
+          "fees": 4641.98,
+          "halted": false
+        },
+        "equal": {
+          "pct": 5.024,
+          "mdd": 14.2009,
+          "buys": 34,
+          "sells": 0,
+          "exposure": 88.5824,
+          "missingDays": 0,
+          "winPct": null,
+          "fees": 222.46,
+          "halted": false
+        }
+      },
+      "withActions": {
+        "strategy": {
+          "pct": 3.4786,
+          "mdd": 4.5782,
+          "buys": 208,
+          "sells": 195,
+          "exposure": 25.0927,
+          "missingDays": 0,
+          "winPct": 41.54,
+          "fees": 6750.79,
+          "halted": false
+        },
+        "previous": {
+          "pct": -1.4178,
+          "mdd": 1.6688,
+          "buys": 14,
+          "sells": 14,
+          "exposure": 3.1879,
+          "missingDays": 0,
+          "winPct": 21.43,
+          "fees": 624.47,
+          "halted": false
+        },
+        "control": {
+          "pct": 12.5498,
+          "mdd": 9.7895,
+          "buys": 250,
+          "sells": 248,
+          "exposure": 54.1331,
+          "missingDays": 0,
+          "winPct": 33.06,
+          "fees": 11764.47,
+          "halted": false
+        },
+        "limited": {
+          "pct": 4.0971,
+          "mdd": 2.7433,
+          "buys": 197,
+          "sells": 184,
+          "exposure": 16.7427,
+          "missingDays": 0,
+          "winPct": 42.93,
+          "fees": 4723.43,
+          "halted": false
+        },
+        "equal": {
+          "pct": 7.7934,
+          "mdd": 13.7715,
+          "buys": 34,
+          "sells": 0,
+          "exposure": 87.6387,
+          "missingDays": 0,
+          "winPct": null,
+          "fees": 222.46,
+          "halted": false
+        }
+      },
+      "costAndImpact": {
+        "strategy": {
+          "pct": 2.4442,
+          "mdd": 4.6066,
+          "buys": 207,
+          "sells": 194,
+          "exposure": 24.7275,
+          "missingDays": 0,
+          "winPct": 41.75,
+          "fees": 6664.39,
+          "halted": false
+        },
+        "previous": {
+          "pct": -0.7161,
+          "mdd": 1.0628,
+          "buys": 9,
+          "sells": 9,
+          "exposure": 2.4487,
+          "missingDays": 0,
+          "winPct": 22.22,
+          "fees": 395.11,
+          "halted": false
+        },
+        "control": {
+          "pct": -1.6575,
+          "mdd": 10.128,
+          "buys": 171,
+          "sells": 171,
+          "exposure": 43.8277,
+          "missingDays": 0,
+          "winPct": 29.24,
+          "fees": 7899.4,
+          "halted": true
+        },
+        "limited": {
+          "pct": 3.9449,
+          "mdd": 2.8798,
+          "buys": 194,
+          "sells": 181,
+          "exposure": 16.6894,
+          "missingDays": 0,
+          "winPct": 43.09,
+          "fees": 4653.55,
+          "halted": false
+        },
+        "equal": {
+          "pct": 7.7637,
+          "mdd": 13.7749,
+          "buys": 34,
+          "sells": 0,
+          "exposure": 87.6652,
+          "missingDays": 0,
+          "winPct": null,
+          "fees": 222.49,
+          "halted": false
+        }
+      },
+      "passed": false,
+      "panel": {
+        "model": {
+          "n": 6760,
+          "up": 3076,
+          "predictedUp": 1703,
+          "hitUp": 829,
+          "hitOther": 2810,
+          "accuracy": 0.538314,
+          "balanced": 0.516132,
+          "brier": 0.248933
+        },
+        "previous": {
+          "n": 6760,
+          "up": 3076,
+          "predictedUp": 1120,
+          "hitUp": 524,
+          "hitOther": 3088,
+          "accuracy": 0.53432,
+          "balanced": 0.504285,
+          "brier": 0.251578
+        },
+        "commonModel": {
+          "n": 4664,
+          "up": 2112,
+          "predictedUp": 1258,
+          "hitUp": 618,
+          "hitOther": 1912,
+          "accuracy": 0.542453,
+          "balanced": 0.520915,
+          "brier": 0.24871
+        },
+        "commonPrevious": {
+          "n": 4664,
+          "up": 2112,
+          "predictedUp": 730,
+          "hitUp": 332,
+          "hitOther": 2154,
+          "accuracy": 0.533019,
+          "balanced": 0.50062,
+          "brier": 0.251457
+        },
+        "commonScore": {
+          "n": 4664,
+          "up": 2112,
+          "predictedUp": 1809,
+          "hitUp": 822,
+          "hitOther": 1565,
+          "accuracy": 0.511792,
+          "balanced": 0.501225,
+          "brier": null
+        }
+      },
+      "intervals": {
+        "previous": {
+          "days": 249,
+          "delta": 0.009434,
+          "low": -0.01642,
+          "high": 0.035044
+        },
+        "control": {
+          "days": 249,
+          "delta": 0.03066,
+          "low": -0.006893,
+          "high": 0.070841
+        }
+      }
+    },
+    {
+      "name": "new",
+      "days": 250,
+      "from": "2024-11-28",
+      "end": "2025-12-08",
+      "included": 35,
+      "total": 36,
+      "omitted": [
+        "1.600745"
+      ],
+      "events": 48,
+      "gaps": 250,
+      "index": {
+        "pct": 18.3774,
+        "mdd": 12.3254
+      },
+      "noActions": {
+        "strategy": {
+          "pct": 9.6854,
+          "mdd": 4.6693,
+          "buys": 224,
+          "sells": 221,
+          "exposure": 51.5466,
+          "missingDays": 0,
+          "winPct": 48.87,
+          "fees": 8801.61,
+          "halted": false
+        },
+        "previous": {
+          "pct": 0.6795,
+          "mdd": 1.0951,
+          "buys": 34,
+          "sells": 31,
+          "exposure": 4.1028,
+          "missingDays": 0,
+          "winPct": 48.39,
+          "fees": 1186.34,
+          "halted": false
+        },
+        "control": {
+          "pct": 9.5055,
+          "mdd": 9.8261,
+          "buys": 265,
+          "sells": 259,
+          "exposure": 59.0132,
+          "missingDays": 0,
+          "winPct": 31.66,
+          "fees": 12293.62,
+          "halted": false
+        },
+        "limited": {
+          "pct": 6.2465,
+          "mdd": 2.8604,
+          "buys": 158,
+          "sells": 155,
+          "exposure": 34.6631,
+          "missingDays": 0,
+          "winPct": 47.1,
+          "fees": 4775.59,
+          "halted": false
+        },
+        "equal": {
+          "pct": 10.6905,
+          "mdd": 12.6324,
+          "buys": 34,
+          "sells": 0,
+          "exposure": 89.272,
+          "missingDays": 0,
+          "winPct": null,
+          "fees": 222.71,
+          "halted": false
+        }
+      },
+      "withActions": {
+        "strategy": {
+          "pct": 12.1857,
+          "mdd": 4.586,
+          "buys": 222,
+          "sells": 219,
+          "exposure": 51.4703,
+          "missingDays": 0,
+          "winPct": 49.77,
+          "fees": 8783.84,
+          "halted": false
+        },
+        "previous": {
+          "pct": -1.8688,
+          "mdd": 2.1963,
+          "buys": 25,
+          "sells": 22,
+          "exposure": 2.8855,
+          "missingDays": 0,
+          "winPct": 40.91,
+          "fees": 828.55,
+          "halted": false
+        },
+        "control": {
+          "pct": 11.8842,
+          "mdd": 8.8883,
+          "buys": 264,
+          "sells": 258,
+          "exposure": 58.5228,
+          "missingDays": 0,
+          "winPct": 34.11,
+          "fees": 12234.48,
+          "halted": false
+        },
+        "limited": {
+          "pct": 9.0239,
+          "mdd": 3.0043,
+          "buys": 155,
+          "sells": 152,
+          "exposure": 34.7305,
+          "missingDays": 0,
+          "winPct": 48.03,
+          "fees": 4855.07,
+          "halted": false
+        },
+        "equal": {
+          "pct": 12.91,
+          "mdd": 12.5005,
+          "buys": 34,
+          "sells": 0,
+          "exposure": 88.5119,
+          "missingDays": 0,
+          "winPct": null,
+          "fees": 222.71,
+          "halted": false
+        }
+      },
+      "costAndImpact": {
+        "strategy": {
+          "pct": 11.6475,
+          "mdd": 4.6734,
+          "buys": 222,
+          "sells": 219,
+          "exposure": 51.1413,
+          "missingDays": 0,
+          "winPct": 50.23,
+          "fees": 8684.62,
+          "halted": false
+        },
+        "previous": {
+          "pct": -2.2954,
+          "mdd": 2.6345,
+          "buys": 21,
+          "sells": 19,
+          "exposure": 2.2315,
+          "missingDays": 0,
+          "winPct": 36.84,
+          "fees": 697.14,
+          "halted": false
+        },
+        "control": {
+          "pct": 11.4977,
+          "mdd": 9.2952,
+          "buys": 264,
+          "sells": 258,
+          "exposure": 58.8044,
+          "missingDays": 0,
+          "winPct": 32.95,
+          "fees": 12252.76,
+          "halted": false
+        },
+        "limited": {
+          "pct": 7.8891,
+          "mdd": 2.8904,
+          "buys": 164,
+          "sells": 161,
+          "exposure": 34.5774,
+          "missingDays": 0,
+          "winPct": 48.45,
+          "fees": 5037.19,
+          "halted": false
+        },
+        "equal": {
+          "pct": 12.8799,
+          "mdd": 12.5031,
+          "buys": 34,
+          "sells": 0,
+          "exposure": 88.5362,
+          "missingDays": 0,
+          "winPct": null,
+          "fees": 222.74,
+          "halted": false
+        }
+      },
+      "passed": true,
+      "panel": {
+        "model": {
+          "n": 6214,
+          "up": 2879,
+          "predictedUp": 1671,
+          "hitUp": 845,
+          "hitOther": 2509,
+          "accuracy": 0.539749,
+          "balanced": 0.522914,
+          "brier": 0.248143
+        },
+        "previous": {
+          "n": 6214,
+          "up": 2879,
+          "predictedUp": 1562,
+          "hitUp": 745,
+          "hitOther": 2518,
+          "accuracy": 0.525105,
+          "balanced": 0.506896,
+          "brier": 0.250381
+        },
+        "commonModel": {
+          "n": 4205,
+          "up": 1934,
+          "predictedUp": 1178,
+          "hitUp": 583,
+          "hitOther": 1676,
+          "accuracy": 0.537218,
+          "balanced": 0.519724,
+          "brier": 0.247922
+        },
+        "commonPrevious": {
+          "n": 4205,
+          "up": 1934,
+          "predictedUp": 1052,
+          "hitUp": 496,
+          "hitOther": 1715,
+          "accuracy": 0.525803,
+          "balanced": 0.505819,
+          "brier": 0.249962
+        },
+        "commonScore": {
+          "n": 4205,
+          "up": 1934,
+          "predictedUp": 1458,
+          "hitUp": 639,
+          "hitOther": 1452,
+          "accuracy": 0.497265,
+          "balanced": 0.484885,
+          "brier": null
+        }
+      },
+      "intervals": {
+        "previous": {
+          "days": 249,
+          "delta": 0.011415,
+          "low": -0.010862,
+          "high": 0.031827
+        },
+        "control": {
+          "days": 249,
+          "delta": 0.039952,
+          "low": 0.009454,
+          "high": 0.067125
+        }
+      }
+    },
+    {
+      "name": "new",
+      "days": 250,
+      "from": "2025-12-09",
+      "end": "2026-12-18",
+      "included": 35,
+      "total": 36,
+      "omitted": [
+        "1.600745"
+      ],
+      "events": 49,
+      "gaps": 261,
+      "index": {
+        "pct": -13.4598,
+        "mdd": 22.9546
+      },
+      "noActions": {
+        "strategy": {
+          "pct": -3.4334,
+          "mdd": 6.2528,
+          "buys": 203,
+          "sells": 203,
+          "exposure": 18.2987,
+          "missingDays": 10,
+          "winPct": 29.06,
+          "fees": 5220.57,
+          "halted": false
+        },
+        "previous": {
+          "pct": -5.097,
+          "mdd": 5.9357,
+          "buys": 58,
+          "sells": 57,
+          "exposure": 9.521,
+          "missingDays": 0,
+          "winPct": 22.81,
+          "fees": 2092.19,
+          "halted": false
+        },
+        "control": {
+          "pct": -8.2137,
+          "mdd": 12.2634,
+          "buys": 123,
+          "sells": 123,
+          "exposure": 22.2168,
+          "missingDays": 0,
+          "winPct": 22.76,
+          "fees": 5742.3,
+          "halted": true
+        },
+        "limited": {
+          "pct": -5.019,
+          "mdd": 5.4036,
+          "buys": 187,
+          "sells": 187,
+          "exposure": 17.3067,
+          "missingDays": 10,
+          "winPct": 30.48,
+          "fees": 4824.24,
+          "halted": false
+        },
+        "equal": {
+          "pct": -11.8537,
+          "mdd": 17.2529,
+          "buys": 34,
+          "sells": 0,
+          "exposure": 87.8917,
+          "missingDays": 10,
+          "winPct": null,
+          "fees": 221.76,
+          "halted": false
+        }
+      },
+      "withActions": {
+        "strategy": {
+          "pct": -3.6376,
+          "mdd": 6.4279,
+          "buys": 204,
+          "sells": 204,
+          "exposure": 18.5159,
+          "missingDays": 10,
+          "winPct": 27.94,
+          "fees": 5204.31,
+          "halted": false
+        },
+        "previous": {
+          "pct": -1.8447,
+          "mdd": 2.9073,
+          "buys": 29,
+          "sells": 29,
+          "exposure": 4.5103,
+          "missingDays": 0,
+          "winPct": 27.59,
+          "fees": 1141.01,
+          "halted": false
+        },
+        "control": {
+          "pct": -8.1847,
+          "mdd": 12.262,
+          "buys": 123,
+          "sells": 123,
+          "exposure": 22.2126,
+          "missingDays": 0,
+          "winPct": 22.76,
+          "fees": 5742.57,
+          "halted": true
+        },
+        "limited": {
+          "pct": -5.2006,
+          "mdd": 5.8566,
+          "buys": 201,
+          "sells": 201,
+          "exposure": 16.6061,
+          "missingDays": 10,
+          "winPct": 28.86,
+          "fees": 4681.1,
+          "halted": false
+        },
+        "equal": {
+          "pct": -9.755,
+          "mdd": 15.4936,
+          "buys": 34,
+          "sells": 0,
+          "exposure": 86.9822,
+          "missingDays": 10,
+          "winPct": null,
+          "fees": 221.76,
+          "halted": false
+        }
+      },
+      "costAndImpact": {
+        "strategy": {
+          "pct": -3.6373,
+          "mdd": 6.3189,
+          "buys": 212,
+          "sells": 212,
+          "exposure": 19.3538,
+          "missingDays": 10,
+          "winPct": 26.89,
+          "fees": 5541.32,
+          "halted": false
+        },
+        "previous": {
+          "pct": -0.997,
+          "mdd": 1.4992,
+          "buys": 20,
+          "sells": 20,
+          "exposure": 2.379,
+          "missingDays": 0,
+          "winPct": 35,
+          "fees": 772.47,
+          "halted": false
+        },
+        "control": {
+          "pct": -8.045,
+          "mdd": 12.0518,
+          "buys": 121,
+          "sells": 121,
+          "exposure": 22.0706,
+          "missingDays": 0,
+          "winPct": 23.14,
+          "fees": 5644.44,
+          "halted": true
+        },
+        "limited": {
+          "pct": -5.2783,
+          "mdd": 5.8729,
+          "buys": 195,
+          "sells": 195,
+          "exposure": 15.3991,
+          "missingDays": 10,
+          "winPct": 26.15,
+          "fees": 4573.41,
+          "halted": false
+        },
+        "equal": {
+          "pct": -9.7853,
+          "mdd": 15.4973,
+          "buys": 34,
+          "sells": 0,
+          "exposure": 87.0088,
+          "missingDays": 10,
+          "winPct": null,
+          "fees": 221.8,
+          "halted": false
+        }
+      },
+      "passed": false,
+      "panel": {
+        "model": {
+          "n": 5977,
+          "up": 2652,
+          "predictedUp": 1349,
+          "hitUp": 626,
+          "hitOther": 2602,
+          "accuracy": 0.54007,
+          "balanced": 0.509302,
+          "brier": 0.248771
+        },
+        "previous": {
+          "n": 5977,
+          "up": 2652,
+          "predictedUp": 1294,
+          "hitUp": 597,
+          "hitOther": 2628,
+          "accuracy": 0.539568,
+          "balanced": 0.507745,
+          "brier": 0.250399
+        },
+        "commonModel": {
+          "n": 4386,
+          "up": 1922,
+          "predictedUp": 1033,
+          "hitUp": 471,
+          "hitOther": 1902,
+          "accuracy": 0.54104,
+          "balanced": 0.508486,
+          "brier": 0.248175
+        },
+        "commonPrevious": {
+          "n": 4386,
+          "up": 1922,
+          "predictedUp": 921,
+          "hitUp": 418,
+          "hitOther": 1961,
+          "accuracy": 0.542408,
+          "balanced": 0.506671,
+          "brier": 0.249621
+        },
+        "commonScore": {
+          "n": 4386,
+          "up": 1922,
+          "predictedUp": 1241,
+          "hitUp": 552,
+          "hitOther": 1775,
+          "accuracy": 0.530552,
+          "balanced": 0.503787,
+          "brier": null
+        }
+      },
+      "intervals": {
+        "previous": {
+          "days": 249,
+          "delta": -0.001368,
+          "low": -0.0171,
+          "high": 0.015683
+        },
+        "control": {
+          "days": 249,
+          "delta": 0.010488,
+          "low": -0.013586,
+          "high": 0.036319
+        }
+      }
+    },
+    {
+      "name": "new",
+      "days": 750,
+      "from": "2023-11-16",
+      "end": "2026-12-18",
+      "included": 35,
+      "total": 36,
+      "omitted": [
+        "1.600745"
+      ],
+      "events": 139,
+      "gaps": 761,
+      "index": {
+        "pct": 10.8225,
+        "mdd": 22.9546
+      },
+      "noActions": {
+        "strategy": {
+          "pct": 7.187,
+          "mdd": 6.273,
+          "buys": 663,
+          "sells": 663,
+          "exposure": 29.2481,
+          "missingDays": 0,
+          "winPct": 37.25,
+          "fees": 20680.12,
+          "halted": false
+        },
+        "previous": {
+          "pct": -6.3827,
+          "mdd": 6.8569,
+          "buys": 107,
+          "sells": 106,
+          "exposure": 5.6396,
+          "missingDays": 0,
+          "winPct": 29.25,
+          "fees": 4000.56,
+          "halted": false
+        },
+        "control": {
+          "pct": -2.9228,
+          "mdd": 10.6605,
+          "buys": 167,
+          "sells": 167,
+          "exposure": 14.5609,
+          "missingDays": 0,
+          "winPct": 29.34,
+          "fees": 7703.23,
+          "halted": true
+        },
+        "limited": {
+          "pct": 6.1949,
+          "mdd": 5.7317,
+          "buys": 569,
+          "sells": 569,
+          "exposure": 22.104,
+          "missingDays": 10,
+          "winPct": 37.26,
+          "fees": 14768.29,
+          "halted": false
+        },
+        "equal": {
+          "pct": 2.0923,
+          "mdd": 18.7749,
+          "buys": 34,
+          "sells": 0,
+          "exposure": 89.3462,
+          "missingDays": 10,
+          "winPct": null,
+          "fees": 222.46,
+          "halted": false
+        }
+      },
+      "withActions": {
+        "strategy": {
+          "pct": 12.0812,
+          "mdd": 6.1174,
+          "buys": 649,
+          "sells": 649,
+          "exposure": 31.1575,
+          "missingDays": 10,
+          "winPct": 39.75,
+          "fees": 21255.63,
+          "halted": false
+        },
+        "previous": {
+          "pct": -5.7131,
+          "mdd": 6.1785,
+          "buys": 67,
+          "sells": 67,
+          "exposure": 4.172,
+          "missingDays": 0,
+          "winPct": 29.85,
+          "fees": 2643.06,
+          "halted": false
+        },
+        "control": {
+          "pct": 7.5483,
+          "mdd": 10.0951,
+          "buys": 324,
+          "sells": 324,
+          "exposure": 23.1655,
+          "missingDays": 0,
+          "winPct": 30.25,
+          "fees": 15344.41,
+          "halted": true
+        },
+        "limited": {
+          "pct": 8.2862,
+          "mdd": 5.3295,
+          "buys": 568,
+          "sells": 568,
+          "exposure": 22.4938,
+          "missingDays": 10,
+          "winPct": 38.73,
+          "fees": 15277.37,
+          "halted": false
+        },
+        "equal": {
+          "pct": 10.0409,
+          "mdd": 18.0768,
+          "buys": 34,
+          "sells": 0,
+          "exposure": 86.2999,
+          "missingDays": 10,
+          "winPct": null,
+          "fees": 222.46,
+          "halted": false
+        }
+      },
+      "costAndImpact": {
+        "strategy": {
+          "pct": 10.1549,
+          "mdd": 6.2252,
+          "buys": 648,
+          "sells": 648,
+          "exposure": 31.026,
+          "missingDays": 10,
+          "winPct": 39.2,
+          "fees": 20999.16,
+          "halted": false
+        },
+        "previous": {
+          "pct": -4.1082,
+          "mdd": 4.9434,
+          "buys": 49,
+          "sells": 49,
+          "exposure": 2.396,
+          "missingDays": 0,
+          "winPct": 32.65,
+          "fees": 1879.04,
+          "halted": false
+        },
+        "control": {
+          "pct": -1.6575,
+          "mdd": 10.128,
+          "buys": 171,
+          "sells": 171,
+          "exposure": 14.6092,
+          "missingDays": 0,
+          "winPct": 29.24,
+          "fees": 7899.4,
+          "halted": true
+        },
+        "limited": {
+          "pct": 4.9597,
+          "mdd": 5.7656,
+          "buys": 562,
+          "sells": 562,
+          "exposure": 21.9003,
+          "missingDays": 10,
+          "winPct": 36.65,
+          "fees": 14544.93,
+          "halted": false
+        },
+        "equal": {
+          "pct": 10.0112,
+          "mdd": 18.0813,
+          "buys": 34,
+          "sells": 0,
+          "exposure": 86.3238,
+          "missingDays": 10,
+          "winPct": null,
+          "fees": 222.49,
+          "halted": false
+        }
+      },
+      "passed": false,
+      "panel": {
+        "model": {
+          "n": 19004,
+          "up": 8641,
+          "predictedUp": 4732,
+          "hitUp": 2308,
+          "hitOther": 7939,
+          "accuracy": 0.539202,
+          "balanced": 0.516595,
+          "brier": 0.24861
+        },
+        "previous": {
+          "n": 19004,
+          "up": 8641,
+          "predictedUp": 3988,
+          "hitUp": 1876,
+          "hitOther": 8251,
+          "accuracy": 0.532888,
+          "balanced": 0.506651,
+          "brier": 0.250843
+        },
+        "commonModel": {
+          "n": 13295,
+          "up": 5995,
+          "predictedUp": 3476,
+          "hitUp": 1678,
+          "hitOther": 5502,
+          "accuracy": 0.540053,
+          "balanced": 0.516799,
+          "brier": 0.248286
+        },
+        "commonPrevious": {
+          "n": 13295,
+          "up": 5995,
+          "predictedUp": 2710,
+          "hitUp": 1252,
+          "hitOther": 5842,
+          "accuracy": 0.533584,
+          "balanced": 0.504557,
+          "brier": 0.250438
+        },
+        "commonScore": {
+          "n": 13295,
+          "up": 5995,
+          "predictedUp": 4510,
+          "hitUp": 2013,
+          "hitOther": 4803,
+          "accuracy": 0.512674,
+          "balanced": 0.496863,
+          "brier": null
+        }
+      },
+      "intervals": {
+        "previous": {
+          "days": 749,
+          "delta": 0.006469,
+          "low": -0.006597,
+          "high": 0.018831
+        },
+        "control": {
+          "days": 749,
+          "delta": 0.027379,
+          "low": 0.008715,
+          "high": 0.046166
+        }
+      }
+    },
+    {
+      "name": "all",
+      "days": 250,
+      "from": "2023-11-16",
+      "end": "2024-11-27",
+      "included": 49,
+      "total": 50,
+      "omitted": [
+        "1.600745"
+      ],
+      "events": 63,
+      "gaps": 250,
+      "index": {
+        "pct": 8.4995,
+        "mdd": 15.0561
+      },
+      "noActions": {
+        "strategy": {
+          "pct": 1.5793,
+          "mdd": 4.7776,
+          "buys": 227,
+          "sells": 208,
+          "exposure": 29.5231,
+          "missingDays": 0,
+          "winPct": 42.79,
+          "fees": 7085.57,
+          "halted": false
+        },
+        "previous": {
+          "pct": -1.7207,
+          "mdd": 2.32,
+          "buys": 19,
+          "sells": 19,
+          "exposure": 5.0133,
+          "missingDays": 0,
+          "winPct": 21.05,
+          "fees": 843.51,
+          "halted": false
+        },
+        "control": {
+          "pct": -4.5165,
+          "mdd": 10.5629,
+          "buys": 207,
+          "sells": 207,
+          "exposure": 53.0318,
+          "missingDays": 0,
+          "winPct": 31.88,
+          "fees": 9344.56,
+          "halted": true
+        },
+        "limited": {
+          "pct": 2.1117,
+          "mdd": 3.2789,
+          "buys": 222,
+          "sells": 200,
+          "exposure": 19.0431,
+          "missingDays": 0,
+          "winPct": 42.5,
+          "fees": 4986.79,
+          "halted": false
+        },
+        "equal": {
+          "pct": 7.8902,
+          "mdd": 12.653,
+          "buys": 45,
+          "sells": 0,
+          "exposure": 83.7871,
+          "missingDays": 0,
+          "winPct": null,
+          "fees": 225,
+          "halted": false
+        }
+      },
+      "withActions": {
+        "strategy": {
+          "pct": 3.9994,
+          "mdd": 4.388,
+          "buys": 234,
+          "sells": 214,
+          "exposure": 30.3429,
+          "missingDays": 0,
+          "winPct": 43.46,
+          "fees": 7392.43,
+          "halted": false
+        },
+        "previous": {
+          "pct": -0.4684,
+          "mdd": 1.417,
+          "buys": 17,
+          "sells": 17,
+          "exposure": 5.8083,
+          "missingDays": 0,
+          "winPct": 29.41,
+          "fees": 776.22,
+          "halted": false
+        },
+        "control": {
+          "pct": 2.4994,
+          "mdd": 10.8539,
+          "buys": 232,
+          "sells": 232,
+          "exposure": 56.3469,
+          "missingDays": 0,
+          "winPct": 33.19,
+          "fees": 10447.52,
+          "halted": true
+        },
+        "limited": {
+          "pct": 3.4514,
+          "mdd": 2.8203,
+          "buys": 222,
+          "sells": 201,
+          "exposure": 18.7958,
+          "missingDays": 0,
+          "winPct": 42.29,
+          "fees": 4981.89,
+          "halted": false
+        },
+        "equal": {
+          "pct": 10.7038,
+          "mdd": 12.2711,
+          "buys": 45,
+          "sells": 0,
+          "exposure": 82.9251,
+          "missingDays": 0,
+          "winPct": null,
+          "fees": 225,
+          "halted": false
+        }
+      },
+      "costAndImpact": {
+        "strategy": {
+          "pct": 2.6613,
+          "mdd": 4.3664,
+          "buys": 232,
+          "sells": 212,
+          "exposure": 29.9032,
+          "missingDays": 0,
+          "winPct": 41.51,
+          "fees": 7242.19,
+          "halted": false
+        },
+        "previous": {
+          "pct": 0.251,
+          "mdd": 1.0914,
+          "buys": 12,
+          "sells": 12,
+          "exposure": 5.0813,
+          "missingDays": 0,
+          "winPct": 33.33,
+          "fees": 547.05,
+          "halted": false
+        },
+        "control": {
+          "pct": -3.7747,
+          "mdd": 10.8723,
+          "buys": 223,
+          "sells": 223,
+          "exposure": 55.3126,
+          "missingDays": 0,
+          "winPct": 30.94,
+          "fees": 10095.47,
+          "halted": true
+        },
+        "limited": {
+          "pct": 2.1233,
+          "mdd": 2.8792,
+          "buys": 223,
+          "sells": 202,
+          "exposure": 18.8212,
+          "missingDays": 0,
+          "winPct": 39.6,
+          "fees": 5023.72,
+          "halted": false
+        },
+        "equal": {
+          "pct": 10.6724,
+          "mdd": 12.2737,
+          "buys": 45,
+          "sells": 0,
+          "exposure": 82.9485,
+          "missingDays": 0,
+          "winPct": null,
+          "fees": 225,
+          "halted": false
+        }
+      },
+      "passed": false,
+      "panel": {
+        "model": {
+          "n": 9322,
+          "up": 4303,
+          "predictedUp": 2524,
+          "hitUp": 1230,
+          "hitOther": 3725,
+          "accuracy": 0.531538,
+          "balanced": 0.514013,
+          "brier": 0.24938
+        },
+        "previous": {
+          "n": 9322,
+          "up": 4303,
+          "predictedUp": 1727,
+          "hitUp": 800,
+          "hitOther": 4092,
+          "accuracy": 0.52478,
+          "balanced": 0.500609,
+          "brier": 0.252148
+        },
+        "commonModel": {
+          "n": 6389,
+          "up": 2945,
+          "predictedUp": 1833,
+          "hitUp": 902,
+          "hitOther": 2513,
+          "accuracy": 0.534512,
+          "balanced": 0.517978,
+          "brier": 0.24922
+        },
+        "commonPrevious": {
+          "n": 6389,
+          "up": 2945,
+          "predictedUp": 1124,
+          "hitUp": 509,
+          "hitOther": 2829,
+          "accuracy": 0.52246,
+          "balanced": 0.497132,
+          "brier": 0.252294
+        },
+        "commonScore": {
+          "n": 6389,
+          "up": 2945,
+          "predictedUp": 2566,
+          "hitUp": 1192,
+          "hitOther": 2070,
+          "accuracy": 0.510565,
+          "balanced": 0.5029,
+          "brier": null
+        }
+      },
+      "intervals": {
+        "previous": {
+          "days": 249,
+          "delta": 0.012052,
+          "low": -0.01169,
+          "high": 0.036187
+        },
+        "control": {
+          "days": 249,
+          "delta": 0.023947,
+          "low": -0.011422,
+          "high": 0.059755
+        }
+      }
+    },
+    {
+      "name": "all",
+      "days": 250,
+      "from": "2024-11-28",
+      "end": "2025-12-08",
+      "included": 49,
+      "total": 50,
+      "omitted": [
+        "1.600745"
+      ],
+      "events": 72,
+      "gaps": 261,
+      "index": {
+        "pct": 18.3774,
+        "mdd": 12.3254
+      },
+      "noActions": {
+        "strategy": {
+          "pct": 8.4201,
+          "mdd": 4.6227,
+          "buys": 222,
+          "sells": 219,
+          "exposure": 59.0348,
+          "missingDays": 10,
+          "winPct": 46.58,
+          "fees": 8669.05,
+          "halted": false
+        },
+        "previous": {
+          "pct": 2.5268,
+          "mdd": 1.1126,
+          "buys": 50,
+          "sells": 46,
+          "exposure": 8.5757,
+          "missingDays": 0,
+          "winPct": 52.17,
+          "fees": 1900.32,
+          "halted": false
+        },
+        "control": {
+          "pct": 14.7179,
+          "mdd": 9.5351,
+          "buys": 331,
+          "sells": 322,
+          "exposure": 74.1003,
+          "missingDays": 0,
+          "winPct": 32.61,
+          "fees": 14512.09,
+          "halted": false
+        },
+        "limited": {
+          "pct": 8.0034,
+          "mdd": 3.175,
+          "buys": 152,
+          "sells": 149,
+          "exposure": 35.835,
+          "missingDays": 10,
+          "winPct": 48.99,
+          "fees": 4796.11,
+          "halted": false
+        },
+        "equal": {
+          "pct": 12.1719,
+          "mdd": 10.3303,
+          "buys": 45,
+          "sells": 0,
+          "exposure": 83.6249,
+          "missingDays": 10,
+          "winPct": null,
+          "fees": 225,
+          "halted": false
+        }
+      },
+      "withActions": {
+        "strategy": {
+          "pct": 11.3612,
+          "mdd": 4.5964,
+          "buys": 233,
+          "sells": 230,
+          "exposure": 58.8346,
+          "missingDays": 10,
+          "winPct": 50.43,
+          "fees": 8924.55,
+          "halted": false
+        },
+        "previous": {
+          "pct": -2.27,
+          "mdd": 2.6544,
+          "buys": 34,
+          "sells": 28,
+          "exposure": 5.0765,
+          "missingDays": 0,
+          "winPct": 42.86,
+          "fees": 1117.33,
+          "halted": false
+        },
+        "control": {
+          "pct": 18.4957,
+          "mdd": 9.3289,
+          "buys": 336,
+          "sells": 327,
+          "exposure": 73.2706,
+          "missingDays": 0,
+          "winPct": 34.56,
+          "fees": 14702.14,
+          "halted": false
+        },
+        "limited": {
+          "pct": 9.8798,
+          "mdd": 3.1133,
+          "buys": 149,
+          "sells": 146,
+          "exposure": 36.095,
+          "missingDays": 10,
+          "winPct": 50.68,
+          "fees": 4793.39,
+          "halted": false
+        },
+        "equal": {
+          "pct": 14.468,
+          "mdd": 10.1936,
+          "buys": 45,
+          "sells": 0,
+          "exposure": 82.9163,
+          "missingDays": 10,
+          "winPct": null,
+          "fees": 225,
+          "halted": false
+        }
+      },
+      "costAndImpact": {
+        "strategy": {
+          "pct": 11.3655,
+          "mdd": 4.9245,
+          "buys": 239,
+          "sells": 236,
+          "exposure": 57.8268,
+          "missingDays": 10,
+          "winPct": 48.31,
+          "fees": 9053.82,
+          "halted": false
+        },
+        "previous": {
+          "pct": -2.806,
+          "mdd": 3.186,
+          "buys": 27,
+          "sells": 24,
+          "exposure": 4.2708,
+          "missingDays": 0,
+          "winPct": 37.5,
+          "fees": 918.54,
+          "halted": false
+        },
+        "control": {
+          "pct": 16.5946,
+          "mdd": 9.3666,
+          "buys": 337,
+          "sells": 328,
+          "exposure": 73.085,
+          "missingDays": 0,
+          "winPct": 34.15,
+          "fees": 14622,
+          "halted": false
+        },
+        "limited": {
+          "pct": 7.8844,
+          "mdd": 3.2445,
+          "buys": 149,
+          "sells": 146,
+          "exposure": 36.1396,
+          "missingDays": 0,
+          "winPct": 47.26,
+          "fees": 4844.61,
+          "halted": false
+        },
+        "equal": {
+          "pct": 14.4386,
+          "mdd": 10.1965,
+          "buys": 45,
+          "sells": 0,
+          "exposure": 82.9398,
+          "missingDays": 10,
+          "winPct": null,
+          "fees": 225,
+          "halted": false
+        }
+      },
+      "passed": false,
+      "panel": {
+        "model": {
+          "n": 8397,
+          "up": 3920,
+          "predictedUp": 2360,
+          "hitUp": 1184,
+          "hitOther": 3301,
+          "accuracy": 0.534119,
+          "balanced": 0.519682,
+          "brier": 0.248425
+        },
+        "previous": {
+          "n": 8397,
+          "up": 3920,
+          "predictedUp": 2272,
+          "hitUp": 1103,
+          "hitOther": 3308,
+          "accuracy": 0.525307,
+          "balanced": 0.510133,
+          "brier": 0.250743
+        },
+        "commonModel": {
+          "n": 5670,
+          "up": 2632,
+          "predictedUp": 1619,
+          "hitUp": 798,
+          "hitOther": 2217,
+          "accuracy": 0.531746,
+          "balanced": 0.516474,
+          "brier": 0.248237
+        },
+        "commonPrevious": {
+          "n": 5670,
+          "up": 2632,
+          "predictedUp": 1478,
+          "hitUp": 712,
+          "hitOther": 2272,
+          "accuracy": 0.526279,
+          "balanced": 0.509189,
+          "brier": 0.250424
+        },
+        "commonScore": {
+          "n": 5670,
+          "up": 2632,
+          "predictedUp": 2102,
+          "hitUp": 952,
+          "hitOther": 1888,
+          "accuracy": 0.500882,
+          "balanced": 0.491582,
+          "brier": null
+        }
+      },
+      "intervals": {
+        "previous": {
+          "days": 249,
+          "delta": 0.005467,
+          "low": -0.014614,
+          "high": 0.023702
+        },
+        "control": {
+          "days": 249,
+          "delta": 0.030864,
+          "low": 0.003136,
+          "high": 0.05671
+        }
+      }
+    },
+    {
+      "name": "all",
+      "days": 250,
+      "from": "2025-12-09",
+      "end": "2026-12-18",
+      "included": 49,
+      "total": 50,
+      "omitted": [
+        "1.600745"
+      ],
+      "events": 74,
+      "gaps": 261,
+      "index": {
+        "pct": -13.4598,
+        "mdd": 22.9546
+      },
+      "noActions": {
+        "strategy": {
+          "pct": -3.1281,
+          "mdd": 6.3917,
+          "buys": 223,
+          "sells": 223,
+          "exposure": 20.3834,
+          "missingDays": 10,
+          "winPct": 30.94,
+          "fees": 5666.16,
+          "halted": false
+        },
+        "previous": {
+          "pct": -2.9412,
+          "mdd": 6.1842,
+          "buys": 86,
+          "sells": 83,
+          "exposure": 14.8283,
+          "missingDays": 0,
+          "winPct": 33.73,
+          "fees": 3125.61,
+          "halted": false
+        },
+        "control": {
+          "pct": -5.18,
+          "mdd": 11.1047,
+          "buys": 129,
+          "sells": 129,
+          "exposure": 24.7151,
+          "missingDays": 0,
+          "winPct": 27.91,
+          "fees": 5977.66,
+          "halted": true
+        },
+        "limited": {
+          "pct": -5.4278,
+          "mdd": 6.0469,
+          "buys": 209,
+          "sells": 209,
+          "exposure": 16.3414,
+          "missingDays": 10,
+          "winPct": 29.67,
+          "fees": 4582.48,
+          "halted": false
+        },
+        "equal": {
+          "pct": -11.2899,
+          "mdd": 17.0344,
+          "buys": 46,
+          "sells": 0,
+          "exposure": 84.5124,
+          "missingDays": 10,
+          "winPct": null,
+          "fees": 230,
+          "halted": false
+        }
+      },
+      "withActions": {
+        "strategy": {
+          "pct": -3.3387,
+          "mdd": 6.528,
+          "buys": 237,
+          "sells": 237,
+          "exposure": 17.4624,
+          "missingDays": 10,
+          "winPct": 28.69,
+          "fees": 5564.49,
+          "halted": false
+        },
+        "previous": {
+          "pct": -0.307,
+          "mdd": 2.8951,
+          "buys": 47,
+          "sells": 47,
+          "exposure": 5.8852,
+          "missingDays": 0,
+          "winPct": 40.43,
+          "fees": 1778,
+          "halted": false
+        },
+        "control": {
+          "pct": -5.1286,
+          "mdd": 11.0859,
+          "buys": 129,
+          "sells": 129,
+          "exposure": 24.7115,
+          "missingDays": 0,
+          "winPct": 27.91,
+          "fees": 5976.16,
+          "halted": true
+        },
+        "limited": {
+          "pct": -5.343,
+          "mdd": 6.0389,
+          "buys": 219,
+          "sells": 219,
+          "exposure": 15.6043,
+          "missingDays": 10,
+          "winPct": 30.14,
+          "fees": 4766.28,
+          "halted": false
+        },
+        "equal": {
+          "pct": -9.1761,
+          "mdd": 16.3508,
+          "buys": 46,
+          "sells": 0,
+          "exposure": 83.6208,
+          "missingDays": 10,
+          "winPct": null,
+          "fees": 230,
+          "halted": false
+        }
+      },
+      "costAndImpact": {
+        "strategy": {
+          "pct": -3.5916,
+          "mdd": 6.6921,
+          "buys": 241,
+          "sells": 241,
+          "exposure": 16.9011,
+          "missingDays": 10,
+          "winPct": 26.97,
+          "fees": 5494.35,
+          "halted": false
+        },
+        "previous": {
+          "pct": 0.7129,
+          "mdd": 1.5159,
+          "buys": 35,
+          "sells": 35,
+          "exposure": 3.1064,
+          "missingDays": 0,
+          "winPct": 45.71,
+          "fees": 1268.47,
+          "halted": false
+        },
+        "control": {
+          "pct": -5.6049,
+          "mdd": 11.4211,
+          "buys": 129,
+          "sells": 129,
+          "exposure": 24.7589,
+          "missingDays": 0,
+          "winPct": 27.91,
+          "fees": 5973.57,
+          "halted": true
+        },
+        "limited": {
+          "pct": -5.438,
+          "mdd": 6.0784,
+          "buys": 210,
+          "sells": 210,
+          "exposure": 15.645,
+          "missingDays": 10,
+          "winPct": 28.57,
+          "fees": 4597.11,
+          "halted": false
+        },
+        "equal": {
+          "pct": -9.2051,
+          "mdd": 16.3551,
+          "buys": 46,
+          "sells": 0,
+          "exposure": 83.6455,
+          "missingDays": 10,
+          "winPct": null,
+          "fees": 230,
+          "halted": false
+        }
+      },
+      "passed": false,
+      "panel": {
+        "model": {
+          "n": 8008,
+          "up": 3540,
+          "predictedUp": 1727,
+          "hitUp": 789,
+          "hitOther": 3530,
+          "accuracy": 0.539336,
+          "balanced": 0.506472,
+          "brier": 0.248546
+        },
+        "previous": {
+          "n": 8008,
+          "up": 3540,
+          "predictedUp": 1726,
+          "hitUp": 798,
+          "hitOther": 3540,
+          "accuracy": 0.541708,
+          "balanced": 0.508862,
+          "brier": 0.250386
+        },
+        "commonModel": {
+          "n": 5817,
+          "up": 2521,
+          "predictedUp": 1312,
+          "hitUp": 584,
+          "hitOther": 2568,
+          "accuracy": 0.54186,
+          "balanced": 0.50539,
+          "brier": 0.247877
+        },
+        "commonPrevious": {
+          "n": 5817,
+          "up": 2521,
+          "predictedUp": 1213,
+          "hitUp": 555,
+          "hitOther": 2638,
+          "accuracy": 0.548908,
+          "balanced": 0.510257,
+          "brier": 0.248989
+        },
+        "commonScore": {
+          "n": 5817,
+          "up": 2521,
+          "predictedUp": 1663,
+          "hitUp": 726,
+          "hitOther": 2359,
+          "accuracy": 0.530342,
+          "balanced": 0.501848,
+          "brier": null
+        }
+      },
+      "intervals": {
+        "previous": {
+          "days": 249,
+          "delta": -0.007048,
+          "low": -0.021564,
+          "high": 0.008155
+        },
+        "control": {
+          "days": 249,
+          "delta": 0.011518,
+          "low": -0.012136,
+          "high": 0.035307
+        }
+      }
+    },
+    {
+      "name": "all",
+      "days": 750,
+      "from": "2023-11-16",
+      "end": "2026-12-18",
+      "included": 49,
+      "total": 50,
+      "omitted": [
+        "1.600745"
+      ],
+      "events": 209,
+      "gaps": 772,
+      "index": {
+        "pct": 10.8225,
+        "mdd": 22.9546
+      },
+      "noActions": {
+        "strategy": {
+          "pct": 2.5581,
+          "mdd": 6.4174,
+          "buys": 746,
+          "sells": 746,
+          "exposure": 29.7727,
+          "missingDays": 10,
+          "winPct": 39.41,
+          "fees": 20589.53,
+          "halted": false
+        },
+        "previous": {
+          "pct": -2.7818,
+          "mdd": 6.1996,
+          "buys": 155,
+          "sells": 152,
+          "exposure": 9.9747,
+          "missingDays": 0,
+          "winPct": 36.84,
+          "fees": 5979.2,
+          "halted": false
+        },
+        "control": {
+          "pct": -4.5165,
+          "mdd": 10.5629,
+          "buys": 207,
+          "sells": 207,
+          "exposure": 17.6773,
+          "missingDays": 0,
+          "winPct": 31.88,
+          "fees": 9344.56,
+          "halted": true
+        },
+        "limited": {
+          "pct": 4.1956,
+          "mdd": 5.8698,
+          "buys": 595,
+          "sells": 595,
+          "exposure": 22.9273,
+          "missingDays": 20,
+          "winPct": 39.33,
+          "fees": 14568.6,
+          "halted": false
+        },
+        "equal": {
+          "pct": 7.9646,
+          "mdd": 17.3323,
+          "buys": 45,
+          "sells": 0,
+          "exposure": 85.0231,
+          "missingDays": 20,
+          "winPct": null,
+          "fees": 225,
+          "halted": false
+        }
+      },
+      "withActions": {
+        "strategy": {
+          "pct": 5.6531,
+          "mdd": 6.5145,
+          "buys": 751,
+          "sells": 751,
+          "exposure": 29.1943,
+          "missingDays": 10,
+          "winPct": 39.41,
+          "fees": 20844.78,
+          "halted": false
+        },
+        "previous": {
+          "pct": -3.7787,
+          "mdd": 4.4309,
+          "buys": 96,
+          "sells": 96,
+          "exposure": 6.4513,
+          "missingDays": 0,
+          "winPct": 38.54,
+          "fees": 3766.7,
+          "halted": false
+        },
+        "control": {
+          "pct": 2.4994,
+          "mdd": 10.8539,
+          "buys": 232,
+          "sells": 232,
+          "exposure": 18.7823,
+          "missingDays": 0,
+          "winPct": 33.19,
+          "fees": 10447.52,
+          "halted": true
+        },
+        "limited": {
+          "pct": 7.5209,
+          "mdd": 6.0637,
+          "buys": 587,
+          "sells": 587,
+          "exposure": 23.587,
+          "missingDays": 20,
+          "winPct": 40.37,
+          "fees": 15000.95,
+          "halted": false
+        },
+        "equal": {
+          "pct": 16.2578,
+          "mdd": 16.6456,
+          "buys": 45,
+          "sells": 0,
+          "exposure": 82.1505,
+          "missingDays": 20,
+          "winPct": null,
+          "fees": 225,
+          "halted": false
+        }
+      },
+      "costAndImpact": {
+        "strategy": {
+          "pct": 3.3373,
+          "mdd": 6.8096,
+          "buys": 744,
+          "sells": 744,
+          "exposure": 28.5194,
+          "missingDays": 10,
+          "winPct": 37.37,
+          "fees": 20217.48,
+          "halted": false
+        },
+        "previous": {
+          "pct": -2.1456,
+          "mdd": 3.5275,
+          "buys": 73,
+          "sells": 73,
+          "exposure": 4.374,
+          "missingDays": 0,
+          "winPct": 39.73,
+          "fees": 2782.78,
+          "halted": false
+        },
+        "control": {
+          "pct": -3.7747,
+          "mdd": 10.8723,
+          "buys": 223,
+          "sells": 223,
+          "exposure": 18.4375,
+          "missingDays": 0,
+          "winPct": 30.94,
+          "fees": 10095.47,
+          "halted": true
+        },
+        "limited": {
+          "pct": 3.613,
+          "mdd": 6.0616,
+          "buys": 599,
+          "sells": 599,
+          "exposure": 23.288,
+          "missingDays": 20,
+          "winPct": 37.56,
+          "fees": 15064.79,
+          "halted": false
+        },
+        "equal": {
+          "pct": 16.2281,
+          "mdd": 16.6488,
+          "buys": 45,
+          "sells": 0,
+          "exposure": 82.1716,
+          "missingDays": 20,
+          "winPct": null,
+          "fees": 225,
+          "halted": false
+        }
+      },
+      "passed": false,
+      "panel": {
+        "model": {
+          "n": 25796,
+          "up": 11807,
+          "predictedUp": 6627,
+          "hitUp": 3217,
+          "hitOther": 10579,
+          "accuracy": 0.534812,
+          "balanced": 0.514351,
+          "brier": 0.248791
+        },
+        "previous": {
+          "n": 25796,
+          "up": 11807,
+          "predictedUp": 5742,
+          "hitUp": 2713,
+          "hitOther": 10960,
+          "accuracy": 0.530043,
+          "balanced": 0.506626,
+          "brier": 0.251174
+        },
+        "commonModel": {
+          "n": 17928,
+          "up": 8133,
+          "predictedUp": 4777,
+          "hitUp": 2295,
+          "hitOther": 7313,
+          "accuracy": 0.535921,
+          "balanced": 0.514395,
+          "brier": 0.248465
+        },
+        "commonPrevious": {
+          "n": 17928,
+          "up": 8133,
+          "predictedUp": 3826,
+          "hitUp": 1784,
+          "hitOther": 7753,
+          "accuracy": 0.531961,
+          "balanced": 0.50544,
+          "brier": 0.250683
+        },
+        "commonScore": {
+          "n": 17928,
+          "up": 8133,
+          "predictedUp": 6334,
+          "hitUp": 2871,
+          "hitOther": 6332,
+          "accuracy": 0.513331,
+          "balanced": 0.499729,
+          "brier": null
+        }
+      },
+      "intervals": {
+        "previous": {
+          "days": 749,
+          "delta": 0.00396,
+          "low": -0.008083,
+          "high": 0.015748
+        },
+        "control": {
+          "days": 749,
+          "delta": 0.02259,
+          "low": 0.00546,
+          "high": 0.039459
+        }
+      }
+    }
+  ]
+}

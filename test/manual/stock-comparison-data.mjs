@@ -14,16 +14,17 @@ assert.equal(new Set(universe).size, 200);
 // 前版已检查名单前 80 只及下列 14 只。其余三组保留到定版后单独检验，缺报不补位。
 const seen = new Set(['0.000001','1.600000','1.600519','0.000333','1.600036','1.601318','1.600276',
   '0.300750','0.000858','0.002594','1.601088','1.600900','1.601398','0.000651']);
+export const previouslyUsed = id => seen.has(id) || universe.includes(id);
 export function members(group) {
   assert.ok(Number.isInteger(group) && group >= 1 && group <= 5);
   return universe.slice((group - 1) * 40, group * 40).filter(id => group <= 2 || !seen.has(id));
 }
 export const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 
-export async function collect(groups, { asOf, minutes = false, depth = 1000 } = {}) {
-  const ids = groups.flatMap(members);
+export async function collect(groups, { asOf, minutes = false, depth = 1000, list = members } = {}) {
+  const ids = groups.flatMap(list);
   assert.equal(new Set(ids).size, ids.length);
-  assert.ok(ids.every(Q.isStock));
+  assert.ok(ids.length > 0 && ids.length <= 200 && ids.every(Q.isStock));
   const now = Date.now(), today = L.shanghaiDateKey(now);
   const last = now >= Date.parse(today + 'T15:30:00+08:00') ? today
     : L.shanghaiDateKey(now - 86400000);
@@ -50,7 +51,7 @@ export async function collect(groups, { asOf, minutes = false, depth = 1000 } = 
     const initial = await check();
     const names = new Map();
     for (const g of groups) {
-      const quotes = await c.get('/api/quotes?secids=' + members(g).join(','));
+      const quotes = await c.get('/api/quotes?secids=' + list(g).join(','));
       assert.equal(quotes.status, 200);
       for (const q of quotes.body.items) names.set(q.secid, q.name);
     }
