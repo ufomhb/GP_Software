@@ -1,6 +1,8 @@
 // 从逐日账本核对行情反转、持仓估值、实际权益入账及跨名单方向检验。只读本地副本。
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {Worker, isMainThread, parentPort, workerData} from 'node:worker_threads';
 import BT from '../../src/services/paper-backtest.js';
 import L from '../../src/services/paper-ledger.js';
@@ -74,7 +76,7 @@ function audit(d,key,ref,terminal,dates) {
   return out;
 }
 
-function correct(input) {
+export function correct(input) {
   // 2026-03-31 起实施风险警示。单独检验 12 组当下名称的偏差，不改动主检验。
   const snapshots=['2022-01-01','2026-03-31'].filter(date=>date<=input.end).map(date=>({
     date,at:Date.parse(date+'T09:00:00+08:00'),items:input.stocks.map(({name,secid,ratio})=>
@@ -129,9 +131,9 @@ function analyze(label) {
   return {summary,rows};
 }
 
-if(!isMainThread) {
+if(!isMainThread && workerData?.scope) {
   parentPort.postMessage(analyze(workerData.scope));
-} else {
+} else if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   const results = {};
   for(const batch of [['early','diagnostic'],['fresh','development']]) {
     await Promise.all(batch.map(scope=>new Promise((done,reject)=>{
