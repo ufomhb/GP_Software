@@ -753,7 +753,10 @@
               <span><b>技术评分</b><small>按买卖分数线和固定预算交易</small></span>
             </label>
             <label><input type="radio" name="quantEngine" value="adaptive" id="quantEngineAdaptive">
-              <span><b>自适应量化</b><small>逐日更新模型，盘中跟踪量价和沪深 300</small></span>
+              <span><b>自适应量化</b><small>按短期方向、收益预测和验证结果开仓</small></span>
+            </label>
+            <label><input type="radio" name="quantEngine" value="multi" id="quantEngineMulti">
+              <span><b>多周期量化</b><small>结合指数趋势、个股相对强弱与回撤调整仓位</small></span>
             </label>
           </fieldset>
           <label class="quant-setting"><input type="checkbox" id="quantObserve">只观察信号，不写入模拟成交或自动调参</label>
@@ -763,17 +766,23 @@
         </article>
         <div id="quantCards" class="admin-cards"></div>
         <article class="admin-card" id="quantAdaptivePanel" hidden>
-          <div class="admin-card-head"><h2>自适应量化</h2><a class="text-link" href="#quantLab">对比原规则 ↓</a></div>
+          <div class="admin-card-head"><h2 id="quantModelTitle">自适应量化</h2><a class="text-link" href="#quantLab">对比原规则 ↓</a></div>
           <p class="quant-scope" id="quantModelStatus" role="status"></p>
           <form id="quantModelInputs" class="quant-fields" autocomplete="off">
             <label>净收益缓冲（基点）<input name="edgeBps" type="number" min="0" max="200" value="10" required></label>
             <label>单股波动预算（基点）<input name="riskBps" type="number" min="1" max="100" value="10" required></label>
           </form>
           <p class="admin-note" id="quantSizing"></p>
-          <details class="quant-notes"><summary>模型如何做决定</summary>
+          <details class="quant-notes" id="quantAdaptiveNotes"><summary>模型如何做决定</summary>
             <p>用个股和沪深 300 的趋势、波动、相对强弱、成交量等 10 项因子，估计下一交易日开盘至再下一交易日开盘的上涨概率与涨跌幅。盘中用实时快照近似当日收盘，按交易时间折算成交量。概率为模型估计。</p>
             <p>每只股票最多用最近 120 个已兑现样本训练。用过去 40 次中至少 20 次有效结果校准，降低信心过高的预测。最近 50 次样本外验证中至少需要 30 次有效核对。概率误差须低于历史频率基准，方向命中率不低于基准和 50%。方向或收益预测缺少增益时暂停模型交易。</p>
             <p>上涨概率超过 50% 且预期涨幅覆盖双边费用、滑点和缓冲时才考虑开仓。优先选择单位波动预期收益较高的股票。指数在 20 日均线下急跌时停买。上涨概率低于 50% 且预期跌幅超过缓冲时考虑卖出。止损、止盈仍优先执行。</p>
+          </details>
+          <details class="quant-notes" id="quantMultiNotes" hidden><summary>如何选股、控制仓位和退出</summary>
+            <p>沪深 300 高于 20 日或 60 日均线且未触发急跌限制时考虑开仓。避开股价低于 2 元和近 20 日或 60 日涨幅达到 10% 的股票。按 60 日、120 日涨幅和波动排序，优先考虑相对落后的股票。</p>
+            <p>假设指数趋势部分延续、个股相对落后幅度部分收窄，估算十日情景空间，上限为一倍十日波动。空间须覆盖往返成本和缓冲。这是假设情景，不能视为收益预测或固定持有期。</p>
+            <p>用截至昨日已兑现的最多 120 个样本，结合盘中快照估算下一交易日到再下一交易日开盘的上涨概率。最近 50 次中至少核对 30 次，方向和概率误差达标才微调排序。短期验证未通过仍可按中期信号交易，数据不足则不开仓。</p>
+            <p>回撤超过停买线的十分之一后，逐步降低单股预算和新买入总仓位上限，不强制卖到上限。达到一半时回避和退出低于 20 日均线的股票。指数同时不高于两条均线，或个股 60 日涨幅超过 10% 且近 5 日走弱时考虑退出。止损、止盈优先。</p>
           </details>
         </article>
         <article class="admin-card" id="quantForward" hidden>
@@ -821,7 +830,7 @@
           <details class="quant-notes"><summary>查看买卖条件和盈亏口径</summary>
             <p>全户回撤从策略首次完整估值开始，包含手动持仓，扣除追加资金影响。持仓缺价时暂停新买入。回撤触线后保留卖出规则，跨日仍停买，需暂停并明确重设基准才能恢复。手动交易和其他交易计划不受此开关限制。</p>
             <p>自动优化默认关闭。开启后每周最后一个交易日 15:30 后，以最近 250 个交易日择参，仅在独立验证通过、行情完整且没有触发停买时更新。不会调整仓位、止损和回撤限制。</p>
-            <p>交易时段每分钟扫描一次，关闭页面仍继续。先处理卖出，再按选定策略排序开仓，不加仓。技术评分按实时快照和历史日线计算，评分走弱时卖出。自适应量化只用评分线作回测对照。两种方式都保留成本止损、止盈。移出自选即停止管理，不清仓。</p>
+            <p>交易时段每分钟扫描一次，关闭页面仍继续。先处理卖出，再按选定策略排序开仓，不加仓。技术评分按实时快照和历史日线计算，评分走弱时卖出。两种量化方式只用评分线作对照。三种方式都保留成本止损、止盈。移出自选即停止管理，不清仓。</p>
             <p>跳过当日已成交、已有挂单或计划的股票，以及行情过期、数据不足、风险警示等标的。遵守 T+1、涨跌停、冻结和模拟盘费用规则。止损可能受交易限制影响，无法保证成交或收益。</p>
             <p>自动卖出盈亏按原模拟盘的持仓均价扣除费用计算，可能包含手动建仓。日内自动卖出净亏损触线后当日不再开仓。自选浮盈亏包含手动仓位，按最近扫描价估算，缺价时不汇总。重置模拟盘将清除策略和记录。</p>
           </details>
@@ -840,6 +849,11 @@
               <button type="button" id="quantOptimize" class="admin-btn primary" disabled>回测并优化</button>
             </div>
           </div>
+          <div id="quantDateSetting" class="admin-filter" hidden>
+            <label>截止交易日 <input type="date" id="quantAsOf" aria-describedby="quantDateHint"></label>
+            <button id="quantLatest" type="button" class="admin-btn">使用最新</button>
+            <span class="admin-note" id="quantDateHint">留空使用最近完整交易日。历史截止日需要再往前至少 240 个交易日用于预热。</span>
+          </div>
           <p id="quantHistoryHint" class="quant-scope"></p>
           <p class="admin-note" id="quantDailyNote">从空仓开始，前一日收盘信号在次日开盘模拟成交。计入费税、滑点及登记分红送转。移出自选后保留仓位，仅继续估值。等额基准固定持有期初名单。</p>
           <p class="admin-note" id="quantFiveNote" hidden>从空仓开始，每 5 分钟用当时已知的量价产生信号，下一根 5 分钟线收盘模拟成交。午休、收盘不延续未成交信号。历史名单用前一日收盘快照。计入费税、滑点和已登记分红送转。</p>
@@ -853,6 +867,7 @@
             <div id="quantMetrics" class="admin-cards"></div>
             <p id="quantReview" role="status" class="quant-scope" hidden></p>
             <div class="quant-legend"><span id="quantPlanLegend">回测方案</span><span id="quantEqualLegend">自选等额持有</span><span id="quantIndexLegend">沪深 300</span><span id="quantControlLegend" hidden>技术评分</span>
+              <span id="quantPreviousLegend" hidden>自适应量化</span>
               <button id="quantPair" type="button" class="admin-btn" aria-pressed="false" hidden>只看两种策略</button>
             </div>
             <div id="quantChart"></div>
@@ -863,7 +878,12 @@
               <h3>逐日样本外检验</h3>
               <p id="quantModelSummary" class="quant-scope"></p>
               <div id="quantModelScores" class="admin-table-wrap"></div>
-              <p class="admin-note">频率基准采用每次预测当时训练窗的上涨比例。Brier 分数衡量概率误差，越低越好。验证通过指在该次预测之前已满足交易门槛，不能保证本次判断正确。</p>
+              <p class="admin-note">频率基准采用每次预测当时训练窗的上涨比例。Brier 分数衡量概率误差，越低越好。验证通过指在该次预测之前短期模型已达标，不能保证本次判断正确。</p>
+              <details id="quantEntryCheck" class="quant-notes" hidden>
+                <summary>买入后 1 日和 10 日的表现</summary>
+                <p class="admin-note">逐笔比较买入日开盘与之后第 1 或第 10 个交易日开盘。即使中途卖出也跟踪，不计滑点与费税。缺价或跨登记除权剔除。该统计反映买点质量，账户盈亏请看扣费收益。</p>
+                <div class="admin-table-wrap"></div>
+              </details>
               <details id="quantPreview" class="quant-notes"><summary>查看区间末的个股模型分析</summary><div class="admin-table-wrap"></div></details>
             </div>
             <details id="quantStress" class="quant-notes" hidden>
