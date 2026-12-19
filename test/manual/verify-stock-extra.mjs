@@ -34,7 +34,7 @@ const pastLog=[
   ['0.002450','2019-01-23','ST康得新'], ['1.600518','2019-05-21','ST康美'],
   ['0.300156','2020-07-14','神雾退'],
 ];
-function timeline(input,early) {
+export function timeline(input,early) {
   const log=early ? pastLog : changeLog;
   const initial=early ? '2017-08-28' : '2022-01-01';
   const dates=[initial,...new Set(log.map(r=>r[1])),...(early?['2020-08-24']:[])].sort();
@@ -55,7 +55,7 @@ function timeline(input,early) {
   return {...input,snapshots,stocks};
 }
 
-function source(g) {
+export function source(g) {
   if(g>=12)return {...readSecond(),ids:proposal.groups[g]};
   if(g>=10){
     const {market,stocks,events}=readEarly(), ids=proposal.groups[g];
