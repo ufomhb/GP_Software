@@ -758,6 +758,9 @@
             <label><input type="radio" name="quantEngine" value="multi" id="quantEngineMulti">
               <span><b>多周期量化</b><small>结合指数趋势、个股相对强弱与回撤调整仓位</small></span>
             </label>
+            <label><input type="radio" name="quantEngine" value="breadth" id="quantEngineBreadth">
+              <span><b>多周期量化 · 增强版</b><small>核对自选股上涨范围，分档调整仓位</small></span>
+            </label>
           </fieldset>
           <label class="quant-setting"><input type="checkbox" id="quantObserve">只观察信号，不写入模拟成交或自动调参</label>
           <p id="quantStatus" class="admin-note" role="status"></p>
@@ -783,6 +786,13 @@
             <p>假设指数趋势部分延续、个股相对落后幅度部分收窄，估算十日情景空间，上限为一倍十日波动。空间须覆盖往返成本和缓冲。这是假设情景，不能视为收益预测或固定持有期。</p>
             <p>用截至昨日已兑现的最多 120 个样本，结合盘中快照估算下一交易日到再下一交易日开盘的上涨概率。最近 50 次中至少核对 30 次，方向和概率误差达标才微调排序。短期验证未通过仍可按中期信号交易，数据不足则不开仓。</p>
             <p>回撤超过停买线的十分之一后，逐步降低单股预算和新买入总仓位上限，不强制卖到上限。达到一半时回避和退出低于 20 日均线的股票。指数同时不高于两条均线，或个股 60 日涨幅超过 10% 且近 5 日走弱时考虑退出。止损、止盈优先。</p>
+          </details>
+          <details class="quant-notes" id="quantBreadthNotes" hidden><summary>增强版如何判断行情与控制仓位</summary>
+            <p>先逐股估计下一交易日到再下一交易日开盘的上涨概率，再结合当时涨幅超过自身日波动的股票占比和近 60 日上涨的股票占比修正。只用同一份自选，未成交的信号也参与统计。</p>
+            <p>至少 10 只股票有有效信号且覆盖名单一半以上时，才采用自选股广度。沪深 300 近 10 日至少 6 天上涨，且至少 40% 的有效股票高于 20 日均线，才按完整风险预算考虑买入。此时优先考虑按波动折算后中期涨幅落后的股票。</p>
+            <p>条件不足时，单股预算与组合上限按谨慎档收紧，短期上涨概率低于 47.5% 则不新开仓。谨慎档按技术分排序，短期验证通过才用概率微调。最近 50 个已到期信号日须至少核对 30 次。即使验证未通过，中期条件仍可触发交易。</p>
+            <p>指数近 10 日上涨不足 5 天且自选股缺乏半数支撑时退出。指数未站上 20 或 60 日均线时，需要上涨至少 5 天且自选股有半数支撑才保留仓位。急跌不新开仓。保留原版防追涨、十日情景成本门槛、止损和止盈。</p>
+            <p>回撤用掉限额的 20% 后，按回撤收紧预算。达到限额一半时只剩四成预算，并退出低于 20 日均线的股票。谨慎档在这个基础上按四分之一预算试仓。总仓位上限约束新增买入，实际回撤可能超过停买线。</p>
           </details>
         </article>
         <article class="admin-card" id="quantForward" hidden>
@@ -857,6 +867,8 @@
           <div id="quantActionSetting" hidden>
             <label class="quant-setting"><input type="checkbox" id="quantPublicActions" aria-describedby="quantActionHint">本次回测补充公开分红送转</label>
             <p class="admin-note" id="quantActionHint">勾选后按股票代码和日期向东方财富查询已实施分派，含预热期。按税前金额估算，和已登记记录冲突时停止。只影响本次回测，不写入账户或用于盘中交易。</p>
+            <label class="quant-setting"><input type="checkbox" id="quantWithImpact" aria-describedby="quantCostHint">本次回测计入基础滑点和成交冲击</label>
+            <p class="admin-note" id="quantCostHint">三种策略均按单边至少 5 基点计，另加按委托金额估计的冲击。单笔数量不超过信号时已知成交额折算股数的 1%。不勾选时沿用账户设置。两项都勾选可同时核对分红和成交成本。</p>
           </div>
           <p id="quantHistoryHint" class="quant-scope"></p>
           <p class="admin-note" id="quantDailyNote">从空仓开始，前一日收盘信号在次日开盘模拟成交。计入费税、滑点及登记分红送转。移出自选后保留仓位，仅继续估值。等额基准固定持有期初名单。</p>
@@ -878,6 +890,11 @@
             <input id="quantCursor" type="range" min="0" max="1" aria-label="按交易日查看累计收益">
             <p id="quantReadout" class="quant-scope"></p>
             <div id="quantCompare" class="admin-table-wrap"></div>
+            <details id="quantCostReport" class="quant-notes" hidden>
+              <summary>查看到账分红与成交成本</summary>
+              <div class="admin-table-wrap"></div>
+              <p class="admin-note">按登记日持股核算税前现金分红，除权日入账。滑点和冲击按实际成交股数与最小价位取整后的价差分拆，已计入净收益。估算不含个人红利税差异、真实盘口排队和延迟发放。</p>
+            </details>
             <details id="quantActionReport" class="quant-notes" hidden>
               <summary>查看本次补充的分红送转</summary>
               <p class="admin-note"></p>

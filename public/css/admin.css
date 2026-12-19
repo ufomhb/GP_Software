@@ -933,7 +933,7 @@ body.admin-modal-open { overflow: hidden; }
 .quant-legend span:nth-child(4)::before { border-color: #32d7ae; }
 .quant-legend span:nth-child(5)::before { border-color: #ff9990; }
 .quant-engines {
-  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px;
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px;
   min-width:0; margin:12px 0 4px; padding:0; border:0;
 }
 .quant-engines legend { margin-bottom:7px; color:var(--text-2); font-size:12px; }
@@ -947,6 +947,9 @@ body.admin-modal-open { overflow: hidden; }
 .quant-engines:disabled label { cursor:default; }
 .quant-engines input { accent-color:var(--accent); width:17px; height:17px; flex:none; }
 .quant-engines small { display:block; margin-top:2px; font-size:12px; color:var(--text-2); }
+@media(max-width:1150px) { .quant-engines { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+#quantWindows td small.quant-roll-reason { white-space:normal; min-width:14em; max-width:30em; line-height:1.55; }
+
 #quantDateSetting:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; margin:12px 0; }
 #quantDateSetting label { display:flex; align-items:center; gap:8px; color:var(--text-2); font-size:13px; }
 #quantAsOf { color:var(--text); background:var(--bg); border:1px solid var(--line-strong); border-radius:8px; padding:7px; font-size:16px; min-width:0; }
