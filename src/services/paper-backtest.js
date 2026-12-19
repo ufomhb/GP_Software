@@ -164,8 +164,14 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
   if (intraday && enhanced) Panel.minutes(series, sizes, Minute.times, rules, Evidence.referenceUp);
   if (feed && !feed.stats.available) throw new Error('未取得与沪深 300 同时点的个股 5 分钟线，无法回放');
   // 保留原始日线日期，避免把错误、重复或零成交量的报价认作整天无行情。
-  const reported = suspensions && new Map(stocks.map(s => [s.secid,
-    new Set((s.bars || []).map(b => String(b.d).slice(0,10)))]));
+  const reported = suspensions && new Map(stocks.map(s => {
+    const counts = new Map();
+    for (const b of s.bars || []) {
+      const day = String(b.d).slice(0,10);
+      counts.set(day, (counts.get(day) || 0) + 1);
+    }
+    return [s.secid,counts];
+  }));
   return { dates,series,indexMap,useIndex,omitted,gaps,cfg,principal,events,coverage,sizes,interval:feed?.stats,
     multi,enhanced,trend, ...(suspensions ? { suspensions, reported } : {}) };
 }

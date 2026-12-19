@@ -135,11 +135,13 @@ function ledger(data, start, end) {
       const first = dates[a], last = dates[b], resume = b+1 < end ? dates[b+1] : null;
       const rows = byId.get(secid).samples;
       const pre = a > start ? rows[a-1].bar : null, next = resume ? rows[b+1].bar : null;
+      const seen = data.reported?.get(secid);
+      const unique = seen?.get(dates[a-1]) === 1 && seen?.get(resume) === 1;
       const proofs = ranges.get(secid)?.filter(r => r.start === first && r.last === last && r.resume === resume);
       const action = data.events.some(e => e.secid === secid && first <= e.exDate && e.exDate <= resume);
       const reason = !resume ? '窗口结束仍缺报价'
         : !clean || conflicts.has(secid) ? '报价或持仓与全天停牌冲突'
-        : !valid(pre) || !valid(next) ? '缺停牌前或复牌成交'
+        : !valid(pre) || !valid(next) || !unique ? '停牌前或复牌成交缺失、重复或无效'
         : action ? '跨分红送转'
         : proofs?.length !== 1 ? '无完整停复牌记录' : '';
       return { secid, first, last, days:b-a+1, shares, resume, verified:!reason, reason,
@@ -166,7 +168,7 @@ function compare(candidate, baseline, days, limit) {
   if (candidate.haltedAt) issues.push('策略触发回撤停买');
   const confirmed = !issues.length;
   // 对照缺价不能抬高候选的允许回撤。压力情景不回写账本，不改变成交。
-  if (confirmed && candidate.review.stressMdd > baseline.mdd) issues.push('停牌折价后回撤高于对照');
+  if (adequate && candidate.mdd <= baseline.mdd && candidate.review.stressMdd > baseline.mdd) issues.push('停牌折价后回撤高于对照');
   if (adequate && candidate.review.stressMdd >= limit) issues.push('停牌折价后回撤触线');
   return { adequate, confirmed, passed:!issues.length, issues };
 }
