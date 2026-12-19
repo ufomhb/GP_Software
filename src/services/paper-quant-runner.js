@@ -4,6 +4,10 @@ const { randomUUID } = require('node:crypto');
 const Q = require('./paper-quant');
 const L = require('./paper-ledger');
 const A = require('./paper-automation');
+const Model = require('../../lib/quant/stock-model');
+const Strategy = require('./stock-strategy');
+const Training = require('./stock-training');
+const Evidence = require('./stock-evidence');
 
 const fail = (status, msg) => Object.assign(new Error(msg), { status });
 
@@ -14,6 +18,10 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
   const reports = new Map();
   const histories = new Map();
   const attempts = new Map();
+  const models = new Map();
+  let modelKey = '';
+  const signature = (day, holidays, corporate) => JSON.stringify([day, Array.from(holidays || []),
+    corporate.map(e => [e.secid, e.exDate])]);
   let warming = false;
   let running = false;
   let historyDay = '';
@@ -60,6 +68,10 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     return {
       enabled: state.enabled === true, username: user.username, version: state.version || '',
       rules: { ...Q.DEFAULTS, ...state.rules }, changedAt: state.changedAt || null,
+      venue: 'paper', adaptiveDefaults: Strategy.DEFAULTS,
+      model: { version: Model.VERSION, target: Model.LABEL, train: Model.TRAIN, test: Model.TEST,
+        ready: items.filter(i => i.prediction?.ready).length, passed: items.filter(i => i.prediction?.quality?.passed).length,
+        evidence: Evidence.summary(state.evidence) },
       risk: state.risk || null, incomplete: !!last?.incomplete, autoTune: !!state.autoTune, tuneHistoryOnly:state.tuneHistoryOnly===true,
       lastTune: state.lastTune || null, observeOnly:!!state.observeOnly, scans:state.scans || [],
       versions:state.versions || [],
@@ -87,6 +99,10 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         if (!watchOf(user).some(w => Q.isStock(w.secid))) throw fail(400, '请先添加支持的沪深自选股票');
       }
       const rules = body.enabled ? Q.settings(body.rules) : state.rules || Q.DEFAULTS;
+      if (body.enabled && Strategy.adaptive(rules) && body.autoTune) throw fail(400, '自适应量化每日重估，不接受规则自动调参');
+      if (body.enabled && ['observeOnly', 'autoTune'].some(k => body[k] !== undefined && typeof body[k] !== 'boolean')) {
+        throw fail(400, '请确认观察与自动调参模式');
+      }
       if (body.resetRisk && body.observeOnly) throw fail(400, '观察模式不能重设回撤基准');
       if (body.resetRisk && (!body.enabled || body.resetRisk !== true || !state.risk?.haltedAt)) throw fail(400, '仅可在回撤停买后重新启动时重设基准');
       account.adminAuto = { ...state, enabled: body.enabled, rules, version: randomUUID(), changedAt: clock() };
@@ -122,16 +138,21 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       for (const key of histories.keys()) if (!ids.has(key)) histories.delete(key);
       for (const key of attempts.keys()) if (!ids.has(key)) attempts.delete(key);
       const previous = A.prevTradingDay(day, holidays);
-      const queue = [...ids].filter(id => !histories.has(id) && (!attempts.has(id) || clock() - attempts.get(id) >= 180000))
+      const depth = ids.has(Model.INDEX) ? Model.HISTORY : 120;
+      const queue = [...ids].filter(id => (!histories.has(id) || histories.get(id).depth < depth)
+        && (!attempts.has(id) || clock() - attempts.get(id) >= 180000))
         .sort((a, b) => (attempts.get(a) || 0) - (attempts.get(b) || 0)).slice(0, 20);
       const load = async () => {
         while (queue.length && Q.session(clock(), holidays).open && writable()) {
           const id = queue.shift();
           attempts.set(id, clock());
           try {
-            const history = await historyFor(id);
+            const history = await historyFor(id, depth);
             if (history && !history.stale && history.candles?.some(b => String(b.d).slice(0, 10) === previous)) {
-              histories.set(id, { candles: history.candles, source: history.source });
+              histories.set(id, { candles: history.candles, source: history.source, depth });
+              models.delete(id);
+              if (id === Model.INDEX) models.clear();
+              attempts.delete(id);
             }
           } catch { /* 本轮显示缺日线，冷却后再取 */ }
         }
@@ -142,7 +163,33 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     }
   }
 
-  async function scan(user, version, ids, day, needIndustry) {
+  async function prepareModels(ids, day, holidays) {
+    const corporate = corporateOf();
+    const key = signature(day, holidays, corporate);
+    if (modelKey !== key) { models.clear(); modelKey = key; }
+    for (const id of models.keys()) if (!ids.has(id)) models.delete(id);
+    const market = histories.get(Model.INDEX);
+    if (!market || historyDay !== day || !ids.size) return '';
+    const stocks = [];
+    for (const secid of ids) {
+      const history = histories.get(secid);
+      if (!models.has(secid) && history?.depth === Model.HISTORY) {
+        stocks.push({ secid, history, limit: limitRatio({ code: secid.slice(2), name: '' }) });
+      }
+      if (stocks.length >= 20) break;
+    }
+    if (!stocks.length) return '';
+    try {
+      const contexts = await Training.compute({ stocks, market, day, holidays, corporate });
+      for (const [id, context] of contexts) models.set(id, context);
+      return '';
+    } catch (err) {
+      console.error('个股模型预热失败', err.message);
+      return '模型预热异常，未就绪的股票暂停模型交易';
+    }
+  }
+
+  async function scan(user, version, ids, day, needIndustry, modelError) {
     const quotes = new Map();
     let missing = false;
     for (let i = 0; i < ids.length; i += 50) {
@@ -163,20 +210,28 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       const holidays = holidaysOf();
       if (!account.adminAuto?.enabled || version !== account.adminAuto.version || !writable()
           || L.shanghaiDateKey(now) !== day || !Q.session(now, holidays).open) return;
-      const result = Q.evaluate({ account, watch: watchOf(current), quotes, histories,
-        now, holidays, cfg: config(), corporate: corporateOf(), limitRatio, slippage });
+      const corporate = corporateOf();
+      const adaptive = Strategy.adaptive(account.adminAuto.rules);
+      const contexts = adaptive && modelKey === signature(day, holidays, corporate) ? models : null;
+      const result = Q.evaluate({ account, watch: watchOf(current), quotes, histories, models: contexts,
+        now, holidays, cfg: config(), corporate, limitRatio, slippage });
       const observation = account.adminAuto.observeOnly;
       // 观察模式仅展示这轮模拟决策，不提交假设持仓、风控或成交。
       const rows = result.rows;
       if (observation) for (const row of rows) {
         if (['buy','sell'].includes(row.action)) { row.reason=(row.action==='buy'?'拟买入':'拟卖出')+' '+row.shares+' 股 · '+row.reason; row.action='hold'; }
       }
-      const report = { at:now, version, rows, incomplete:result.incomplete, error: missing ? '部分行情请求失败，缺报标的未交易' : '' };
+      const report = { at:now, version, rows, incomplete:result.incomplete,
+        error: [missing && '部分行情请求失败，缺报标的未交易', result.marketIssue, adaptive && modelError].filter(Boolean).join('。') };
       const scans = [...(account.adminAuto.scans||[]), {at:now, version, observation:!!observation,
         count:rows.length, scored:rows.filter(r=>r.score!=null).length, signals:result.trades.length,
+        ...(adaptive ? { modelReady: rows.filter(r => r.prediction?.ready).length,
+          modelPassed: rows.filter(r => r.prediction?.quality?.passed).length } : {}),
         skipped:rows.filter(r=>r.action==='skip').length, incomplete:result.incomplete }].slice(-30);
       const next = observation ? account : result.account;
       next.adminAuto={...next.adminAuto,scans,lastScan:report};
+      if (adaptive) next.adminAuto.evidence = Evidence.advance(account.adminAuto.evidence,
+        { day, rows, histories, corporate, holidays });
       save(current,next,{touch:!observation && !!result.trades.length});
       reports.set(user.id,report);
       return report;
@@ -193,6 +248,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       const day = L.shanghaiDateKey(now);
       const jobs = [];
       const ids = new Set();
+      const adaptiveIds = new Set();
       for (const user of users().filter(isAdmin)) {
         const account = accountOf(user);
         if (account.adminAuto?.enabled !== true) continue;
@@ -200,19 +256,23 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         stocks.sort((a, b) => (account.positions[b]?.shares || 0) - (account.positions[a]?.shares || 0));
         stocks.forEach(id => ids.add(id));
         const held = Object.keys(account.positions).filter(id => account.positions[id].shares > 0);
-        jobs.push({ user, version: account.adminAuto.version, needIndustry:account.adminAuto.rules?.industryPct<100, stocks: [...new Set([...held, ...stocks])] });
+        const adaptive = Strategy.adaptive(account.adminAuto.rules);
+        if (adaptive) stocks.forEach(id => adaptiveIds.add(id));
+        jobs.push({ user, version: account.adminAuto.version, needIndustry:account.adminAuto.rules?.industryPct<100,
+          stocks: [...new Set([...held, ...stocks, ...(adaptive ? [Model.INDEX] : [])])] });
       }
       if (!jobs.length) return;
       // 行情慢时，优先让已有日线的标的正常扫描。其余标的下一轮继续。
-      const warmingUp = warm(ids, day, holidays);
+      const warmingUp = warm(adaptiveIds.size ? new Set([Model.INDEX, ...ids]) : ids, day, holidays);
       let timer;
       try {
         await Promise.race([warmingUp, new Promise(resolve => { timer = setTimeout(resolve, 5000); })]);
       } finally { clearTimeout(timer); }
+      const modelError = await prepareModels(adaptiveIds, day, holidays);
       let count=0, failures=0;
       for (const { user, version, stocks, needIndustry } of jobs) {
         try {
-          const report = await scan(user, version, stocks, day, needIndustry);
+          const report = await scan(user, version, stocks, day, needIndustry, modelError);
           if (report) count++;
           if (report?.error || report?.incomplete) failures++;
         }

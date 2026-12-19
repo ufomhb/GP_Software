@@ -4,6 +4,11 @@
 const L = require('./paper-ledger');
 const A = require('./paper-automation');
 const Risk = require('./paper-risk');
+const Model = require('../../lib/quant/stock-model');
+const Strategy = require('./stock-strategy');
+const Execution = require('./paper-quant-execution');
+const { signalOf } = Strategy;
+const { exposureIssue } = Execution;
 const { intradayBar } = require('./ashare-history');
 const { stockAdvice } = require('../../lib/engine');
 
@@ -17,7 +22,22 @@ const RANGES = {
 };
 
 function settings(input) {
+  const invalid = msg => Object.assign(new Error(msg), { status: 400 });
+  if (!input || typeof input !== 'object' || Array.isArray(input)
+      || (input.engine !== undefined && !['rules', 'adaptive'].includes(input.engine))) {
+    throw invalid('请选择技术评分或自适应量化策略');
+  }
   const cfg = {};
+  if (Strategy.adaptive(input)) {
+    cfg.engine = 'adaptive';
+    for (const [key, [min, max]] of Object.entries(Strategy.RANGES)) {
+      const value = input[key] === undefined ? Strategy.DEFAULTS[key] : input[key];
+      if (!Number.isInteger(value) || value < min || value > max) throw invalid('量化参数超出范围（' + key + '）');
+      cfg[key] = value;
+    }
+  }
+  const allowed = new Set([...Object.keys(RANGES), 'engine', ...Object.keys(cfg)]);
+  if (Object.keys(input).some(k => !allowed.has(k))) throw invalid('不支持的策略参数');
   for (const [key, [min, max]] of Object.entries(RANGES)) {
     const v = ['drawdownPct','exposurePct','industryPct'].includes(key) && input?.[key] === undefined ? DEFAULTS[key] : input?.[key];
     if (!Number.isInteger(v) || v < min || v > max) {
@@ -40,12 +60,13 @@ function session(now, holidays) {
   return { open: info.open && !auction.inAuction, label: auction.inAuction ? auction.label : info.label, next: info.nextOpenLabel };
 }
 
-function quoteIssue(q, now, holidays) {
+function quoteIssue(q, now, holidays, id) {
   if (!q) return '行情缺报';
   if (q.priceMode !== 'live' || q.stale || !(q.price > 0)) return '非实时成交价';
   if (!Number.isFinite(q.quoteAt) || q.quoteAt > now || now - q.quoteAt > 90000
       || !session(q.quoteAt, holidays).open || q.quoteDate !== L.shanghaiDateKey(now)) return '报价时间缺失或过期';
-  if (!q.name || q.code !== q.secid.slice(2) || ![q.price, q.prevClose, q.open, q.high, q.low, q.volume, q.amount]
+  if (!q.name || !q.secid || (id && id !== q.secid) || q.code !== q.secid.slice(2)
+      || q.open < q.low || q.open > q.high || ![q.price, q.prevClose, q.open, q.high, q.low, q.volume, q.amount]
     .every(x => Number.isFinite(x) && x > 0) || q.price < q.low || q.price > q.high) return '行情字段缺失或异常';
   if (/^(N|C)|ST|退/i.test(q.name)) return '跳过新股、风险警示及退市股';
   return '';
@@ -74,37 +95,7 @@ function daily(state, day) {
   return state?.daily?.day === day ? { ...state.daily } : { day, buys: 0, sells: 0, realized: 0, fees: 0, halted: false, traded: [] };
 }
 
-// 把账户现有全部持仓计入上限。行业限额启用时，无法分类的仓位不能被忽略。
-function exposureIssue(account, quotes, secid, shares, price, fees, rules) {
-  if (rules.exposurePct===100 && rules.industryPct===100) return '';
-  const sector = quotes.get(secid)?.industry;
-  if (rules.industryPct<100 && !sector) return '待核对行业，暂停买入';
-  let held=0, same=0;
-  for (const [key,pos] of Object.entries(account.positions)) {
-    if (!pos.shares) continue;
-    const q=quotes.get(key);
-    if (!(q?.price>0)) return '估值不完整';
-    if (rules.industryPct<100 && !q.industry) return '持仓行业缺失，暂停买入';
-    const value=pos.shares*q.price;
-    held+=value;
-    if (q.industry===sector) same+=value;
-  }
-  const value=shares*quotes.get(secid).price;
-  const equity=account.cash+held-L.buyCostOf(price*shares,fees,secid)+value;
-  if (held+value>equity*rules.exposurePct/100+0.005) return '超出总仓位上限';
-  if (same+value>equity*rules.industryPct/100+0.005) return '超出行业仓位上限';
-  return '';
-}
-
-function signalOf(held, change, score, rules) {
-  if (held && change <= -rules.stopLoss) return '触发止损';
-  if (held && change >= rules.takeProfit) return '触发止盈';
-  if (held && score <= rules.sellScore) return '评分走弱';
-  if (!held && score >= rules.buyScore) return '评分达到买入线';
-  return '';
-}
-
-function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limitRatio, slippage, corporate = [] }) {
+function evaluate({ account, watch, quotes, histories, models, now, holidays, cfg, limitRatio, slippage, corporate = [] }) {
   const state = account.adminAuto;
   if (!state?.enabled || !session(now, holidays).open) return { account, trades: [], rows: [] };
   const rules = settings(state.rules);
@@ -128,7 +119,9 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
   const corporatePending = [...pendingEvents].some(id => account.positions[id]?.shares > 0);
   let risk = corporatePending ? null : mark(account, state.risk);
   const principal = account.initial + (account.capital?.injected || 0);
-  const budget = principal * rules.budgetPct / 100;
+  const adaptive = Strategy.adaptive(rules);
+  const market = adaptive ? quotes.get(Model.INDEX) : null;
+  const marketIssue = adaptive ? quoteIssue(market, now, holidays, Model.INDEX) : '';
   const traded = new Set(today.traded);
   const midnight = Date.parse(day + 'T00:00:00+08:00');
   for (const t of account.trades) if (t.ts >= midnight) traded.add(t.secid);
@@ -143,13 +136,16 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
     const row = { secid, name: q?.name || name, score: null, action: 'skip', price: null,
       quoteAt: q?.quoteAt || null, provider: q?.quoteSource || '', reason: '' };
     rows.push(row);
-    row.reason = isStock(secid) ? quoteIssue(q, now, holidays) : '仅支持沪深普通 A 股';
+    row.reason = isStock(secid) ? quoteIssue(q, now, holidays, secid) : '仅支持沪深普通 A 股';
     if (row.reason) continue;
     row.price = q.price;
     const pos = account.positions[secid];
     const held = pos?.shares > 0;
     const history = histories.get(secid);
     row.score = scoreOf(q, history, day, previous);
+    if (adaptive && row.score != null) {
+      row.prediction = Strategy.live({ context: models?.get(secid), quote: q, market, marketIssue, day, previous, source: history.source });
+    }
     if (activeConflict(account, secid)) row.reason = '已有挂单、条件单或交易计划';
     else if (traded.has(secid)) row.reason = '当日已有成交，不重复操作';
     else if (pendingEvents.has(secid)) {
@@ -158,51 +154,36 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
     if (row.reason) continue;
     const change = held && pos.cost > 0 ? (q.price / pos.cost - 1) * 100 : null;
     if (held && change == null) { row.reason = '持仓成本缺失'; continue; }
-    row.reason = signalOf(held, change, row.score, rules);
-    if (!row.reason) { row.action = 'hold'; row.reason = held ? '继续持有' : '未达买入线'; continue; }
-    candidates.push({ row, q, side: held ? 'sell' : 'buy' });
+    const decision = Strategy.decide({ held, change, score: row.score, rules, prediction: row.prediction });
+    row.reason = decision.reason;
+    if (adaptive) {
+      row.intent = decision.side || '';
+      row.budgetPct = !held && decision.budgetPct ? L.round4(decision.budgetPct) : null;
+    }
+    if (!decision.side) { row.action = decision.blocked ? 'skip' : 'hold'; continue; }
+    candidates.push({ row, q, ...decision });
   }
 
-  // 先卖再买；同方向优先处理低分持仓或高分候选。每笔都根据上一笔入账后的余额重算。
-  candidates.sort((a, b) => a.side !== b.side ? (a.side === 'sell' ? -1 : 1)
-    : a.side === 'sell' ? a.row.score - b.row.score : b.row.score - a.row.score);
+  // 先卖再买。每笔都根据上一笔入账后的余额重算。
+  candidates.sort(Strategy.compare);
   let realized = state.realized || 0;
-  for (const { row, q, side } of candidates) {
+  for (const { row, q, side, budgetPct } of candidates) {
     const id = row.secid;
     const buy = side === 'buy';
     if (buy && !risk) { row.reason = '全户估值不完整，暂停买入'; continue; }
     if (buy && risk.haltedAt) { row.reason = '全户回撤触线，暂停买入'; continue; }
     if (buy && today.halted) { row.reason = '自动卖出日亏损触线，暂停买入'; continue; }
     if (buy && today.buys >= rules.maxBuys) { row.reason = '今日开仓次数已满'; continue; }
-    const ratio = limitRatio(q);
-    if (!(ratio > 0) || Math.abs(q.price - q.prevClose) > q.prevClose * ratio + 0.0051) {
-      row.reason = '价格超出模拟涨跌幅范围'; continue;
-    }
-    const guard = A.tradeGuard({ quote: q, side, ctx: { limitRatio: ratio, tick: L.tickSizeOf(id) } });
-    if (guard.blocked || guard.queued) { row.reason = guard.message; continue; }
-    const frozen = L.frozenOf(account, cfg.fees);
-    const available = Math.max(0, Math.min(budget, account.cash - frozen.cash));
-    const sellable = Math.max(0, L.availableShares(account, id, day) - (frozen.shares[id] || 0));
-    const amount = buy ? available : sellable * q.price;
-    const bps = slippage({ quote: q, amount, cfg });
-    const price = L.roundToTick(L.slippagePrice(q.price, side, { ...cfg.fees, slippageBps: bps }), id);
-    if (price > guard.limitUp || price < guard.limitDown) { row.reason = '滑点后超出涨跌幅范围'; continue; }
-    const { min, step } = L.lotRuleOf(id);
-    const shares = buy ? L.maxBuyShares({ price, cash: available, fees: cfg.fees, lot: step, min, secid: id }).shares : sellable;
-    if (!(shares > 0)) { row.reason = buy ? '单股预算或可用现金不足' : 'T+1 或冻结，暂无可卖股数'; continue; }
-    if (shares > A.orderShareCapOf(id, 'market').max || (cfg.trading.volumeCap &&
-        shares > A.volumeCapShares({ quote: q, pct: cfg.trading.volumeCapPct, lot: step }).shares)) {
-      row.reason = '超出单笔数量或成交量限制'; continue;
-    }
-    if (buy) {
-      const issue = exposureIssue(account,quotes,id,shares,price,cfg.fees,rules);
-      if (issue) {row.reason=issue;continue;}
-    }
-    const fill = (buy ? L.applyBuy : L.applySell)(account, {
-      quote: { ...q, price }, shares, today: day, t1: true, at: now, fees: cfg.fees,
-      source: 'quant', note: '自选量化 · ' + row.reason + ' · ' + row.score + ' 分',
+    const plan = Execution.plan({ account, quotes, q, side, cfg, day, ratio: limitRatio(q), rules,
+      budget: principal * (budgetPct || rules.budgetPct) / 100, prediction: row.prediction, slippage });
+    if (plan.costPct != null) row.costPct = plan.costPct;
+    if (plan.reason) { row.reason = plan.reason; continue; }
+    const { shares } = plan.order;
+    const signal = { stockScore: row.score, quoteAt: q.quoteAt, quoteSource: row.provider, version: state.version, rules };
+    if (adaptive) Object.assign(signal, { prediction: row.prediction, costPct: plan.costPct, budgetPct: row.budgetPct });
+    const fill = Execution.submit(account, plan.order, { quote: q, at: now, fees: cfg.fees, signal,
+      note: adaptive ? '自适应量化 · ' + row.reason : '自选量化 · ' + row.reason + ' · ' + row.score + ' 分',
       clientOrderId: 'quant-' + day + '-' + id,
-      signal: { stockScore: row.score, quoteAt: q.quoteAt, quoteSource: row.provider, version:state.version, rules },
     });
     if (fill.error) { row.reason = fill.error.message; continue; }
     account = fill.account;
@@ -237,7 +218,8 @@ function evaluate({ account, watch, quotes, histories, now, holidays, cfg, limit
     || risk.injected !== state.risk.injected || risk.haltedAt !== state.risk.haltedAt
     || risk.peak !== state.risk.peak || risk.max !== state.risk.max);
   if (riskChanged) account = { ...account, adminAuto: { ...account.adminAuto, risk } };
-  return { account, rows, trades, riskChanged: Boolean(riskChanged), incomplete: !risk };
+  return { account, rows, trades, riskChanged: Boolean(riskChanged), incomplete: !risk,
+    marketIssue: marketIssue ? '沪深 300 ' + marketIssue + '，暂停模型交易' : '' };
 }
 
 module.exports = { DEFAULTS, exposureIssue, settings, isStock, session, daily, evaluate, scoreOf, quoteIssue, signalOf };
