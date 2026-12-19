@@ -359,6 +359,7 @@ function assessment(data) {
       if (p.quality.passed) qualified++;
       if (sample.outcome) {
         const row = { up: p.up, base: p.base, expected: p.expected, ret: sample.outcome.ret,
+          previousUp:sample.previousPrediction?.ready ? sample.previousPrediction.up : null,
           passed: p.quality.passed, referenceUp: sample.referenceUp };
         resolved.push(row);
         if (!byDay.has(sample.signalDay)) byDay.set(sample.signalDay, []);
@@ -369,8 +370,35 @@ function assessment(data) {
   }
   const days = [...byDay.keys()].sort().map(d => ({ comparison: Evidence.compare(byDay.get(d)) }));
   return { version: data.multi ? Multi.VERSION : Model.VERSION, target: Model.LABEL, ready, qualified, unavailable, pending, excluded,
+    ...(data.multi ? { panel:Evidence.rates(Evidence.panel(resolved)) } : {}),
     comparison: Evidence.compare(resolved), uncertainty: Evidence.uncertainty(days),
     all: Model.metrics(resolved), passed: Model.metrics(resolved.filter(r => r.passed)), preview };
+}
+
+// 只在撮合全部结束后按实际买入日核对。比较原始开盘价，不将提前卖出后的涨跌算作账户利润。
+function entryCheck(data, fills) {
+  const byId = new Map(data.series.map(s => [s.secid, s.samples]));
+  const dates = new Map(data.dates.map((day, i) => [day, i]));
+  const measure = horizon => {
+    let n = 0, up = 0, pending = 0, missing = 0, sum = 0;
+    for (const f of fills) {
+      if (f.side !== 'buy') continue;
+      const rows = byId.get(f.secid);
+      const i = dates.get(f.day), end = i + horizon;
+      if (end >= rows.length) { pending++; continue; }
+      if (rows.slice(i, end + 1).some(s => !(s.bar?.v > 0))
+          || data.events.some(e => e.secid === f.secid && e.exDate > f.day && e.exDate <= data.dates[end])) {
+        missing++;
+        continue;
+      }
+      const ret = rows[end].bar.o / rows[i].bar.o - 1;
+      up += Number(ret > 0);
+      sum += ret;
+      n++;
+    }
+    return { horizon, n, up, pending, missing, avgPct:n ? L.round4(100 * sum / n) : null };
+  };
+  return [measure(1), measure(Multi.HORIZON)];
 }
 
 // 固定情景只用于检验摩擦成本的敏感性，不按回放结果选择参数。
@@ -413,6 +441,8 @@ function run(input) {
       ...(control ? { control: control.curve[i].pct } : {}), ...(previous ? { previous:previous.curve[i].pct } : {}) };
   });
   const fills = strategy.fills;
+  const entries = previous && !data.interval ? { strategy:entryCheck(data, fills),
+    previous:entryCheck(data, previous.fills), control:entryCheck(data, control.fills) } : null;
   delete strategy.curve; delete strategy.fills; delete equal.curve; delete equal.fills;
   if (control) { delete control.curve; delete control.fills; }
   if (previous) { delete previous.curve; delete previous.fills; }
@@ -423,6 +453,7 @@ function run(input) {
   return { rules, days: n, principal: input.principal, fees: input.cfg.fees, strategy, equal, index,
     ...(data.interval ? { interval: data.interval } : {}),
     ...(previous ? { previous, excessPrevious:L.round4(strategy.pct - previous.pct) } : {}),
+    ...(entries ? { entries } : {}),
     ...(control ? { control, excessControl: L.round4(strategy.pct - control.pct),
       model: assessment(data), stress: stressTest(data, rules) } : {}),
     excess: L.round4(strategy.pct - equal.pct), excessIndex: index ? L.round4(strategy.pct - index.pct) : null,

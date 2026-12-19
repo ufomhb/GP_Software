@@ -77,6 +77,55 @@ function mergeComparison(comparisons) {
   return result;
 }
 
+// 用相同的标的、信号时间与兑现结果比较。三方对照排除技术评分没有方向的部分。
+// 按实际涨 / 未涨分别计数，避免靠多数类掩盖另一方向的漏判。
+function tally(rows, probability) {
+  const v = { n:0, up:0, predictedUp:0, hitUp:0, hitOther:0, squared:0 };
+  for (const row of rows) {
+    const p = probability(row);
+    const y = Number(row.ret > 0);
+    v.n++;
+    v.up += y;
+    v.predictedUp += Number(p > .5);
+    v.hitUp += Number(y && p > .5);
+    v.hitOther += Number(!y && p <= .5);
+    v.squared += (p - y) ** 2;
+  }
+  return v;
+}
+
+function panel(rows) {
+  const pair = rows.filter(r => Number.isFinite(r.previousUp));
+  const common = pair.filter(r => typeof r.referenceUp === 'boolean');
+  const current = r => r.up, previous = r => r.previousUp;
+  return {
+    model:tally(pair, current), previous:tally(pair, previous),
+    commonModel:tally(common, current), commonPrevious:tally(common, previous),
+    commonScore:tally(common, r => Number(r.referenceUp)),
+  };
+}
+
+function mergePanels(panels) {
+  const out = panel([]);
+  for (const item of panels) if (item) {
+    for (const [key, counts] of Object.entries(out)) for (const k of Object.keys(counts)) counts[k] += item[key][k];
+  }
+  return out;
+}
+
+function rates(panel) {
+  const round = x => Math.round(1e6 * x) / 1e6;
+  const out = {};
+  for (const [k, { n, up, predictedUp, hitUp, hitOther, squared }] of Object.entries(panel)) {
+    const other = n - up;
+    out[k] = { n, up, predictedUp, hitUp, hitOther,
+      accuracy:n ? round((hitUp + hitOther) / n) : null,
+      balanced:up && other ? round((hitUp / up + hitOther / other) / 2) : null,
+      brier:n && k !== 'commonScore' ? round(squared / n) : null };
+  }
+  return out;
+}
+
 function advance(prior, { day, rows, histories, corporate, holidays, rules }) {
   const version = Strategy.version(rules);
   const state = prior?.version === version ? prior : {};
@@ -121,14 +170,16 @@ function advance(prior, { day, rows, histories, corporate, holidays, rules }) {
     const merge = (prior, rows) => combine([prior, Model.metrics(rows, false)].filter(Boolean), false);
     settled.set(batch.day, { day: batch.day, end: old?.end || (mature ? end : null),
       excluded: (old?.excluded || 0) + batch.items.length - observed.length - waiting.length,
+      ...(Strategy.multi(rules) ? { panel:mergePanels([old?.panel, panel(observed)]) } : {}),
       comparison: mergeComparison([old?.comparison, compare(observed)]),
       all: merge(old?.all, observed), passed: merge(old?.passed, observed.filter(r => r.passed)) });
   }
   const seen = new Set(today.map(r => r.secid));
-  for (const { secid, name, prediction: p, quoteAt, score } of rows) {
+  for (const { secid, name, prediction: p, quoteAt, score, previousUp } of rows) {
     if (seen.has(secid) || !p?.ready || p.version !== version || p.day !== day) continue;
     seen.add(secid);
     today.push({ secid, at: quoteAt, up: p.up, base: p.base, expected: p.expected, passed: p.quality.passed,
+      ...(Number.isFinite(previousUp) ? { previousUp } : {}),
       name: name || '', referenceUp: referenceUp(score, rules) });
   }
   if (today.length) pending.push({ day, items: today });
@@ -156,8 +207,9 @@ function summary(state, version = Model.VERSION) {
     recent: state.recent || [],
     pending: state.pending.reduce((n, batch) => n + batch.items.length, 0),
     excluded: days.reduce((n, d) => n + d.excluded, 0),
+    ...(version !== Model.VERSION ? { panel:rates(mergePanels(days.map(d => d.panel))) } : {}),
     comparison: mergeComparison(days.map(d => d.comparison)), uncertainty: uncertainty(days.filter(d => d.all.n)),
     all: combine(days.map(d => d.all)), passed: combine(days.map(d => d.passed)) };
 }
 
-module.exports = { advance, summary, compare, uncertainty, referenceUp };
+module.exports = { advance, summary, compare, uncertainty, referenceUp, panel, rates };

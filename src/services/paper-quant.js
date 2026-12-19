@@ -145,8 +145,12 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     row.score = scoreOf(q, history, day, previous);
     if (adaptive && row.score != null) {
       const context = models?.get(secid);
-      row.prediction = Strategy.live({ context: Strategy.multi(rules) ? context?.multi : context,
-        quote: q, market, marketIssue, day, previous, source: history.source });
+      const args = { quote:q, market, marketIssue, day, previous, source:history.source };
+      row.prediction = Strategy.live({ ...args, context: Strategy.multi(rules) ? context?.multi : context });
+      if (Strategy.multi(rules) && row.prediction.ready) {
+        const previousModel = Strategy.live({ ...args, context });
+        if (previousModel.ready) row.previousUp = previousModel.up;
+      }
     }
     if (activeConflict(account, secid)) row.reason = '已有挂单、条件单或交易计划';
     else if (traded.has(secid)) row.reason = '当日已有成交，不重复操作';

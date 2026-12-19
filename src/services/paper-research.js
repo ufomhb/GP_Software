@@ -82,7 +82,7 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
       engine:r.report.rules?.engine || 'rules',intraday:!!r.report.interval,mode:r.report.coverage?.mode || 'current'}));
     const account = accountOf(u);
     const principal = L.round2(account.initial + account.capital.injected);
-    const end = latest(clock(), holidaysOf());
+    const end = saved.report?.asOf || latest(clock(), holidaysOf());
     const coverage = saved.report?.coverage;
     const digest = coverage?.mode === 'history' ? H.plan(rows,end,coverage.requested,limitRatio).digest : '';
     return { ...saved, history, available, changed: saved.signature !== JSON.stringify(watch(u))
@@ -90,7 +90,7 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
       || saved.basis !== basis(principal, config(), corporateOf(), end, digest) };
   }
   async function execute(id, job, context) {
-    const { stocks, version, rules, days, end, interval, optimize, scheduled, signature, principal, cfg, events, plan, holidays } = context;
+    const { stocks, version, rules, days, end, asOf, interval, optimize, scheduled, signature, principal, cfg, events, plan, holidays } = context;
     function check() {
       if (job.cancelled) throw error(409,'已取消回测');
       const u = admin(id);
@@ -114,8 +114,12 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
         while (cursor < ids.length && !job.cancelled) {
           const secid = ids[cursor++];
           try {
-            const data = await historyFor(secid, days + (Strategy.adaptive(rules) ? Model.HISTORY : 125));
-            if (!data?.stale && data?.candles?.length) fetched.set(secid, { bars: data.candles, source: data.source });
+            const need = days + (Strategy.adaptive(rules) ? Model.HISTORY : 125);
+            const data = await historyFor(secid, asOf ? 1000 : need);
+            if (!data?.stale && data?.candles?.length) {
+              const bars = asOf ? data.candles.filter(b => String(b.d).slice(0, 10) <= end).slice(-need) : data.candles;
+              fetched.set(secid, { bars, source:data.source });
+            }
           } catch { /* 缺报列入报告，禁止自动替换 */ }
           job.done++;
           if (interval && !job.cancelled) {
@@ -131,6 +135,12 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
       }
       await Promise.all(Array.from({ length: Math.min(4, ids.length) }, load));
       check();
+      if (asOf) {
+        const index = fetched.get(Model.INDEX)?.bars;
+        if (index?.at(-1)?.d?.slice(0, 10) !== end || index.length < days + Model.HISTORY) {
+          throw error(400, '截止日缺少沪深 300 行情或预热历史不足，请改选较近的交易日');
+        }
+      }
       const labels=rules.industryPct<100 && industries ? await industries(stocks.map(s=>s.secid),new Map()) : new Map();
       check();
       job.phase = 'computing';
@@ -140,6 +150,10 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
           boardLimit: limitRatio({ code: stock.secid.slice(2), name: '' }),
           ...(fetched.get(stock.secid) || { error: '日线请求失败或已过期' }) })),
       });
+      if (asOf) {
+        if (report.strategy.to !== end) throw error(400, '指定截止日缺少有效行情，未采用其他日期替代');
+        report.asOf = end;
+      }
       await lock(() => {
         const u = check();
         const account = accountOf(u);
@@ -186,12 +200,19 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     if (!body || (body.interval !== undefined && !intraday)
       || (intraday ? body.days !== 10 || !Strategy.adaptive(body.rules) : ![60, 120, 250].includes(body.days))
       || typeof body.optimize !== 'boolean' || (body.mode !== undefined && !['history','current'].includes(body.mode))
-      || Object.keys(body).some(k => !['days', 'rules', 'optimize','mode','interval'].includes(k))) throw error(400, '请选择回测周期和模式');
+      || Object.keys(body).some(k => !['days', 'rules', 'optimize','mode','interval','asOf'].includes(k))) throw error(400, '请选择回测周期和模式');
     const rules = Q.settings(body.rules);
     if (Strategy.adaptive(rules) && body.optimize) throw error(400, '自适应量化每日重估，不参与规则参数搜索');
     const current = watch(u);
     const holidays = holidaysOf();
-    const end = latest(clock(), holidays);
+    const last = latest(clock(), holidays);
+    const asOf = body.asOf;
+    if (asOf !== undefined && (scheduled || intraday || !Strategy.multi(rules) || typeof asOf !== 'string'
+      || !/^\d{4}-\d{2}-\d{2}$/.test(asOf) || asOf > last || !A.isTradingDay(asOf, holidays)
+      || A.dateAddDays(asOf, 0) !== asOf)) {
+      throw error(400, '多周期日线回测的截止日须为已收盘交易日');
+    }
+    const end = asOf || last;
     const plan = body.mode === 'history' ? H.plan(timeline(u),end,body.days,limitRatio) : null;
     const stocks = plan ? plan.stocks : current;
     if (!stocks.length) throw error(400, plan ? '尚无可用于下一交易日回放的历史自选，请等待积累或改选当前自选' : '请先添加支持的沪深自选股');
@@ -200,7 +221,7 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     const version = account.adminAuto?.version || '';
     const principal = L.round2(account.initial + account.capital.injected);
     const { fees, trading } = config();
-    const context = { stocks, plan, holidays, version, rules, principal, cfg: { fees, trading }, events: corporateOf(), days: body.days,
+    const context = { stocks, plan, holidays, version, rules, principal, cfg: { fees, trading }, events: corporateOf(), days: body.days, asOf,
       signature: JSON.stringify(current), end, interval: body.interval, optimize: body.optimize, scheduled };
     const job = { phase: 'queued', done: 0, total: (stocks.length + 1) * (intraday ? 2 : 1), at: clock(), scheduled, intraday };
     jobs.set(id, job);
