@@ -219,7 +219,11 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       // 观察模式仅展示这轮模拟决策，不提交假设持仓、风控或成交。
       const rows = result.rows;
       if (observation) for (const row of rows) {
-        if (['buy','sell'].includes(row.action)) { row.reason=(row.action==='buy'?'拟买入':'拟卖出')+' '+row.shares+' 股 · '+row.reason; row.action='hold'; }
+        if (['buy','sell'].includes(row.action)) {
+          row.planned = row.action;
+          row.reason=(row.action==='buy'?'拟买入':'拟卖出')+' '+row.shares+' 股 · '+row.reason;
+          row.action='hold';
+        }
       }
       const report = { at:now, version, rows, incomplete:result.incomplete,
         error: [missing && '部分行情请求失败，缺报标的未交易', result.marketIssue, adaptive && modelError].filter(Boolean).join('。') };

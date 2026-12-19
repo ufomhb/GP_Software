@@ -5,6 +5,9 @@
 const L = require('./paper-ledger');
 const A = require('./paper-automation');
 const Q = require('./paper-quant');
+const Strategy = require('./stock-strategy');
+const Execution = require('./paper-quant-execution');
+const Model = require('../../lib/quant/stock-model');
 const { observe } = require('./paper-risk');
 const { stockAdvice } = require('../../lib/engine');
 
@@ -20,7 +23,7 @@ function barsOf(rows, end) {
   return [...byDay.values()].sort((a, b) => a.d.localeCompare(b.d));
 }
 
-function prepare({ stocks, index, end, days, cfg, principal, events = [], snapshots = null, holidays = [] }) {
+function prepare({ stocks, index, end, days, cfg, principal, rules, events = [], snapshots = null, holidays = [] }) {
   const off = new Set(holidays);
   const daysOf = rows => barsOf(rows, end).filter(bar => A.isTradingDay(bar.d, off));
   const indexBars = daysOf(index);
@@ -31,6 +34,8 @@ function prepare({ stocks, index, end, days, cfg, principal, events = [], snapsh
     && universe.every(d => d < indexBars.at(-days - 1).d || indexMap.has(d));
   const calendar = (useIndex ? indexBars.map(b => b.d) : universe).slice(-days - 1);
   if (calendar.length < days + 1) throw new Error('历史交易日不足，请缩短回测周期或稍后重试');
+  const adaptive = Strategy.adaptive(rules);
+  if (adaptive && !useIndex) throw new Error('自适应量化需要覆盖整个回测区间的沪深 300 日线，请重试或缩短区间');
   const requestedFrom = calendar[1];
   let membership = null;
   if (snapshots) {
@@ -59,6 +64,8 @@ function prepare({ stocks, index, end, days, cfg, principal, events = [], snapsh
     const lookup = new Map(bars.map((b, i) => [b.d, i]));
     const first = membership ? membership.find(m=>m.byId.has(secid))?.byId.get(secid) : stock;
     if (!first) continue;
+    const study = adaptive ? Model.walk({ bars, index: indexBars, from: calendar[0], limit: stock.ratio,
+      exDates: events.filter(e => e.secid === secid).map(e => e.exDate) }) : null;
     let valid = 0;
     const samples = dates.map((d, t) => {
       const bar = bars[lookup.get(d)];
@@ -79,13 +86,24 @@ function prepare({ stocks, index, end, days, cfg, principal, events = [], snapsh
       const turnover = last.a > 0 ? last.a * (stock.source === 'sohu' ? 10000 : 1)
         : last.c * last.v * (stock.source === 'sina' ? 1 : 100);
       observed++; valid++;
-      return {bar,active:true,signalDay:last.d,prev:last.c,turnover,score,name:item.name,ratio:item.ratio};
+      const sample = {bar,active:true,signalDay:last.d,prev:last.c,turnover,score,name:item.name,ratio:item.ratio};
+      if (study) {
+        sample.prediction = study.signals.get(last.d) || Model.unavailable('模型历史不足');
+        // 成熟收益独立存放，只用于事后统计，不传给决策或撮合。
+        sample.outcome = study.outcomes.get(last.d);
+      }
+      return sample;
     });
     if (!valid) {
       omitted.push({secid,name:first.name,reason:stock.error || '有效期内历史不足、停牌或标的不适用'});
       continue;
     }
-    series.push({secid,name:first.name,industry:stock.industry,source:stock.source,samples});
+    const previewDay = membership ? calendar.at(-2) : calendar.at(-1);
+    const latest = membership ? membership.at(-1).byId.get(secid) : stock;
+    const preview = study && latest && latest.name && !/^(N|C)|ST|退/i.test(latest.name)
+      ? { secid, name: latest.name, day: previewDay,
+        prediction: study.signals.get(previewDay) || Model.unavailable('模型历史不足') } : null;
+    series.push({secid,name:first.name,industry:stock.industry,source:stock.source,samples,preview});
   }
   if (!series.length) throw new Error('没有满足历史要求的自选股票，需至少 60 个预热交易日和有效期内的行情');
   const coverage = { mode:snapshots?'history':'current',requested:days,requestedFrom,
@@ -121,8 +139,10 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
       else if (held) missing = true;
       if (sample.score == null || (hold && i !== start)) continue;
       const change = held ? (sample.prev / pos.cost - 1) * 100 : null;
-      const reason = hold ? '期初等额买入' : Q.signalOf(held, change, sample.score, rules);
-      if (reason) intents.push({ stock, sample, held, reason });
+      const decision = hold
+        ? { side: 'buy', rank: sample.score, reason: '期初等额买入', budgetPct: 100 / Math.max(1, data.sizes[start]) }
+        : Strategy.decide({ held, change, score: sample.score, rules, prediction: sample.prediction });
+      if (decision.side) intents.push({ stock, sample, held, ...decision });
     }
     if (missing) missingDays++;
     const markOpen = () => {
@@ -130,30 +150,17 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
       risk = observe(risk, L.accountTotals(account, open).total, 0, hold ? 101 : rules.drawdownPct, at);
     };
     markOpen();
-    intents.sort((a, b) => a.held !== b.held ? (a.held ? -1 : 1)
-      : a.held ? a.sample.score - b.sample.score : b.sample.score - a.sample.score);
-    for (const { stock, sample, held, reason } of intents) {
+    intents.sort(Strategy.compare);
+    for (const { stock, sample, held, reason, side, budgetPct } of intents) {
       const { secid } = stock;
       const { name, ratio } = sample;
-      const side = held ? 'sell' : 'buy';
       if (!held && !hold && (stop || missing || risk?.haltedAt || buys >= rules.maxBuys)) { blocked++; continue; }
       const q = { secid, code: secid.slice(2), name, priceMode: 'live', price: sample.bar.o, prevClose: sample.prev, amount: sample.turnover };
-      const guard = A.tradeGuard({ quote: q, side, ctx: { limitRatio: ratio, tick: L.tickSizeOf(secid) } });
-      if (guard.blocked || guard.queued || q.price > guard.limitUp || q.price < guard.limitDown) { blocked++; continue; }
-      const budget = Math.min(account.cash, principal * (hold ? 1 / Math.max(1, data.sizes[start]) : rules.budgetPct / 100));
-      const sellable = L.availableShares(account, secid, day);
-      const amount = held ? q.price * sellable : budget;
-      const bps = cfg.trading.slippageScale && q.amount > 0
-        ? Math.min(200, L.round2(cfg.fees.slippageBps + Math.min(50, 500 * amount / q.amount))) : cfg.fees.slippageBps;
-      const price = L.roundToTick(L.slippagePrice(q.price, side, { ...cfg.fees, slippageBps: bps }), secid);
-      const { min, step } = L.lotRuleOf(secid);
-      const shares = held ? sellable : L.maxBuyShares({ price, cash: budget, fees: cfg.fees, lot: step, min, secid }).shares;
-      if (!shares || price > guard.limitUp || price < guard.limitDown || shares > A.orderShareCapOf(secid, 'market').max
-        || (cfg.trading.volumeCap && shares > A.volumeCapShares({ quote: q, pct: cfg.trading.volumeCapPct, lot: step }).shares)) {
-        blocked++; continue;
-      }
-      if (!hold && !held && Q.exposureIssue(account,open,secid,shares,price,cfg.fees,rules)) { blocked++; continue; }
-      const fill = (held ? L.applySell : L.applyBuy)(account, { quote: { ...q, price }, shares, today: day, t1: true, at, fees: cfg.fees });
+      const plan = Execution.plan({ account, quotes: open, q, side, day, cfg, rules, ratio, hold,
+        budget: principal * (budgetPct || rules.budgetPct) / 100, prediction: sample.prediction });
+      if (plan.reason) { blocked++; continue; }
+      const { price, shares } = plan.order;
+      const fill = Execution.submit(account, plan.order, { quote: q, at, fees: cfg.fees });
       if (fill.error) { blocked++; continue; }
       account = fill.account;
       const t = fill.trade;
@@ -167,7 +174,9 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
       } else { bought++; buys++; }
       markOpen();
       if (details) fills.push({ day, signalDay: sample.signalDay, secid, name, side, price, shares, reason,
-        score: sample.score, fee: t.fee, realized: t.realized });
+        score: sample.score, fee: t.fee, realized: t.realized,
+        ...(!hold && Strategy.adaptive(rules) ? { prediction: sample.prediction,
+          budgetPct: held ? null : L.round4(budgetPct), costPct: plan.costPct } : {}) });
     }
     for (const s of series) {
       const bar = s.samples[i].bar;
@@ -214,7 +223,13 @@ function choose(data, rules, grid, split) {
   return { train, best, selected };
 }
 
+function ruleControl(rules) {
+  const { engine, riskBps, edgeBps, ...control } = rules;
+  return control;
+}
+
 function rolling(data, rules, search) {
+  const adaptive = Strategy.adaptive(rules);
   const n = data.dates.length;
   const grid = search ? candidates(rules) : [];
   const windows = [];
@@ -225,16 +240,16 @@ function rolling(data, rules, search) {
   let last;
   for (const [start,end] of [[split-2*width,split-width],[split-width,split],[split,n]]) {
     const selected = search ? choose(data,rules,grid,start) : {selected:rules};
-    const baseline = simulate(data,rules,start,end);
-    const candidate = selected.selected === rules ? baseline : simulate(data,selected.selected,start,end);
+    const baseline = simulate(data,adaptive ? ruleControl(rules) : rules,start,end);
+    const candidate = !adaptive && selected.selected === rules ? baseline : simulate(data,selected.selected,start,end);
     const hold = simulate(data,rules,start,end,{hold:true});
-    const reference = search ? baseline : hold;
+    const reference = search || adaptive ? baseline : hold;
     const excess = L.round4(candidate.pct - reference.pct);
     const from = data.dates[start], to = data.dates[end-1];
     const index = data.useIndex ? L.round4((data.indexMap.get(to).c / data.indexMap.get(from).o - 1)*100) : null;
-    const adequate = end-start >= 10 && candidate.sells >= 2 && (!search || baseline.sells >= 2)
+    const adequate = end-start >= 10 && candidate.sells >= 2 && (!(search || adaptive) || baseline.sells >= 2)
       && !candidate.missingDays && !reference.missingDays;
-    const passed = adequate && !candidate.haltedAt && excess > 0 && (!search || candidate.mdd <= baseline.mdd);
+    const passed = adequate && !candidate.haltedAt && excess > 0 && (!(search || adaptive) || candidate.mdd <= baseline.mdd);
     windows.push({from,to,days:end-start,trainFrom:data.dates[0],trainTo:data.dates[start-1],
       selected:selected.selected,baseline,candidate,hold,index,excess,adequate,passed});
     last = {...selected,validation:baseline,tested:candidate};
@@ -247,7 +262,7 @@ function rolling(data, rules, search) {
   const support = windows.filter(w=>w.passed && same(w.selected,last.selected)).length;
   const stable = !search || (windows.at(-1).passed && support >= 2);
   const passed = completed === 3 && wins >= 2 && meanExcess > 0 && stable && !windows.some(w=>w.candidate.haltedAt);
-  return { windows,completed,wins,meanExcess,passed,search,support,
+  return { windows,completed,wins,meanExcess,passed,search,support,adaptive,
     reason:passed?'':completed<3?'部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整'
       : !stable?'最终候选未在末段和至少一个早期窗口同时胜出':'窗口改善不稳定或出现风险停买',
     ...(search ? {last,grid:grid.length} : {}) };
@@ -269,14 +284,38 @@ function optimize(data, rules, check, strategy, equal) {
   return { grid:check.grid,...check.last,reasons,accepted:!reasons.length };
 }
 
+function assessment(data) {
+  const resolved = [], preview = [];
+  let unavailable = 0, ready = 0, pending = 0, excluded = 0, qualified = 0;
+  for (const s of data.series) {
+    if (s.preview) preview.push(s.preview);
+    for (const sample of s.samples) {
+      if (!sample.active) continue;
+      const p = sample.prediction;
+      if (!p?.ready) { unavailable++; continue; }
+      ready++;
+      if (p.quality.passed) qualified++;
+      if (sample.outcome) {
+        resolved.push({ up: p.up, base: p.base, expected: p.expected, ret: sample.outcome.ret, passed: p.quality.passed });
+      } else if (sample.signalDay === data.dates.at(-2) || data.dates.length === 1) pending++;
+      else excluded++;
+    }
+  }
+  return { version: Model.VERSION, target: Model.LABEL, ready, qualified, unavailable, pending, excluded,
+    all: Model.metrics(resolved), passed: Model.metrics(resolved.filter(r => r.passed)), preview };
+}
+
 function run(input) {
   const rules = Q.settings(input.rules);
-  const data = prepare(input);
+  const adaptive = Strategy.adaptive(rules);
+  if (adaptive && input.optimize) throw new Error('自适应量化每日重估，不参与规则参数搜索');
+  const data = prepare({ ...input, rules });
   const { dates, indexMap, useIndex, omitted, gaps } = data;
   data.end = input.end;
   const n = dates.length;
   const strategy = simulate(data, rules, 0, n, { details: true });
   const equal = simulate(data, rules, 0, n, { hold: true, details: true });
+  const control = adaptive ? simulate(data, ruleControl(rules), 0, n, { details: true }) : null;
   const indexOpen = useIndex ? indexMap.get(dates[0]).o : null;
   let indexRisk = null;
   const curve = strategy.curve.map((point, i) => {
@@ -286,15 +325,18 @@ function run(input) {
       indexRisk = observe(indexRisk, bar.o / indexOpen * 100, 0, 101, point.day);
       indexRisk = observe(indexRisk, bar.c / indexOpen * 100, 0, 101, point.day);
     }
-    return { ...point, equal: equal.curve[i].pct, index, members:data.sizes[i] };
+    return { ...point, equal: equal.curve[i].pct, index, members:data.sizes[i],
+      ...(control ? { control: control.curve[i].pct } : {}) };
   });
   const fills = strategy.fills;
   delete strategy.curve; delete strategy.fills; delete equal.curve; delete equal.fills;
+  if (control) { delete control.curve; delete control.fills; }
   const index = useIndex ? { pct: curve.at(-1).index, mdd: indexRisk.max } : null;
   const check = rolling(data, rules, !!input.optimize);
   const tuning = input.optimize ? optimize(data, rules, check, strategy, equal) : null;
   delete check.last;
   return { rules, days: n, principal: input.principal, fees: input.cfg.fees, strategy, equal, index,
+    ...(control ? { control, excessControl: L.round4(strategy.pct - control.pct), model: assessment(data) } : {}),
     excess: L.round4(strategy.pct - equal.pct), excessIndex: index ? L.round4(strategy.pct - index.pct) : null,
     universe:data.coverage.universe, coverage:data.coverage, validation:check, included: data.series.length, omitted, gaps, curve, fills,
     names: data.series.map(s => s.secid), staleEnd: dates.at(-1) !== input.end,

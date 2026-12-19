@@ -6,6 +6,8 @@ const L = require('./paper-ledger');
 const Q = require('./paper-quant');
 const A = require('./paper-automation');
 const H = require('./watch-history');
+const Model = require('../../lib/quant/stock-model');
+const Strategy = require('./stock-strategy');
 
 if (!isMainThread && workerData?.paperResearch) {
   try { parentPort.postMessage({ result: require('./paper-backtest').run(workerData.input) }); }
@@ -76,13 +78,15 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     const all=[latestRun,...past];
     const saved=runId ? all.find(r=>r.runId===runId) : latestRun;
     if (!saved) throw error(404,'回测报告已轮换');
-    const history=all.filter(r=>r.report && r.runId).map(r=>({at:r.at,id:r.runId,days:r.report.days,pct:r.report.strategy?.pct,mode:r.report.coverage?.mode || 'current'}));
+    const history=all.filter(r=>r.report && r.runId).map(r=>({at:r.at,id:r.runId,days:r.report.days,pct:r.report.strategy?.pct,
+      engine:r.report.rules?.engine || 'rules',mode:r.report.coverage?.mode || 'current'}));
     const account = accountOf(u);
     const principal = L.round2(account.initial + account.capital.injected);
     const end = latest(clock(), holidaysOf());
     const coverage = saved.report?.coverage;
     const digest = coverage?.mode === 'history' ? H.plan(rows,end,coverage.requested,limitRatio).digest : '';
     return { ...saved, history, available, changed: saved.signature !== JSON.stringify(watch(u))
+      || (saved.report?.model && saved.report.model.version !== Model.VERSION)
       || saved.basis !== basis(principal, config(), corporateOf(), end, digest) };
   }
   async function execute(id, job, context) {
@@ -110,7 +114,7 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
         while (cursor < ids.length && !job.cancelled) {
           const secid = ids[cursor++];
           try {
-            const data = await historyFor(secid, days + 125);
+            const data = await historyFor(secid, days + (Strategy.adaptive(rules) ? Model.HISTORY : 125));
             if (!data?.stale && data?.candles?.length) fetched.set(secid, { bars: data.candles, source: data.source });
           } catch { /* 缺报列入报告，禁止自动替换 */ }
           job.done++;
@@ -171,6 +175,7 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
       || (body.mode !== undefined && !['history','current'].includes(body.mode))
       || Object.keys(body).some(k => !['days', 'rules', 'optimize','mode'].includes(k))) throw error(400, '请选择回测周期和模式');
     const rules = Q.settings(body.rules);
+    if (Strategy.adaptive(rules) && body.optimize) throw error(400, '自适应量化每日重估，不参与规则参数搜索');
     const current = watch(u);
     const holidays = holidaysOf();
     const end = latest(clock(), holidays);
@@ -203,7 +208,8 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
       try {
         const account = accountOf(u);
         const state = account.adminAuto;
-        if (!state?.enabled || !state.autoTune || state.lastAttempt === day || jobs.has(u.id) || !watch(u).length) continue;
+        if (!state?.enabled || !state.autoTune || Strategy.adaptive(state.rules)
+            || state.lastAttempt === day || jobs.has(u.id) || !watch(u).length) continue;
         // 先持久化当周检查点，重启后不会重复消耗同一段验证数据。
         account.adminAuto = { ...state, lastAttempt: day };
         // 原有策略在历史不足时沿用当前名单。勾选完整历史时绝不降级。
