@@ -37,13 +37,18 @@ function ledger(d,k,original,terminals){
       const add=Math.floor(Math.min(entitled,qty)*(event.shareRatio/10));
       const paid=L.round2(event.cashPerShare*entitled);
       shares.set(id,qty+add);
-      dividends+=paid;bonus+=add;events++;cash+=paid;
+      dividends+=paid;bonus+=add;events++;cash=L.round2(cash+paid);
     }
     for(const f of fills)if(f.day===day){
       const id=f.secid,buy=f.side==='buy',qty=shares.get(id)||0;
       assert.ok(buy?!qty:qty===f.shares);
       shares.set(id,buy?f.shares:0);
-      cash=L.round2(cash+(buy?-1:1)*L.round2(f.price*f.shares)-f.fee);
+      // 成交单的费用仅显示到分。现金按未舍入的总支出或总收入结算后再舍入。
+      const {rate,min,taxRate,transferRate}=d.cfg.fees,amount=f.price*f.shares;
+      const commission=Math.max(min,amount*rate),tax=buy?0:amount*taxRate,transfer=amount*transferRate;
+      assert.equal(f.fee,L.round2(commission+tax+transfer));
+      const delta=buy?-(amount+commission+transfer):amount-commission-tax-transfer;
+      cash=Math.max(0,L.round2(cash+delta));
       if(buy&&k==='trend'){
         const mode=f.reason.includes('回调')?'rebound':f.reason.includes('尚未转正')?'damp':f.prediction.trend.rising?'rising':'other';
         moves[mode]=(moves[mode]||0)+1;
@@ -53,7 +58,7 @@ function ledger(d,k,original,terminals){
     for(const s of d.series)if(s.samples[i].bar)prices.set(s.secid,s.samples[i].bar.c);
     let value=0;
     for(const [id,n]of shares)if(n)value+=n*prices.get(id);
-    assert.ok(Math.abs(value+cash-curve[i].equity)<.011,day+' '+k+' 现金与收盘持仓不平 '+(value+cash-curve[i].equity));
+    assert.equal(L.round2(value+cash),curve[i].equity,day+' '+k+' 现金与收盘持仓不平 '+(value+cash-curve[i].equity));
     exposure.push(100*value/curve[i].equity);
   }
   assert.equal(L.round4(exposure.reduce((s,x)=>s+x,0)/exposure.length),report.averageExposurePct);
