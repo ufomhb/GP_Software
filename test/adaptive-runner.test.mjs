@@ -97,6 +97,13 @@ test('盘中只观察到模拟成交使用同一模型，训练按日共享、�
   assert.equal(evidence.all.n, 1);
   assert.equal(evidence.passed.n, 1);
   assert.equal(evidence.from, day);
+  assert.equal(evidence.recent.length, 1);
+  const [closed] = evidence.recent;
+  assert.equal(closed.at, first.quoteAt);
+  assert.equal(closed.entry, '2026-12-02');
+  assert.equal(closed.end, '2026-12-03');
+  assert.equal(closed.up, first.prediction.up);
+  assert.equal(closed.ret, 100 * (closed.toPrice / closed.fromPrice - 1));
   assert.equal(evidence.pending, 2);
   assert.equal(e.requests.length, 6);
   await e.runner.tick();
@@ -166,6 +173,8 @@ test('同日留存不挑最好时点，除权、停牌、过期缺价均单列�
   const corp = save(pending, next, { corporate: [{ secid: id, exDate: '2026-12-03' }] });
   assert.equal(Evidence.summary(corp).excluded, 1);
   assert.equal(Evidence.summary(corp).all.n, 0);
+  assert.equal(Evidence.summary(corp).recent[0].reason, '跨登记除权日');
+  assert.equal(Evidence.summary(corp).recent[0].ret, null);
   const histories = market(data, next).histories;
   histories.get(id).candles = histories.get(id).candles.filter(b => b.d !== '2026-12-02');
   assert.equal(Evidence.summary(save(pending, next, { histories })).excluded, 1);

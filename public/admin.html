@@ -780,6 +780,10 @@
           <div class="admin-card-head"><h2>盘中预测核对</h2><span class="muted small">最近 60 个已核对信号日</span></div>
           <p class="quant-scope" id="quantForwardStatus"></p>
           <div class="admin-table-wrap" id="quantEvidence"></div>
+          <details class="quant-notes" id="quantEvidenceDetails" hidden>
+            <summary>查看最近 60 条核对明细</summary>
+            <div class="admin-table-wrap" id="quantEvidenceRows"></div>
+          </details>
           <p class="admin-note">每股每天只留第一次有效预测，包含观察模式。取得随后两个交易日的完整日线后按开盘价核对。多次刷新、启停不会重复计数。基准为当时训练窗的上涨频率，Brier 概率误差越低越好。核对结果与模拟账户的实际盈亏分开。</p>
         </article>
         <article class="admin-card">

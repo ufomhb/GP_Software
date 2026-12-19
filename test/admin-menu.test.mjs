@@ -340,7 +340,9 @@ test('DOM：量化草稿、分时对比和解释、确认观察与快速暂停�
         const cmd = JSON.parse(body);
         posts.push(cmd);
         Object.assign(data, cmd, { version: String(posts.length), lastAt: now,
-          model: { ready: 1, passed: 1, evidence: { ...report.model, from: input.end, to: input.end, days: 1 } } });
+          model: { ready: 1, passed: 1, evidence: { ...report.model, from: input.end, to: input.end, days: 1,
+            recent: [{ secid: '1.600001', name: '甲<img src=x>', at: now, up: .55, expected: .2, ret: -.12,
+              entry: '2026-12-17', end: '2026-12-18', referenceUp: false, fromPrice: 10, toPrice: 9.99 }] } } });
       }
       return reply(data);
     };
@@ -393,6 +395,8 @@ test('DOM：量化草稿、分时对比和解释、确认观察与快速暂停�
     assert.equal(count('#quantEvidence tr'), 6);
     assert.match(get('#quantEvidence').textContent, /同股同时点.*评分命中/);
     assert.doesNotMatch(get('#quantEvidence').textContent, /NaN|Infinity/);
+    assert.match(get('#quantEvidenceRows').textContent, /甲.*55.00%.*未涨.*2026-12-17.*方向未中/);
+    assert.equal(count('#quantEvidenceRows img'), 0);
     for (const filter of ['qualified', 'planned']) {
       change('#quantFilter', filter);
       assert.equal(count('#quantRows tbody tr'), 1);
@@ -405,7 +409,7 @@ test('DOM：量化草稿、分时对比和解释、确认观察与快速暂停�
     endSession(reply({ user: null }));
     await ui.tick();
     assert.equal(get('#adminApp').hidden, true);
-    for (const selector of ['#quantRows', '#quantEvidence', '#quantModelScores', '#quantStress div', '#quantPreview div']) {
+    for (const selector of ['#quantRows', '#quantEvidence', '#quantEvidenceRows', '#quantModelScores', '#quantStress div', '#quantPreview div']) {
       assert.equal(get(selector).textContent, '');
     }
     assert.deepEqual(ui.errors, []);

@@ -307,7 +307,8 @@ function showLogin(message = '', ok = false) {
   $('#quantEngineRules').checked = true;
   $('#quantEngines').disabled = true;
   $('#quantAdaptivePanel').hidden = $('#quantForward').hidden = true;
-  for (const id of ['quantModelStatus', 'quantEvidence', 'quantForwardStatus', 'quantSizing']) $('#' + id).replaceChildren();
+  $('#quantEvidenceDetails').open = false;
+  for (const id of ['quantModelStatus', 'quantEvidence', 'quantEvidenceRows', 'quantForwardStatus', 'quantSizing']) $('#' + id).replaceChildren();
   $('#adminApp').hidden = true;
   $('#adminLogin').hidden = false;
   const msg = $('#adminLoginMsg');
@@ -3489,6 +3490,18 @@ function quantModelView() {
   $('#quantForwardStatus').textContent = e ? (e.days ? e.from + ' 至 ' + e.to + ' · ' + e.days + ' 日' : '等待首批结果')
     + ' · 待核对 ' + e.pending + ' 次 · 无法核对 ' + e.excluded + ' 次' : '';
   $('#quantEvidence').innerHTML = e?.days ? quantAccuracyTable(e) : '';
+  const recent = e?.recent || [];
+  $('#quantEvidenceDetails').hidden = !recent.length;
+  $('#quantEvidenceRows').innerHTML = recent.length ? quantTable(
+    ['预测时间', '股票', '上涨概率', '当时评分方向', '预期涨跌', '起始开盘', '结束开盘', '实际涨跌', '核对'],
+    recent.map(r => [
+      esc(fmtClock(r.at)), esc(r.name || r.secid) + '<small>' + esc(r.secid) + '</small>',
+      quantRate(r.up) + '<small>' + (r.passed ? '验证通过' : '验证未通过') + '</small>',
+      r.referenceUp == null ? '观望' : r.referenceUp ? '看涨' : '未涨', quantPct(r.expected),
+      quantMoney(r.fromPrice) + '<small>' + esc(r.entry || '') + '</small>',
+      quantMoney(r.toPrice) + '<small>' + esc(r.end || '') + '</small>', quantPct(r.ret),
+      r.reason ? esc(r.reason) : (r.up > 0.5) === (r.ret > 0) ? '方向命中' : '方向未中',
+    ])) : '';
 }
 
 function quantRows() {
