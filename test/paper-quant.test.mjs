@@ -340,7 +340,7 @@ test('只观察记录拟成交，不写入持仓、订单、盈亏和日内计�
   assert.equal(board.operations.length,1,'重复拟买入只记录首次出现');
   assert.equal(board.operations[0].side,'buy');
   assert.equal(board.curve.points.length,2);
-  assert.ok(board.curve.points.every(p=>p.pnl===null && Number.isFinite(p.meanPct)));
+  assert.ok(board.curve.points.every(p=>p.pnl===null && !p.buys && !p.sells && Number.isFinite(p.meanPct)));
   assert.equal(e.account.adminAuto.risk,undefined);
   assert.equal(e.account.trades.length,0);
 });

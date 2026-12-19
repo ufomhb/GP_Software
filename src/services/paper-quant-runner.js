@@ -48,7 +48,8 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const version = live && !state.enabled
       ? state.versions?.at(-1)?.version || state.lastScan?.version || '' : state.version || '';
     const recent = reports.get(user.id);
-    const report = recent?.version === version ? recent : state.lastScan;
+    const failure = live && recent?.version === version && recent.failed ? recent.error : '';
+    const report = !failure && recent?.version === version ? recent : state.lastScan;
     const last = report && report.version === version ? report : null;
     const rows = new Map(last?.rows.map(r => [r.secid, r]));
     const frozen = L.frozenOf(account, config().fees);
@@ -66,7 +67,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       rules: { ...Q.DEFAULTS, ...state.rules }, changedAt: state.changedAt || null,
       venue: 'paper', risk: state.risk || null, incomplete: !!last?.incomplete, observeOnly: !!state.observeOnly,
       writable: writable(), session, items, eligible: items.filter(i => Q.isStock(i.secid)).length,
-      lastAt: last?.at || null, error: last?.error || '', scored: items.filter(i => Number.isFinite(i.score)).length,
+      lastAt: last?.at || null, error: failure || last?.error || '', scored: items.filter(i => Number.isFinite(i.score)).length,
       principal: L.round2(account.initial + account.capital.injected),
       available: L.round2(Math.max(0, account.cash - frozen.cash)), today,
     };
@@ -271,7 +272,14 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
           modelPassed: rows.filter(r => r.prediction?.quality?.passed).length } : {}),
         skipped:rows.filter(r=>r.action==='skip').length, incomplete:result.incomplete }].slice(-30);
       const next = observation ? account : result.account;
-      const monitor = Monitor.advance(account, next, report, result.trades);
+      // 展示记录损坏不能阻断已完成的模拟成交，也不应将断档前的曲线当作本轮结果。
+      let monitor = null;
+      try {
+        monitor = Monitor.advance(account, next, report, result.trades, quotes, corporate);
+      } catch (err) {
+        report.error = [report.error, '本轮盯盘曲线未记录'].filter(Boolean).join('。');
+        console.error('量化盯盘记录异常', err.message);
+      }
       next.adminAuto={...next.adminAuto,scans,lastScan:report,monitor};
       if (adaptive) {
         const field = Strategy.trend(account.adminAuto.rules) ? 'trendEvidence'
@@ -332,7 +340,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         catch (err) {
           if (err.status !== 403) {
             failures++;
-            reports.set(user.id, { at: clock(), version, rows: [], error: '本轮扫描异常，请查看服务日志' });
+            reports.set(user.id, { at: clock(), version, rows: [], failed: true, error: '本轮扫描异常，请查看服务日志' });
             console.error('自选量化扫描异常', err.message);
           }
         }

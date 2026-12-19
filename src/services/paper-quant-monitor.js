@@ -8,22 +8,22 @@ const sameMinute = (a, b) => Math.floor(a / 60000) === Math.floor(b / 60000);
 
 // 只累计两个扫描时点间一直在管的自选仓位。首次接管以当时市价起算，外部变动重新定基。
 // 先按成交前股数盯市，再计入本轮自动成交的价差和实际费用，卖出不会把历史浮盈再算一次。
-function mark(previous, before, after, rows, trades) {
+function mark(previous, before, after, rows, trades, pending) {
   const prior = new Map(previous?.marks?.map(p => [p.secid, p]));
   const fills = new Map(trades.map(t => [t.secid, t]));
   const marks = [];
   let delta = 0, missing = 0, rebased = 0;
-  for (const { secid, price, pendingAction } of rows) {
+  for (const { secid, price } of rows) {
     if (!Q.isStock(secid)) continue;
     const start = before.positions[secid], end = after.positions[secid];
     if (!(start?.shares > 0 || end?.shares > 0)) continue;
     const last = prior.get(secid);
     const continuous = last && last.shares === start?.shares && last.cost === start?.cost;
     if (last && !continuous) rebased++;
-    if (!(price > 0) || pendingAction) {
+    if (!(price > 0) || pending.has(secid)) {
       missing++;
       // 报价恢复后补计同一持仓在缺口期间的变化。除权或仓位已变时不能沿用旧价格。
-      if (continuous && !pendingAction) marks.push(last);
+      if (continuous && !pending.has(secid)) marks.push(last);
       continue;
     }
     if (continuous) delta += (price - last.price) * start.shares;
@@ -34,7 +34,7 @@ function mark(previous, before, after, rows, trades) {
   return { marks, missing, rebased: (previous?.rebased || 0) + rebased, total: L.round2((previous?.total || 0) + delta) };
 }
 
-function advance(before, after, report, trades) {
+function advance(before, after, report, trades, quotes, corporate) {
   const { at, version, rows } = report;
   const state = before.adminAuto;
   const observation = !!state.observeOnly;
@@ -42,13 +42,21 @@ function advance(before, after, report, trades) {
   const saved = state.monitor;
   const previous = saved?.day === day && saved.version === version && saved.observation === observation ? saved : null;
   const points = previous ? previous.points.slice() : [];
+  // 只补充本轮通过校验的扫描价，不从行情缓存回填、不重算买卖信号。
+  for (const row of rows) {
+    const prevClose = quotes.get(row.secid)?.prevClose;
+    if (row.price > 0 && prevClose > 0) row.changePct = L.round4((row.price / prevClose - 1) * 100);
+  }
   const priced = rows.filter(r => Number.isFinite(r.changePct));
   const meanPct = priced.length ? L.round4(priced.reduce((sum, r) => sum + r.changePct, 0) / priced.length) : null;
-  const measured = observation ? null : mark(previous, before, after, rows, trades);
+  const pending = new Set(report.incomplete ? corporate.filter(e => e.exDate <= day &&
+    !before.corporate?.[e.id + ':' + e.secid]).map(e => e.secid) : []);
+  const measured = observation ? null : mark(previous, before, after, rows, trades, pending);
   const point = {
     at, meanPct, quoted: priced.length,
     pnl: measured && !measured.missing ? measured.total : null,
-    buys: trades.filter(t => t.side === 'buy').length, sells: trades.filter(t => t.side === 'sell').length,
+    buys: observation ? 0 : trades.filter(t => t.side === 'buy').length,
+    sells: observation ? 0 : trades.filter(t => t.side === 'sell').length,
   };
   // 重复调度只更新同一分钟的点，保留该分钟已成交的标志。观察信号不累计重复出现次数。
   if (points.length && sameMinute(points.at(-1).at, at)) {
@@ -66,11 +74,12 @@ function advance(before, after, report, trades) {
   };
   if (observation) {
     const prior = new Map(previous && state.lastScan?.rows.map(r => [r.secid, r]));
+    const notes = new Map(trades.map(t => [t.secid, t.note]));
     const plans = previous?.plans?.slice() || [];
     for (const { secid, name, planned, shares, price, reason } of rows) {
       const last = prior.get(secid);
       if (!planned || (last?.planned === planned && last.shares === shares)) continue;
-      plans.push({ ts: at, secid, name, side: planned, shares, price, note: reason });
+      plans.push({ ts: at, secid, name, side: planned, shares, price, note: notes.get(secid) || reason });
     }
     track.plans = plans.slice(-60);
   }

@@ -48,10 +48,11 @@ window.mountQuantLive = function (ui) {
     const stale = d.enabled && d.writable && d.session.open && d.now - (d.lastAt || d.changedAt) > 120000;
     const trading = d.enabled && d.writable && d.session.open;
     const halted = d.today.halted || d.risk?.haltedAt || d.incomplete;
+    const noPrices = d.lastAt && d.eligible && !d.items.some(r => r.price > 0);
     const session = !d.enabled ? (d.version ? '已暂停' : '未启动') : !d.writable ? '本机不执行'
-      : !d.session.open ? '休市待机' : stale ? '扫描延迟' : !d.lastAt ? '等待扫描'
-      : d.error ? '扫描有异常' : d.observeOnly ? '只观察' : halted ? '已停买' : '模拟运行中';
-    panel.dataset.live = trading && !!d.lastAt && !stale && !d.error ? 'on' : 'off';
+      : !d.session.open ? '休市待机' : d.error ? '扫描有异常' : stale ? '扫描延迟' : !d.lastAt ? '等待扫描'
+      : noPrices ? '等待有效报价' : d.observeOnly ? '只观察' : halted ? '已停买' : '模拟运行中';
+    panel.dataset.live = trading && !!d.lastAt && !stale && !d.error && !noPrices ? 'on' : 'off';
     $('#qlStatus').textContent = session;
     $('#qlMode').textContent = d.version ? ui.quantEngineName(d.rules.engine) : '量化盯盘';
     const last = d.lastAt ? stamp(d.lastAt) : '';
@@ -135,7 +136,7 @@ window.mountQuantLive = function (ui) {
       } else {
         kind = x.side === 'buy' ? 'buy' : 'sell';
         title = (d.observeOnly ? '拟' : '') + (kind === 'buy' ? '买入' : '卖出') + '　' + (x.name || code(x));
-        detail = `${code(x)} · ${digits(x.shares, 0)} 股 × ${digits(x.price)} 元`;
+        detail = `${code(x)} · ${digits(x.shares, 0)} 股 ${d.observeOnly ? '· 扫描价' : '×'} ${digits(x.price)} 元`;
         if (!d.observeOnly) detail += ` · 费用 ${digits(x.fee)}`;
         if (finite(x.realized)) detail += ` · 已实现 ${signed(x.realized)}`;
         note = x.note;
@@ -168,6 +169,13 @@ window.mountQuantLive = function (ui) {
     const priority = r => action(r) ? 0 : r.intent ? 1 : r.held ? 2 : r.action === 'skip' ? 4 : 3;
     rows.sort((a, b) => priority(a) - priority(b));
     $('#qlCount').textContent = `${rows.length} / ${d.items.length} 只`;
+    const quoted = rows.filter(r => finite(r.changePct));
+    const up = quoted.filter(r => r.changePct > 0).length;
+    const down = quoted.filter(r => r.changePct < 0).length;
+    const breadth = $('#qlBreadth');
+    breadth.hidden = quoted.length === 0;
+    breadth.innerHTML = `<i aria-hidden="true"><i style="flex:${up}"></i><i style="flex:${quoted.length - up - down}"></i><i style="flex:${down}"></i></i>
+      <span class="ql-up">涨 ${up}</span> 平 ${quoted.length - up - down} <span class="ql-down">跌 ${down}</span>`;
     const focus = document.activeElement?.closest('.ql-row')?.dataset.id;
     const column = adaptive ? '上涨概率' : '技术分';
     const second = multi ? '十日情景' : adaptive ? '一日预期' : '持仓浮盈亏';
@@ -346,7 +354,10 @@ window.mountQuantLive = function (ui) {
     tip.hidden = inspected === null;
     $('.ql-hair', chart).setAttribute('d', tip.hidden ? '' : `M${x} ${top}V${bottom}`);
     if (tip.hidden) return;
-    tip.innerHTML = `<b>${esc(text)}</b><small>${esc(detail)}</small>`;
+    const operations = history || reference || !(p.buys || p.sells) ? [] : current.operations.filter(
+      x => Math.floor(x.ts / 60000) === Math.floor(p.at / 60000));
+    tip.innerHTML = `<b>${esc(text)}</b><small>${esc(detail)}</small>` + operations.slice(0, 3)
+      .map(x => `<small>${x.side === 'buy' ? '买入' : '卖出'} ${esc(x.name || code(x))} · ${digits(x.shares, 0)} 股</small>`).join('');
     tip.style.left = Math.max(0, Math.min(chart.clientWidth - tip.offsetWidth, x > chart.clientWidth / 2 ? x - tip.offsetWidth - 9 : x + 9)) + 'px';
   }
 
@@ -379,7 +390,7 @@ window.mountQuantLive = function (ui) {
     panel.dataset.live = 'off';
     $('#qlBody').hidden = true;
     for (const id of ['qlMetrics', 'qlValue', 'qlChart', 'qlBasis', 'qlSession', 'qlAnalysis', 'qlRows',
-      'qlCount', 'qlFeed', 'qlFeedNote', 'qlSync', 'qlNotice', 'qlError']) $('#' + id).replaceChildren();
+      'qlCount', 'qlBreadth', 'qlFeed', 'qlFeedNote', 'qlSync', 'qlNotice', 'qlError']) $('#' + id).replaceChildren();
     chart.removeAttribute('aria-valuetext');
     $('#qlMode').textContent = '量化盯盘';
     $('#qlStatus').textContent = '正在同步';

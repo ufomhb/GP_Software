@@ -354,11 +354,13 @@ test('DOM：量化盯盘独立只读，曲线缺价断开，键盘查点，刷�
     ui.d.dispatchEvent(new ui.window.KeyboardEvent('keydown',{key:'Escape'}));
     assert.equal(get('#qlFocus').getAttribute('aria-pressed'), 'false');
     assert.match(get('#qlValue').textContent, /\+65\.00 元/);
+    assert.match(get('#qlBreadth').textContent, /涨 1.*平 0.*跌 1/);
     assert.equal(get('#qlChart').querySelectorAll('.ql-stroke').length, 2);
     assert.equal(get('#qlChart .ql-pin text').textContent, '买');
     const key = k => get('#qlChart').dispatchEvent(new ui.window.KeyboardEvent('keydown',{key:k}));
     key('Home'); key('ArrowRight');
     assert.match(get('.ql-tooltip').textContent, /10:01:00.*-5\.00 元.*买 1/);
+    assert.match(get('.ql-tooltip').textContent, /买入 乙 · 100 股/);
     key('ArrowRight');
     assert.match(get('.ql-tooltip').textContent, /10:02:00.*—/);
     key('Escape');
@@ -376,6 +378,7 @@ test('DOM：量化盯盘独立只读，曲线缺价断开，键盘查点，刷�
     get('#qlSearch').value='600002';
     get('#qlSearch').dispatchEvent(new ui.window.Event('input'));
     assert.equal(ui.d.querySelectorAll('.ql-row').length,1);
+    assert.match(get('#qlBreadth').textContent, /涨 0.*跌 1/);
     get('.ql-row summary').click();
     await ui.tick();
     data.lastAt += 60000;

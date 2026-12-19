@@ -171,6 +171,11 @@
 }
 .ql-tools input { width: 184px; }
 .ql-tools input::placeholder { color: var(--ql-sub); }
+#qlBreadth { display: inline-flex; align-items: center; gap: 8px; color: var(--ql-sub); font-size: 12px; }
+#qlBreadth > i { display: flex; width: 82px; height: 5px; border-radius: 4px; overflow: hidden; }
+#qlBreadth i i { background: var(--flat); }
+#qlBreadth i i:first-child { background: var(--ql-rise); }
+#qlBreadth i i:last-child { background: var(--ql-fall); }
 #qlAnalysis { margin: 12px 0; gap: 6px 0; color: var(--text-2); font-size: 12px; line-height: 1.55; }
 #qlAnalysis span:not(:last-child) { margin-right: 14px; padding-right: 14px; border-right: 1px solid var(--line-strong); }
 .ql-columns {
