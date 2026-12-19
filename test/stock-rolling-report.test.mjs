@@ -93,7 +93,10 @@ test('交互报告本地加载，所有样本、成本口径、组合与 CSV 均
     assert.match(q('#stats').textContent,/9\.96%.*4\.07%/);
     assert.match(q('#accuracy').textContent,/54\.96%.*24\.59%/);
     assert.equal(q('#rollSummary tbody tr:first-child strong').textContent,'1 / 9');
+    assert.match(q('#rollSummary thead').textContent,/整组通过三段全胜胜出段数/);
+    assert.equal(q('#rollSummary tr.enhanced td:nth-child(3)').textContent,'0 / 9');
     q('[data-mode="before"]').click();
+    assert.equal(q('#rollSummary tr.enhanced td:nth-child(3)').textContent,'1 / 9');
     assert.match(q('#focus').textContent,/600396.*2024-06-04/);
     assert.match(q('#rollSummary').textContent,/16 \/ 27/);
     assert.equal(w.csvContent().trim().split('\r\n').length,28);

@@ -18,6 +18,10 @@ main{padding:22px 0 4px}.box,.mode{background:white;border:1px solid var(--soft)
 @media(max-width:970px){.hero{gap:22px;grid-template-columns:1fr 1fr}.wrap{width:calc(100% - 36px)}.stats{grid-template-columns:1fr 1fr;gap:10px}.mode button{padding:6px 10px}.plot{gap:24px}.barrow{grid-template-columns:74px auto 64px;gap:5px;font-size:13px}.box{padding:20px}}
 @media(max-width:720px){.hero,.plot,.twins,.explain{grid-template-columns:1fr}.hero{margin-top:23px}.wrap{width:calc(100% - 20px)}header{padding:15px 3px 22px}main{padding-top:12px}.box{padding:17px 13px}.mode{padding:9px}.mode button{font-size:13px;padding:6px 8px}.stats>div{padding:10px}.stats span{font-size:13px}.stats small,.stamp{font-size:12px}.barrow{font-size:14px}.plot{gap:18px}.line{gap:10px}.seg{width:100%}.seg button{flex:1;padding:6px 5px}.scroller{border-radius:7px}td,th{padding:8px 10px;font-size:13px}h2{font-size:19px}.switch{gap:6px}.switch select{max-width:100%}.switch button{padding:6px 9px}.switch label{width:100%}.flow{padding:13px}.stats b{font-size:23px}.num{font-size:13px}.call{padding:10px 12px}.hero p{font-size:14px}.tip{display:block}.links a{white-space:nowrap}}
 @media print{body{background:white;font-size:10pt}.wrap{width:100%}header{print-color-adjust:exact}.box,.mode{box-shadow:none;break-inside:avoid;padding:12px}button:not([aria-pressed=true]),.switch button{display:none}.scroller{overflow:visible}th,td{font-size:9pt;padding:6px}.plot,.stats,.track i{print-color-adjust:exact}.line{gap:5px}}
+.twins>div,.plot>div,.stats>div,.switch{min-width:0}
+@media(max-width:820px){.twins{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:430px){.stats small{font-size:11px}.switch select{width:100%}.barrow{font-size:13px}}
+@media(max-width:355px){.seg{flex-wrap:wrap}.stats{grid-template-columns:1fr}.legend{font-size:12px}.barrow{grid-template-columns:65px auto 58px}.mode nav{gap:1px}}
 </style>
 </head>
 <body>
@@ -207,11 +211,12 @@ function rollSummary(){
   const s=scopes[scope],a=mode==='rolling'?s.roll:s.before;
   active('costMode','mode',mode);
   $('costMode').hidden=!s.before;
-  const result=table(['对技术评分','整组通过','胜出段数','持仓缺价','收益未超','回撤更大','卖出不足','回撤停买','平均超额'],
+  const result=table(['对技术评分','整组通过','三段全胜','胜出段数','持仓缺价','收益未超','回撤更大','卖出不足','回撤停买','平均超额'],
     ['multi','enhanced'].map(k=>{const v=a[k];return tr([title[k],'<strong>'+v.passed+' / '+v.groups+'</strong>',
-      v.won+' / '+v.windows,v.missing,v.lowerReturn,v.largerDrawdown,v.insufficient,v.halted,signed(v.avg)],k);}).join(''),'滚动验证汇总');
+      s.rows.filter(r=>r[mode][k].wins===3).length+' / '+v.groups,v.won+' / '+v.windows,v.missing,v.lowerReturn,
+      v.largerDrawdown,v.insufficient,v.halted,signed(v.avg)],k);}).join(''),'滚动验证汇总');
   write('rollSummary',result+'<p class="note">'+(mode==='before'?'复现上次，仅计原费税，不补公开分派，基础滑点和冲击为零。':'本次含税前分红、送转、单边 5 基点滑点、冲击及限量。')
-    +'各类未通过原因按段计，可能重叠。平均超额单位为百分点。技术评分三段均无持仓缺价的有 <b>'+a.enhanced.jointlyComplete+'/'+a.enhanced.groups+' 组</b>。</p>');
+    +'整组通过要求至少两段胜出且满足其他条件，三段全胜另计。各类未通过原因按段计，可能重叠。平均超额单位为百分点。技术评分三段均无持仓缺价的有 <b>'+a.enhanced.jointlyComplete+'/'+a.enhanced.groups+' 组</b>。</p>');
 }
 
 function focusRow(){

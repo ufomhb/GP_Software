@@ -389,6 +389,7 @@ window.mountPaperResearch = function (ui) {
         +'平均超额 '+Number(check.meanExcess).toFixed(2)+' 个百分点。'
         +(check.search && check.support != null ? '同一候选胜出 '+check.support+' 段。' : '')
         +(check.passed ? '整组通过。' : '整组未通过。')
+        +(check.adaptive ? (check.wins===3 ? '三段全胜。' : '未达到三段全胜。') : '')
         +(check.issues?.length ? check.issues.join('，')+'。' : check.reason || '')
         +(check.previous ? '原多周期 '+check.previous.wins+'/3 段达标，整组'+(check.previous.passed?'通过':'未通过')+'。' : '');
       windowBox.append(info);
