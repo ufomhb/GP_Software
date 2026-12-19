@@ -953,6 +953,9 @@ body.admin-modal-open { overflow: hidden; }
 #quantDateHint { flex:1 1 245px; margin:0; line-height:1.6; }
 #quantEntryCheck .admin-table-wrap, #quantBudgetCheck .admin-table-wrap, #quantAttribution .admin-table-wrap { margin-top:10px; }
 #quantFunnel { margin-top:9px; }
+#quantActionSetting { margin:4px 0 12px; }
+#quantActionHint { margin:0 0 0 27px; line-height:1.6; }
+#quantActionReport .admin-table-wrap { margin-top:10px; max-height:360px; }
 #quantModelScores h4, #quantEvidence h4 { color:var(--text); font-size:14px; margin:16px 0 5px; }
 #quantModelInputs { grid-template-columns:repeat(2, minmax(0,1fr)); margin-top:12px; max-width:580px; }
 #quantModelResult { margin-top:18px; padding:14px 0; border-block:1px solid var(--line-strong); }

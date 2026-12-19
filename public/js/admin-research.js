@@ -17,6 +17,7 @@ window.mountPaperResearch = function (ui) {
   const engineName = ui.quantEngineName;
   const canPin = () => ui.quantEngine() === 'multi' && !intraday();
   const cutoff = () => canPin() ? $('#quantAsOf').value : '';
+  const supplement = () => ui.quantEngine() === 'multi' && $('#quantPublicActions').checked;
   const label = r => '买入 ≥ ' + r.buyScore + ' · 卖出 ≤ ' + r.sellScore + ' · 止盈 ' + r.takeProfit + '%';
   const status = msg => { $('#quantLabStatus').textContent = msg; };
   function stop() {
@@ -32,6 +33,10 @@ window.mountPaperResearch = function (ui) {
     $('#quantMode').value='current';
     $('#quantPeriod').value='120';
     $('#quantAsOf').value='';
+    $('#quantPublicActions').checked=false;
+    $('#quantActionReport').hidden=true;
+    $('#quantActionReport p').replaceChildren();
+    $('#quantActionReport div').replaceChildren();
     pair = false;
     $('#quantHistoryHint').textContent='';
     $('#quantChanges').hidden=true;
@@ -70,6 +75,7 @@ window.mountPaperResearch = function (ui) {
       || (report.coverage?.mode || 'current') !== $('#quantMode').value
       || (report.rules.engine || 'rules') !== ui.quantEngine()
       || (report.asOf || '') !== cutoff()
+      || !!report.actions !== supplement()
       || inputs.some(f => f.valueAsNumber !== report.rules[f.name]);
     notice.hidden = !mismatch;
   }
@@ -83,6 +89,8 @@ window.mountPaperResearch = function (ui) {
     $('#quantDateSetting').hidden = !canPin();
     $('#quantAsOf').disabled = busy || !canPin();
     $('#quantLatest').disabled = busy || !cutoff();
+    $('#quantActionSetting').hidden = ui.quantEngine() !== 'multi';
+    $('#quantPublicActions').disabled = busy || ui.quantEngine() !== 'multi';
     $('#quantDailyNote').hidden = intraday();
     $('#quantFiveNote').hidden = !intraday();
     $('#quantHistoryHint').textContent = (historical
@@ -229,6 +237,15 @@ window.mountPaperResearch = function (ui) {
   }
 
   function diagnostics(r) {
+    const actions = r.actions;
+    $('#quantActionReport').hidden = !actions;
+    $('#quantActionReport').open = false;
+    $('#quantActionReport p').textContent = !actions ? '' : '东方财富 · ' + actions.from + ' 至 ' + actions.to
+      + '（含预热期）。已有登记 ' + actions.registered + ' 笔，匹配去重 ' + actions.overlap + ' 笔，补充 ' + actions.added.length
+      + ' 笔。分红取税前金额，送转按每 10 股计算。仅用于这次回放，数据源可能遗漏或修订。';
+    $('#quantActionReport div').innerHTML = !actions ? '' : ui.quantTable(['代码','登记日','除权日','每股现金（元）','每 10 股送转'],
+      actions.added.map(x => [ui.esc(x.secid),ui.esc(x.recordDate),ui.esc(x.exDate),
+        Number(x.cashPerShare).toFixed(4),Number(x.shareRatio)]),'本次未补充额外分派');
     const box = $('#quantAttribution');
     box.open = false;
     const f = r.priorFunnel, a = r.attribution;
@@ -290,6 +307,8 @@ window.mountPaperResearch = function (ui) {
           nPair(v.buys, v.sells), Number(v.missingDays) + ' 日']));
     $('#quantCoverage').textContent = [
       r.asOf && '固定截止交易日 ' + r.asOf,
+      r.previous && (r.actions ? '含公开分红送转 ' + r.actions.added.length + ' 笔补充记录，按税前金额估算'
+        : '只计已登记分红送转，未自动补充公开记录'),
       r.coverage?.mode === 'history' ? '历史自选覆盖 '+r.coverage.covered+'/'+r.coverage.requested+' 日，缺少早期快照 '+r.coverage.missing+' 日，空名单 '+r.coverage.emptyDays+' 日' : '固定使用当前自选，可能有选股偏差',
       r.interval && '每 5 分钟计算一次，下一根 5 分钟线收盘成交。可用信号时点 ' + r.interval.available + '/' + r.interval.expected
         + '，指数缺失 ' + r.interval.marketGaps + ' 个时点，未用日线补盘中缺口',
@@ -385,7 +404,7 @@ window.mountPaperResearch = function (ui) {
       if (running) {
         archive.disabled=true;
         $('#quantReport').hidden = true;
-        status(res.phase === 'loading' ? (res.intraday ? '加载日线和 5 分钟线 ' : '加载日线 ') + res.done + '/' + res.total
+        status(res.loadingActions ? '核对公开分红送转…' : res.phase === 'loading' ? (res.intraday ? '加载日线和 5 分钟线 ' : '加载日线 ') + res.done + '/' + res.total
           : res.phase === 'queued' ? '任务已排队' : '正在计算收益、回撤与对照结果…');
         timer = setTimeout(() => load(), 1800);
         return;
@@ -393,14 +412,16 @@ window.mountPaperResearch = function (ui) {
       if (res.phase === 'done' || res.history?.length) {
         archive.innerHTML='<option value="">最近任务</option>'+(res.history || []).map(h=>
           '<option value="'+ui.esc(h.id)+'">'+ui.esc(ui.fmtDateTime(h.at)+' · '+engineName(h.engine)+' · '+(h.mode==='history'?'历史':'当前')
-            +' · '+h.days+' 日'+(h.intraday?'分时':'')+' · '+pct(h.pct))+'</option>').join('');
+            +' · '+h.days+' 日'+(h.intraday?'分时':'')+(h.publicActions?' · 补充分红':'')+' · '+pct(h.pct))+'</option>').join('');
         if (selected) archive.value=selected;
       }
       if (res.phase === 'done') {
         render(res);
         status((selected ? '归档报告' : res.scheduled ? '每周优化' : '最近回测') + ' · ' + engineName(res.report.rules.engine)
           + ' · ' + res.report.strategy.from + ' 至 ' + res.report.strategy.to
-          + ' · ' + res.report.days + ' 个交易日' + (res.report.interval ? ' · 5 分钟回放' : ' · 日线') + ' · 生成于 ' + ui.fmtDateTime(res.at));
+          + ' · ' + res.report.days + ' 个交易日' + (res.report.interval ? ' · 5 分钟回放' : ' · 日线')
+          + (res.report.actions ? ' · 补充公开分派 ' + res.report.actions.added.length + ' 笔' : '')
+          + ' · 生成于 ' + ui.fmtDateTime(res.at));
       } else {
         previous=''; report=null; $('#quantReport').hidden=true;
         if (!res.history?.length) archive.innerHTML='<option value="">最近任务</option>';
@@ -425,10 +446,12 @@ window.mountPaperResearch = function (ui) {
     const mode = $('#quantMode').value;
     const period = intraday() ? { days: 10, interval: '5m' } : { days: Number($('#quantPeriod').value) };
     if (canPin() && !$('#quantAsOf').reportValidity()) return;
-    load({ rules: current, ...period, optimize, ...(mode === 'history' ? { mode } : {}), ...(cutoff() ? { asOf:cutoff() } : {}) });
+    load({ rules: current, ...period, optimize, ...(mode === 'history' ? { mode } : {}), ...(cutoff() ? { asOf:cutoff() } : {}),
+      ...(supplement() ? { publicActions:true } : {}) });
   }
   $('#quantPeriod').onchange = $('#quantMode').onchange = () => buttons(pending);
   $('#quantAsOf').oninput = $('#quantAsOf').onchange = () => buttons(pending);
+  $('#quantPublicActions').onchange = draft;
   $('#quantLatest').onclick = () => { $('#quantAsOf').value = ''; buttons(pending); };
   $('#quantRules').addEventListener('input', draft);
   $('#quantModelInputs').addEventListener('input', draft);

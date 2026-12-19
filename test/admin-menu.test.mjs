@@ -445,7 +445,11 @@ test('DOM：多周期默认观察，固定日期三方回测、预算敏感性�
     ui.window.fetch = async (url, {body}={}) => {
       if (url === '/api/admin/paper/quant/backtest') {
         if (body) queries.push(JSON.parse(body));
-        return reply(queries.length ? {phase:'done',at:now,runId:'trial-multi',report} : {phase:'idle'});
+        const additional = queries.at(-1)?.publicActions;
+        const actions = {from:report.strategy.from,to:input.end,registered:1,overlap:0,
+          added:[{secid:'1.600001',recordDate:'2026-09-11',exDate:'2026-09-14',cashPerShare:.28,shareRatio:0}]};
+        return reply(queries.length ? {phase:'done',at:now,runId:'trial-multi'+queries.length,
+          report:additional ? {...report,actions,attribution:null} : report} : {phase:'idle'});
       }
       if (url !== '/api/admin/paper/quant') return new Promise(()=>{});
       if (body) {
@@ -468,6 +472,7 @@ test('DOM：多周期默认观察，固定日期三方回测、预算敏感性�
     assert.match(get('#quantModelStatus').textContent,/验证未通过仍可能开仓/);
     assert.match(get('#quantEvidence').textContent,/三方共同/);
     assert.equal(get('#quantDateSetting').hidden,false);
+    assert.equal(get('#quantPublicActions').checked,false);
     change('#quantAsOf',input.end);
     get('#quantRun').click();
     await ui.tick();
@@ -501,6 +506,7 @@ test('DOM：多周期默认观察，固定日期三方回测、预算敏感性�
     assert.equal(get('#quantDateSetting').hidden,true);
     assert.equal(get('#quantDraftNotice').hidden,false);
     assert.equal(get('#quantForward').hidden,true);
+    assert.equal(get('#quantActionSetting').hidden,true);
     get('#quantEngineMulti').click();
     assert.equal(get('#quantDraftNotice').hidden,true);
     change('#quantPeriod','5m');
@@ -508,6 +514,16 @@ test('DOM：多周期默认观察，固定日期三方回测、预算敏感性�
     get('#quantRun').click();
     await ui.tick();
     assert.deepEqual(queries[1],{rules:input.rules,interval:'5m',days:10,optimize:false});
+    change('#quantPeriod','120');
+    get('#quantPublicActions').click();
+    assert.equal(get('#quantDraftNotice').hidden,false);
+    get('#quantRun').click();
+    await ui.tick();
+    assert.deepEqual(queries[2],{rules:input.rules,asOf:input.end,days:120,optimize:false,publicActions:true});
+    assert.equal(get('#quantDraftNotice').hidden,true);
+    assert.equal(get('#quantActionReport').hidden,false);
+    assert.match(get('#quantActionReport').textContent,/东方财富.*1\.600001.*0.2800/);
+    assert.match(get('#quantAttributionNote').textContent,/省略/);
     assert.equal(posts.length,0);
     ui.window.confirm = msg => msg.includes('多周期量化观察');
     get('#quantToggle').click();
@@ -522,6 +538,8 @@ test('DOM：多周期默认观察，固定日期三方回测、预算敏感性�
     assert.equal(get('#quantEntryCheck div').textContent,'');
     assert.equal(get('#quantBudgetCheck div').textContent,'');
     assert.equal(get('#quantFunnel').textContent,'');
+    assert.equal(get('#quantPublicActions').checked,false);
+    assert.equal(get('#quantActionReport div').textContent,'');
     assert.equal(get('#quantCursor').getAttribute('aria-valuetext'),null);
     assert.equal(get('#quantAsOf').value,'');
     assert.deepEqual(ui.errors,[]);

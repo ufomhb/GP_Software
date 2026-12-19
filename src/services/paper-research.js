@@ -8,6 +8,7 @@ const A = require('./paper-automation');
 const H = require('./watch-history');
 const Model = require('../../lib/quant/stock-model');
 const Strategy = require('./stock-strategy');
+const Actions = require('./stock-actions');
 
 if (!isMainThread && workerData?.paperResearch) {
   try { parentPort.postMessage({ result: require('./paper-backtest').run(workerData.input) }); }
@@ -37,7 +38,8 @@ const latest = (now, holidays) => {
 };
 
 function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, config, holidaysOf, corporateOf,
-  limitRatio, writable, historyFor, intradayFor, loadReport, saveReport, industries, timeline = () => [], clock = Date.now, calculate = compute }) {
+  limitRatio, writable, historyFor, intradayFor, loadReport, saveReport, industries, timeline = () => [], clock = Date.now,
+  calculate = compute, supplement = Actions.supplement }) {
   const jobs = new Map();
   let queue = Promise.resolve();
   function admin(id) {
@@ -79,7 +81,8 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     const saved=runId ? all.find(r=>r.runId===runId) : latestRun;
     if (!saved) throw error(404,'回测报告已轮换');
     const history=all.filter(r=>r.report && r.runId).map(r=>({at:r.at,id:r.runId,days:r.report.days,pct:r.report.strategy?.pct,
-      engine:r.report.rules?.engine || 'rules',intraday:!!r.report.interval,mode:r.report.coverage?.mode || 'current'}));
+      engine:r.report.rules?.engine || 'rules',intraday:!!r.report.interval,mode:r.report.coverage?.mode || 'current',
+      ...(r.report.actions ? {publicActions:true} : {})}));
     const account = accountOf(u);
     const principal = L.round2(account.initial + account.capital.injected);
     const end = saved.report?.asOf || latest(clock(), holidaysOf());
@@ -141,15 +144,26 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
           throw error(400, '截止日缺少沪深 300 行情或预热历史不足，请改选较近的交易日');
         }
       }
+      let supplementResult;
+      if (context.publicActions) {
+        const index = fetched.get(Model.INDEX)?.bars;
+        const from = index?.find(b => typeof b?.d === 'string' && b.d.slice(0,10) <= end)?.d.slice(0,10);
+        if (!from) throw error(400,'缺少沪深 300 交易日，无法确定公司行动查询区间');
+        job.loadingActions = true;
+        supplementResult = await supplement({ids:stocks.map(s=>s.secid),from,to:end,registered:events,check});
+        check();
+        delete job.loadingActions;
+      }
       const labels=rules.industryPct<100 && industries ? await industries(stocks.map(s=>s.secid),new Map()) : new Map();
       check();
       job.phase = 'computing';
-      const report = await calculate({ days, end, principal, rules, cfg, events, optimize, holidays, snapshots:plan?.events,
+      const report = await calculate({ days, end, principal, rules, cfg, events:supplementResult?.events || events, optimize, holidays, snapshots:plan?.events,
         interval, index: fetched.get(Model.INDEX)?.bars, minutes: fetched.get(Model.INDEX)?.minutes,
         stocks: stocks.map(stock => ({ ...stock, industry:labels.get(stock.secid),
           boardLimit: limitRatio({ code: stock.secid.slice(2), name: '' }),
           ...(fetched.get(stock.secid) || { error: '日线请求失败或已过期' }) })),
       });
+      if (supplementResult) report.actions = supplementResult.detail;
       if (asOf) {
         if (report.strategy.to !== end) throw error(400, '指定截止日缺少有效行情，未采用其他日期替代');
         report.asOf = end;
@@ -200,8 +214,11 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     if (!body || (body.interval !== undefined && !intraday)
       || (intraday ? body.days !== 10 || !Strategy.adaptive(body.rules) : ![60, 120, 250].includes(body.days))
       || typeof body.optimize !== 'boolean' || (body.mode !== undefined && !['history','current'].includes(body.mode))
-      || Object.keys(body).some(k => !['days', 'rules', 'optimize','mode','interval','asOf'].includes(k))) throw error(400, '请选择回测周期和模式');
+      || Object.keys(body).some(k => !['days', 'rules', 'optimize','mode','interval','asOf','publicActions'].includes(k))) throw error(400, '请选择回测周期和模式');
     const rules = Q.settings(body.rules);
+    if (body.publicActions !== undefined && (scheduled || !Strategy.multi(rules) || typeof body.publicActions !== 'boolean')) {
+      throw error(400,'只有手动多周期回测可以选择补充公开分红送转');
+    }
     if (Strategy.adaptive(rules) && body.optimize) throw error(400, '量化模型每日重估，不参与规则参数搜索');
     const current = watch(u);
     const holidays = holidaysOf();
@@ -222,7 +239,8 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     const principal = L.round2(account.initial + account.capital.injected);
     const { fees, trading } = config();
     const context = { stocks, plan, holidays, version, rules, principal, cfg: { fees, trading }, events: corporateOf(), days: body.days, asOf,
-      signature: JSON.stringify(current), end, interval: body.interval, optimize: body.optimize, scheduled };
+      signature: JSON.stringify(current), end, interval: body.interval, optimize: body.optimize, scheduled,
+      publicActions:body.publicActions === true };
     const job = { phase: 'queued', done: 0, total: (stocks.length + 1) * (intraday ? 2 : 1), at: clock(), scheduled, intraday };
     jobs.set(id, job);
     // 同时只允许一个计算任务，每位管理员最多排一个。用户刷新或关闭页面不会重复启动。

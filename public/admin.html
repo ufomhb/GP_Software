@@ -854,6 +854,10 @@
             <button id="quantLatest" type="button" class="admin-btn">使用最新</button>
             <span class="admin-note" id="quantDateHint">留空使用最近完整交易日。历史截止日需要再往前至少 240 个交易日用于预热。</span>
           </div>
+          <div id="quantActionSetting" hidden>
+            <label class="quant-setting"><input type="checkbox" id="quantPublicActions" aria-describedby="quantActionHint">本次回测补充公开分红送转</label>
+            <p class="admin-note" id="quantActionHint">勾选后按股票代码和日期向东方财富查询已实施分派，含预热期。按税前金额估算，和已登记记录冲突时停止。只影响本次回测，不写入账户或用于盘中交易。</p>
+          </div>
           <p id="quantHistoryHint" class="quant-scope"></p>
           <p class="admin-note" id="quantDailyNote">从空仓开始，前一日收盘信号在次日开盘模拟成交。计入费税、滑点及登记分红送转。移出自选后保留仓位，仅继续估值。等额基准固定持有期初名单。</p>
           <p class="admin-note" id="quantFiveNote" hidden>从空仓开始，每 5 分钟用当时已知的量价产生信号，下一根 5 分钟线收盘模拟成交。午休、收盘不延续未成交信号。历史名单用前一日收盘快照。计入费税、滑点和已登记分红送转。</p>
@@ -874,6 +878,11 @@
             <input id="quantCursor" type="range" min="0" max="1" aria-label="按交易日查看累计收益">
             <p id="quantReadout" class="quant-scope"></p>
             <div id="quantCompare" class="admin-table-wrap"></div>
+            <details id="quantActionReport" class="quant-notes" hidden>
+              <summary>查看本次补充的分红送转</summary>
+              <p class="admin-note"></p>
+              <div class="admin-table-wrap"></div>
+            </details>
             <details id="quantAttribution" class="quant-notes" hidden>
               <summary>收益差距来自哪里</summary>
               <p id="quantFunnel" class="quant-scope"></p>
