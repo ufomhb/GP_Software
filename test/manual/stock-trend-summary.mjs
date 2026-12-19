@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {plan,arms,pack,studies} from './stock-trend-input.mjs';
 import {cached} from './stock-trend-replay.mjs';
 import {checked} from './stock-trend-audit.mjs';
+import {extensionPlan} from './stock-trend-extension.mjs';
 import {readCalendar} from './stock-trend-calendar.mjs';
 import {readExchange} from './stock-trend-exchange.mjs';
 import {digest} from './stock-comparison-data.mjs';
@@ -147,5 +148,5 @@ export function collect(log=()=>{}){
     }
     log(name,cohorts[name].summary);
   }
-  return {version:plan.version,plan:digest(plan),exchange:digest(readExchange()),calendar:digest(readCalendar().meta),cohorts,data};
+  return {version:plan.version,plan:digest(plan),extension:digest(extensionPlan()),exchange:digest(readExchange()),calendar:digest(readCalendar().meta),cohorts,data};
 }

@@ -10,7 +10,7 @@ import {computeGroup} from './stock-trend-study.mjs';
 import {digest} from './stock-comparison-data.mjs';
 
 export const groups=Object.values(studies).flat();
-assert.equal(new Set(groups).size,20);
+assert.equal(new Set(groups).size,23);
 const code=digest([plan,...['input','study','data'].map(k=>
   readFileSync(new URL('./stock-trend-'+k+'.mjs',import.meta.url),'utf8').replace(/\r\n/g,'\n'))]);
 const file=g=>new URL('../../.probe/stock-trend-replays/'+code+'-'+g+'.json.gz',import.meta.url);

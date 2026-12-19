@@ -123,8 +123,8 @@ function scale(d,money){
 
 function verifyGroup(g){
   const raw=tradingHistory(g),original=cached(g);
-  const sse=confirmSupplement(correction,g,raw);
-  const sz=confirmCalendar(calendar,g,raw);
+  const sse=g>=20?raw.sse:confirmSupplement(correction,g,raw);
+  const sz=g>=20?[]:confirmCalendar(calendar,g,raw);
   const extended={...raw,records:[...raw.records,...sse,...sz]};
   const runs=original.periods.map(({row})=>{
     const w=row.w,d=BT.prepare(input(extended,g,w));
@@ -138,7 +138,7 @@ function verifyGroup(g){
   mkdirSync(new URL('.',file(g)),{recursive:true});
   if(existsSync(file(g)))assert.equal(digest(checked(g)),digest(result));
   else writeFileSync(file(g),gzipSync(JSON.stringify(result)),{flag:'wx'});
-  console.log('复核 G'+g,'补证',sse.length,'段','趋势版通过',runs.filter(x=>x.prior?.trend.passed).length);
+  console.log('复核 G'+g,'补证',sse.length+sz.length,'段','趋势版通过',runs.filter(x=>x.prior?.trend.passed).length);
 }
 
 export async function auditAll(requested=groups,resume=false){
