@@ -3399,9 +3399,11 @@ function quantTable(headers, rows, empty) {
       '<td data-label="' + headers[i] + '">' + cell + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
 }
 
-const quantEngine = () => $('#quantEngineMulti').checked ? 'multi' : $('#quantEngineAdaptive').checked ? 'adaptive' : 'rules';
+const quantEngine = () => $('#quantEngineBreadth').checked ? 'breadth' : $('#quantEngineMulti').checked ? 'multi' : $('#quantEngineAdaptive').checked ? 'adaptive' : 'rules';
+const quantMulti = key => key === 'multi' || key === 'breadth';
 const quantAdaptive = () => quantEngine() !== 'rules';
-const quantEngineName = key => key === 'multi' ? '多周期量化' : key === 'adaptive' ? '自适应量化' : '技术评分';
+const quantEngineName = key => key === 'breadth' ? '多周期量化 · 增强版' : key === 'multi' ? '多周期量化' : key === 'adaptive' ? '自适应量化' : '技术评分';
+const quantVersionEngine = m => m?.version === 'stock-breadth-3' ? 'breadth' : m?.panel ? 'multi' : 'adaptive';
 const quantPct = value => Number.isFinite(value) ? Number(value).toFixed(2) + '%' : '—';
 const quantRate = value => Number.isFinite(value) ? quantPct(100 * value) : '—';
 
@@ -3409,11 +3411,15 @@ function quantPrediction(p, item = {}) {
   if (!p?.ready) return esc(p?.reason || '—');
   const q = p.quality;
   const c = p.cycle;
+  const b = p.breadth;
   const details = [
     q.passed ? '近期验证通过' : q.reason,
-    c && (q.passed ? '短期信号参与排序，修正 ' + c.tilt + ' 分' : '短期信号未参与排序，中期条件仍可触发交易'),
+    b && '近 10 日指数上涨 ' + b.rising + ' 天，' + b.above + '/' + b.n + ' 只高于 20 日均线，有效信号 ' + b.n + '/' + b.size + ' 只',
+    b && (b.sufficient ? '广度对上涨概率的修正 ' + (100*b.effect).toFixed(2) + ' 个百分点' : '广度样本不足，暂停广度修正和完整预算开仓'),
+    b && '谨慎档要求上涨概率至少为 47.5%，验证通过才微调谨慎档排序',
+    c && !b && (q.passed ? '短期信号参与排序，修正 ' + c.tilt + ' 分' : '短期信号未参与排序，中期条件仍可触发交易'),
     c && '指数偏离 20 / 60 日均线 ' + quantPct(p.market.ma20) + ' / ' + quantPct(p.market.ma60)
-      + (p.market.active ? '，趋势允许' : '，暂停开仓'),
+      + (b ? '' : p.market.active ? '，趋势允许' : '，暂停开仓'),
     c && '个股 20 / 60 / 120 日涨跌 ' + [c.r20, c.r60, c.r120].map(quantPct).join(' / '),
     c && '十日情景空间 ' + quantPct(c.room) + '，趋势项 ' + quantPct(c.trend) + '，相对落后项 ' + quantPct(c.catchUp)
       + '。按波动封顶，仅供成本筛选。',
@@ -3463,6 +3469,8 @@ function quantAccuracyTable(m) {
     + Number(uncertainty.minDays) + ' 天时，按连续 ' + Number(uncertainty.block)
     + ' 个核对日成组抽样，估计 95% 区间。区间包含零时，尚难判断哪种方法更准。</p>' : '';
   const p = m.panel;
+  const current = quantVersionEngine(m);
+  const before = current === 'breadth' ? 'multi' : 'adaptive';
   const commonModel = p?.commonModel;
   const flat = commonModel?.n ? (commonModel.n - commonModel.up) / commonModel.n : null;
   const common = !p ? '' : '<h4>同一股票、同一时点的方向命中率</h4>'
@@ -3471,13 +3479,13 @@ function quantAccuracyTable(m) {
       + '，始终判断上涨为 ' + quantRate(1-flat) + '。' + (commonModel.accuracy <= Math.max(flat,1-flat)
         ? '多周期方向命中率未超过样本中的多数方向。' : '') + '这是事后统计，不能作为事前预测。</p>')
     + quantTable(['样本范围', '决策方式', '核对次数', '方向命中', '平衡准确率', '看涨后上涨', 'Brier'],
-      [['三方共同', 'multi', p.commonModel], ['三方共同', 'adaptive', p.commonPrevious], ['三方共同', 'rules', p.commonScore],
-        ['双模型', 'multi', p.model], ['双模型', 'adaptive', p.previous]].map(([type,key,x]) =>
+      [['三方共同', current, p.commonModel], ['三方共同', before, p.commonPrevious], ['三方共同', 'rules', p.commonScore],
+        ['双模型', current, p.model], ['双模型', before, p.previous]].map(([type,key,x]) =>
         [type, quantEngineName(key), Number(x.n), quantRate(x.accuracy), quantRate(x.balanced),
           quantRate(x.hitUp / x.predictedUp) + '<small>看涨 ' + Number(x.predictedUp) + ' 次</small>', number(x.brier)]));
   const paired = !m.panelIntervals ? '' : '<p class="admin-note">以下只用三方共同样本。按连续 5 个核对日分组重采样，命中率差的 95% 区间包含零时，无法确认方向优势。</p>'
-    + quantTable(['三方共同样本','命中率差（百分点）','结论'], [['自适应量化',m.panelIntervals.previous],['技术评分',m.panelIntervals.control]]
-      .map(([name,x]) => ['多周期量化 − ' + name, interval(x), !Number.isFinite(x?.low) ? '核对日数不足'
+    + quantTable(['三方共同样本','命中率差（百分点）','结论'], [[quantEngineName(before),m.panelIntervals.previous],['技术评分',m.panelIntervals.control]]
+      .map(([name,x]) => [quantEngineName(current) + ' − ' + name, interval(x), !Number.isFinite(x?.low) ? '核对日数不足'
         : x.low > 0 ? '本期多周期较高' : x.high < 0 ? '本期多周期较低' : '区间包含零']));
   return common + paired + (p ? '<h4>本模型全部预测与验证通过的样本</h4>' : '') + frequency
     + '<p class="admin-note">与技术评分对比时，达到买入线视为看涨，低于或等于卖出线视为未涨。两线之间的观望不计入共同样本。这里仅比较方向，实际交易还受持仓和风控影响。</p>' + matched + note;
@@ -3492,8 +3500,9 @@ function quantReadRules() {
 }
 
 function quantSelectEngine(rules, observe = false) {
-  const adaptive = rules.engine === 'adaptive' || rules.engine === 'multi';
-  $(rules.engine === 'multi' ? '#quantEngineMulti' : adaptive ? '#quantEngineAdaptive' : '#quantEngineRules').checked = true;
+  const adaptive = rules.engine === 'adaptive' || quantMulti(rules.engine);
+  $(rules.engine === 'breadth' ? '#quantEngineBreadth' : rules.engine === 'multi' ? '#quantEngineMulti' : adaptive ? '#quantEngineAdaptive' : '#quantEngineRules').checked = true;
+  $('#quantWithImpact').checked = rules.engine === 'breadth';
   for (const field of $('#quantModelInputs').elements) {
     field.value = rules[field.name] ?? quantData.adaptiveDefaults?.[field.name] ?? 10;
   }
@@ -3503,12 +3512,13 @@ function quantSelectEngine(rules, observe = false) {
 function quantModelView() {
   if (!quantData) return;
   const d = quantData, m = d.model, adaptive = quantAdaptive();
-  const multi = quantEngine() === 'multi';
+  const multi = quantMulti(quantEngine()), enhanced = quantEngine() === 'breadth';
   $('#quantEngines').disabled = d.enabled || !d.writable;
   $('#quantAdaptivePanel').hidden = !adaptive;
   $('#quantModelTitle').textContent = quantEngineName(quantEngine());
   $('#quantAdaptiveNotes').hidden = multi;
-  $('#quantMultiNotes').hidden = !multi;
+  $('#quantMultiNotes').hidden = !multi || enhanced;
+  $('#quantBreadthNotes').hidden = !enhanced;
   for (const f of $('#quantModelInputs').elements) f.disabled = d.enabled || !d.writable || !adaptive;
   $('#quantBuyLabel').textContent = adaptive ? '对照组买入评分 ≥' : '买入评分 ≥';
   $('#quantSellLabel').textContent = adaptive ? '对照组卖出评分 ≤' : '卖出评分 ≤';
@@ -3530,16 +3540,17 @@ function quantModelView() {
   if (!d.enabled) $('#quantToggle').textContent = observe ? '启动观察' : '启动模拟交易';
   updateTuneScope();
   if (adaptive) {
-    const intro = multi ? '中期信号决定买卖，短期验证只影响排序。验证未通过仍可能开仓。' : '';
+    const intro = enhanced ? '对比原多周期与技术评分。按指数与自选股走势分档，短期验证未通过仍可能开仓。'
+      : multi ? '中期信号决定买卖，短期验证只影响排序。验证未通过仍可能开仓。' : '';
     const cap = multi && d.enabled && m?.allocation ? ' 当前单股预算按 ' + quantRate(m.allocation.factor)
       + ' 折算，买入后总仓位上限 ' + quantPct(m.allocation.cap) + (m.allocation.defensive ? '，已进入防守状态。' : '。') : '';
     $('#quantModelStatus').textContent = intro + (!d.enabled ? (multi ? '可先对比三种策略，或启动观察。' : '可先回测对比，或启动观察。每只股票独立验证，未通过时只保留止损、止盈。')
       : !d.lastAt ? '等待盘中扫描，模型将用已收盘的日线训练。'
       : '上次扫描 · 已预测 ' + (m?.ready || 0) + ' / ' + d.eligible + ' 只 · 近期验证通过 ' + (m?.passed || 0) + ' 只。') + cap;
   }
-  const e = adaptive && multi !== (d.rules.engine === 'multi') ? m?.otherEvidence : m?.evidence;
+  const e = adaptive ? [m?.evidence, m?.otherEvidence, m?.thirdEvidence].find(v=>v && quantVersionEngine(v)===quantEngine()) : m?.evidence;
   $('#quantForward').hidden = !e || (!adaptive && !e.days && !e.pending);
-  $('#quantForwardStatus').textContent = e ? quantEngineName(e.panel ? 'multi' : 'adaptive') + ' · ' + (e.days ? e.from + ' 至 ' + e.to + ' · ' + e.days + ' 日' : '等待首批结果')
+  $('#quantForwardStatus').textContent = e ? quantEngineName(quantVersionEngine(e)) + ' · ' + (e.days ? e.from + ' 至 ' + e.to + ' · ' + e.days + ' 日' : '等待首批结果')
     + ' · 待核对 ' + e.pending + ' 次 · 无法核对 ' + e.excluded + ' 次' : '';
   $('#quantEvidence').innerHTML = e?.days ? quantAccuracyTable(e) : '';
   const recent = e?.recent || [];
@@ -3560,13 +3571,13 @@ function quantRows() {
   if (!quantData) return;
   const filter = $('#quantFilter').value;
   const labels = { buy: '买入', sell: '卖出', skip: '跳过', hold: '观察' };
-  const adaptive = ['adaptive','multi'].includes(quantData.rules.engine);
+  const adaptive = ['adaptive','multi','breadth'].includes(quantData.rules.engine);
   const items = quantData.items.filter(i => filter === 'all' || (filter === 'held' && i.held)
     || (filter === 'planned' && i.planned) || (filter === 'qualified' && i.prediction?.quality?.passed)
     || (filter === 'filled' && ['buy', 'sell'].includes(i.action)) || (filter === 'skip' && i.action === 'skip'));
   const box = $('#quantRows');
   const open = new Set($$('tr:has(details[open]) td:first-child small', box).map(e => e.textContent));
-  const headers = ['股票', '扫描价', '技术分', '持股', '浮动盈亏', '本轮决策', ...(adaptive ? [quantData.rules.engine === 'multi' ? '多周期分析' : '自适应分析'] : []), '报价时间'];
+  const headers = ['股票', '扫描价', '技术分', '持股', '浮动盈亏', '本轮决策', ...(adaptive ? [quantMulti(quantData.rules.engine) ? '多周期分析' : '自适应分析'] : []), '报价时间'];
   box.innerHTML = quantTable(headers, items.map(i => [
     esc(i.name || i.secid) + '<small>' + esc(i.secid) + '</small>', quantMoney(i.price), esc(i.score ?? '—'),
     esc(i.held), quantPnl(i.floating), '<b>' + (i.quoteAt || quantData.lastAt ? labels[i.action] || '' : '') + '</b> ' + esc(i.reason),
@@ -3583,7 +3594,7 @@ function quantBudget() {
   const modelFields = $('#quantModelInputs').elements;
   const risk = modelFields.namedItem('riskBps').valueAsNumber;
   const edge = modelFields.namedItem('edgeBps').valueAsNumber;
-  $('#quantSizing').textContent = '1 基点为 0.01%。扣除估算往返成本后，' + (quantEngine() === 'multi' ? '十日情景空间' : '预期收益') + '还须超过 ' + quantPct(edge / 100)
+  $('#quantSizing').textContent = '1 基点为 0.01%。扣除估算往返成本后，' + (quantMulti(quantEngine()) ? '十日情景空间' : '预期收益') + '还须超过 ' + quantPct(edge / 100)
     + '。按近期日波动折算单股预算，目标波动金额 ' + quantMoney(risk * quantData.principal / 10000)
     + ' 元，投入不超过 ' + amount('budgetPct') + ' 元。波动预算不限制最大损失。';
   $('#quantBudget').textContent = '以模拟本金 ' + quantMoney(quantData.principal) + ' 元计算，单股最多投入 '
@@ -3617,7 +3628,7 @@ function renderQuant(d) {
   $('#quantState').classList.toggle('on', d.enabled && d.writable);
   $('#quantQuick').hidden = !d.enabled || !d.writable;
   $('#quantQuickState').textContent = $('#quantState').textContent
-    + (['adaptive','multi'].includes(d.rules.engine) ? ' · 已预测 ' + (d.model?.ready || 0) : ' · 已评分 ' + d.scored) + '/' + d.eligible;
+    + (['adaptive','multi','breadth'].includes(d.rules.engine) ? ' · 已预测 ' + (d.model?.ready || 0) : ' · 已评分 ' + d.scored) + '/' + d.eligible;
   $('#quantScope').textContent = d.username + ' 的模拟盘 · 仅管理本账号自选中的沪深 A 股，包含已有和手动买入的持仓。不会触发跟单或实盘委托。';
   $('#quantStatus').textContent = [d.session.label, d.session.next && '下次开盘 ' + d.session.next,
     '自选 ' + d.items.length + ' 只，支持 ' + d.eligible + ' 只',
@@ -3708,6 +3719,7 @@ function bindQuant() {
   $('#quantObserve').onchange = quantModelView;
   $('#quantEngines').onchange = () => {
     if (quantAdaptive()) $('#quantObserve').checked = true;
+    $('#quantWithImpact').checked = quantEngine()==='breadth';
     quantModelView();
     quantLab?.refreshButtons();
     quantBudget();

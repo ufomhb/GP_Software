@@ -70,8 +70,8 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const evidence = Evidence.summary(state.evidence);
     const multiEvidence = Evidence.summary(state.multiEvidence, Multi.VERSION);
     const enhanced = Strategy.enhanced(state.rules);
-    const activeEvidence = enhanced ? Evidence.summary(state.breadthEvidence, Strategy.version(state.rules))
-      : multi ? multiEvidence : evidence;
+    const breadthEvidence = Evidence.summary(state.breadthEvidence, Strategy.version({engine:'breadth'}));
+    const activeEvidence = enhanced ? breadthEvidence : multi ? multiEvidence : evidence;
     return {
       enabled: state.enabled === true, username: user.username, version: state.version || '',
       rules: { ...Q.DEFAULTS, ...state.rules }, changedAt: state.changedAt || null,
@@ -80,6 +80,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         calibrate:multi ? null : Model.CALIBRATE, test: Model.TEST,
         ready: items.filter(i => i.prediction?.ready).length, passed: items.filter(i => i.prediction?.quality?.passed).length,
         evidence: activeEvidence, otherEvidence: enhanced ? multiEvidence : multi ? evidence : multiEvidence,
+        thirdEvidence:enhanced ? evidence : breadthEvidence,
         allocation:multi ? Strategy.allocation(state.rules, state.risk) : null },
       risk: state.risk || null, incomplete: !!last?.incomplete, autoTune: !!state.autoTune, tuneHistoryOnly:state.tuneHistoryOnly===true,
       lastTune: state.lastTune || null, observeOnly:!!state.observeOnly, scans:state.scans || [],
