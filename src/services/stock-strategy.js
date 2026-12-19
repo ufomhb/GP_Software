@@ -1,116 +1,71 @@
 'use strict';
 
-// 单一信号策略，盘中和回测共用。只返回意向，不能访问账户、券商或持久化层。
-const Model = require('../../lib/quant/stock-model');
-const Multi = require('../../lib/quant/stock-multi');
-const { intradayBar } = require('./ashare-history');
-const { shanghaiClock } = require('./paper-automation');
+// 原技术评分、自适应、原多周期保留同一实现及回放指纹。增强版只产生模拟意向。
+const Classic = require('./stock-strategy-classic');
+const M = require('../../lib/quant/stock-model');
+const Breadth = require('../../lib/quant/stock-breadth');
 
-const DEFAULTS = Object.freeze({ edgeBps: 10, riskBps: 10 });
-const RANGES = Object.freeze({ edgeBps: [0, 200], riskBps: [1, 100] });
-const multi = rules => rules?.engine === 'multi';
-const adaptive = rules => rules?.engine === 'adaptive' || multi(rules);
-const version = rules => multi(rules) ? Multi.VERSION : Model.VERSION;
-// 现有普通 A 股按 0.01 元一档，单个价位超过 50 基点时不新开仓。
-const coarsePrice = price => !Number.isFinite(price) || price < 2;
+const enhanced = rules => rules?.engine === 'breadth';
+const multi = rules => enhanced(rules) || Classic.multi(rules);
+const adaptive = rules => enhanced(rules) || Classic.adaptive(rules);
+const version = rules => enhanced(rules) ? Breadth.VERSION : Classic.version(rules);
+const previousRules = rules => ({ ...rules, engine:enhanced(rules) ? 'multi' : 'adaptive' });
 
-function snapshot(q, day, source) {
-  const bar = intradayBar(q, day, source);
-  const { secondsOfDay } = shanghaiClock(q.quoteAt);
-  // 上午和下午各计两小时。成交量按已交易时间线性折算，仅用于特征，成交上限始终用真实成交额。
-  const elapsed = secondsOfDay <= 41400 ? secondsOfDay - 34200 : 7200 + secondsOfDay - 46800;
-  const fraction = Math.min(1, Math.max(0.1, elapsed / 14400));
-  return { ...bar, v: bar.v / fraction };
+function regime(p) {
+  const b = p.breadth, m = p.market;
+  if (!b || !m || typeof m.active !== 'boolean' || typeof m.stress !== 'boolean'
+      || ![b.n, b.size, b.above, b.rising].every(Number.isSafeInteger)
+      || b.n < 1 || b.size < b.n || b.above < 0 || b.above > b.n || b.rising < 0 || b.rising > 10
+      || b.sufficient !== (b.n >= Breadth.MIN_STOCKS && b.n >= b.size / 2)) return null;
+  const confirm = b.sufficient && b.above * 2 >= b.n;
+  // 仅在指数和自选均有支撑时，允许在两条指数均线下方提前参与修复。
+  const recovering = b.rising >= 5 && confirm;
+  const retreat = b.rising < 5 && !confirm;
+  const exit = retreat || (!m.active && !recovering);
+  const full = b.sufficient && 5 * b.above >= 2 * b.n && b.rising >= 6;
+  return { full, exit, retreat };
 }
 
-function live({ context, quote, market, marketIssue, day, previous, source }) {
-  if (marketIssue || !market) return Model.unavailable('沪深 300 ' + (marketIssue || '缺报'));
-  if (!context || context.previous !== previous) return Model.unavailable('等待历史日线与模型预热');
-  const last = context.index.at(-1);
-  if (!last || Math.abs(last.c - market.prevClose) > 0.011) return Model.unavailable('沪深 300 昨收不符');
-  if (Math.abs((context.bars.at(-1)?.c || 0) - quote.prevClose) > 0.011) return Model.unavailable('模型日线与昨收不符');
-  const model = context.version === Multi.VERSION ? Multi : Model;
-  const result = model.update(context, snapshot(quote, day, source), intradayBar(market, day));
-  return { ...result, marketAt: market.quoteAt, marketSource: market.quoteSource || '' };
-}
-
-function signalOf(held, change, score, rules) {
-  if (held && change <= -rules.stopLoss) return '触发止损';
-  if (held && change >= rules.takeProfit) return '触发止盈';
-  if (held && score <= rules.sellScore) return '评分走弱';
-  if (!held && score >= rules.buyScore) return '评分达到买入线';
-  return '';
-}
-
-// 回撤占用上限的前 10% 不缩仓。之后同时收紧单股预算和全户新买入仓位上限。
-// 已有全户停买开关优先。此处不清除回撤记录，也不主动处理自选之外的持仓。
-function allocation(rules, risk) {
-  const used = Math.max(0, Number(risk?.current) || 0) / rules.drawdownPct;
-  const factor = Math.max(.1, 1 - 1.5 * Math.max(0, used - .1));
-  return { factor, cap: Math.min(rules.exposurePct, factor * 100), defensive: used >= .5 };
-}
-
-function cycleDecision(held, rules, prediction, risk) {
-  const { cycle: c, market: m, volPct, quality } = prediction;
-  const block = reason => ({ side: '', blocked: true, reason });
-  if (prediction.version !== Multi.VERSION || !(quality?.n >= Model.MIN_TEST) || !m || !c ||
-      ![volPct, c.r5, c.r20, c.r60, c.ma20, c.room, c.rank, c.tilt, prediction.up].every(Number.isFinite)
-      || !(volPct > 0) || typeof m.active !== 'boolean') return block('多周期数据不完整');
-  const { factor, cap, defensive } = allocation(rules, risk);
-  const rank = c.rank + (quality.passed ? c.tilt : 0);
+function decide(args) {
+  const { rules, held, change, score, prediction:p, risk } = args;
+  if (!enhanced(rules)) return Classic.decide(args);
+  // 即使缺少行情广度或尚未通过短期检验，原止损、止盈仍优先。
+  if (held && (change <= -rules.stopLoss || change >= rules.takeProfit)) {
+    return { side:'sell', reason:Classic.signalOf(true, change, score, rules), rank:-Infinity };
+  }
+  const block = reason => ({ side:'', blocked:true, reason });
+  if (!p?.ready) return block(p?.reason || '等待增强版量价与指数历史');
+  const mode = regime(p), c = p.cycle;
+  if (p.version !== Breadth.VERSION || !c || !mode || !(p.volPct > 0)
+      || ![p.up,p.volPct,c.price,c.rank,c.tilt,c.ma20,c.room,c.r5,c.r20,c.r60].every(Number.isFinite)
+      || p.up < 0 || p.up > 1 || !(p.samples >= M.MIN_TRAIN)) return block('增强版多周期数据不完整');
+  const { factor, cap, defensive } = Classic.allocation(rules, risk);
   const weak = defensive && c.ma20 < 0;
   if (held) {
-    const reason = weak ? '回撤已达上限一半，退出均线下方持仓'
-      : !m.active ? '沪深 300 未站上 20 日或 60 日均线'
+    const reason = weak ? '回撤已达上限一半，退出弱势持仓'
+      : mode.retreat ? '指数近十日上涨不足五天，自选股缺乏同步支撑'
+      : mode.exit ? '指数跌破两条均线，自选股未确认修复'
       : c.r60 > 10 && c.r5 < 0 ? '中期涨幅较大且五日动量转弱' : '';
-    return reason ? { side: 'sell', reason, rank } : { side: '', reason: '继续持有', rank };
+    return { side:reason ? 'sell' : '', rank:c.rank, reason:reason || '继续持有' };
   }
-  if (!risk) return block('全户估值不完整，暂停买入');
+  if (!risk || !Number.isFinite(risk.current)) return block('全户估值不完整，暂停买入');
   if (risk.haltedAt) return block('全户回撤触线，暂停买入');
-  if (coarsePrice(c.price)) return block('一档价差超过 50 基点，暂停低价股开仓');
-  if (!m.active || m.stress) return block(m.stress ? '沪深 300 急跌，暂停新开仓' : '沪深 300 未站上 20 日或 60 日均线');
+  if (Classic.coarsePrice(c.price)) return block('一档价差超过 50 基点，暂停低价股开仓');
   if (weak) return block('回撤已达上限一半，暂停买入弱势股');
-  const budgetPct = factor * Math.min(rules.budgetPct, rules.riskBps / volPct);
-  const base = { side: '', rank, budgetPct, cap };
-  if (c.r20 >= 10 || c.r60 >= 10) return { ...base, reason: '20 日或 60 日涨幅已达 10%，不追涨' };
-  if (c.room <= rules.edgeBps / 100) return { ...base, reason: '十日情景空间不足' };
-  return { ...base, side: 'buy', reason: '指数趋势允许，十日情景空间覆盖成本和缓冲' };
+  if (mode.exit || p.market.stress) return block('指数急跌或市场支撑不足，暂停新开仓');
+  if (!(p.quality?.n >= M.MIN_TEST)) return block('增强版已兑现的短期验证不足');
+  if (!mode.full && (!Number.isFinite(score) || p.up < Breadth.PRIOR)) return block('谨慎仓位下短期方向支持不足');
+  if (c.r20 >= 10 || c.r60 >= 10) return block('20 日或 60 日涨幅已达 10%，不追涨');
+  if (c.room <= rules.edgeBps / 100) return block('十日情景空间不足');
+
+  // 广度不足或信号分歧时，同时收紧单股预算和组合上限。技术分只用于谨慎档内排序。
+  const scale = mode.full ? 1 : .25;
+  const tilt = p.quality.passed ? c.tilt : 0;
+  const rank = mode.full ? c.rank + tilt : score + 5 * tilt;
+  const budgetPct = scale * factor * Math.min(rules.budgetPct, rules.riskBps / p.volPct);
+  return { side:'buy', rank, budgetPct, cap:Math.min(cap, 100 * factor * scale),
+    reason:mode.full ? '指数与自选股走势确认，按波动预算开仓'
+      : '趋势或自选股广度待确认，按四分之一预算试仓' };
 }
 
-function decide({ held, change, score, rules, prediction, risk }) {
-  const fallback = { side: '', reason: held ? '继续持有' : '未达买入线', rank: score, budgetPct: rules.budgetPct };
-  const legacy = signalOf(held, change, score, rules);
-  if (!adaptive(rules)) return legacy ? { ...fallback, side: held ? 'sell' : 'buy', reason: legacy } : fallback;
-
-  // 保护性卖出不依赖指数或模型通过验证，不会退回按技术分开仓。
-  if (held && (change <= -rules.stopLoss || change >= rules.takeProfit)) {
-    return { ...fallback, side: 'sell', rank: -Infinity, reason: legacy };
-  }
-  const blocked = reason => ({ side: '', blocked: true, reason });
-  if (!prediction?.ready) return blocked(prediction?.reason || '暂无模型信号');
-  if (multi(rules)) return cycleDecision(held, rules, prediction, risk);
-  if (!prediction.quality?.passed) return blocked(prediction.quality?.reason || '尚未通过样本外验证');
-  const { up, expected, volPct, market } = prediction;
-  if (![up, expected, volPct].every(Number.isFinite) || !(volPct > 0) || !market) return blocked('模型数据不完整');
-  if (held) {
-    if (up < 0.5 && expected < -rules.edgeBps / 100) {
-      return { side: 'sell', reason: '模型转弱，预期跌幅超过缓冲', rank: expected / volPct };
-    }
-    return fallback;
-  }
-  if (market.stress) return blocked('沪深 300 低于均线且急跌，暂停新开仓');
-  const budgetPct = Math.min(rules.budgetPct, rules.riskBps / volPct);
-  const rank = expected / volPct;
-  if (up <= 0.5 || expected <= rules.edgeBps / 100) {
-    return { side: '', reason: '方向或预期收益不足', rank, budgetPct };
-  }
-  return { side: 'buy', reason: '模型看涨，预期覆盖往返成本和缓冲', rank, budgetPct };
-}
-
-// 先卖后买。同一方向内使用各自的模型优先级或原技术分。
-function compare(a, b) {
-  if (a.side !== b.side) return a.side === 'sell' ? -1 : 1;
-  return a.side === 'sell' ? a.rank - b.rank : b.rank - a.rank;
-}
-
-module.exports = { DEFAULTS, RANGES, adaptive, multi, version, allocation, coarsePrice, snapshot, live, signalOf, decide, compare };
+module.exports = { ...Classic, enhanced, multi, adaptive, version, previousRules, regime, decide };

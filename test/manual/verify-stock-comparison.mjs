@@ -25,7 +25,11 @@ const root = new URL('../../', import.meta.url);
 const cache = new URL('.probe/stock-multi-20261219.json.gz', root);
 const archive = new URL('docs/verification/stock-multi-20261219.json', root);
 const code = ['lib/quant/stock-multi.js','src/services/stock-strategy.js','src/services/paper-quant-execution.js'];
-export const algorithms = () => Object.fromEntries(code.map(p => [p,digest(readFileSync(new URL(p,root),'utf8').replace(/\r\n/g,'\n'))]));
+// v2.45 的原策略源文件原样移至 stock-strategy-classic.js，档案键保持不变。
+export const algorithms = () => Object.fromEntries(code.map(p => {
+  const file = p === 'src/services/stock-strategy.js' ? 'src/services/stock-strategy-classic.js' : p;
+  return [p,digest(readFileSync(new URL(file,root),'utf8').replace(/\r\n/g,'\n'))];
+}));
 const selected = (obj, keys) => Object.fromEntries(keys.map(k => [k,obj[k]]));
 const net = v => selected(v,['pct','mdd','missingDays','buys','sells','winPct','fees','averageExposurePct','investedDays','blocked','turnoverPct']);
 const draw = v => selected(v,['pct','mdd','buys','sells','missingDays']);

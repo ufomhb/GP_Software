@@ -24,7 +24,7 @@ const RANGES = {
 function settings(input) {
   const invalid = msg => Object.assign(new Error(msg), { status: 400 });
   if (!input || typeof input !== 'object' || Array.isArray(input)
-      || (input.engine !== undefined && !['rules', 'adaptive', 'multi'].includes(input.engine))) {
+      || (input.engine !== undefined && !['rules', 'adaptive', 'multi', 'breadth'].includes(input.engine))) {
     throw invalid('请选择技术评分、自适应量化或多周期量化');
   }
   const cfg = {};

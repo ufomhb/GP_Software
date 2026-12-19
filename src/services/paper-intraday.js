@@ -67,7 +67,10 @@ function prices({ secid, name, day, grouped, prevClose, source, history, context
         if (market[i]) stats.available++;
         point.prediction = Strategy.live({ context, quote: q, market: market[i], day,
           previous: history.candles.at(-1).d, source });
-        if (previousContext) point.previousPrediction = Strategy.live({ context: previousContext, quote: q,
+        if (context?.breadthCheck) {
+          require('./stock-breadth-panel').stage(point, point.prediction, context, context.breadthCheck,
+            q, market[i], day, source);
+        } else if (previousContext) point.previousPrediction = Strategy.live({ context: previousContext, quote: q,
           market: market[i], day, previous: history.candles.at(-1).d, source });
       }
     }

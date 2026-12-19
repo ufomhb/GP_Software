@@ -12,6 +12,8 @@ const Minute = require('./paper-intraday');
 const Execution = require('./paper-quant-execution');
 const Model = require('../../lib/quant/stock-model');
 const Multi = require('../../lib/quant/stock-multi');
+const Breadth = require('../../lib/quant/stock-breadth');
+const Panel = require('./stock-breadth-panel');
 const { observe } = require('./paper-risk');
 const { stockAdvice } = require('../../lib/engine');
 
@@ -65,6 +67,9 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
   }
   const intraday = interval === '5m';
   const feed = intraday ? Minute.marketSeries(minutes, calendar, indexMap) : null;
+  const enhanced = Strategy.enhanced(rules);
+  const studies = enhanced ? Panel.replay({ stocks:raw, index:indexBars, from:calendar[0], events,
+    snapshots, intraday, isStock:Q.isStock }) : null;
   const omitted = [], series = [];
   let gaps = 0, expected = 0, observed = 0;
   for (const stock of raw) {
@@ -77,8 +82,9 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
     const actions = events.filter(e => e.secid === secid && e.exDate <= end);
     const params = { bars, index: indexBars, from: calendar[0], limit: stock.boardLimit ?? first.ratio, intraday,
       exDates: actions.map(e => e.exDate) };
-    const study = adaptive ? Model.walk(params) : null;
-    const current = multi ? Multi.walk({ ...params, events:rawEventPrices ? [] : actions }) : study;
+    const study = enhanced ? studies.get(secid).study : adaptive ? Model.walk(params) : null;
+    const current = enhanced ? studies.get(secid).current :
+      multi ? Multi.walk({ ...params, events:rawEventPrices ? [] : actions }) : study;
     let valid = 0;
     const samples = dates.map((d, t) => {
       const bar = bars[lookup.get(d)];
@@ -146,13 +152,14 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
     emptyDays:membership?.filter(m=>!m.byId.size).length || 0,
     universe:series.length+omitted.length };
   const sizes = membership ? membership.map(m=>m.byId.size) : dates.map(()=>series.length + omitted.length);
+  if (intraday && enhanced) Panel.minutes(series, sizes, Minute.times, rules, Evidence.referenceUp);
   if (feed && !feed.stats.available) throw new Error('未取得与沪深 300 同时点的个股 5 分钟线，无法回放');
-  return {dates,series,indexMap,useIndex,omitted,gaps,cfg,principal,events,coverage,sizes,interval:feed?.stats,multi};
+  return {dates,series,indexMap,useIndex,omitted,gaps,cfg,principal,events,coverage,sizes,interval:feed?.stats,multi,enhanced};
 }
 
 function simulate(data, rules, start, end, { hold = false, details = false, trace = null } = {}) {
   const { principal, cfg, dates, events, series } = data;
-  const previous = data.multi && rules.engine === 'adaptive';
+  const previous = data.multi && rules.engine === (data.enhanced ? 'multi' : 'adaptive');
   let account = L.normalizeAccount(null, { globalInitial: principal });
   let risk = null, fees = 0, turnover = 0, bought = 0, sold = 0, wins = 0, blocked = 0;
   const curve = [], fills = [], marks = new Map();
@@ -385,7 +392,8 @@ function assessment(data) {
   }
   const days = [...byDay.keys()].sort().map(d => ({ comparison: Evidence.compare(byDay.get(d)),
     ...(data.multi ? { panel:Evidence.panel(byDay.get(d)) } : {}) }));
-  return { version: data.multi ? Multi.VERSION : Model.VERSION, target: Model.LABEL, ready, qualified, unavailable, pending, excluded,
+  return { version: data.enhanced ? Breadth.VERSION : data.multi ? Multi.VERSION : Model.VERSION,
+    target: Model.LABEL, ready, qualified, unavailable, pending, excluded,
     ...(data.multi ? { panel:Evidence.rates(Evidence.panel(resolved)),
       panelIntervals:Evidence.panelIntervals(days.map(d => d.panel)) } : {}),
     comparison: Evidence.compare(resolved), uncertainty: Evidence.uncertainty(days),
@@ -429,7 +437,7 @@ function stressScenario(data, rules, extra, impact = false) {
   const scenario = { ...data, cfg: { ...cfg, trading, fees } };
   const run = settings => simulate(scenario, settings, 0, data.dates.length);
   return { extra, strategy: run(rules), control: run(ruleControl(rules)),
-    ...(data.multi ? { previous: run({ ...rules, engine:'adaptive' }) } : {}) };
+    ...(data.multi ? { previous: run(Strategy.previousRules(rules)) } : {}) };
 }
 
 function stressTest(data, rules) {
@@ -471,7 +479,7 @@ function run(input) {
   const strategy = detailed('strategy',rules);
   const equal = simulate(data, rules, 0, n, { hold: true, details: true });
   const control = adaptive ? detailed('control',ruleControl(rules)) : null;
-  const previous = data.multi ? detailed('previous',{ ...rules, engine:'adaptive' }) : null;
+  const previous = data.multi ? detailed('previous',Strategy.previousRules(rules)) : null;
   const indexOpen = useIndex ? indexMap.get(dates[0]).o : null;
   let indexRisk = null;
   const curve = strategy.curve.map((point, i) => {
@@ -497,7 +505,7 @@ function run(input) {
   return { rules, days: n, principal: input.principal, fees: input.cfg.fees, strategy, equal, index,
     ...(data.interval ? { interval: data.interval } : {}),
     ...(previous ? { previous, excessPrevious:L.round4(strategy.pct - previous.pct), reduced:budgetCheck(data,rules) } : {}),
-    ...(entries ? { entries, attribution, priorFunnel:Diagnostics.priorFunnel(data,rules) } : {}),
+    ...(entries ? { entries, attribution, priorFunnel:data.enhanced ? null : Diagnostics.priorFunnel(data,rules) } : {}),
     ...(control ? { control, excessControl: L.round4(strategy.pct - control.pct),
       model: assessment(data), ...stressTest(data, rules) } : {}),
     excess: L.round4(strategy.pct - equal.pct), excessIndex: index ? L.round4(strategy.pct - index.pct) : null,
