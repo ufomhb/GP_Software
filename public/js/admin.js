@@ -3493,16 +3493,24 @@ function quantAccuracyTable(m) {
     + quantTable(['三方共同样本','命中率差（百分点）','结论'], [[quantEngineName(before),m.panelIntervals.previous],['技术评分',m.panelIntervals.control]]
       .map(([name,x]) => [quantEngineName(current) + ' − ' + name, interval(x), !Number.isFinite(x?.low) ? '核对日数不足'
         : x.low > 0 ? '本期多周期较高' : x.high < 0 ? '本期多周期较低' : '区间包含零']));
+  const forwardPhase = Number.isInteger(m.regimes?.unclassified);
   const regimes = !m.regimes ? '' : '<h4>上升期能判断对多少次</h4>'
-    + '<p class="admin-note">信号时沪深 300 同时高于 20 日均线和 20 个交易日前的收盘价，记作上升期。只核对四种策略同时给出方向的样本，预测目标是次日开盘至再下一日开盘。技术评分观望时不计入。</p>'
+    + '<p class="admin-note">信号时沪深 300 同时高于 20 日均线和 20 个交易日前的收盘价，记作上升期。'
+    + (forwardPhase ? '按每股当天首次有效预测，核对趋势版、增强版与技术评分三方共同样本。' : '只核对四种策略同时给出方向的样本。')
+    + '预测目标是次日开盘至再下一日开盘。技术评分观望时不计入。</p>'
     + quantTable(['信号环境','决策方式','共同样本','方向命中','看涨后上涨','上涨识别率','平衡准确率','概率误差 Brier'],
       [['上升期',m.regimes.rising],['其他行情',m.regimes.other]].flatMap(([label,v]) =>
-        [['trend',v.commonModel],['breadth',v.commonPrevious],['multi',v.commonOriginal],['rules',v.commonScore]]
+        [['trend',v.commonModel],['breadth',v.commonPrevious],...(forwardPhase ? [] : [['multi',v.commonOriginal]]),['rules',v.commonScore]]
           .map(([key,x]) => [label,quantEngineName(key),Number(x.n),quantRate(x.accuracy),
             quantRate(x.hitUp / x.predictedUp) + '<small>命中 ' + Number(x.hitUp) + ' / 看涨 ' + Number(x.predictedUp) + '</small>',
             quantRate(x.hitUp / x.up) + '<small>实际上涨 ' + Number(x.up) + ' 次</small>',quantRate(x.balanced),number(x.brier)])))
-    + '<p class="admin-note">上升期方向命中率差的 95% 区间（趋势版减增强版，百分点）为 '
-    + interval(m.regimes.rising.intervals.previous) + '。区间包含零时，不能确认优势。</p>';
+    + (forwardPhase ? '<p class="admin-note">按首次信号分组。'
+      + [['上升期',m.regimes.rising],['其他行情',m.regimes.other]].map(([name,v]) =>
+        name+'已核对 '+Number(v.days)+' 个信号日，待核对 '+Number(v.pending)+' 次，无法核对 '+Number(v.excluded)+' 次。').join('')
+      + (m.regimes.unclassified ? '另有 '+Number(m.regimes.unclassified)+' 条共同样本缺少当时的环境标签，仅计入总体。' : '')
+      + '样本较少时，命中率可能大幅波动。</p>'
+      : '<p class="admin-note">上升期方向命中率差的 95% 区间（趋势版减增强版，百分点）为 '
+      + interval(m.regimes.rising.intervals.previous) + '。区间包含零时，不能确认优势。</p>');
   return regimes + common + paired + (p ? '<h4>本模型全部预测与验证通过的样本</h4>' : '') + frequency
     + '<p class="admin-note">与技术评分对比时，达到买入线视为看涨，低于或等于卖出线视为未涨。两线之间的观望不计入共同样本。这里仅比较方向，实际交易还受持仓和风控影响。</p>' + matched + note;
 }
@@ -3569,14 +3577,16 @@ function quantModelView() {
   const e = adaptive ? [m?.evidence, m?.otherEvidence, m?.thirdEvidence, m?.fourthEvidence].find(v=>v && quantVersionEngine(v)===quantEngine()) : m?.evidence;
   $('#quantForward').hidden = !e || (!adaptive && !e.days && !e.pending);
   $('#quantForwardStatus').textContent = e ? quantEngineName(quantVersionEngine(e)) + ' · ' + (e.days ? e.from + ' 至 ' + e.to + ' · ' + e.days + ' 日' : '等待首批结果')
-    + ' · 待核对 ' + e.pending + ' 次 · 无法核对 ' + e.excluded + ' 次' : '';
+    + ' · 待核对 ' + e.pending + ' 次 · 无法核对 ' + e.excluded + ' 次'
+    + (Number.isInteger(e.regimes?.rising?.pending) ? ' · 其中上升期待核对 '+e.regimes.rising.pending+' 次' : '') : '';
   $('#quantEvidence').innerHTML = e?.days ? quantAccuracyTable(e) : '';
   const recent = e?.recent || [];
   $('#quantEvidenceDetails').hidden = !recent.length;
   $('#quantEvidenceRows').innerHTML = recent.length ? quantTable(
     ['预测时间', '股票', '上涨概率', '当时评分方向', '预期涨跌', '起始开盘', '结束开盘', '实际涨跌', '核对'],
     recent.map(r => [
-      esc(fmtClock(r.at)), esc(r.name || r.secid) + '<small>' + esc(r.secid) + '</small>',
+      esc(fmtClock(r.at)) + (typeof r.rising === 'boolean' ? '<small>' + (r.rising ? '上升期' : '其他行情') + '</small>' : ''),
+      esc(r.name || r.secid) + '<small>' + esc(r.secid) + '</small>',
       quantRate(r.up) + '<small>' + (r.passed ? '验证通过' : '验证未通过') + '</small>',
       r.referenceUp == null ? '观望' : r.referenceUp ? '看涨' : '未涨', quantPct(r.expected),
       quantMoney(r.fromPrice) + '<small>' + esc(r.entry || '') + '</small>',

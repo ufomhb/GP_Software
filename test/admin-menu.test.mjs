@@ -21,7 +21,8 @@ import { JSDOM } from 'jsdom';
 import Trial from '../src/services/stock-budget-trials.js';
 import BT from '../src/services/paper-backtest.js';
 import Q from '../src/services/paper-quant.js';
-import { at, sample, minuteBars, rules as adaptiveRules } from './helpers/adaptive-stock.mjs';
+import Live from '../src/services/stock-trend-evidence.js';
+import { at, sample, minuteBars, market, rules as adaptiveRules } from './helpers/adaptive-stock.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(ROOT, 'public', 'admin.html'), 'utf8');
@@ -636,10 +637,15 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
     // 提示文本只以纯文本呈现，不执行证券代码、来源或缺报原因中的标记。
     report.validation.windows[0].baseline.review.details.push({secid:'1.<img src=x>',first:x.end,last:x.end,
       days:1,verified:false,reason:'<img src=x>错误'});
+    const d=x.index.at(-4).d;
+    const forward=day=>({day,rules:x.rules,histories:market(x,day).histories,corporate:[],holidays:[],
+      rows:[{secid:x.stocks[0].secid,quoteAt:at(day),score:94,previousUp:.46,
+        prediction:{ready:true,version:report.model.version,day,up:.54,base:.49,expected:.1,quality:{passed:true},trend:{rising:true}}}]});
+    const book=Live.advance(Live.advance(null,forward(d)),forward(x.end));
     const info={username:'tester',enabled:false,writable:true,rules:Q.DEFAULTS,eligible:1,
       version:'',principal:x.principal,available:1,session:{open:true,label:'交易中'},
       today:{buys:0,sells:0,realized:0},items:[],trades:[],count:0,realized:0,
-      model:{fourthEvidence:{...report.model,days:1,pending:1,excluded:0,from:x.end,to:x.end}}};
+      model:{fourthEvidence:Live.summary(book)}};
     const queries=[],posts=[],reply=data=>({ok:true,json:async()=>structuredClone(data)});
     get('#adminApp').hidden=false;
     ui.window.fetch=async(url,{body}={})=>{
@@ -661,7 +667,10 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
     assert.equal(get('#quantPublicActions').checked,false);
     assert.equal(get('#quantTrendNotes').hidden,false);
     assert.equal(get('#quantBreadthNotes').hidden,true);
-    assert.match(get('#quantForwardStatus').textContent,/趋势版/);
+    assert.match(get('#quantForwardStatus').textContent,/趋势版.*上升期待核对 1 次/);
+    assert.match(get('#quantEvidence').textContent,/三方共同样本.*上升期已核对 1 个信号日/);
+    assert.doesNotMatch(get('#quantEvidence').textContent,/NaN|Infinity|undefined|四种策略/);
+    assert.match(get('#quantEvidenceRows').textContent,/上升期/);
     assert.equal(get('#quantTrialSetting').hidden,false);
     assert.equal(get('#quantTrial').checked,false);
     get('#quantTrial').click();

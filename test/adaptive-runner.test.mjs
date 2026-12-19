@@ -9,6 +9,7 @@ import L from '../src/services/paper-ledger.js';
 import M from '../lib/quant/stock-model.js';
 import Multi from '../lib/quant/stock-multi.js';
 import Breadth from '../lib/quant/stock-breadth.js';
+import Trend from '../lib/quant/stock-trend.js';
 import Evidence from '../src/services/stock-evidence.js';
 import Training from '../src/services/stock-training.js';
 import { at, security, sample, rules, id, quote, market, cfg } from './helpers/adaptive-stock.mjs';
@@ -374,8 +375,8 @@ test('同一信号日分批核对，离开自选和临时缺报不拖延其他�
   assert.deepEqual(Evidence.summary(Evidence.advance(saved, context)), full);
 });
 
-for (const engine of ['adaptive','multi','breadth']) test('定时任务解析东财实时价和新浪日线，观察、模拟成交一次、暂停并保持可追溯 · ' + engine, async t => {
-  const enhanced=engine==='breadth';
+for (const engine of ['adaptive','multi','breadth','trend']) test('定时任务解析东财实时价和新浪日线，观察、模拟成交一次、暂停并保持可追溯 · ' + engine, async t => {
+  const trend=engine==='trend', enhanced=trend||engine==='breadth';
   const tradeDay=enhanced?'2026-09-29':day;
   const now = at(tradeDay);
   const watchlist=Array.from({length:enhanced?10:1},(_,i)=>({...security,secid:'1.'+(600001+i)}));
@@ -421,17 +422,23 @@ for (const engine of ['adaptive','multi','breadth']) test('定时任务解析东
   const observed = await until(d => d.items[0]?.planned === 'buy');
   const p = observed.items[0].prediction;
   assert.equal(observed.observeOnly,true);
-  assert.equal(p.version,enhanced ? Breadth.VERSION : engine === 'multi' ? Multi.VERSION : M.VERSION);
+  assert.equal(p.version,trend ? Trend.VERSION : enhanced ? Breadth.VERSION : engine === 'multi' ? Multi.VERSION : M.VERSION);
   if(enhanced)assert.equal(p.breadth.n,10);
   assert.equal(p.marketAt, now);
   assert.equal(p.marketSource, 'eastmoney');
   assert.equal(observed.model.evidence.pending,watchlist.length);
+  if(trend){
+    const {rising,other}=observed.model.evidence.regimes;
+    assert.equal(rising.pending+other.pending,watchlist.length);
+    assert.equal(rising.pending,p.trend.rising?watchlist.length:0);
+  }
   assert.equal((await paper()).cash, before.cash);
   const stopped = await admin.post(path, { enabled: false });
   await enable(stopped.body.version, false);
   const filled = await until(d => d.count === 1 && d.items[0]?.reason?.includes('当日已有成交'));
   assert.deepEqual(filled.trades[0].signal.prediction, p);
   assert.equal(filled.model.evidence.pending,watchlist.length);
+  if(trend)assert.deepEqual(filled.model.evidence.regimes,observed.model.evidence.regimes);
   assert.equal((await admin.post(path, { enabled: false })).body.enabled, false);
   const after = await paper();
   assert.equal(after.trades.length, 1);
@@ -446,7 +453,7 @@ for (const engine of ['adaptive','multi','breadth']) test('定时任务解析东
   if (engine === 'multi'||enhanced) {
     const url = path + '/backtest';
     const cmd = { rules:ruleSet, days:120, asOf:enhanced?'2026-09-28':'2026-11-30', optimize:false,
-      ...(enhanced?{withImpact:true}:{}) };
+      ...(enhanced?{withImpact:true}:{}), ...(trend?{budgetTrials:true}:{}) };
     const queued = await admin.post(url,cmd);
     assert.ok([200,202].includes(queued.status),queued.text);
     let result;
@@ -468,7 +475,12 @@ for (const engine of ['adaptive','multi','breadth']) test('定时任务解析东
       assert.equal(report.withImpact,true);
       assert.equal(report.execution.slippageScale,true);
       assert.equal(report.execution.volumeCapPct,1);
-      assert.equal(report.model.version,Breadth.VERSION);
+      assert.equal(report.model.version,trend?Trend.VERSION:Breadth.VERSION);
+      if(trend){
+        assert.equal(result.history[0].budgetTrials,true);
+        assert.equal(report.budgetTrials.capped.settings.exposurePct,80);
+        assert.ok(report.validation.windows.every(w=>w.original));
+      }
       assert.equal(report.validation.windows.length,3);
       assert.ok(report.validation.windows.every(w=>w.previous&&w.baseline&&w.candidate));
     }

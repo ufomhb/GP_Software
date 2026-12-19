@@ -9,6 +9,7 @@ const Multi = require('../../lib/quant/stock-multi');
 const Strategy = require('./stock-strategy');
 const Training = require('./stock-training');
 const Evidence = require('./stock-evidence');
+const TrendEvidence = require('./stock-trend-evidence');
 
 const fail = (status, msg) => Object.assign(new Error(msg), { status });
 
@@ -72,7 +73,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const enhanced = Strategy.enhanced(state.rules);
     const breadthEvidence = Evidence.summary(state.breadthEvidence, Strategy.version({engine:'breadth'}));
     const trend = Strategy.trend(state.rules);
-    const trendEvidence = Evidence.summary(state.trendEvidence, Strategy.version({engine:'trend'}));
+    const trendEvidence = TrendEvidence.summary(state.trendEvidence);
     const activeEvidence = trend ? trendEvidence : enhanced ? breadthEvidence : multi ? multiEvidence : evidence;
     return {
       enabled: state.enabled === true, username: user.username, version: state.version || '',
@@ -262,7 +263,8 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         const field = Strategy.trend(account.adminAuto.rules) ? 'trendEvidence'
           : Strategy.enhanced(account.adminAuto.rules) ? 'breadthEvidence'
           : Strategy.multi(account.adminAuto.rules) ? 'multiEvidence' : 'evidence';
-        next.adminAuto[field] = Evidence.advance(account.adminAuto[field],
+        const book = field === 'trendEvidence' ? TrendEvidence : Evidence;
+        next.adminAuto[field] = book.advance(account.adminAuto[field],
           { day, rows, histories, corporate, holidays, rules: account.adminAuto.rules });
       }
       save(current,next,{touch:!observation && !!result.trades.length});
