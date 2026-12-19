@@ -12,6 +12,7 @@ window.mountPaperResearch = function (ui) {
     const v=Number(x);
     return v.toFixed(v && Math.abs(v)<0.005 ? 4 : 2)+'%';
   };
+  const difference = x => Number.isFinite(x) ? (x > 0 ? '+' : '') + x.toFixed(2) + ' 个百分点' : '—';
   const fields = () => [...$('#quantRules').elements];
   const engineName = ui.quantEngineName;
   const canPin = () => ui.quantEngine() === 'multi' && !intraday();
@@ -95,14 +96,15 @@ window.mountPaperResearch = function (ui) {
     const i = Number($('#quantCursor').value);
     const p = report.curve[i];
     if (!p) return;
-    const x = 62 + i * 710 / Math.max(1, report.curve.length - 1);
+    const x = i * 1000 / Math.max(1, report.curve.length - 1);
     $('#quantLine')?.setAttribute('transform', 'translate(' + x + ',0)');
-    $('#quantReadout').textContent = p.day + '　方案 ' + pct(p.pct) + '　等额 ' + pct(p.equal)
-      + (p.previous == null ? '' : '　自适应 ' + pct(p.previous))
-      + (p.control == null ? '' : '　技术评分 ' + pct(p.control))
-      + '　沪深 300 ' + pct(p.index) + '　收盘回撤 ' + pct(p.drawdown)
-      + (p.estimated ? '　持仓缺价，沿用最近估值' : '')
-      + (p.members == null ? '' : '　自选 ' + p.members + ' 只');
+    const labels = [p.day, engineName(report.rules.engine) + ' ' + pct(p.pct),
+      p.previous != null && '自适应量化 ' + pct(p.previous), p.control != null && '技术评分 ' + pct(p.control),
+      !pair && '等额 ' + pct(p.equal), !pair && p.index != null && '沪深 300 ' + pct(p.index),
+      '方案收盘回撤 ' + pct(p.drawdown), p.estimated && '持仓缺价，沿用最近估值',
+      p.members != null && '自选 ' + p.members + ' 只'].filter(Boolean);
+    $('#quantReadout').innerHTML = labels.map(s => '<span>' + ui.esc(s) + '</span>').join('');
+    $('#quantCursor').setAttribute('aria-valuetext', labels.join('，'));
   }
 
   function chart(curve) {
@@ -117,20 +119,21 @@ window.mountPaperResearch = function (ui) {
     const scale = Math.max(...values.map(Math.abs));
     const step = scale && scale < 0.1 ? 0.01 : scale && scale < 1 ? 0.1 : 1;
     const bound = v => Number((step * Math.max(1, Math.ceil(v / step))).toFixed(2));
-    const top = bound(Math.max(...values));
-    const bottom = -bound(-Math.min(...values));
-    const y = v => 12 + (top - v) * 166 / (top - bottom);
-    const grid = [top, 0, bottom].map(v => '<path d="M62 ' + y(v) + 'H772" stroke="var(--line-strong)"/>'
-      + '<text x="55" y="' + (y(v) + 4) + '" text-anchor="end">' + v + '%</text>').join('');
+    const top = bound(Math.max(...values, scale * .15));
+    const bottom = -bound(Math.max(-Math.min(...values), scale * .15));
+    const y = v => 2 + (top - v) * 96 / (top - bottom);
+    const grid = [top, 0, bottom].map(v => '<path d="M0 ' + y(v) + 'H1000" stroke="var(--line-strong)"/>').join('');
+    const labels = [top, 0, bottom].map(v => '<span style="top:' + y(v) + '%">' + v + '%</span>').join('');
     const paths = keys.map((k, j) => {
-      const points = curve.map((p, i) => (62 + i * 710 / Math.max(1,curve.length - 1)).toFixed(1) + ',' + y(p[k]).toFixed(2)).join(' ');
-      return '<polyline fill="none" stroke-width="' + (j ? 2 : 3) + '" stroke="' + colors[k]
+      const points = curve.map((p, i) => (i * 1000 / Math.max(1,curve.length - 1)).toFixed(1) + ',' + y(p[k]).toFixed(2)).join(' ');
+      return '<polyline fill="none" stroke-width="' + (j ? 1.7 : 2.6) + '" stroke="' + colors[k]
         + '" points="' + points + '"/>';
     }).reverse().join('');
-    $('#quantChart').innerHTML = '<svg viewBox="0 0 800 210" role="img" aria-label="按交易日比较累计收益率，拖动下方滑块查看每日数据">'
-      + grid + paths + '<path id="quantLine" d="M0 10V180" stroke="currentColor" stroke-dasharray="4 4"/>'
-      + '<text x="62" y="201">' + ui.esc(curve[0].day) + '</text><text x="772" text-anchor="end" y="201">'
-      + ui.esc(curve.at(-1).day) + '</text></svg>';
+    // 刻度用独立文字，不随折线视口压缩。图线与滑块共用同一水平区间。
+    $('#quantChart').innerHTML = '<div class="quant-plot">' + labels
+      + '<svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="按交易日比较累计收益率，拖动下方滑块查看每日数据">'
+      + grid + paths + '<path id="quantLine" d="M0 0V100" stroke="currentColor" stroke-dasharray="4 4"/></svg></div>'
+      + '<div class="quant-axis"><span>' + ui.esc(curve[0].day) + '</span><span>' + ui.esc(curve.at(-1).day) + '</span></div>';
     $('#quantCursor').max = curve.length - 1;
     if (!pair && $('#quantPair').hidden) $('#quantCursor').value = curve.length - 1;
     readPoint();
@@ -235,8 +238,8 @@ window.mountPaperResearch = function (ui) {
     renderModel(r);
     const metrics = [
       ['扣费收益率', pct(s.pct)], ['最大回撤', pct(s.mdd)],
-      r.control ? ['超额 · 对技术评分', pct(r.excessControl)] : ['超额 · 对沪深 300', pct(r.excessIndex)],
-      r.previous ? ['超额 · 对自适应', pct(r.excessPrevious)] : ['超额 · 对等额持有', pct(r.excess)],
+      r.control ? ['收益差 · 对技术评分', difference(r.excessControl)] : ['收益差 · 对沪深 300', difference(r.excessIndex)],
+      r.previous ? ['收益差 · 对自适应', difference(r.excessPrevious)] : ['收益差 · 对等额持有', difference(r.excess)],
     ];
     $('#quantMetrics').innerHTML = metrics.map(([name, value]) => '<div class="admin-stat"><span>' + name + '</span><b>' + value + '</b></div>').join('');
     chart(r.curve);
@@ -308,7 +311,7 @@ window.mountPaperResearch = function (ui) {
         table.innerHTML=ui.quantTable(['检验区间',check.search?'训练截至 / 候选参数':'回放参数',check.search?'候选':'方案',against,'沪深 300','超额','回撤','卖出','结果'],
           check.windows.map(w=>[ui.esc(w.from+' 至 '+w.to),
             check.adaptive ? '逐日更新' : (check.search?ui.esc(w.trainTo)+'<br>':'')+ui.esc(label(w.selected)),pct(w.candidate.pct),
-            pct(check.search || check.adaptive ? w.baseline.pct : w.hold.pct),pct(w.index),pct(w.excess),pct(w.candidate.mdd),
+            pct(check.search || check.adaptive ? w.baseline.pct : w.hold.pct),pct(w.index),difference(w.excess),pct(w.candidate.mdd),
             Number(w.candidate.sells),!w.adequate?'样本或估值不足':w.passed?'达标':'未达标']));
         windowBox.append(table);
       }

@@ -924,7 +924,8 @@ body.admin-modal-open { overflow: hidden; }
 .quant-setting input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--accent); }
 #quantRebase { color: var(--gold); }
 #quantMetrics { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 12px; }
-#quantMetrics b { font-size: clamp(16px, 2vw, 23px); }
+#quantMetrics b { font-size: clamp(16px, 2vw, 23px); white-space:normal; line-height:1.4; }
+#quantMetrics > :nth-child(n+3) b { font-size:clamp(14px,1.5vw,19px); }
 .quant-legend { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--text-2); }
 .quant-legend span::before { content: ''; display: inline-block; width: 12px; margin: 0 5px 3px 0; border-top: 3px solid #53cdff; }
 .quant-legend span:nth-child(2)::before { border-color: #f5c451; }
@@ -973,24 +974,26 @@ body.admin-modal-open { overflow: hidden; }
   #sec-quant .quant-prediction small { display:block; margin:0; }
   #quantPreview td:last-child, #quantModelScores td:last-child, #quantEvidence td:last-child { grid-column:1 / -1; }
 }
-#quantChart { margin-top: 10px; }
-#quantChart svg { display: block; width: 100%; max-height: 340px; }
-#quantChart text { fill: var(--text-2); font: 13px var(--num); }
-#quantCursor { width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; }
+#quantChart { margin:20px 8px 0 56px; font-size:12px; color:var(--text-2); font-variant-numeric:tabular-nums; }
+.quant-plot { position:relative; height:clamp(175px,21vw,285px); }
+.quant-plot > span { position:absolute; right:calc(100% + 8px); transform:translateY(-50%); }
+.quant-axis { display:flex; justify-content:space-between; gap:6px; margin-top:9px; }
+#quantChart svg { display:block; width:100%; height:100%; overflow:visible; }
+#quantChart :is(polyline,path) { vector-effect:non-scaling-stroke; stroke-linejoin:round; }
+#quantCursor { width:calc(100% - 48px); margin:0 0 0 48px; min-height:32px; accent-color:var(--accent); cursor:pointer; }
 #sec-quant #quantCompare, #sec-quant #quantModelScores, #sec-quant #quantEvidence,
 #sec-quant #quantStress .admin-table-wrap, #sec-quant #quantTuning .admin-table-wrap,
 #sec-quant #quantWindows .admin-table-wrap, #sec-quant #quantEntryCheck .admin-table-wrap,
 #sec-quant #quantBudgetCheck .admin-table-wrap { max-height: none; }
 #quantModelScores .admin-note, #quantEvidence .admin-note { margin:15px 0 8px; }
-#quantReadout { text-align: center; font-variant-numeric: tabular-nums; }
+#quantReadout { display:flex; flex-wrap:wrap; justify-content:center; gap:3px 14px; font-variant-numeric:tabular-nums; }
 #quantReadout, #quantTuning p, #quantUse { margin: 12px 0; }
 #quantTuning { border-left: 2px solid var(--accent); padding-left: 12px; }
 #quantCoverage { overflow-wrap: anywhere; }
 @media (max-width: 860px) {
   #quantMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #quantLab .admin-filter > * { flex: 1 1 auto; }
-  #quantChart text { font-size: 20px; }
-  #quantChart svg { min-height: 123px; }
+  #quantCursor { min-height:44px; }
   #quantTuning .admin-table td:nth-child(2), #quantFills .admin-table td:last-child { grid-column: 1 / -1; }
 }
 
