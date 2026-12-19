@@ -44,6 +44,20 @@ export function reportData(){
       }
     }
     assert.equal(rows.length,groups.length*3);
+    // 公开的汇总精确到四位小数。界面若再舍入一遍会把 9.96496% 显示成 9.97%。
+    // 按每笔本金一致的实际利润（分）和原回撤重算展示值，仅在最后格式化。
+    const primary=groups.flatMap(g=>result.data[g].rows);
+    const principal=read('-plan').principal;
+    for(const [item,parts]of [[summary.annual.all,primary],[summary.annual.positive,primary.filter(r=>r.index>0)],
+      [summary.annual.other,primary.filter(r=>r.index<=0)],[summary.continuous,groups.map(g=>result.data[g].continuous)]]){
+      if(!parts.length)continue;
+      for(const k of arms){
+        const value=parts.reduce((v,r)=>v+Math.round(r.annual[k].profit*100),0)/principal/parts.length;
+        assert.ok(Math.abs(value-item[k].pct)<.00011);
+        item[k].pct=value;
+        item[k].mdd=parts.reduce((v,r)=>v+Math.round(r.annual[k].mdd*10000),0)/parts.length/10000;
+      }
+    }
     scopes[key]={name,description,groups,from:rows[0].from,to:rows.at(-1).to,rows,summary};
   }
   return {scopes,version:result.version,hash:digest(result),minute:result.minute,plan:read('-plan').recordedAt,

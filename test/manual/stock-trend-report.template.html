@@ -58,7 +58,7 @@ td:first-child{background:#fff;font-weight:550}
 tbody tr.active td{background:#ecf8f4}
 tbody tr:hover td{background:#f2f8fb}
 table small{font-size:12px}
-.chart{width:28%;min-width:205px}
+ .chart{width:28%;min-width:205px}
 .track{display:flex;align-items:center;gap:8px}
 .track strong{text-align:right;min-width:65px}
 .rail{height:12px;background:#e9eff4;position:relative;flex:1;border-radius:2px}
@@ -78,7 +78,7 @@ table small{font-size:12px}
 .reason{white-space:normal;min-width:162px;text-align:left;font-size:13px;max-width:235px}
 .dot{display:inline-block;vertical-align:middle;color:var(--teal);background:#d7f0e8;font-size:12px;min-width:36px;padding:3px 6px;border-radius:5px;text-align:center}
 .dot.miss{background:var(--warm);color:#995020}.dot.loss{background:#edf1f5;color:#496175}
-.details{padding:13px 0 0;list-style:none;margin:0}
+.block h3{margin-top:16px}.details{padding:4px 0 0;list-style:none;margin:0}
 .details li{border-top:1px solid var(--line);padding:10px 0}
 .details li:last-child{padding-bottom:1px}
 .details strong{display:inline-block;margin-right:6px}
@@ -90,6 +90,8 @@ footer{font-size:12px;color:var(--soft);padding-bottom:28px;overflow-wrap:anywhe
 [hidden]{display:none!important}
 @media(max-width:900px){.grid{grid-template-columns:1fr;gap:0}.kpis{grid-template-columns:1fr 1fr}main,.wrap,footer{padding:0 21px}.block{padding:18px}.flex{gap:10px}.trace{font-size:11px}footer{padding-bottom:25px}}
 @media(max-width:560px){main,.wrap,footer{padding-left:13px;padding-right:13px}header .wrap{padding-top:13px;padding-bottom:18px}.trace{display:none}.title{margin-top:15px}.title label,header select{width:100%}.title label{white-space:nowrap}.block{padding:15px 12px;border-radius:10px}.kpis{gap:8px}article{padding:12px 10px}article span,article small{font-size:12px}article b{font-size:25px}.choices button{font-size:12px;padding:4px 8px}td,th{padding:10px}nav{gap:16px}nav button{font-size:14px}h2{font-size:18px}.callout{font-size:13px}.sheet{margin-top:12px}.sub{font-size:12px}}
+@media(max-width:600px){nav{justify-content:space-between;gap:6px}nav button{font-size:13px;padding-inline:0}#subtitle{font-size:12px}#note:after{content:'宽表格可左右滑动查看。'}#note{font-size:12px}.title label{font-size:12px}}
+@media(max-width:350px){nav button{font-size:12px}.kpis small{font-size:11px}.kpis span{font-size:11px}article b{font-size:23px}.choices{gap:1px}.choices button{padding-inline:6px}}
 @media print{body{background:white;font-size:11px}.block,article{break-inside:avoid;border-color:#ccc}header,header select,article:first-child{background:white;color:var(--ink)}.brand,.brand b,.trace,#subtitle,article:first-child small{color:var(--soft)}nav button[aria-pressed=false],.choices button[aria-pressed=false]{display:none}td,th{padding:5px;white-space:normal}.chart{min-width:120px}.sheet{overflow:visible}.track{display:block}.rail{display:none}main,.wrap,footer{max-width:none;padding:0}.block{padding:12px}}
 </style>
 </head>
@@ -137,9 +139,283 @@ const address=r=>'G'+r.g+' / '+r.from+' 至 '+r.to;
 const ratios=x=>pct(x.pct)+sub('回撤 '+pct(x.mdd));
 const pass=v=>v.passed?badge(v.all?'三窗全胜':'通过','good'):badge('未通过',v.completed<3?'warn':'');
 const initial=location.hash.slice(1).split('/');
-const state={scope:report.scopes[initial[0]]?initial[0]:'nine',page:['overview','rolling','budget','costs','method'].includes(initial[1])?initial[1]:'overview',metric:'all',phase:'rising',sample:'common',engine:'trend',pick:0};
+const state={scope:Object.hasOwn(report.scopes,initial[0])?initial[0]:'nine',page:['overview','rolling','budget','costs','method'].includes(initial[1])?initial[1]:'overview',metric:'all',phase:'rising',sample:'common',engine:'trend',pick:0};
 const current=()=>report.scopes[state.scope];
 function chart(v,min,max,fill){
   const width=max-min||1,zero=100*(-min)/width;
   return '<div class="track"><div class="rail" aria-hidden="true"><i style="left:'+(zero+100*Math.min(v,0)/width)+'%;width:'+(100*Math.abs(v)/width)+'%;background:'+(v<0?'#bd7841':fill)+'"></i><em style="left:'+zero+'%"></em></div><strong>'+pct(v)+'</strong></div>';
 }
+
+function overview(){
+  const {summary:s,rows}=current(),base=s.annual.all,t=base.trend,b=base.breadth,d=base.delta.breadth;
+  const a=s.signals.common.rising,roll=s.validation.trend;
+  const stats=kpis([
+    tile('趋势版 · 平均净收益',pct(t.pct),'较增强版 '+sign(d.pct)+' 个百分点'),
+    tile('平均最大回撤',pct(t.mdd),'最深一组 '+pct(t.maxMdd)),
+    tile('上升期 · 方向正确率',pct(a.trend.accuracy),'增强版 '+pct(a.breadth.accuracy)+' · 同股同日'),
+    tile('严格通过 → 复核通过',roll.strict.passed+' → '+roll.review.passed,'共 '+t.n+' 组 · 复核后三窗全胜 '+roll.review.all+' 组')
+  ]);
+  const tabs=choices('metric',{all:'250 日',rise:'上涨期',win:'上涨窗口',short:'60 日',long:'750 日'});
+  const data={all:base,rise:s.annual.positive,win:s.windows.positive,short:s.stability.all,long:s.continuous}[state.metric];
+  const message={all:'每个股票池分三段，每段 250 个交易日，从现金重新开始。',rise:'取沪深 300 期初开盘至期末收盘上涨的 250 日区间。区间标签只用于事后统计。',win:'只看沪深 300 上涨的滚动窗口。窗口长度为 41、41、75 日，每段重新从现金开始。',short:'每 20 个交易日换一个起点，每次回放 60 个交易日。起点重叠，不能当作独立样本。',long:'连续运行 750 个交易日，持仓和回撤状态跨段保留。下表为累计净收益。'}[state.metric];
+  const max=Math.max(.01,...arms.map(k=>data[k].pct)),min=Math.min(0,...arms.map(k=>data[k].pct));
+  const perf=block('四种策略的结果','<p class="sub">'+message+'共 '+data.trend.n+' 个结果。</p>'+
+    table(['策略','平均净收益','平均最大回撤','最差收益','最深回撤','盈利次数','触发停买'],arms.map(k=>{
+      const x=data[k];return [color(k),names[k],chart(x.pct,min,max,k==='trend'?'#078473':k==='breadth'?'#487cad':'#89a4b8'),
+        pct(x.mdd),pct(x.worst),pct(x.maxMdd),frac(x.positive,x.n),x.halt];
+    }),'returns')+
+    '<p class="sub">趋势版较增强版收益更高 '+frac(data.delta.breadth.higher,data.trend.n)+'，同时回撤不增加 '+frac(data.delta.breadth.both,data.trend.n)+'。回撤取各组最大回撤的算术平均。</p>'+
+    (s.costs.trend.complete<t.n||s.costs.control.complete<t.n||s.costs.multi.complete<t.n||s.costs.breadth.complete<t.n?
+      tip('部分 250 日结果仍含未核实估值。四方资料完整的结果为 '+s.clean.trend.n+'/'+t.n+'，其中趋势版平均净收益 '+pct(s.clean.trend.pct)+'。原统计保留所有组。'):'')+
+    (state.scope==='nine'?tip('原九组平均收益提高 '+number(d.pct)+' 个百分点，60 日盈利次数却从 '+s.stability.all.breadth.positive+'/'+s.stability.all.breadth.n+' 降到 '+s.stability.all.trend.positive+'/'+s.stability.all.trend.n+'。长短区间的稳定性并不一致。'):''),
+    tabs);
+  const signal=s.signals[state.sample][state.phase],first=signal.trend;
+  const signalTable=block('方向判断与上涨识别',
+    '<p class="sub">用信号日已知信息判断，从次日开盘到再下一日开盘是否上涨。样本 '+number(first.n,0)+' 个，其中实际上涨 '+pct(first.positive)+'。</p>'+
+    table(['策略','方向正确率','看涨精确率','上涨识别率','平衡准确率','看涨次数','看涨且上涨','Brier 分数'],Object.keys(signal).map(k=>{
+      const x=signal[k];return [color(k),names[k],pct(x.accuracy),pct(x.precision),pct(x.recall),pct(x.balanced),
+        number(x.predictedUp,0),number(x.trueUp,0),number(x.brier,4)];
+    }))+'<p class="sub">看涨精确率回答“判断会上涨的股票中有多少实际上涨”。上涨识别率回答“实际上涨中有多少被识别出来”。技术评分观望时不计入四方共同样本。</p>'+
+    tip('这一范围内，趋势版一共看涨 '+number(first.predictedUp,0)+' 次，判断正确 '+number(first.trueUp,0)+' 次。实际上涨 '+number(first.up,0)+' 次，未识别 '+number(first.up-first.trueUp,0)+' 次。'+
+      '若一律判断为非上涨，方向正确率为 '+pct(100-first.positive)+'。',true),
+    '<div class="dial">'+choices('phase',{rising:'上升期',other:'其他时段',all:'全部'})+choices('sample',{common:'四方共同',models:'三个模型'})+'</div>');
+  const ci=s.paired.breadth;
+  const stability=block('趋势版相对增强版的变化',
+    '<p class="sub">250 日净收益与上升期四方共同样本。变化和区间均以百分点计。</p>'+
+    table(['指标','变化','95% 区间','包含零'],Object.entries({pct:'平均净收益',accuracy:'方向正确率',precision:'看涨精确率',recall:'上涨识别率',balanced:'平衡准确率'}).map(([key,name])=>{
+      const x=ci[key];return ['',name,sign(x.delta),sign(x.lo)+' 至 '+sign(x.hi),x.lo<=0&&x.hi>=0?'是':'否'];
+    }))+sub('先合并同日股票池，按连续交易日区块配对重抽 2,000 次。区间包含零时，样本不足以确认改善能持续。'));
+  const checks=block('滚动验证',
+    '<p class="sub">每组都以技术评分为对照。通过不等同于绝对盈利。</p>'+
+    table(['策略','严格通过','复核通过','复核后三窗全胜'],strategies.map(k=>{
+      const {strict:v,review:w}=s.validation[k];
+      return [color(k),names[k],frac(v.passed,v.n),frac(w.passed,w.n),frac(w.all,w.n)];
+    }))+'<p class="sub">趋势版有 '+roll.factors.missing+' 个窗口持仓缺价，复核后仍有 '+roll.factors.unresolved+' 个窗口样本或估值不足。核实停牌不会改变任何成交或账面收益。</p>'+
+    '<button class="link" data-jump="rolling">打开逐窗复核 →</button>');
+  const byGroup=block('每组 250 日净收益与最大回撤',
+    '<p class="sub">点击组名查看对应的三段滚动检验。结果以区间截止年标注。</p>'+
+    table(['股票池','起止日期','沪深 300',...Object.values(names),'趋势版较增强版','严格 / 复核'],rows.map((r,i)=>{
+      const v=r.validation.trend;
+      return ['',rowLink(r,i),r.from+' 至 '+r.to,pct(r.index),...arms.map(k=>ratios(r.annual[k])),sign(r.annual.trend.pct-r.annual.breadth.pct)+' 个百分点',pass(v)+'　'+pass(v.review)];
+    })));
+  return stats+perf+signalTable+'<div class="grid">'+stability+checks+'</div>'+byGroup;
+}
+function rowLink(r,i){
+  return '<button class="link" data-group="'+i+'" aria-pressed="'+(state.page==='rolling'&&state.pick===i)+'">'+rowId(r)+'</button>';
+}
+function detail(v,rows,rule){
+  const reasons=[];
+  if(v.completed<3)reasons.push('仅 '+v.completed+'/3 窗资料充分');
+  if(v.wins<2)reasons.push('胜出不足两窗');
+  if(rule.meanExcess<=0)reasons.push('平均超额未转正');
+  if(rows.some(w=>w[state.engine].haltedAt))reasons.push('回撤停买');
+  if(v.haircut&&rows.some(w=>w[state.engine].review.stressMdd>=10))reasons.push('压力回撤触线');
+  return reasons.join('，')||'达到全部条件';
+}
+function eventList(part,keys,title){
+  const events=new Map();
+  for(const k of keys)for(const e of part[k].review.details){
+    const code=[e.secid,e.first,e.last,e.reason].join('-');
+    if(!events.has(code))events.set(code,{...e,owners:[]});
+    events.get(code).owners.push(names[k]);
+  }
+  if(!events.size)return '';
+  return '<h3>'+title+'</h3><ul class="details">'+[...events.values()].map(e=>{
+    const provider=e.source==='sse'?'上交所交易提示':e.source==='eastmoney-calendar'?'东方财富个股日历':'东方财富停复牌表';
+    return '<li><strong>'+esc(e.secid.slice(2))+'</strong>'+esc(e.first)+' 至 '+esc(e.last)+' · '+Number(e.days)+' 个交易日　'+badge(e.verified?'已核实':'未核实',e.verified?'good':'warn')+
+      sub(esc(e.owners.join('、'))+' 持有。'+(e.verified?esc(e.resume)+' 复牌，前收 '+number(e.previous)+' 元，开盘 '+number(e.open)+' 元，跳空 '+sign(e.jump)+'%。来源为'+provider+'。':esc(e.reason)))+'</li>';
+  }).join('')+'</ul>';
+}
+
+function rolling(){
+  const {summary:s,rows}=current(),k=state.engine,n=names[k],all=s.validation[k];
+  const {strict,review,factors:f}=all;
+  const stats=kpis([
+    tile('严格通过',frac(strict.passed,strict.n),'三窗全胜 '+strict.all+' 组'),
+    tile('停牌复核后通过',frac(review.passed,review.n),'三窗全胜 '+review.all+' 组'),
+    tile('严格胜窗 → 复核胜窗',strict.wins+' → '+review.wins,'共 '+review.windows+' 个窗口'),
+    tile('平均超额未转正',frac(f.mean,strict.n),'即使胜出两窗也不通过')
+  ]);
+  const overview=block(n+'与技术评分',
+    '<p class="sub">每一格是一个独立空仓窗口。收益必须更高、回撤不增加。整组还要求三窗资料充分、至少两胜、平均超额为正且未触发策略停买。</p>'+
+    (state.scope==='nine'&&k==='breadth'?tip('27 个窗口中有 8 个收益落后、6 个持仓缺价，其中 2 个重叠。12 个严格未胜窗口中有 4 个经核实恢复胜出。G4 和 G5 截至 2026 年的两组原本只差停牌凭证。',true):
+    tip('未胜原因可叠加。收益未超过对照 '+f.lost+' 窗，回撤更大 '+f.mdd+' 窗，持仓缺价 '+f.missing+' 窗，卖出次数不足 '+f.low+' 窗。因复核恢复胜出 '+f.recovered+' 窗。',true))+
+    table(['股票池','严格 · 三窗','严格结果','复核 · 三窗','复核结果','平均超额','复核结论依据'],rows.map((r,i)=>{
+      const v=r.validation[k];
+      const dots=reviewed=>'<span class="pill">'+r.windows.map(w=>{
+        const q=reviewed?w[k].audit:w[k];
+        return '<span class="dot '+(q.passed?'':!q.adequate?'miss':'loss')+'">'+(q.passed?'胜':!q.adequate?'缺':'负')+'</span>';
+      }).join('')+'</span>';
+      return [state.pick===i?'active':'',rowLink(r,i),dots(false),pass(v),dots(true),pass(v.review),sign(v.meanExcess)+' 个百分点','<div class="reason">'+detail(v.review,r.windows,v)+'</div>'];
+    }),'matrix')+
+    sub('“缺”指样本数量或估值凭证不足，也可能同时跑输。“负”指资料充分但未满足胜出条件。三窗的超额按相同权重计算。')+
+    (state.scope==='nine'?tip('原多周期在 G5 截至 2025 年的三个窗口全部胜出。第二窗中，技术评分收益 9.40%，原多周期 12.34%，增强版和趋势版都是 9.25%。两版量化回撤较小，仍因少赚 0.15 个百分点失去该窗。复核后新增的两个全胜组均截至 2026 年，部分窗口只是亏得更少。'):''),
+
+    choices('engine',{trend:'趋势版',breadth:'增强版',multi:'原多周期'}));
+  const r=rows[state.pick],v=r.validation[k];
+  const checks=block('逐窗核对 · '+rowId(r),
+    '<p class="sub">'+address(r)+'　|　'+r.count+' / '+r.universe+' 只进入回放。严格结果为'+detail(v,r.windows,v)+'，停牌复核后'+detail(v.review,r.windows,v)+'。</p>'+
+    table(['开始 / 结束','沪深 300',n,'技术评分','收益差','卖出次数','缺价日数','压力回撤','严格','复核'],r.windows.map(w=>{
+      const a=w[k],b=w.control;
+      const reason=q=>(q.passed?badge('胜出','good'):badge(q.adequate?'未胜':'资料不足',q.adequate?'':'warn'))+
+        (q.issues.length?'<div class="reason">'+esc(q.issues.join('，'))+'</div>':'');
+      return ['',w.from+sub(w.to+' · '+w.days+' 日'),pct(w.index),ratios(a),ratios(b),sign(a.excess),a.sells+' / '+b.sells,
+        a.missingDays+' / '+b.missingDays,pct(a.review.stressMdd)+sub('最高缺价权重 '+pct(a.review.maxWeight)),reason(a),reason(a.audit)];
+    }))+
+    sub('收益差以百分点计。卖出次数与缺价日数均按“'+n+' / 技术评分”展示。压力回撤只列候选，按收盘时全部缺价头寸同时折价 20% 估算。')+
+    (r.windows.map((w,i)=>eventList(w,[k,'control'],'第 '+(i+1)+' 窗的缺价持仓')).join('')||tip('双方在这三个窗口内均没有持仓缺报记录。',true))+
+    (eventList(r.annual,[k,'control'],'完整 250 日的缺价持仓')||''),
+    '<label>切换组别<select id="pick">'+rows.map((x,i)=>'<option value="'+i+'"'+(i===state.pick?' selected':'')+'>'+rowId(x)+'</option>').join('')+'</select></label>','inspection');
+  const reversal=s.windowEpisodes[0],explain=!reversal?'':block('急涨前后的仓位',
+    '<p class="sub">截至 2024 年 11 月的第三个滚动窗口。观察 '+reversal.from+' 至 '+reversal.to+'，按池等权。此处从窗口首日空仓起步。</p>'+
+    table(['策略',reversal.before+' 仓位','六日平均仓位','净值变化 / 初始本金'],arms.map(key=>[color(key),names[key],pct(reversal[key].initial),pct(reversal[key].mean),pct(reversal[key].contribution)]))+
+    sub('固定 250 日与窗口起点不同，仓位和回撤停买历史也会不同。此处的净值贡献不能替代完整区间收益。'));
+  return stats+overview+checks+explain;
+}
+function budget(){
+  const {summary:s}=current(),base=s.annual.all,up=s.annual.positive,v=s.validation.trend;
+  const labels={...titles};
+  const scenarios=[['main',null],...Object.entries(s.budget)];
+  const comparison=block('分散开仓后的收益与回撤',
+    '<p class="sub">趋势版从相同的初始资金重新回放。第一行沿用表单基准，每日最多 3 笔、单股最多 5%、波动预算 10 基点。后三行每天最多 5 笔。</p>'+
+    table(['每日上限','波动预算','仓位上限','平均净收益','上涨期收益','平均回撤','最深回撤','盈利组数','60 日盈利','15 基点收益'],scenarios.map(([key,item])=>{
+      const p=item?report.settings[key]:{maxBuys:3,budgetPct:5,riskBps:10,exposurePct:100};
+      const r=(item?item.annual:base).trend,y=item?item.rising?.trend:up.trend;
+      const t=item?item.stability:s.stability.all.trend;
+      return [item?'':'active',p.maxBuys+' 笔 × '+p.budgetPct+'%',p.riskBps+' 基点',pct(p.exposurePct),pct(r.pct),pct(y?.pct),
+        pct(r.mdd),pct(item?r.max:r.maxMdd),frac(r.positive,r.n),frac(t.positive,t.n),pct((item?item.stress:s.stress['15'].trend).pct)];
+    }))+
+    tip('单股上限、波动预算和总仓位同时起作用。每天最多 5 笔且每笔最多 3%，名义上限与原来相同。其余两档增加了每天可用的买入额度。'));
+  const vtable=block('改变对照会影响通过数',
+    '<p class="sub">固定对照始终是原技术评分的 3 笔设置。同档对照随趋势版同步改变笔数和预算。下表均为通过组数。</p>'+
+    table(['趋势版预算','固定 · 严格','固定 · 复核','固定 · 复核全胜','同档 · 严格','同档 · 复核','同档 · 复核全胜'],scenarios.map(([key,item])=>{
+      const main={strict:v.strict.passed,review:v.review.passed,verifiedAll:v.review.all},n=v.strict.n;
+      const d=item?item.validation.fixed:main,b=item?item.validation.trend:main;
+      return [item?'':'active',item?'5 笔 · '+labels[key]:'3 笔 · 单股 5%',...[d.strict,d.review,d.verifiedAll,b.strict,b.review,b.verifiedAll].map(x=>frac(x,n))];
+    }))+
+    sub('仅作补充试验。三档均未自动应用，不能事后挑选最高收益作为主结果。'));
+  const armsTable=block('同档四方对照',
+    '<p class="sub">每行的开仓笔数、单股和组合上限相同。策略列显示每组 250 日净收益和最大回撤的均值。</p>'+
+    table(['预算',...Object.values(names),'趋势版较同档增强版','同时增收且回撤不增'],scenarios.map(([key,item])=>{
+      const a=item?item.annual:base,y=item?item.matched:base.delta.breadth;
+      return [item?'':'active',item?'5 笔 · '+labels[key]:'3 笔 · 单股 5%',...arms.map(k=>ratios(a[k])),sign(item?y.delta:y.pct)+' 个百分点',frac(y.both,a.trend.n)];
+    })));
+  const tests=s.sensitivity.drop;
+  const parts=block('逐项移除规则后的变化',
+    '<p class="sub">每次只取消一类交易动作，其他规则沿用默认趋势版。收益差以完整趋势版为基准，负数表示移除后变差。</p>'+
+    table(['移除项','平均净收益','收益差','平均最大回撤','平均开仓笔数'],Object.entries({damp:'指数未转正时缩仓',trial:'上升期回调试仓',delay:'盈利且动量为正时暂缓退出',defense:'跌离均线时额外防守'}).map(([key,name])=>{
+      const a=tests[key];return ['',name,pct(a.pct),sign(a.pct-base.trend.pct)+' 个百分点',pct(a.mdd),number(a.buys,1)];
+    }))+sub('各动作会互相影响，差值不能直接相加。'));
+  return comparison+vtable+armsTable+parts;
+}
+
+function costs(){
+  const {summary:s}=current(),a=s.annual.all;
+  const main=block('分红、费税与成交摩擦',
+    '<p class="sub">每组 250 日的平均金额，初始本金 100 万元。净收益已包含下列影响。</p>'+
+    table(['策略','平均净收益','税前现金分红','送转股数','佣金与税费','基础滑点','成交冲击','卖出胜率'],arms.map(k=>{
+      const x=s.costs[k],c=x.costsPerRun;
+      return [color(k),names[k],pct(a[k].pct),number(c.cashDividend),number(c.bonusShares,1),number(x.fees),number(c.slippage),number(c.impact),pct(x.winPct)];
+    }))+
+    sub('除股数和百分比外均为人民币元。分红需在登记日持有才计入。成交摩擦已进入成交价，不能从收益里再扣一次。卖出胜率为各组已卖出交易的平均盈利占比。'));
+  const cases=[
+    ['基准 · 5 基点并计冲击',a],['只计 5 基点',s.sensitivity.costs.flat],['不计滑点与冲击',s.sensitivity.costs.freeSlip],
+    ['10 基点并计冲击',s.stress['10']],['15 基点并计冲击',s.stress['15']],['现金分红八折',s.sensitivity.costs.reducedCash],
+    ...(s.stress.transfer?[['加双边过户费 0.001%',s.stress.transfer]]:[]),
+    ...(['nine','prior'].includes(state.scope)?[['过户费与风险警示时点',s.adjusted]]:[]),
+  ];
+  const stress=block('成本情景',
+    '<p class="sub">各列均为平均净收益和平均最大回撤。所有情景保留佣金、卖出税和成交量限制。每个情景单独回放，成交笔数和后续仓位可随成本改变。</p>'+
+    table(['情景',...Object.values(names)],cases.map(([label,x],i)=>[i?'':'active',label,...arms.map(k=>ratios(x[k]))]))+
+    sub('1 基点等于 0.01%。现金分红八折只调整入账金额，保留特征的除权衔接，不能替代实际账户税单。'));
+  const scales=s.capital?block('资金规模敏感性',
+    '<p class="sub">资金越大，整笔委托可能触及成交额上限。下表使用相同价格和同档规则重新回放。</p>'+
+    table(['初始本金',...Object.values(names)],['100000','1000000','5000000','10000000'].map(key=>{
+      const base=key==='1000000',prices=base?a:s.capital[key];
+      return [base?'active':'',number(Number(key)/10000,0)+' 万元',...arms.map(k=>ratios(prices[k]))];
+    }))):'';
+  const proof=block('估值资料与压力回撤',
+    '<p class="sub">只看完整 250 日结果。最后一列假设全样本结束前已停止报价且期末仍持有的证券价值归零。</p>'+
+    table(['策略','出现缺价','完整或已核实','已核实事件','未核实事件','最深压力回撤','极端情景收益'],arms.map(k=>{
+      const c=s.costs[k],n=a[k].n;
+      return [color(k),names[k],frac(c.marks,n),frac(c.complete,n),c.proofs,c.unresolved,pct(c.worstStress),pct(c.writeOff)];
+    }))+
+    sub('压力情景为收盘时同时缺价的持仓打八折，保留实际复牌的跳空。极端情景只反映期末估值敏感性，不代表实际清算价。'));
+  const orders=block('实际买入后的表现',
+    '<p class="sub">按可核实的买入交易统计，比较实际买入日与对应日的原始开盘价，排除区间内缺价或除权的交易。</p>'+
+    table(['策略','平均仓位','平均买入 / 卖出','下一日上涨','下一日平均变动','十日上涨','十日平均变动'],arms.map(k=>{
+      const x=s.costs[k],[one,ten]=x.entry;
+      const item=z=>pct(z.accuracy)+sub(z.up+' / '+z.n+' 笔');
+      return [color(k),names[k],pct(x.averageExposurePct),number(x.buys,1)+' / '+number(x.sells,1),item(one),pct(one.avgPct),item(ten),pct(ten.avgPct)];
+    }))+sub('不同策略买入的股票和时点不同。方向判断则使用共同样本，二者不可互换。'));
+  return main+stress+scales+proof+orders;
+}
+function method(){
+  const m=report.minute;
+  return block('所有样本，一起看',
+    '<p class="sub">各组独立从现金开始。点击样本名称切换详情。组与组之间可能经历同一段行情，不能将所有组视为独立的市场周期。</p>'+
+    table(['样本','日期','组数','增强版','趋势版','上升期准确率变化','严格通过','复核通过'],Object.entries(report.scopes).map(([key,v])=>{
+      const a=v.summary.annual.all,b=v.summary.validation.trend;
+      return [key===state.scope?'active':'','<button class="link" data-scope="'+key+'">'+v.name+'</button>',v.from+' 至 '+v.to,v.rows.length,ratios(a.breadth),ratios(a.trend),
+        sign(v.summary.paired.breadth.accuracy.delta)+' 个百分点',frac(b.strict.passed,b.strict.n),frac(b.review.passed,b.review.n)];
+    }))+
+    tip('原九组和开发样本已经看过，无法排除选择偏差。新股票样本能验证换股池的影响，只有换到其他时期才能检验不同行情。部分早期样本中策略收益落后。'))+
+    block('四种策略如何比较','<div class="explain">'+
+      '<h3>信号与执行</h3><p>技术评分是滚动验证的对照。原多周期、增强版、趋势版使用相同股票、交易日、初始资金和交易成本。日线在收盘后形成信号，下一交易日开盘模拟成交。停牌不成交，买入当天不卖出。回撤达到 10% 后暂停买入，存在跳空和实际回撤超过阈值的可能。</p>'+
+      '<h3>上升期与上涨区间</h3><p>上升期要求信号日沪深 300 收盘同时高于 20 日均线和 20 日前收盘。方向标签是下一日开盘至再下一日开盘是否严格上涨。预测概率超过 50% 记为看涨。技术评分达到 75 看涨、低于或等于 40 判断非上涨，中间观望。上涨区间则由整段指数期初开盘至末日收盘事后划分，不输入策略。</p>'+
+      '<h3>判断的含义</h3><p>方向正确率为全部判对次数占比。平衡准确率为上涨与非上涨两类识别率的平均。Brier 分数为上涨概率与 0 或 1 结果的均方差，越低越好。共同样本只比较同股同日的有效预测，三模型样本保留技术评分观望的日期。</p>'+
+      '<h3>滚动窗口</h3><p>每个 250 日区间按第 94–134、135–175、176–250 个交易日划三窗。窗口从空仓启动，历史只用于预热。每窗至少 10 日、双方至少各卖出 2 笔、持仓估值资料充分。净收益严格超过评分、回撤不高于评分且候选未停买算胜。三窗资料全部充分、至少两胜、平均超额为正且没有触发策略停买才通过。</p>'+
+      '<h3>缺价与停牌</h3><p>严格结果保留所有持仓缺价。复核使用东方财富的公开停复牌记录、个股日历和上交所交易提示。停牌前收盘、整段停牌和首日真实复牌成交均须在窗口内。缺报跨除权、冲突、未复牌或材料不足时仍不通过。候选压力回撤不得达到停买线，计胜还须不高于技术评分原回撤。停牌记录不进入信号、选股或成交。</p>'+
+      '<h3>成本假设</h3><p>使用未复权成交价，按登记日持仓于除权日计入税前现金分红和无偿送转。佣金万分之 2.5，最低 5 元。近期组卖出税率按 0.05% 模拟，基准未计过户费。早期组卖出按 0.1%、双边过户按 0.002% 粗估。单边基础滑点 5 基点，冲击取 50 基点与委托额占可得成交额比例乘 500 基点的较小值。按成交额 1% 折算单笔数量上限，超限拒绝。</p>'+
+      '<h3>误差与限制</h3><p>同日先合并股票池，再用 5 日信号区块和 20 日净损益区块循环抽样 2,000 次。净损益使用既有路径，区间不能消除择股、择时和试验选择偏差。退市、换股、个人股息税、到账延迟、开盘竞价排队及真实冲击与模拟有差异。完整假设、原始披露来源和核验步骤见随附说明。</p></div>')+
+    block('附加检查 · 五分钟回放','<p class="sub">单独使用 G1 的 '+m.from+' 至 '+m.to+'。可用 '+m.stocks+' 只，缺 '+m.omitted+' 只。有效时点 '+m.interval.available+'/'+m.interval.expected+'。仅为成交检查。</p>'+
+      table(['策略','十日收益','最大回撤','买入','卖出'],arms.map(k=>[color(k),names[k],pct(m.results[k].pct),pct(m.results[k].mdd),m.results[k].buys,m.results[k].sells]))+
+      sub('使用已到达的五分钟信息，下一根收盘成交。没有用完整日线补齐缺失的盘中时点。'));
+}
+function render(){
+  const x=current();
+  $('#scope').value=state.scope;
+  $('#subtitle').textContent=x.from+' 至 '+x.to+'　·　'+x.rows.length+' 组 × 250 日　·　每组 100 万元';
+  $('#note').textContent=x.description+'　含税前分红送转、费税、滑点与成交冲击。';
+  document.querySelectorAll('nav button').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.page===state.page)));
+  $('#screen').innerHTML=({overview,rolling,budget,costs,method})[state.page]();
+  $('#screen').querySelectorAll('table.returns tr').forEach(row=>row.children[1].classList.add('chart'));
+}
+function choose(k){
+  if(!Object.hasOwn(report.scopes,k))return;
+  state.scope=k;state.pick=k==='nine'?5:0;
+}
+function goto(id){
+  const target=document.getElementById(id);
+  if(target&&target.scrollIntoView)target.scrollIntoView({block:'start'});
+}
+document.addEventListener('click',e=>{
+  const button=e.target.closest('button');
+  if(!button)return;
+  const d=button.dataset;
+  if(d.page||d.jump)state.page=d.page||d.jump;
+  else if(d.key)state[d.key]=d.val;
+  else if(d.group!=null){state.pick=Number(d.group);state.page='rolling';}
+  else if(d.scope){choose(d.scope);state.page='overview';}
+  else return;
+  render();
+  if(d.key){
+    const selected=$('button[data-key="'+d.key+'"][aria-pressed=true]');
+    if(selected)selected.focus({preventScroll:true});
+  }
+  if(d.group!=null)goto('inspection');
+  if(d.scope||d.jump)goto('note');
+});
+document.addEventListener('change',e=>{
+  if(e.target.id==='scope')choose(e.target.value);
+  else if(e.target.id==='pick'){state.pick=Number(e.target.value);render();$('#pick').focus({preventScroll:true});return;}
+  else return;
+  render();
+});
+$('#scope').innerHTML=Object.entries(report.scopes).map(([key,x])=>'<option value="'+key+'">'+x.name+' · '+x.rows.length+' 组</option>').join('');
+$('#fingerprint').textContent=report.hash;
+choose(state.scope);
+render();
+</script>
+</body>
+</html>
