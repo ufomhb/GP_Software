@@ -111,7 +111,7 @@ window.mountPaperResearch = function (ui) {
     const preview = m.preview || [];
     $('#quantPreview').hidden = !preview.length;
     $('#quantModelSummary').textContent = [
-      '预测' + m.target + '的方向与涨跌幅',
+      (r.interval ? '每股每天只核对第一条有效预测。' : '') + '预测' + m.target + '的方向与涨跌幅',
       '已预测 ' + m.ready + ' 股日，事前验证通过 ' + m.qualified + ' 股日',
       '未就绪 ' + m.unavailable + ' 股日，待核对 ' + m.pending + ' 股日，无法核对 ' + m.excluded + ' 股日',
       !m.all.n && '未取得可核对结果，请检查样本、指数覆盖与历史长度',
@@ -242,7 +242,8 @@ window.mountPaperResearch = function (ui) {
       if (['queued', 'loading', 'computing'].includes(res.phase)) {
         archive.disabled=true;
         $('#quantReport').hidden = true;
-        status(res.phase === 'loading' ? '加载日线 ' + res.done + '/' + res.total : res.phase === 'queued' ? '任务已排队' : '正在计算收益、回撤与对照结果…');
+        status(res.phase === 'loading' ? (res.intraday ? '加载日线和 5 分钟线 ' : '加载日线 ') + res.done + '/' + res.total
+          : res.phase === 'queued' ? '任务已排队' : '正在计算收益、回撤与对照结果…');
         timer = setTimeout(() => load(), 1800);
         return;
       }

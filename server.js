@@ -13149,6 +13149,7 @@ const paperQuantDeps = {
 const paperQuant = createQuantRunner(paperQuantDeps);
 const paperResearch = createResearch({
   ...paperQuantDeps, timeline: loadWatchTimeline,
+  intradayFor: id => getKline(id, 5, 600),
   loadReport: id => dataStore.loadUserExtra(id, 'paper_research', null),
   saveReport: (id, report) => dataStore.saveUserExtra(id, 'paper_research', report),
 });

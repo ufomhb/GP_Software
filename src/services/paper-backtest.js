@@ -1,11 +1,12 @@
 'use strict';
 
-// 日线回放。信号只读前一交易日及更早的数据，成交只用下一交易日开盘价。
+// 日线回放用昨日收盘信号与今日开盘成交。分时回放用上一根 5 分钟线信号与下一根收盘成交。
 // 所有候选都在独立空仓账本中运行。预先计算评分，搜索时不重复计算指标。
 const L = require('./paper-ledger');
 const A = require('./paper-automation');
 const Q = require('./paper-quant');
 const Strategy = require('./stock-strategy');
+const Minute = require('./paper-intraday');
 const Execution = require('./paper-quant-execution');
 const Model = require('../../lib/quant/stock-model');
 const { observe } = require('./paper-risk');
@@ -23,7 +24,7 @@ function barsOf(rows, end) {
   return [...byDay.values()].sort((a, b) => a.d.localeCompare(b.d));
 }
 
-function prepare({ stocks, index, end, days, cfg, principal, rules, events = [], snapshots = null, holidays = [] }) {
+function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, rules, events = [], snapshots = null, holidays = [] }) {
   const off = new Set(holidays);
   const daysOf = rows => barsOf(rows, end).filter(bar => A.isTradingDay(bar.d, off));
   const indexBars = daysOf(index);
@@ -57,6 +58,8 @@ function prepare({ stocks, index, end, days, cfg, principal, rules, events = [],
         removed:[...prev.keys()].filter(id=>!current.byId.has(id)) });
     }
   }
+  const intraday = interval === '5m';
+  const feed = intraday ? Minute.marketSeries(minutes, calendar, indexMap) : null;
   const omitted = [], series = [];
   let gaps = 0, expected = 0, observed = 0;
   for (const stock of raw) {
@@ -64,20 +67,25 @@ function prepare({ stocks, index, end, days, cfg, principal, rules, events = [],
     const lookup = new Map(bars.map((b, i) => [b.d, i]));
     const first = membership ? membership.find(m=>m.byId.has(secid))?.byId.get(secid) : stock;
     if (!first) continue;
-    const study = adaptive ? Model.walk({ bars, index: indexBars, from: calendar[0], limit: stock.ratio,
+    const grouped = intraday ? Minute.group(stock.minutes) : null;
+    const study = adaptive ? Model.walk({ bars, index: indexBars, from: calendar[0], limit: stock.ratio, intraday,
       exDates: events.filter(e => e.secid === secid).map(e => e.exDate) }) : null;
     let valid = 0;
     const samples = dates.map((d, t) => {
       const bar = bars[lookup.get(d)];
       const item = membership ? membership[t].byId.get(secid) : stock;
       // 移出自选后不强平。仍按当日收盘价估值，再次加入后恢复信号。
-      if (!item) return {bar,score:null,active:false};
-      expected++;
       const i = lookup.get(calendar[t]);
-      if (!Q.isStock(secid) || !item.ratio || !item.name || /^(N|C)|ST|退/i.test(item.name)
-        || i == null || i < 60 || !bar || !(bar.v > 0) || !(bars[i].v > 0)) {
+      const eligible = !!(item && Q.isStock(secid) && item.ratio && item.name && !/^(N|C)|ST|退/i.test(item.name)
+        && i != null && i >= 60 && bars[i].v > 0 && (intraday || (bar && bar.v > 0)));
+      const points = intraday ? Minute.prices({ secid, day: d, name: item?.name, grouped,
+        prevClose: bars[i]?.c, history: { candles: eligible ? bars.slice(i - 119 < 0 ? 0 : i - 119, i + 1) : [], source: stock.source },
+        source: stock.source, context: study.contexts.get(d), market: feed.market[t], stats: feed.stats, eligible }) : null;
+      if (!item) return {bar,score:null,active:false,points};
+      expected++;
+      if (!eligible) {
         gaps++;
-        return {bar,score:null,active:true};
+        return {bar,score:null,active:true,points};
       }
       const last = bars[i];
       const pct = (last.c / bars[i - 1].c - 1) * 100;
@@ -87,7 +95,12 @@ function prepare({ stocks, index, end, days, cfg, principal, rules, events = [],
         : last.c * last.v * (stock.source === 'sina' ? 1 : 100);
       observed++; valid++;
       const sample = {bar,active:true,signalDay:last.d,prev:last.c,turnover,score,name:item.name,ratio:item.ratio};
-      if (study) {
+      if (intraday) {
+        sample.points = points;
+        sample.prediction = points.find(p => p?.prediction?.ready)?.prediction;
+        sample.outcome = study.outcomes.get(d);
+        sample.signalDay = d;
+      } else if (study) {
         sample.prediction = study.signals.get(last.d) || Model.unavailable('模型历史不足');
         // 成熟收益独立存放，只用于事后统计，不传给决策或撮合。
         sample.outcome = study.outcomes.get(last.d);
@@ -98,11 +111,13 @@ function prepare({ stocks, index, end, days, cfg, principal, rules, events = [],
       omitted.push({secid,name:first.name,reason:stock.error || '有效期内历史不足、停牌或标的不适用'});
       continue;
     }
-    const previewDay = membership ? calendar.at(-2) : calendar.at(-1);
+    const previewDay = !intraday && membership ? calendar.at(-2) : calendar.at(-1);
     const latest = membership ? membership.at(-1).byId.get(secid) : stock;
+    const lastPoint = intraday ? samples.at(-1).points.findLastIndex(p => !!p?.prediction) : -1;
+    const prediction = intraday ? samples.at(-1).points[lastPoint]?.prediction : study?.signals.get(previewDay);
     const preview = study && latest && latest.name && !/^(N|C)|ST|退/i.test(latest.name)
-      ? { secid, name: latest.name, day: previewDay,
-        prediction: study.signals.get(previewDay) || Model.unavailable('模型历史不足') } : null;
+      ? { secid, name: latest.name, day: previewDay + (lastPoint >= 0 ? ' ' + Minute.times[lastPoint] : ''),
+        prediction: prediction || Model.unavailable(intraday ? '当日分时数据不足' : '模型历史不足') } : null;
     series.push({secid,name:first.name,industry:stock.industry,source:stock.source,samples,preview});
   }
   if (!series.length) throw new Error('没有满足历史要求的自选股票，需至少 60 个预热交易日和有效期内的行情');
@@ -111,7 +126,8 @@ function prepare({ stocks, index, end, days, cfg, principal, rules, events = [],
     emptyDays:membership?.filter(m=>!m.byId.size).length || 0,
     universe:series.length+omitted.length };
   const sizes = membership ? membership.map(m=>m.byId.size) : dates.map(()=>series.length + omitted.length);
-  return {dates,series,indexMap,useIndex,omitted,gaps,cfg,principal,events,coverage,sizes};
+  if (feed && !feed.stats.available) throw new Error('未取得与沪深 300 同时点的个股 5 分钟线，无法回放');
+  return {dates,series,indexMap,useIndex,omitted,gaps,cfg,principal,events,coverage,sizes,interval:feed?.stats};
 }
 
 function simulate(data, rules, start, end, { hold = false, details = false } = {}) {
@@ -127,61 +143,76 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
     const actions = events.filter(e => e.exDate === day && byId.has(e.secid));
     if (actions.length) A.applyCorporateActions({ account, events: actions, todayKey: day, at });
     let buys = 0, loss = 0, stop = false;
-    const intents = [];
-    const open = new Map();
+    const traded = new Set();
+    const intraday = !!data.interval && !hold;
     let missing = false;
-    for (const stock of series) {
-      const { secid } = stock;
-      const sample = stock.samples[i];
-      const pos = account.positions[secid];
-      const held = pos?.shares > 0;
-      if (sample.bar) open.set(secid, { price: sample.bar.o, industry:stock.industry });
-      else if (held) missing = true;
-      if (sample.score == null || (hold && i !== start)) continue;
-      const change = held ? (sample.prev / pos.cost - 1) * 100 : null;
-      const decision = hold
-        ? { side: 'buy', rank: sample.score, reason: '期初等额买入', budgetPct: 100 / Math.max(1, data.sizes[start]) }
-        : Strategy.decide({ held, change, score: sample.score, rules, prediction: sample.prediction });
-      if (decision.side) intents.push({ stock, sample, held, ...decision });
-    }
-    if (missing) missingDays++;
-    const markOpen = () => {
-      if (missing) return;
-      risk = observe(risk, L.accountTotals(account, open).total, 0, hold ? 101 : rules.drawdownPct, at);
-    };
-    markOpen();
-    intents.sort(Strategy.compare);
-    for (const { stock, sample, held, reason, side, budgetPct } of intents) {
-      const { secid } = stock;
-      const { name, ratio } = sample;
-      if (!held && !hold && (stop || missing || risk?.haltedAt || buys >= rules.maxBuys)) { blocked++; continue; }
-      const q = { secid, code: secid.slice(2), name, priceMode: 'live', price: sample.bar.o, prevClose: sample.prev, amount: sample.turnover };
-      const plan = Execution.plan({ account, quotes: open, q, side, day, cfg, rules, ratio, hold,
-        budget: principal * (budgetPct || rules.budgetPct) / 100, prediction: sample.prediction });
-      if (plan.reason) { blocked++; continue; }
-      const { price, shares } = plan.order;
-      const fill = Execution.submit(account, plan.order, { quote: q, at, fees: cfg.fees });
-      if (fill.error) { blocked++; continue; }
-      account = fill.account;
-      const t = fill.trade;
-      fees += t.fee;
-      turnover += t.amount;
-      if (held) {
-        sold++;
-        if (t.realized > 0) wins++;
-        loss = L.round2(loss + t.realized);
-        if (loss <= -principal * rules.lossPct / 100) stop = true;
-      } else { bought++; buys++; }
-      markOpen();
-      if (details) fills.push({ day, signalDay: sample.signalDay, secid, name, side, price, shares, reason,
-        score: sample.score, fee: t.fee, realized: t.realized,
-        ...(!hold && Strategy.adaptive(rules) ? { prediction: sample.prediction,
-          budgetPct: held ? null : L.round4(budgetPct), costPct: plan.costPct } : {}) });
+    // 空仓等额对照仍在首日开盘尝试一次，不会利用盘中路径挑选入场时点。
+    for (let frame = -1; frame < (intraday ? Minute.times.length : 0); frame++) {
+      const intents = [], prices = new Map();
+      let incomplete = false;
+      const time = frame < 0 ? at : Minute.timestamp(day, Minute.times[frame]);
+      for (const stock of series) {
+        const { secid } = stock;
+        const sample = stock.samples[i];
+        const pos = account.positions[secid];
+        const held = pos?.shares > 0;
+        const point = sample.points?.[frame];
+        const price = frame < 0 ? sample.bar?.o : point?.price;
+        if (price > 0) prices.set(secid, { price, industry: stock.industry });
+        else if (held) incomplete = true;
+        if (intraday && (!Minute.tradable(frame) || traded.has(secid))) continue;
+        const signal = intraday ? sample.points[frame - 1] : sample;
+        if (!price || signal?.score == null || (hold && i !== start)) continue;
+        const change = held ? ((intraday ? signal.price : sample.prev) / pos.cost - 1) * 100 : null;
+        const decision = hold
+          ? { side: 'buy', rank: sample.score, reason: '期初等额买入', budgetPct: 100 / Math.max(1, data.sizes[start]) }
+          : Strategy.decide({ held, change, score: signal.score, rules, prediction: signal.prediction });
+        if (decision.side) intents.push({ stock, sample, held, signal, ...decision });
+      }
+      if (incomplete) missing = true;
+      const mark = () => {
+        if (incomplete) return;
+        risk = observe(risk, L.accountTotals(account, prices).total, 0, hold ? 101 : rules.drawdownPct, time);
+      };
+      mark();
+      intents.sort(Strategy.compare);
+      for (const { stock, sample, held, reason, side, budgetPct, signal } of intents) {
+        const { secid } = stock;
+        const { name, ratio } = sample;
+        if (!held && !hold && (stop || incomplete || risk?.haltedAt || buys >= rules.maxBuys)) { blocked++; continue; }
+        const q = { secid, code: secid.slice(2), name, priceMode: 'live', price: prices.get(secid).price,
+          prevClose: sample.prev, amount: intraday ? signal.amount : sample.turnover };
+        const plan = Execution.plan({ account, quotes: prices, q, side, day, cfg, rules, ratio, hold,
+          budget: principal * (budgetPct || rules.budgetPct) / 100, prediction: signal.prediction });
+        if (plan.reason) { blocked++; continue; }
+        const { price, shares } = plan.order;
+        const fill = Execution.submit(account, plan.order, { quote: q, at: time, fees: cfg.fees });
+        if (fill.error) { blocked++; continue; }
+        account = fill.account;
+        traded.add(secid);
+        const t = fill.trade;
+        fees += t.fee;
+        turnover += t.amount;
+        if (held) {
+          sold++;
+          if (t.realized > 0) wins++;
+          loss = L.round2(loss + t.realized);
+          if (loss <= -principal * rules.lossPct / 100) stop = true;
+        } else { bought++; buys++; }
+        mark();
+        if (details) fills.push({ day, signalDay: sample.signalDay, secid, name, side, price, shares, reason,
+          score: signal.score, fee: t.fee, realized: t.realized,
+          ...(intraday ? { signalTime: Minute.times[frame - 1], fillTime: Minute.times[frame] } : {}),
+          ...(!hold && Strategy.adaptive(rules) ? { prediction: signal.prediction,
+            budgetPct: held ? null : L.round4(budgetPct), costPct: plan.costPct } : {}) });
+      }
     }
     for (const s of series) {
       const bar = s.samples[i].bar;
       if (bar) marks.set(s.secid, { price: bar.c });
+      else if (account.positions[s.secid]?.shares > 0) missing = true;
     }
+    if (missing) missingDays++;
     // 移出自选后仍有持仓时可能缺少 K 线，沿用最近可得价用于展示，不能当作完整估值通过调参。
     const equity = L.accountTotals(account, marks).total;
     risk = observe(risk, equity, 0, hold ? 101 : rules.drawdownPct, Date.parse(day + 'T15:00:00+08:00'));
@@ -297,7 +328,7 @@ function assessment(data) {
       if (p.quality.passed) qualified++;
       if (sample.outcome) {
         resolved.push({ up: p.up, base: p.base, expected: p.expected, ret: sample.outcome.ret, passed: p.quality.passed });
-      } else if (sample.signalDay === data.dates.at(-2) || data.dates.length === 1) pending++;
+      } else if (sample.signalDay >= data.dates.at(-2) || data.dates.length === 1) pending++;
       else excluded++;
     }
   }
@@ -309,6 +340,7 @@ function run(input) {
   const rules = Q.settings(input.rules);
   const adaptive = Strategy.adaptive(rules);
   if (adaptive && input.optimize) throw new Error('自适应量化每日重估，不参与规则参数搜索');
+  if (input.interval && (!adaptive || input.interval !== '5m' || input.days !== 10)) throw new Error('请选择自适应量化近 10 日分时回放');
   const data = prepare({ ...input, rules });
   const { dates, indexMap, useIndex, omitted, gaps } = data;
   data.end = input.end;
@@ -336,6 +368,7 @@ function run(input) {
   const tuning = input.optimize ? optimize(data, rules, check, strategy, equal) : null;
   delete check.last;
   return { rules, days: n, principal: input.principal, fees: input.cfg.fees, strategy, equal, index,
+    ...(data.interval ? { interval: data.interval } : {}),
     ...(control ? { control, excessControl: L.round4(strategy.pct - control.pct), model: assessment(data) } : {}),
     excess: L.round4(strategy.pct - equal.pct), excessIndex: index ? L.round4(strategy.pct - index.pct) : null,
     universe:data.coverage.universe, coverage:data.coverage, validation:check, included: data.series.length, omitted, gaps, curve, fills,

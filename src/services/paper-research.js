@@ -37,7 +37,7 @@ const latest = (now, holidays) => {
 };
 
 function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, config, holidaysOf, corporateOf,
-  limitRatio, writable, historyFor, loadReport, saveReport, industries, timeline = () => [], clock = Date.now, calculate = compute }) {
+  limitRatio, writable, historyFor, intradayFor, loadReport, saveReport, industries, timeline = () => [], clock = Date.now, calculate = compute }) {
   const jobs = new Map();
   let queue = Promise.resolve();
   function admin(id) {
@@ -79,7 +79,7 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     const saved=runId ? all.find(r=>r.runId===runId) : latestRun;
     if (!saved) throw error(404,'回测报告已轮换');
     const history=all.filter(r=>r.report && r.runId).map(r=>({at:r.at,id:r.runId,days:r.report.days,pct:r.report.strategy?.pct,
-      engine:r.report.rules?.engine || 'rules',mode:r.report.coverage?.mode || 'current'}));
+      engine:r.report.rules?.engine || 'rules',intraday:!!r.report.interval,mode:r.report.coverage?.mode || 'current'}));
     const account = accountOf(u);
     const principal = L.round2(account.initial + account.capital.injected);
     const end = latest(clock(), holidaysOf());
@@ -90,7 +90,7 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
       || saved.basis !== basis(principal, config(), corporateOf(), end, digest) };
   }
   async function execute(id, job, context) {
-    const { stocks, version, rules, days, end, optimize, scheduled, signature, principal, cfg, events, plan, holidays } = context;
+    const { stocks, version, rules, days, end, interval, optimize, scheduled, signature, principal, cfg, events, plan, holidays } = context;
     function check() {
       if (job.cancelled) throw error(409,'已取消回测');
       const u = admin(id);
@@ -118,6 +118,15 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
             if (!data?.stale && data?.candles?.length) fetched.set(secid, { bars: data.candles, source: data.source });
           } catch { /* 缺报列入报告，禁止自动替换 */ }
           job.done++;
+          if (interval && !job.cancelled) {
+            try {
+              const ticks = fetched.has(secid) && await intradayFor(secid);
+              if (ticks && !ticks.stale && ticks.source === 'sina' && Array.isArray(ticks.candles)) {
+                fetched.get(secid).minutes = ticks.candles;
+              }
+            } catch { /* 统计分钟线缺口，不使用日线推演分钟路径 */ }
+            job.done++;
+          }
         }
       }
       await Promise.all(Array.from({ length: Math.min(4, ids.length) }, load));
@@ -126,7 +135,7 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
       check();
       job.phase = 'computing';
       const report = await calculate({ days, end, principal, rules, cfg, events, optimize, holidays, snapshots:plan?.events,
-        index: fetched.get('1.000300')?.bars,
+        interval, index: fetched.get(Model.INDEX)?.bars, minutes: fetched.get(Model.INDEX)?.minutes,
         stocks: stocks.map(stock => ({ ...stock, industry:labels.get(stock.secid), ...(fetched.get(stock.secid) || { error: '日线请求失败或已过期' }) })),
       });
       await lock(() => {
@@ -171,9 +180,11 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     const id = u.id;
     if (!writable()) throw error(503, '请在活动主机回测');
     if (jobs.has(id)) throw error(409, '本账号已有回测任务');
-    if (!body || ![60, 120, 250].includes(body.days) || typeof body.optimize !== 'boolean'
-      || (body.mode !== undefined && !['history','current'].includes(body.mode))
-      || Object.keys(body).some(k => !['days', 'rules', 'optimize','mode'].includes(k))) throw error(400, '请选择回测周期和模式');
+    const intraday = body?.interval === '5m';
+    if (!body || (body.interval !== undefined && !intraday)
+      || (intraday ? body.days !== 10 || !Strategy.adaptive(body.rules) : ![60, 120, 250].includes(body.days))
+      || typeof body.optimize !== 'boolean' || (body.mode !== undefined && !['history','current'].includes(body.mode))
+      || Object.keys(body).some(k => !['days', 'rules', 'optimize','mode','interval'].includes(k))) throw error(400, '请选择回测周期和模式');
     const rules = Q.settings(body.rules);
     if (Strategy.adaptive(rules) && body.optimize) throw error(400, '自适应量化每日重估，不参与规则参数搜索');
     const current = watch(u);
@@ -188,8 +199,8 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     const principal = L.round2(account.initial + account.capital.injected);
     const { fees, trading } = config();
     const context = { stocks, plan, holidays, version, rules, principal, cfg: { fees, trading }, events: corporateOf(), days: body.days,
-      signature: JSON.stringify(current), end, optimize: body.optimize, scheduled };
-    const job = { phase: 'queued', done: 0, total: stocks.length + 1, at: clock(), scheduled };
+      signature: JSON.stringify(current), end, interval: body.interval, optimize: body.optimize, scheduled };
+    const job = { phase: 'queued', done: 0, total: (stocks.length + 1) * (intraday ? 2 : 1), at: clock(), scheduled, intraday };
     jobs.set(id, job);
     // 同时只允许一个计算任务，每位管理员最多排一个。用户刷新或关闭页面不会重复启动。
     queue = queue.then(() => execute(id, job, context)).catch(err => console.error('回测异常', err.message));
