@@ -1,0 +1,447 @@
+'use strict';
+
+// 只读监控。行情、信号、拟操作、成交和估值来自同一轮服务端决策。
+window.mountQuantLive = function (ui) {
+  const { $, esc } = ui;
+  const panel = $('#sec-quantLive');
+  const chart = $('#qlChart');
+  const search = $('#qlSearch'), filter = $('#qlFilter');
+  const finite = Number.isFinite;
+  const digits = (v, places = 2) => finite(v) ? v.toLocaleString('zh-CN',
+    { minimumFractionDigits: places, maximumFractionDigits: places }) : '—';
+  const signed = (v, places) => (v > 0 ? '+' : '') + digits(v, places);
+  const pct = v => finite(v) ? signed(v, v && Math.abs(v) < .005 ? 4 : 2) + '%' : '—';
+  const probability = v => finite(v) ? digits(100 * v, 1) + '%' : '—';
+  const tone = v => v > 0 ? 'ql-up' : v < 0 ? 'ql-down' : '';
+  const code = row => String(row.secid || '').split('.').at(-1);
+  const action = row => row.planned || (['buy', 'sell'].includes(row.action) ? row.action : '');
+  const stamp = at => finite(at) && at > 0 ? new Date(at + 28800000).toISOString().slice(0, 19).replace('T', ' ') : '';
+  const time = at => stamp(at).slice(11) || '—';
+  const empty = text => `<div class="ql-empty">${esc(text)}</div>`;
+  const setMessage = (selector, text) => {
+    const el = $(selector);
+    el.hidden = !text;
+    el.textContent = text || '';
+  };
+  let current, series, feed, refresh, countdown, request, nextAt, snapshotKey;
+  const expanded = new Set();
+
+  function header(d) {
+    const stale = d.enabled && d.writable && d.session.open && d.now - (d.lastAt || d.changedAt) > 120000;
+    const trading = d.enabled && d.writable && d.session.open;
+    const halted = d.today.halted || d.risk?.haltedAt || d.incomplete;
+    const session = !d.enabled ? (d.version ? '已暂停' : '未启动') : !d.writable ? '本机不执行'
+      : !d.session.open ? '休市待机' : stale ? '扫描延迟' : !d.lastAt ? '等待扫描'
+      : d.error ? '扫描有异常' : d.observeOnly ? '只观察' : halted ? '已停买' : '模拟运行中';
+    panel.dataset.live = trading && !!d.lastAt && !stale && !d.error ? 'on' : 'off';
+    $('#qlStatus').textContent = session;
+    $('#qlMode').textContent = d.version ? ui.quantEngineName(d.rules.engine) : '量化盯盘';
+    const last = d.lastAt ? stamp(d.lastAt) : '';
+    const old = last && last.slice(0, 10) !== d.today.day;
+    $('#qlSession').textContent = [
+      d.username + ' 的模拟盘', d.session.label, d.enabled && '盘中每分钟扫描',
+      last && (old || !trading ? '上次扫描 ' : '最近扫描 ') + (old ? last : time(d.lastAt)),
+      !d.session.open && d.session.next && '下次开盘 ' + d.session.next,
+    ].filter(Boolean).join('  ·  ');
+    const notes = [
+      !d.enabled && (d.version ? '策略已暂停，保留最近一次运行记录。' : '在「策略设置」选择模式并确认启动后，这里会自动显示扫描结果。'),
+      d.enabled && !d.writable && '当前为非活动实例，请在活动主机查看最新扫描。',
+      d.enabled && d.observeOnly && '当前只观察信号，拟操作不会成交或产生收益。',
+      !d.eligible && '请在终端的自选股票中添加沪深普通 A 股。',
+      old && '以下判断来自最近一个有记录的交易日。',
+      stale && '超过两分钟未收到新扫描，请检查任务状态。',
+      d.error, d.incomplete && '全户估值不完整或除权待核对，暂停买入。',
+      d.risk?.haltedAt && '全户回撤触线，暂停买入。', d.today.halted && '今日自动卖出亏损触线，暂停买入。',
+    ].filter(Boolean);
+    setMessage('#qlNotice', notes.join(' '));
+  }
+
+  function summary(d) {
+    const adaptive = !!d.rules.engine && d.rules.engine !== 'rules';
+    const rows = d.items, ready = adaptive ? d.model.ready : d.scored;
+    const count = side => rows.filter(r => action(r) === side).length;
+    const skipped = rows.filter(r => r.action === 'skip').length;
+    const held = rows.filter(r => r.held > 0).length;
+    const risk = d.risk, today = d.today;
+    const metric = (title, value, sub) =>
+      `<div><span>${title}</span><b>${value}</b><small>${sub}</small></div>`;
+    const number = n => digits(n, 0);
+    const signal = d.observeOnly ? '拟' : '';
+    $('#qlMetrics').innerHTML =
+      metric(adaptive ? '模型就绪' : '技术评分覆盖', `${number(ready)} <i>/ ${number(d.eligible)} 只</i>`,
+        adaptive ? `短期验证通过 ${number(d.model.passed)} 只` : `买入 ≥ ${number(d.rules.buyScore)} 分 · 卖出 ≤ ${number(d.rules.sellScore)} 分`)
+      + metric(d.observeOnly ? '本轮拟操作' : '本轮模拟成交', d.lastAt
+        ? `<span class="ql-up">${signal}买 ${count('buy')}</span>　<span class="ql-down">${signal}卖 ${count('sell')}</span>` : '—',
+        d.lastAt ? `持有或观望 ${rows.length - skipped - count('buy') - count('sell')} 只 · 跳过 ${skipped} 只` : '等待本轮判断')
+      + metric('今日自动卖出盈亏 · 元', `<span class="${tone(today.realized)}">${signed(today.realized)}</span>`,
+        `全部模式 · 买 ${number(today.buys)} 笔 / 卖 ${number(today.sells)} 笔`)
+      + metric('全户可用现金 · 元', digits(d.available),
+        `自选持仓 ${held} 只` + (risk && !d.observeOnly ? ' · 回撤 ' + digits(risk.current) + '%' : ''));
+    const p = rows.find(r => r.prediction?.ready)?.prediction;
+    const r = d.rules;
+    const values = [
+      !adaptive && `单股预算 ≤ ${number(r.budgetPct)}%`,
+      adaptive && `净收益缓冲 ${number(r.edgeBps)} 基点`,
+      p?.market && `沪深 300 ${pct(p.market.pct)}`,
+      p?.trend && (p.trend.rising ? '指数处于上升期' : '指数未处于上升期'),
+      p?.breadth && `站上 20 日线 ${number(p.breadth.above)}/${number(p.breadth.n)} 只`,
+      d.model.allocation && `风控仓位上限 ${digits(d.model.allocation.cap, 1)}%`,
+      `止损 ${number(r.stopLoss)}% · 止盈 ${number(r.takeProfit)}%`,
+      `每日最多开仓 ${number(r.maxBuys)} 笔`,
+    ];
+    $('#qlAnalysis').innerHTML = values.filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('');
+  }
+
+  function renderFeed(previous) {
+    const d = current;
+    const mode = feed || (d.operations.length ? 'operations' : 'scans');
+    const scans = mode === 'scans';
+    const list = d[mode], box = $('#qlFeed');
+    const first = previous?.[mode]?.[0];
+    for (const b of $('#qlFeedMode').children) b.setAttribute('aria-pressed', b.dataset.feed === mode);
+    $('#qlFeedMode [data-feed="operations"]').textContent = d.observeOnly ? '拟操作' : '模拟成交';
+    $('#qlFeedNote').textContent = scans ? '本次策略最近 30 轮扫描，按时间倒序。'
+      : d.observeOnly ? '本日最近 60 条拟操作，方向和数量不变时只记一次。'
+      : '本次策略最近 60 笔模拟成交，价格和费用以账本为准。';
+    const before = box.scrollTop;
+    box.innerHTML = list.map(x => {
+      const at = scans ? x.at : x.ts;
+      const fresh = first && at > (first.ts || first.at);
+      const label = stamp(at).slice(0, 10) === d.today.day ? time(at) : stamp(at).slice(5);
+      let title, detail, note, kind;
+      if (scans) {
+        kind = x.incomplete ? 'warn' : 'scan';
+        title = x.incomplete ? '估值不全' : '扫描完成';
+        detail = `${finite(x.modelReady) ? '模型就绪 ' + x.modelReady : '已评分 ' + x.scored} / ${x.count}`;
+        note = `跳过 ${x.skipped} 只　·　${x.observation ? '拟操作' : '成交'} ${x.signals} 笔`;
+      } else {
+        kind = x.side === 'buy' ? 'buy' : 'sell';
+        title = (d.observeOnly ? '拟' : '') + (kind === 'buy' ? '买入' : '卖出') + '　' + (x.name || code(x));
+        detail = `${code(x)} · ${digits(x.shares, 0)} 股 × ${digits(x.price)} 元`;
+        if (!d.observeOnly) detail += ` · 费用 ${digits(x.fee)}`;
+        if (finite(x.realized)) detail += ` · 已实现 ${signed(x.realized)}`;
+        note = x.note;
+      }
+      return `<div class="ql-event ${fresh ? 'ql-new' : ''}" data-kind="${kind}">
+        <div class="ql-line ql-spread"><b>${esc(title)}</b><time>${esc(label)}</time></div>
+        <p>${esc(detail)}</p><small>${esc(note)}</small></div>`;
+    }).join('') || empty(scans ? '启动后，盘中扫描记录会显示在这里。' : d.observeOnly ? '本轮尚无拟操作。' : '本次策略还没有模拟成交。');
+    box.scrollTop = before;
+  }
+
+  function decision(row) {
+    if (action(row)) return [action(row), (row.planned ? '拟' : '已') + (action(row) === 'buy' ? '买入' : '卖出')];
+    if (row.action === 'hold') return ['hold', row.held ? '持有' : '观望'];
+    if (row.intent) return ['warn', row.intent === 'buy' ? '买入受限' : '卖出受限'];
+    return ['skip', row.reason === '等待盘中扫描' ? '待扫描' : '跳过'];
+  }
+
+  function renderRows(previous) {
+    const d = current, term = search.value.trim().toLowerCase();
+    const adaptive = !!d.rules.engine && d.rules.engine !== 'rules';
+    const multi = adaptive && d.rules.engine !== 'adaptive';
+    const prior = new Map(previous?.items.map(r => [r.secid, r]));
+    const rows = d.items.filter(row => {
+      if (term && !(row.secid + ' ' + row.name).toLowerCase().includes(term)) return false;
+      if (filter.value === 'held') return row.held > 0;
+      if (filter.value === 'action') return !!action(row);
+      return filter.value === 'all' || (!action(row) && row.action === filter.value);
+    });
+    const priority = r => action(r) ? 0 : r.intent ? 1 : r.held ? 2 : r.action === 'skip' ? 4 : 3;
+    rows.sort((a, b) => priority(a) - priority(b));
+    $('#qlCount').textContent = `${rows.length} / ${d.items.length} 只`;
+    const focus = document.activeElement?.closest('.ql-row')?.dataset.id;
+    const column = adaptive ? '上涨概率' : '技术分';
+    const second = multi ? '十日情景' : adaptive ? '一日预期' : '持仓浮盈亏';
+    const head = `<div class="ql-columns" aria-hidden="true"><span>股票 / 代码</span><span>扫描价 / 涨跌</span>
+      <span>${column}</span><span>${second}</span><span>本轮判断与依据</span></div>`;
+    const cell = (value, sub, cls = '') => `<span><b class="${cls}">${esc(value)}</b><small>${esc(sub)}</small></span>`;
+    const box = $('#qlRows');
+    box.innerHTML = rows.length ? head + rows.map(row => {
+      const p = row.prediction;
+      const [kind, label] = decision(row);
+      const metric = adaptive ? (p?.ready ? probability(p.up) : '—') : digits(row.score, 0);
+      const strength = adaptive ? p?.up * 100 : row.score;
+      const width = finite(strength) ? Math.min(100, Math.max(0, strength)) : 0;
+      const value = multi ? p?.cycle?.room : adaptive ? p?.expected : row.floating;
+      const sub = adaptive ? (p?.ready ? (p.quality?.passed ? '验证通过' : '未通过验证') : '未就绪')
+        : row.held ? digits(row.held, 0) + ' 股' : '未持仓';
+      const last = prior.get(row.secid);
+      const changed = last && (decision(last)[1] !== label || last.reason !== row.reason);
+      const reason = row.reason || p?.reason || '等待扫描';
+      const basis = [
+        `报价 ${time(row.quoteAt)}`, row.provider, `技术分 ${digits(row.score, 0)}`,
+        `持仓 ${digits(row.held, 0)} 股`, row.held && `成本 ${digits(row.cost, 4)} 元`,
+        row.held && `浮盈亏 ${signed(row.floating)} 元`,
+        row.intent && `初步意向 ${row.intent === 'buy' ? '买入' : '卖出'}`,
+        row.shares && `${row.planned ? '拟操作' : '成交'} ${digits(row.shares, 0)} 股`,
+        finite(row.budgetPct) && `单股预算 ${digits(row.budgetPct)}%`,
+        finite(row.cap) && `仓位上限 ${digits(row.cap)}%`,
+        finite(row.costPct) && `往返成本 ${digits(row.costPct)}%`,
+      ].filter(Boolean);
+      const prediction = p?.ready && p.quality && p.market ? ui.quantPrediction(p, row) : '';
+      return `<details class="ql-row ${changed ? 'ql-new' : ''}" data-id="${esc(row.secid)}"${expanded.has(row.secid) ? ' open' : ''}>
+        <summary class="ql-columns">
+          ${cell(row.name || code(row), code(row))}
+          ${cell(digits(row.price), pct(row.changePct), tone(row.changePct))}
+          <span class="ql-strength"><small>${column}</small><b>${metric}</b><i><i style="width:${width}%"></i></i></span>
+          <span class="ql-secondary"><small>${second}</small><b class="${tone(value)}">${adaptive ? pct(value) : signed(value)}</b><small>${sub}</small></span>
+          <span class="ql-why"><b data-kind="${kind}">${label}</b><span>${esc(reason)}</span></span>
+        </summary>
+        <div class="ql-detail">${basis.map(v => `<span>${esc(v)}</span>`).join('')}${prediction}</div>
+      </details>`;
+    }).join('') : empty(d.items.length ? '没有符合条件的股票。' : '自选列表为空，请先在终端添加股票。');
+    if (focus) [...box.querySelectorAll('.ql-row')].find(el => el.dataset.id === focus)
+      ?.querySelector('summary').focus({ preventScroll: true });
+  }
+
+  $('#qlRows').addEventListener('toggle', e => {
+    const item = e.target;
+    if (!item.classList.contains('ql-row') || !item.isConnected) return;
+    if (item.open) expanded.add(item.dataset.id);
+    else expanded.delete(item.dataset.id);
+  }, true);
+  search.addEventListener('input', () => { if (current) renderRows(); });
+  filter.addEventListener('change', () => { if (current) renderRows(); });
+
+  // 以真实扫描时间定位，午间休市不占横轴。漏报或任务停顿时断线，单点不向两侧补值。
+  let plot, inspected = null;
+  function drawChart(animate = false) {
+    const d = current, c = d.curve;
+    const history = series === 'history', reference = series === 'meanPct';
+    const points = history ? d.history : c?.points || [];
+    const value = p => history ? p?.cumulative : p?.[series];
+    const format = v => reference ? pct(v) : finite(v) ? signed(v) + ' 元' : '—';
+    const last = points.at(-1), latest = value(last);
+    const valid = points.map(value).filter(finite);
+    const label = p => history ? p.day : time(p.at);
+    const note = history ? '全部模式自动卖出的累计已实现盈亏，含交易费用。显示最近 250 个自动成交日。'
+      : reference ? '各轮有效自选报价相对昨收的平均涨跌幅，仅供参考。有效标的会随报价变化。'
+      : '从本日首次扫描或策略重启起，按自选在管持仓的市价变化计入盈亏，含原有仓位、自动成交费用和滑点。'
+        + (c?.rebased ? ' 外部调仓后重新计价。' : '') + (c?.missing ? ' 持仓缺价或除权待核对，曲线暂缺。' : '');
+    for (const b of $('#qlSeries').children) {
+      b.hidden = b.dataset.series === 'pnl' && d.observeOnly;
+      b.setAttribute('aria-pressed', b.dataset.series === series);
+    }
+    const sub = history ? '全部模式' : reference ? `有效报价 ${digits(last?.quoted, 0)} 只`
+      : c?.principal > 0 && finite(latest) ? '占起始本金 ' + pct(100 * latest / c.principal) : '';
+    const date = history ? last?.day : c?.day;
+    $('#qlValue').innerHTML = `<b class="${tone(latest)}">${format(latest)}</b><span>${esc(sub)}</span><time>${esc(date)}</time>`;
+    $('#qlBasis').textContent = note;
+    plot = null;
+    if (!valid.length) {
+      chart.removeAttribute('tabindex');
+      chart.removeAttribute('role');
+      for (const k of ['min', 'max', 'now', 'text']) chart.removeAttribute('aria-value' + k);
+      chart.innerHTML = empty(history ? '还没有自动成交日记录。' : points.length ? '暂无可用估值，等待有效报价。'
+        : !d.enabled ? '启动策略后，盘中每分钟记录一个收益点。' : '等待这次策略的首次盘中扫描。');
+      return;
+    }
+    const width = Math.max(240, Math.floor(chart.clientWidth || 660));
+    const height = Math.max(160, Math.floor(chart.clientHeight || 196));
+    const top = 14, bottom = height - 26;
+    const hi = Math.max(...valid), lo = Math.min(...valid);
+    const pad = Math.max(.01, (hi - lo) * .12, hi === lo ? Math.abs(hi) * .05 : 0);
+    const upper = hi + pad, lower = lo - pad;
+    const tick = n => Math.abs(n) >= 10000 ? digits(n / 10000, 2) + '万'
+      : digits(n, pad < .05 ? 3 : 2) + (reference ? '%' : '');
+    const left = Math.max(tick(upper).length, tick(lower).length) * 7 + 14, right = width - 11;
+    const minutes = (p, i) => {
+      if (history) return i;
+      const minute = (Math.floor(p.at / 60000) + 480) % 1440;
+      return minute >= 780 ? minute - 89 : minute;
+    };
+    const times = points.map(minutes);
+    const span = times.at(-1) - times[0];
+    const xs = times.map(t => span > 0 ? left + (t - times[0]) / span * (right - left) : (left + right) / 2);
+    const y = v => top + (upper - v) * (bottom - top) / (upper - lower);
+    const pos = i => `${xs[i].toFixed(2)} ${y(value(points[i])).toFixed(2)}`;
+    let axes = '', strokes = '', pins = '';
+    for (let j = 0; j <= 4; j++) {
+      const v = upper - (upper - lower) * j / 4, line = y(v);
+      axes += `<path class="ql-gridline" d="M${left} ${line}H${right}"/><text x="${left - 9}" y="${line + 4}" text-anchor="end">${tick(v)}</text>`;
+    }
+    if (lower < 0 && upper > 0) axes += `<path class="ql-zero" d="M${left} ${y(0)}H${right}"/>`;
+    let prevX = -Infinity;
+    const spacing = Math.max(56, (right - left) / 6);
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i], x = xs[i], v = value(p);
+      if (i === points.length - 1 || (x - prevX >= spacing && right - x >= 58)) {
+        const anchor = points.length === 1 ? 'middle' : i === points.length - 1 ? 'end' : !i ? 'start' : 'middle';
+        axes += `<text x="${x}" y="${height - 4}" text-anchor="${anchor}">${esc(history ? p.day.slice(5) : time(p.at).slice(0, 5))}</text>`;
+        prevX = x;
+      }
+      if (!finite(v)) continue;
+      const adjacent = j => points[j] && finite(value(points[j])) && Math.abs(times[i] - times[j]) <= 2;
+      if (!adjacent(i - 1)) {
+        let end = i;
+        while (end + 1 < points.length && finite(value(points[end + 1])) && times[end + 1] - times[end] <= 2) end++;
+        const path = 'M' + points.slice(i, end + 1).map((_, j) => pos(i + j)).join('L');
+        if (i === end) strokes += `<circle cx="${x}" cy="${y(v)}" r="3" fill="currentColor"/>`;
+        else strokes += `<path fill="url(#qlGradient)" d="${path}V${bottom}H${x}Z"/><path class="ql-stroke" d="${path}"/>`;
+      }
+      if (!history && !reference && (p.buys || p.sells)) {
+        const text = p.buys && p.sells ? '双' : p.buys ? '买' : '卖';
+        pins += `<g transform="translate(${x} ${y(v)})" class="ql-pin ${p.buys ? 'ql-up' : 'ql-down'}">
+          <circle r="10"/><text y="3.6" text-anchor="middle">${text}</text></g>`;
+      } else if (i === points.length - 1) {
+        pins += `<circle class="ql-halo" cx="${x}" cy="${y(v)}" r="8"/><circle class="ql-dot" cx="${x}" cy="${y(v)}" r="4"/>`;
+      }
+    }
+    chart.innerHTML = `<svg aria-hidden="true" viewBox="0 0 ${width} ${height}">
+      <defs><linearGradient id="qlGradient" x1="0" x2="0" y1="0" y2="1">
+        <stop stop-color="currentColor" stop-opacity=".28"/><stop offset="1" stop-color="currentColor" stop-opacity=".015"/>
+      </linearGradient></defs>${axes}<g class="${animate ? 'ql-draw' : ''}">${strokes}${pins}</g>
+      <path class="ql-hair" d=""/></svg><div class="ql-tooltip" hidden></div>`;
+    chart.tabIndex = 0;
+    chart.setAttribute('role', 'slider');
+    chart.setAttribute('aria-valuemin', 1);
+    chart.setAttribute('aria-valuemax', points.length);
+    chart.setAttribute('aria-label', '使用左右方向键查看曲线各点');
+    plot = { points, xs, value, format, label, history, reference, top, bottom };
+    inspect(inspected);
+  }
+
+  function inspect(index) {
+    if (!plot) return;
+    const { points, xs, value, format, label, history, reference, top, bottom } = plot;
+    inspected = index == null ? null : Math.max(0, Math.min(points.length - 1, index));
+    const i = inspected ?? points.length - 1;
+    const p = points[i], x = xs[i];
+    const detail = reference ? `有效 ${p.quoted} 只`
+      : `买 ${p.buys} · 卖 ${p.sells}` + (history ? ' · 当日 ' + format(p.realized) : '');
+    const text = `${label(p)}　${format(value(p))}`;
+    chart.setAttribute('aria-valuenow', i + 1);
+    chart.setAttribute('aria-valuetext', text + ' ' + detail);
+    const tip = $('.ql-tooltip', chart);
+    tip.hidden = inspected === null;
+    $('.ql-hair', chart).setAttribute('d', tip.hidden ? '' : `M${x} ${top}V${bottom}`);
+    if (tip.hidden) return;
+    tip.innerHTML = `<b>${esc(text)}</b><small>${esc(detail)}</small>`;
+    tip.style.left = Math.max(0, Math.min(chart.clientWidth - tip.offsetWidth, x > chart.clientWidth / 2 ? x - tip.offsetWidth - 9 : x + 9)) + 'px';
+  }
+
+  function pointAt(e) {
+    if (!plot) return;
+    const x = e.clientX - chart.getBoundingClientRect().left;
+    inspect(plot.xs.reduce((best, v, i) => Math.abs(v - x) < Math.abs(plot.xs[best] - x) ? i : best, 0));
+  }
+  chart.addEventListener('pointerdown', pointAt);
+  chart.addEventListener('pointermove', pointAt);
+  chart.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') inspect(null); });
+  chart.addEventListener('blur', () => inspect(null));
+  chart.addEventListener('keydown', e => {
+    if (!plot) return;
+    const end = plot.points.length - 1, i = inspected ?? end;
+    const key = { Home: 0, End: end, ArrowLeft: i - 1, ArrowRight: i + 1, Escape: null };
+    if (Object.hasOwn(key, e.key)) { e.preventDefault(); inspect(key[e.key]); }
+  });
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => { if (current && ui.active() && !document.hidden) drawChart(); }).observe(chart);
+  }
+
+  function reset() {
+    current = snapshotKey = plot = inspected = series = feed = null;
+    expanded.clear();
+    search.value = '';
+    filter.value = 'all';
+    panel.dataset.live = 'off';
+    $('#qlBody').hidden = true;
+    for (const id of ['qlMetrics', 'qlValue', 'qlChart', 'qlBasis', 'qlSession', 'qlAnalysis', 'qlRows',
+      'qlCount', 'qlFeed', 'qlFeedNote', 'qlSync', 'qlNotice', 'qlError']) $('#' + id).replaceChildren();
+    $('#qlMode').textContent = '量化盯盘';
+    $('#qlStatus').textContent = '正在同步';
+    $('#qlNotice').hidden = $('#qlError').hidden = true;
+  }
+
+  function render(d) {
+    if (!d || d.venue !== 'paper' || !d.rules || !d.session || !d.today || !d.model ||
+        ![d.items, d.operations, d.scans, d.history].every(Array.isArray)) throw new Error('盯盘数据不完整');
+    const changed = !current || d.username !== current.username || d.version !== current.version;
+    if (changed) reset();
+    const previous = current;
+    current = d;
+    header(d);
+    // 同一分钟内多次读取只更新同步状态，保留焦点、滚动位置和图表游标。
+    const key = JSON.stringify({ ...d, now: 0 });
+    if (snapshotKey === key) return;
+    if (changed || d.curve?.day !== previous?.curve?.day) {
+      series = !d.curve && d.history.length && !d.enabled ? 'history' : d.observeOnly ? 'meanPct' : 'pnl';
+      inspected = null;
+    }
+    $('#qlBody').hidden = false;
+    summary(d);
+    renderFeed(previous);
+    renderRows(previous);
+    drawChart(changed || !previous?.curve);
+    snapshotKey = key;
+  }
+
+  function suspend() {
+    clearTimeout(refresh);
+    clearInterval(countdown);
+    request?.abort();
+    request = null;
+  }
+  function stop() {
+    suspend();
+    if (current || !$('#qlError').hidden) reset();
+  }
+  function schedule(delay) {
+    nextAt = performance.now() + delay;
+    const update = () => {
+      $('#qlSync').textContent = Math.max(1, Math.ceil((nextAt - performance.now()) / 1000)) + ' 秒后刷新';
+    };
+    update();
+    countdown = setInterval(update, 1000);
+    refresh = setTimeout(load, delay);
+  }
+  async function load() {
+    if (request || !ui.active() || document.hidden) return;
+    suspend();
+    const ctrl = request = new AbortController();
+    $('#qlSync').textContent = '同步中…';
+    let delay = 15000;
+    try {
+      const d = await ui.api('/api/admin/paper/quant/live', 12000, ctrl.signal);
+      if (request !== ctrl || !ui.active() || document.hidden) return;
+      render(d);
+      setMessage('#qlError', '');
+      delay = d.enabled && d.writable && d.session.open ? 10000 : 60000;
+    } catch (err) {
+      if (request !== ctrl || !ui.active() || document.hidden) return;
+      if (err.status === 403) reset();
+      panel.dataset.live = 'off';
+      $('#qlStatus').textContent = '同步失败';
+      setMessage('#qlError', (current ? '当前保留上次快照。' : '') + err.message + '，稍后自动重试。');
+    } finally {
+      if (request === ctrl) {
+        request = null;
+        if (ui.active() && !document.hidden) schedule(delay);
+      }
+    }
+  }
+
+  $('#qlSeries').addEventListener('click', e => {
+    const key = e.target.closest('button')?.dataset.series;
+    if (!key || !current || key === series) return;
+    series = key;
+    inspected = null;
+    drawChart(true);
+  });
+  $('#qlFeedMode').addEventListener('click', e => {
+    const key = e.target.closest('button')?.dataset.feed;
+    if (!key || !current) return;
+    feed = key;
+    $('#qlFeed').scrollTop = 0;
+    renderFeed();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) suspend();
+    else if (ui.active()) load();
+  });
+  window.addEventListener('pagehide', stop);
+  window.addEventListener('pageshow', e => { if (e.persisted && ui.active()) load(); });
+  return { load, stop };
+
+};
