@@ -40,7 +40,7 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
     && universe.every(d => d < indexBars.at(-days - 1).d || indexMap.has(d));
   const calendar = (useIndex ? indexBars.map(b => b.d) : universe).slice(-days - 1);
   if (calendar.length < days + 1) throw new Error('历史交易日不足，请缩短回测周期或稍后重试');
-  if (adaptive && !useIndex) throw new Error('自适应量化需要覆盖整个回测区间的沪深 300 日线，请重试或缩短区间');
+  if (adaptive && !useIndex) throw new Error('量化模型需要覆盖整个回测区间的沪深 300 日线，请重试或缩短区间');
   const requestedFrom = calendar[1];
   let membership = null;
   if (snapshots) {
@@ -415,11 +415,21 @@ function stressTest(data, rules) {
   });
 }
 
+// 固定降低预算做一次完整的路径对照。仓位、整手、费用与回撤都会改变后续决策。
+// 不搜索参数，也不根据比较结果回写规则。
+function budgetCheck(data, rules) {
+  const half = x => Math.max(1, Math.floor(x / 2));
+  const reduced = { ...rules, riskBps:half(rules.riskBps), exposurePct:half(rules.exposurePct) };
+  if (reduced.riskBps === rules.riskBps && reduced.exposurePct === rules.exposurePct) return null;
+  const { curve, fills, blockedBy, ...result } = simulate(data,reduced,0,data.dates.length,{ details:true });
+  return { riskBps:reduced.riskBps, exposurePct:reduced.exposurePct, ...result };
+}
+
 function run(input) {
   const rules = Q.settings(input.rules);
   const adaptive = Strategy.adaptive(rules);
-  if (adaptive && input.optimize) throw new Error('自适应量化每日重估，不参与规则参数搜索');
-  if (input.interval && (!adaptive || input.interval !== '5m' || input.days !== 10)) throw new Error('请选择自适应量化近 10 日分时回放');
+  if (adaptive && input.optimize) throw new Error('量化模型每日重估，不参与规则参数搜索');
+  if (input.interval && (!adaptive || input.interval !== '5m' || input.days !== 10)) throw new Error('请选择量化模型近 10 日分时回放');
   const data = prepare({ ...input, rules });
   const { dates, indexMap, useIndex, omitted, gaps } = data;
   data.end = input.end;
@@ -452,7 +462,7 @@ function run(input) {
   delete check.last;
   return { rules, days: n, principal: input.principal, fees: input.cfg.fees, strategy, equal, index,
     ...(data.interval ? { interval: data.interval } : {}),
-    ...(previous ? { previous, excessPrevious:L.round4(strategy.pct - previous.pct) } : {}),
+    ...(previous ? { previous, excessPrevious:L.round4(strategy.pct - previous.pct), reduced:budgetCheck(data,rules) } : {}),
     ...(entries ? { entries } : {}),
     ...(control ? { control, excessControl: L.round4(strategy.pct - control.pct),
       model: assessment(data), stress: stressTest(data, rules) } : {}),

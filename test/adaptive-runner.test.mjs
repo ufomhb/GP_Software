@@ -358,7 +358,7 @@ test('同一信号日分批核对，离开自选和临时缺报不拖延其他�
   assert.deepEqual(Evidence.summary(Evidence.advance(saved, context)), full);
 });
 
-test('经后端定时任务读取东财实时价和新浪日线，在临时 SQLite 中观察、成交一次、暂停并保持可追溯', async t => {
+for (const engine of ['adaptive','multi']) test('定时任务解析东财实时价和新浪日线，观察、模拟成交一次、暂停并保持可追溯 · ' + engine, async t => {
   const now = at(day);
   const ticks = {}, bySymbol = {};
   for (const k of [id, M.INDEX]) {
@@ -394,12 +394,13 @@ test('经后端定时任务读取东财实时价和新浪日线，在临时 SQLi
     assert.fail(JSON.stringify([last?.session, last?.error, last?.items?.[0]?.reason, last?.model]));
   };
   const enable = async (version, observeOnly) => {
-    const res = await admin.post(path, { enabled: true, observeOnly, rules, confirm: true, version });
+    const res = await admin.post(path, { enabled: true, observeOnly, rules:{...rules,engine}, confirm: true, version });
     assert.equal(res.status, 200, res.text);
   };
   await enable('', true);
   const observed = await until(d => d.items[0]?.planned === 'buy');
   const p = observed.items[0].prediction;
+  assert.equal(p.version,engine === 'multi' ? Multi.VERSION : M.VERSION);
   assert.equal(p.marketAt, now);
   assert.equal(p.marketSource, 'eastmoney');
   assert.equal(observed.model.evidence.pending, 1);
@@ -420,6 +421,32 @@ test('经后端定时任务读取东财实时价和新浪日线，在临时 SQLi
   assert.equal(overview.status, 200);
   assert.equal(overview.body.users[0].trades[0].id, after.trades[0].id);
   assert.equal(overview.body.users[0].trades[0].signal, undefined);
+  if (engine === 'multi') {
+    const url = path + '/backtest';
+    const cmd = { rules:{...rules,engine}, days:120, asOf:'2026-11-30', optimize:false };
+    const queued = await admin.post(url,cmd);
+    assert.ok([200,202].includes(queued.status),queued.text);
+    let result;
+    for (let i=0;i<80;i++) {
+      result = (await admin.get(url)).body;
+      if (!['queued','loading','computing'].includes(result.phase)) break;
+      await pause(150);
+    }
+    assert.equal(result.phase,'done',result.error);
+    const {report} = result;
+    assert.equal(report.asOf,cmd.asOf);
+    assert.equal(report.strategy.to,cmd.asOf);
+    assert.equal(report.previous.to,cmd.asOf);
+    assert.equal(report.control.to,cmd.asOf);
+    assert.ok(report.model.panel.model.n > 0);
+    assert.equal(report.reduced.riskBps,5);
+    assert.equal(result.history[0].engine,'multi');
+    const archived = await admin.get(url + '?run=' + result.runId);
+    assert.deepEqual(archived.body.report,report);
+    assert.equal(archived.body.changed,false);
+    assert.equal((await paper()).trades.length,1);
+    assert.equal((await paper()).cash,after.cash);
+  }
 });
 
 for (const mode of ['json', 'sqlite']) test('自适应启停、管理员隔离和交易通道限制 · ' + mode, async t => {

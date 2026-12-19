@@ -950,7 +950,7 @@ body.admin-modal-open { overflow: hidden; }
 #quantDateSetting label { display:flex; align-items:center; gap:8px; color:var(--text-2); font-size:13px; }
 #quantAsOf { color:var(--text); background:var(--bg); border:1px solid var(--line-strong); border-radius:8px; padding:7px; font-size:16px; min-width:0; }
 #quantDateHint { flex:1 1 245px; margin:0; line-height:1.6; }
-#quantEntryCheck .admin-table-wrap { margin-top:10px; }
+#quantEntryCheck .admin-table-wrap, #quantBudgetCheck .admin-table-wrap { margin-top:10px; }
 #quantModelScores h4, #quantEvidence h4 { color:var(--text); font-size:14px; margin:16px 0 5px; }
 #quantModelInputs { grid-template-columns:repeat(2, minmax(0,1fr)); margin-top:12px; max-width:580px; }
 #quantModelResult { margin-top:18px; padding:14px 0; border-block:1px solid var(--line-strong); }
@@ -979,7 +979,8 @@ body.admin-modal-open { overflow: hidden; }
 #quantCursor { width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; }
 #sec-quant #quantCompare, #sec-quant #quantModelScores, #sec-quant #quantEvidence,
 #sec-quant #quantStress .admin-table-wrap, #sec-quant #quantTuning .admin-table-wrap,
-#sec-quant #quantWindows .admin-table-wrap, #sec-quant #quantEntryCheck .admin-table-wrap { max-height: none; }
+#sec-quant #quantWindows .admin-table-wrap, #sec-quant #quantEntryCheck .admin-table-wrap,
+#sec-quant #quantBudgetCheck .admin-table-wrap { max-height: none; }
 #quantModelScores .admin-note, #quantEvidence .admin-note { margin:15px 0 8px; }
 #quantReadout { text-align: center; font-variant-numeric: tabular-nums; }
 #quantReadout, #quantTuning p, #quantUse { margin: 12px 0; }

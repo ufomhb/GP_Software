@@ -105,7 +105,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         if (!watchOf(user).some(w => Q.isStock(w.secid))) throw fail(400, '请先添加支持的沪深自选股票');
       }
       const rules = body.enabled ? Q.settings(body.rules) : state.rules || Q.DEFAULTS;
-      if (body.enabled && Strategy.adaptive(rules) && body.autoTune) throw fail(400, '自适应量化每日重估，不接受规则自动调参');
+      if (body.enabled && Strategy.adaptive(rules) && body.autoTune) throw fail(400, '量化模型每日重估，不接受规则自动调参');
       if (body.enabled && ['observeOnly', 'autoTune'].some(k => body[k] !== undefined && typeof body[k] !== 'boolean')) {
         throw fail(400, '请确认观察与自动调参模式');
       }

@@ -1,0 +1,390 @@
+{
+  "days": 750,
+  "inputs": "fc3e1b9cd10cdef344464d9cd3d581c24177abe4d347803344a5229e28f9fabf",
+  "rows": [
+    {
+      "name": "development",
+      "group": 1,
+      "from": "2023-11-16",
+      "to": "2026-12-18",
+      "included": 39,
+      "gaps": 765,
+      "strategy": {
+        "pct": 10.2365,
+        "mdd": 6.4044,
+        "haltedAt": null,
+        "averageExposurePct": 24.9441,
+        "buys": 704,
+        "sells": 704,
+        "missingDays": 0,
+        "fees": 18767.27,
+        "winPct": 39.63
+      },
+      "previous": {
+        "pct": -3.3735,
+        "mdd": 4.3022,
+        "haltedAt": null,
+        "averageExposurePct": 6.7335,
+        "buys": 122,
+        "sells": 120,
+        "missingDays": 5,
+        "fees": 4489.76,
+        "winPct": 36.67
+      },
+      "control": {
+        "pct": -9.8048,
+        "mdd": 10.1649,
+        "haltedAt": "2024-06-17",
+        "averageExposurePct": 10.5761,
+        "buys": 148,
+        "sells": 148,
+        "missingDays": 0,
+        "fees": 6828.32,
+        "winPct": 23.65
+      },
+      "limited": {
+        "pct": 7.1671,
+        "mdd": 5.712,
+        "haltedAt": null,
+        "averageExposurePct": 20.634,
+        "buys": 659,
+        "sells": 659,
+        "missingDays": 2,
+        "fees": 15122.86,
+        "winPct": 39.15
+      },
+      "withoutTilt": {
+        "pct": 8.9274,
+        "mdd": 6.3349,
+        "haltedAt": null,
+        "averageExposurePct": 26.085,
+        "buys": 688,
+        "sells": 688,
+        "missingDays": 0,
+        "fees": 18875.41,
+        "winPct": 39.24
+      },
+      "tiltSamples": 8555
+    },
+    {
+      "name": "development",
+      "group": 2,
+      "from": "2023-11-16",
+      "to": "2026-12-18",
+      "included": 39,
+      "gaps": 1960,
+      "strategy": {
+        "pct": 16.8372,
+        "mdd": 6.4547,
+        "haltedAt": null,
+        "averageExposurePct": 26.5081,
+        "buys": 674,
+        "sells": 674,
+        "missingDays": 0,
+        "fees": 20097.58,
+        "winPct": 41.54
+      },
+      "previous": {
+        "pct": -3.0563,
+        "mdd": 4.7159,
+        "haltedAt": null,
+        "averageExposurePct": 5.1316,
+        "buys": 123,
+        "sells": 120,
+        "missingDays": 0,
+        "fees": 4722.69,
+        "winPct": 37.5
+      },
+      "control": {
+        "pct": -9.706,
+        "mdd": 10.2179,
+        "haltedAt": "2024-02-01",
+        "averageExposurePct": 3.2585,
+        "buys": 54,
+        "sells": 54,
+        "missingDays": 0,
+        "fees": 2522.15,
+        "winPct": 7.41
+      },
+      "limited": {
+        "pct": 12.7246,
+        "mdd": 5.6946,
+        "haltedAt": null,
+        "averageExposurePct": 19.0638,
+        "buys": 651,
+        "sells": 651,
+        "missingDays": 1,
+        "fees": 14464,
+        "winPct": 38.86
+      },
+      "withoutTilt": {
+        "pct": 15.7569,
+        "mdd": 6.4332,
+        "haltedAt": null,
+        "averageExposurePct": 25.8249,
+        "buys": 672,
+        "sells": 672,
+        "missingDays": 0,
+        "fees": 19452.23,
+        "winPct": 40.77
+      },
+      "tiltSamples": 9195
+    },
+    {
+      "name": "holdout",
+      "group": 3,
+      "from": "2023-11-16",
+      "to": "2026-12-18",
+      "included": 39,
+      "gaps": 760,
+      "strategy": {
+        "pct": 5.4215,
+        "mdd": 6.894,
+        "haltedAt": null,
+        "averageExposurePct": 21.6011,
+        "buys": 688,
+        "sells": 688,
+        "missingDays": 0,
+        "fees": 18022.05,
+        "winPct": 40.12
+      },
+      "previous": {
+        "pct": -7.778,
+        "mdd": 7.8463,
+        "haltedAt": null,
+        "averageExposurePct": 8.831,
+        "buys": 170,
+        "sells": 170,
+        "missingDays": 0,
+        "fees": 6360.62,
+        "winPct": 38.82
+      },
+      "control": {
+        "pct": -8.2028,
+        "mdd": 10.6746,
+        "haltedAt": "2024-06-19",
+        "averageExposurePct": 10.1636,
+        "buys": 173,
+        "sells": 173,
+        "missingDays": 1,
+        "fees": 8229.29,
+        "winPct": 26.01
+      },
+      "limited": {
+        "pct": 12.1394,
+        "mdd": 5.7886,
+        "haltedAt": null,
+        "averageExposurePct": 18.5516,
+        "buys": 690,
+        "sells": 690,
+        "missingDays": 0,
+        "fees": 15325.13,
+        "winPct": 40
+      },
+      "withoutTilt": {
+        "pct": 3.5599,
+        "mdd": 6.9361,
+        "haltedAt": null,
+        "averageExposurePct": 20.9518,
+        "buys": 688,
+        "sells": 688,
+        "missingDays": 0,
+        "fees": 17642.25,
+        "winPct": 38.08
+      },
+      "tiltSamples": 10475
+    },
+    {
+      "name": "holdout",
+      "group": 4,
+      "from": "2023-11-16",
+      "to": "2026-12-18",
+      "included": 37,
+      "gaps": 1579,
+      "strategy": {
+        "pct": 17.9304,
+        "mdd": 6.5242,
+        "haltedAt": null,
+        "averageExposurePct": 26.6306,
+        "buys": 650,
+        "sells": 650,
+        "missingDays": 24,
+        "fees": 19303.88,
+        "winPct": 43.85
+      },
+      "previous": {
+        "pct": -3.7993,
+        "mdd": 6.7202,
+        "haltedAt": null,
+        "averageExposurePct": 7.2344,
+        "buys": 166,
+        "sells": 166,
+        "missingDays": 0,
+        "fees": 6036.72,
+        "winPct": 41.57
+      },
+      "control": {
+        "pct": -8.5989,
+        "mdd": 10.4138,
+        "haltedAt": "2024-05-31",
+        "averageExposurePct": 10.307,
+        "buys": 149,
+        "sells": 149,
+        "missingDays": 9,
+        "fees": 6936.88,
+        "winPct": 28.19
+      },
+      "limited": {
+        "pct": 9.383,
+        "mdd": 5.8358,
+        "haltedAt": null,
+        "averageExposurePct": 19.6534,
+        "buys": 619,
+        "sells": 619,
+        "missingDays": 14,
+        "fees": 14322.46,
+        "winPct": 42.33
+      },
+      "withoutTilt": {
+        "pct": 18.6979,
+        "mdd": 6.4688,
+        "haltedAt": null,
+        "averageExposurePct": 27.3945,
+        "buys": 654,
+        "sells": 654,
+        "missingDays": 24,
+        "fees": 19608.81,
+        "winPct": 43.27
+      },
+      "tiltSamples": 8786
+    },
+    {
+      "name": "holdout",
+      "group": 5,
+      "from": "2023-11-16",
+      "to": "2026-12-18",
+      "included": 40,
+      "gaps": 27,
+      "strategy": {
+        "pct": 25.7663,
+        "mdd": 6.5006,
+        "haltedAt": null,
+        "averageExposurePct": 31.212,
+        "buys": 760,
+        "sells": 760,
+        "missingDays": 0,
+        "fees": 25323.32,
+        "winPct": 41.84
+      },
+      "previous": {
+        "pct": 7.5242,
+        "mdd": 3.1435,
+        "haltedAt": null,
+        "averageExposurePct": 9.4542,
+        "buys": 161,
+        "sells": 158,
+        "missingDays": 3,
+        "fees": 6215.37,
+        "winPct": 45.57
+      },
+      "control": {
+        "pct": -8.1334,
+        "mdd": 10.2787,
+        "haltedAt": "2024-02-05",
+        "averageExposurePct": 4.0988,
+        "buys": 68,
+        "sells": 68,
+        "missingDays": 0,
+        "fees": 3218.43,
+        "winPct": 14.71
+      },
+      "limited": {
+        "pct": 16.6263,
+        "mdd": 5.9412,
+        "haltedAt": null,
+        "averageExposurePct": 20.4948,
+        "buys": 666,
+        "sells": 666,
+        "missingDays": 0,
+        "fees": 15505.57,
+        "winPct": 39.79
+      },
+      "withoutTilt": {
+        "pct": 27.3524,
+        "mdd": 6.5691,
+        "haltedAt": null,
+        "averageExposurePct": 31.398,
+        "buys": 759,
+        "sells": 759,
+        "missingDays": 0,
+        "fees": 25603.57,
+        "winPct": 40.45
+      },
+      "tiltSamples": 9167
+    },
+    {
+      "name": "past",
+      "group": 1,
+      "from": "2020-10-16",
+      "to": "2023-11-15",
+      "included": 39,
+      "gaps": 834,
+      "strategy": {
+        "pct": -5.2461,
+        "mdd": 6.9802,
+        "haltedAt": null,
+        "averageExposurePct": 9.5938,
+        "buys": 715,
+        "sells": 704,
+        "missingDays": 10,
+        "fees": 12654.75,
+        "winPct": 33.52
+      },
+      "previous": {
+        "pct": 0.5181,
+        "mdd": 2.4884,
+        "haltedAt": null,
+        "averageExposurePct": 6.0664,
+        "buys": 148,
+        "sells": 146,
+        "missingDays": 0,
+        "fees": 5555.96,
+        "winPct": 45.21
+      },
+      "control": {
+        "pct": 2.0942,
+        "mdd": 12.1761,
+        "haltedAt": "2022-03-08",
+        "averageExposurePct": 29.102,
+        "buys": 460,
+        "sells": 460,
+        "missingDays": 11,
+        "fees": 21724.27,
+        "winPct": 33.26
+      },
+      "limited": {
+        "pct": -5.6588,
+        "mdd": 6.4856,
+        "haltedAt": null,
+        "averageExposurePct": 9.5828,
+        "buys": 738,
+        "sells": 727,
+        "missingDays": 11,
+        "fees": 12081.25,
+        "winPct": 34.8
+      },
+      "withoutTilt": {
+        "pct": -5.2332,
+        "mdd": 7.0874,
+        "haltedAt": null,
+        "averageExposurePct": 9.0903,
+        "buys": 733,
+        "sells": 722,
+        "missingDays": 10,
+        "fees": 12869.22,
+        "winPct": 33.1
+      },
+      "tiltSamples": 7976
+    }
+  ]
+}

@@ -202,7 +202,7 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
       || typeof body.optimize !== 'boolean' || (body.mode !== undefined && !['history','current'].includes(body.mode))
       || Object.keys(body).some(k => !['days', 'rules', 'optimize','mode','interval','asOf'].includes(k))) throw error(400, '请选择回测周期和模式');
     const rules = Q.settings(body.rules);
-    if (Strategy.adaptive(rules) && body.optimize) throw error(400, '自适应量化每日重估，不参与规则参数搜索');
+    if (Strategy.adaptive(rules) && body.optimize) throw error(400, '量化模型每日重估，不参与规则参数搜索');
     const current = watch(u);
     const holidays = holidaysOf();
     const last = latest(clock(), holidays);

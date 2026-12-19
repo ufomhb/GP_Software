@@ -419,6 +419,106 @@ test('DOM：量化草稿、分时对比和解释、确认观察与快速暂停�
   } finally { ui.window.close(); }
 });
 
+test('DOM：多周期默认观察，固定日期三方回测、预算敏感性和切换草稿均不写入模拟账本', async () => {
+  let endSession;
+  const ui = mountAdmin(() => new Promise(resolve => { endSession = resolve; }));
+  const get = selector => ui.d.querySelector(selector);
+  const count = selector => ui.d.querySelectorAll(selector).length;
+  const change = (field, value) => {
+    get(field).value = value;
+    get(field).dispatchEvent(new ui.window.Event('change',{bubbles:true}));
+  };
+  try {
+    const input = sample();
+    input.rules = {...adaptiveRules,engine:'multi'};
+    const report = BT.run(input);
+    report.asOf = input.end;
+    const now = at(input.end);
+    const prediction = report.model.preview[0].prediction;
+    prediction.drivers[0].name = '<img src=x>';
+    const data = { username:'admin', enabled:false, rules:Q.DEFAULTS, writable:true, eligible:1, version:'',
+      principal:input.principal, available:1, session:{open:true,label:'交易中'},
+      today:{buys:0,sells:0,realized:0}, items:[{ secid:'1.600001', name:'样本甲', held:0, reason:'等待', action:'hold' }],
+      trades:[], count:0, realized:0, model:{evidence:null,otherEvidence:{...report.model,days:1,from:input.end,to:input.end}} };
+    const posts = [], queries = [], reply = body => ({ok:true,json:async()=>structuredClone(body)});
+    get('#adminApp').hidden = false;
+    ui.window.fetch = async (url, {body}={}) => {
+      if (url === '/api/admin/paper/quant/backtest') {
+        if (body) queries.push(JSON.parse(body));
+        return reply(queries.length ? {phase:'done',at:now,runId:'trial-multi',report} : {phase:'idle'});
+      }
+      if (url !== '/api/admin/paper/quant') return new Promise(()=>{});
+      if (body) {
+        const cmd = JSON.parse(body);
+        posts.push(cmd);
+        data.items[0].prediction = prediction;
+        Object.assign(data,cmd,{version:'multi',lastAt:now,model:{
+          ready:1,passed:0,evidence:data.model.otherEvidence,allocation:{factor:.4,cap:40,defensive:true} }});
+      }
+      return reply(data);
+    };
+    ui.nav('paper');
+    ui.tab('quant');
+    await ui.tick();
+    assert.equal(get('#quantDateSetting').hidden,true);
+    get('#quantEngineMulti').click();
+    assert.equal(get('#quantObserve').checked,true);
+    assert.equal(get('#quantOptimize').hidden,true);
+    assert.equal(get('#quantMultiNotes').hidden,false);
+    assert.match(get('#quantModelStatus').textContent,/验证未通过仍可能开仓/);
+    assert.match(get('#quantEvidence').textContent,/三方共同/);
+    assert.equal(get('#quantDateSetting').hidden,false);
+    change('#quantAsOf',input.end);
+    get('#quantRun').click();
+    await ui.tick();
+    assert.deepEqual(queries,[{rules:input.rules,asOf:input.end,days:120,optimize:false}]);
+    assert.equal(get('#quantReport').hidden,false,get('#quantLabStatus').textContent);
+    assert.equal(get('#quantDraftNotice').hidden,true);
+    assert.equal(count('#quantChart polyline'),5);
+    get('#quantPair').click();
+    assert.equal(count('#quantChart polyline'),3);
+    assert.match(get('#quantCompare').textContent,/多周期量化.*自适应量化.*技术评分/);
+    assert.match(get('#quantModelScores').textContent,/平衡准确率.*三方共同.*双模型/);
+    assert.equal(count('#quantEntryCheck tbody tr'),6);
+    assert.equal(count('#quantBudgetCheck tbody tr'),2);
+    assert.match(get('#quantBudgetCheck').textContent,/降低预算.*5 基点.*50.00%/);
+    assert.match(get('#quantStress').textContent,/多周期收益.*自适应收益.*技术评分收益/);
+    assert.equal(count('#quantPreview img'),0);
+    assert.match(get('#quantPreview').textContent,/十日情景.*上涨概率的主要贡献/);
+    assert.doesNotMatch(get('#quantReport').textContent,/NaN|Infinity|undefined/);
+    get('#quantLatest').click();
+    assert.equal(get('#quantAsOf').value,'');
+    assert.equal(get('#quantDraftNotice').hidden,false);
+    change('#quantAsOf',input.end);
+    get('#quantEngineAdaptive').click();
+    assert.equal(get('#quantDateSetting').hidden,true);
+    assert.equal(get('#quantDraftNotice').hidden,false);
+    assert.equal(get('#quantForward').hidden,true);
+    get('#quantEngineMulti').click();
+    assert.equal(get('#quantDraftNotice').hidden,true);
+    change('#quantPeriod','5m');
+    assert.equal(get('#quantDateSetting').hidden,true);
+    get('#quantRun').click();
+    await ui.tick();
+    assert.deepEqual(queries[1],{rules:input.rules,interval:'5m',days:10,optimize:false});
+    assert.equal(posts.length,0);
+    ui.window.confirm = msg => msg.includes('多周期量化观察');
+    get('#quantToggle').click();
+    await ui.tick();
+    assert.equal(posts[0].observeOnly,true);
+    assert.equal(posts[0].rules.engine,'multi');
+    assert.equal(posts[0].autoTune,false);
+    assert.match(get('#quantModelStatus').textContent,/40.00%.*防守/);
+    assert.match(get('#quantRows').textContent,/多周期分析.*十日情景/);
+    endSession(reply({ user:null }));
+    await ui.tick();
+    assert.equal(get('#quantEntryCheck div').textContent,'');
+    assert.equal(get('#quantBudgetCheck div').textContent,'');
+    assert.equal(get('#quantAsOf').value,'');
+    assert.deepEqual(ui.errors,[]);
+  } finally { ui.window.close(); }
+});
+
 test('DOM：更新履历渲染成一览表，点「详细」在弹窗里展开全文', async () => {
   const ui = mountAdmin();
   try {

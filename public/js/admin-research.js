@@ -49,6 +49,8 @@ window.mountPaperResearch = function (ui) {
     $('#quantPreview div').replaceChildren();
     $('#quantEntryCheck div').replaceChildren();
     $('#quantEntryCheck').hidden = true;
+    $('#quantBudgetCheck div').replaceChildren();
+    $('#quantBudgetCheck').hidden = true;
     for (const key of ['Metrics', 'Readout', 'Compare', 'Coverage', 'Windows', 'Tuning', 'Fills', 'Chart', 'ModelSummary', 'ModelScores']) $('#quant' + key).replaceChildren();
     status('');
     buttons(true);
@@ -247,6 +249,14 @@ window.mountPaperResearch = function (ui) {
       ['沪深 300 价格指数', pct(r.index?.pct), pct(r.index?.mdd), '—', '—', '—', '—'],
       ['现金', '0.00%', '0.00%', '0.00%', '—', '—', '—'],
     ]);
+    const budget = $('#quantBudgetCheck');
+    budget.hidden = !r.reduced;
+    budget.open = false;
+    $('#quantBudgetCheck div').innerHTML = !r.reduced ? '' : ui.quantTable(
+      ['多周期量化','单股波动预算','总仓位上限','日均仓位','扣费收益率','最大回撤','买 / 卖','估值缺价'],
+      [['报告参数', r.rules, s],['降低预算', r.reduced, r.reduced]].map(([name, rules, v]) =>
+        [name, Number(rules.riskBps) + ' 基点', pct(rules.exposurePct), pct(v.averageExposurePct), pct(v.pct), pct(v.mdd),
+          nPair(v.buys, v.sells), Number(v.missingDays) + ' 日']));
     $('#quantCoverage').textContent = [
       r.asOf && '固定截止交易日 ' + r.asOf,
       r.coverage?.mode === 'history' ? '历史自选覆盖 '+r.coverage.covered+'/'+r.coverage.requested+' 日，缺少早期快照 '+r.coverage.missing+' 日，空名单 '+r.coverage.emptyDays+' 日' : '固定使用当前自选，可能有选股偏差',

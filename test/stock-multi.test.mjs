@@ -145,6 +145,14 @@ test('三套策略共用取价并独立记账，日线和分时中两个旧基�
     assert.deepEqual(r.control,old.control);
     assert.deepEqual(r.previous,old.strategy);
     assert.deepEqual(r.equal,old.equal);
+    assert.equal(old.reduced,undefined);
+    const lower = { ...rules,riskBps:5,exposurePct:50 };
+    const reduced = BT.simulate(BT.prepare(d),lower,0,d.days,{details:true});
+    assert.equal(r.reduced.riskBps,5);
+    assert.equal(r.reduced.exposurePct,50);
+    for (const k of ['pct','mdd','averageExposurePct','buys','sells','missingDays']) assert.equal(r.reduced[k],reduced[k]);
+    assert.equal(r.reduced.fills,undefined);
+    assert.equal(r.rules.exposurePct,100);
     assert.deepEqual(r.curve.map(x=>x.previous),old.curve.map(x=>x.pct));
     assert.deepEqual(r.curve.map(x=>x.control),old.curve.map(x=>x.control));
     assert.ok(r.model.panel.model.n && r.model.panel.model.n === r.model.panel.previous.n);
@@ -165,6 +173,16 @@ test('三套策略共用取价并独立记账，日线和分时中两个旧基�
     assert.ok(Math.abs(audit.net-audit.exposure-audit.timing-audit.stockAndExecution-audit.fees)<.0003);
     assert.equal(entryFunnel(prepared,rules).ready,r.model.ready);
   }
+});
+
+test('风险对照不放宽用户预算，低于一的结果取一，不能降低时不重复返回', () => {
+  const d = sample();
+  d.rules = { ...rules, riskBps:1, exposurePct:9 };
+  const r = BT.run(d);
+  assert.equal(r.reduced.riskBps,1);
+  assert.equal(r.reduced.exposurePct,4);
+  d.rules.exposurePct = 1;
+  assert.equal(BT.run(d).reduced,null);
 });
 
 test('指定历史截止日只读截点之前的数据，报告可追溯，非法日期和历史缺失不得回退', async () => {

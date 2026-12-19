@@ -8,8 +8,8 @@
   <meta name="robots" content="noindex,nofollow">
   <title>寰球智投 · 后台管理</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1320'/%3E%3Cpath d='M14 42 26 26l9 10 15-18' stroke='%2338bdf8' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/css/app.css?v=2.44.0">
-  <link rel="stylesheet" href="/css/admin.css?v=2.44.0&amp;tabs=2">
+  <link rel="stylesheet" href="/css/app.css?v=2.45.0">
+  <link rel="stylesheet" href="/css/admin.css?v=2.45.0&amp;tabs=2">
 </head>
 <body class="admin-body">
   <!-- 登录 -->
@@ -874,6 +874,11 @@
             <input id="quantCursor" type="range" min="0" max="1" aria-label="按交易日查看累计收益">
             <p id="quantReadout" class="quant-scope"></p>
             <div id="quantCompare" class="admin-table-wrap"></div>
+            <details id="quantBudgetCheck" class="quant-notes" hidden>
+              <summary>降低风险预算后，收益和回撤如何变化</summary>
+              <p class="admin-note">将单股波动预算和总仓位上限各减半，向下取整且最低为 1，重新从空仓回放。其余参数保持不变。此项对照不会自动修改设置，降低预算也可能增加亏损。</p>
+              <div class="admin-table-wrap"></div>
+            </details>
             <div id="quantModelResult" hidden>
               <h3>逐日样本外检验</h3>
               <p id="quantModelSummary" class="quant-scope"></p>
@@ -1085,9 +1090,9 @@
       <div class="admin-modal-body" id="clBody"></div>
     </div>
   </div>
-  <script src="/js/admin-research.js?v=2.44.0"></script>
-  <script src="/js/admin-witness.js?v=2.44.0"></script>
-  <script src="/js/admin.js?v=2.44.0"></script>
+  <script src="/js/admin-research.js?v=2.45.0"></script>
+  <script src="/js/admin-witness.js?v=2.45.0"></script>
+  <script src="/js/admin.js?v=2.45.0"></script>
   <dialog id="opsDialog" aria-labelledby="opsTitle">
     <form method="dialog"><div class="admin-card-head"><h2 id="opsTitle"></h2><button class="admin-btn" value="cancel">关闭</button></div></form>
     <div id="opsContent"></div>
