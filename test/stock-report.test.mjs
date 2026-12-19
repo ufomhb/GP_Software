@@ -56,6 +56,11 @@ test('多周期离线报告逐项核对三套策略、分红口径、成本与�
             assert.equal(account.series.length,w.dates.length);
             assert.ok(account.series.every(Number.isFinite));
             assert.equal(account.series.at(-1),account.pct);
+            if(w.interval) assert.equal(account.entries,null);
+            else {
+              assert.deepEqual(account.entries.map(v=>v.horizon),[1,10]);
+              for(const e of account.entries) assert.equal(e.n + e.missing + e.pending,account.buys);
+            }
             if (cost==='0') {
               assert.equal(account.pct,reference[inputs[j]].pct);
               assert.equal(account.mdd,reference[inputs[j]].mdd);
@@ -77,6 +82,8 @@ test('多周期离线报告逐项核对三套策略、分红口径、成本与�
         }
       }
       set('window',i);
+      assert.equal(el('entry-box').hidden,!!w.interval);
+      assert.equal(el('entries').rows.length,w.interval?0:6);
       assert.equal(el('plot').querySelectorAll('polyline').length,3);
       assert.equal(el('hold').rows.length,9);
       assert.match(el('readout').textContent,new RegExp(w.to));
@@ -85,6 +92,8 @@ test('多周期离线报告逐项核对三套策略、分红口径、成本与�
     const values = () => Array.from(el('metrics').querySelectorAll('b'),b=>b.textContent);
     el('reset').click();
     assert.deepEqual(values(),['+19.52%','+0.75%','+14.71%']);
+    assert.match(el('entries').textContent,/129 \/ 244/);
+    assert.match(el('certainty').textContent,/-0\.56，3\.33/);
     assert.match(el('holdtext').textContent,/6\.84%/);
     el('cursor').value = '0';
     el('cursor').dispatchEvent(new window.Event('input'));
