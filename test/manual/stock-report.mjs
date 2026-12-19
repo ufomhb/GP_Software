@@ -11,7 +11,18 @@ import {readActions} from './stock-comparison-actions.mjs';
 import {members,digest} from './stock-comparison-data.mjs';
 const path = new URL('../../docs/verification/stock-report-20261219.html',import.meta.url);
 const read = file => JSON.parse(readFileSync(new URL(file,path)));
-const temp = '../../.probe/quant-dev/curves-final.json';
+
+// 核对研究说明中出现的两笔路径分歧及回撤停买。只对固定名单和归档行情断言。
+function checkPath(v,cost) {
+  if (cost===10) {
+    assert.equal(new Date(v.haltedAt).toISOString().slice(0,10),'2025-04-07');
+    return;
+  }
+  const trade = v.fills.find(f => f.day==='2025-02-13' && f.secid==='1.600732' && f.side==='buy');
+  assert.equal(trade?.shares,cost==='impact' ? 1700 : 1800);
+  const next = v.fills.find(f => f.day==='2025-02-14' && f.secid==='1.600720' && f.side==='buy');
+  assert.equal(next?.shares,cost==='impact' ? 100 : undefined);
+}
 
 function vintage() {
   const d = read('stock-vintage-status-20261219.json');
@@ -65,6 +76,7 @@ export function build(snapshots,actions) {
           scenarios[bps] = choices.map((rules,i)=>{
             const label = ['strategy','previous','control','limited'][i];
             const v = BT.simulate(scenario,rules,0,input.days,{details:true});
+            if (use && row.breakdown && i===2 && bps) checkPath(v,bps);
             const entries = d.market.minutes ? null : BT.entryCheck(scenario,v.fills);
             if (!bps) {
               if (entries && i<3) assert.deepEqual(entries,expected.entries[label]);
@@ -95,21 +107,18 @@ export function build(snapshots,actions) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const mode = process.argv[2];
-  const data = mode==='--embed' ? read(temp) : build(readCache(),readActions());
-  if (mode==='--data') writeFileSync(new URL(temp,path),JSON.stringify(data),{flag:'wx'});
-  else {
-    let html = readFileSync(path,'utf8');
-    const writing = mode==='--embed' || mode==='--build';
-    for (const [id,rows] of [['dataset',data],['vintage-data',vintage()]]) {
-      const start = '<script type="application/json" id="'+id+'">';
-      const i = html.indexOf(start), j = html.indexOf('</script>',i);
-      assert.ok(i>=0 && j>i && html.indexOf(start,i+1)===-1);
-      if (writing) {
-        const text = '[\n'+rows.map(r=>JSON.stringify(r).replaceAll('<','\\u003c')).join(',\n')+'\n]';
-        html = html.slice(0,i+start.length)+text+html.slice(j);
-      } else assert.equal(digest(JSON.parse(html.slice(i+start.length,j))),digest(rows));
-    }
-    if(writing) writeFileSync(path,html);
+  const mode = process.argv[2] || '--verify';
+  assert.ok(['--verify','--build'].includes(mode));
+  const data = build(readCache(),readActions());
+  let html = readFileSync(path,'utf8');
+  for (const [id,rows] of [['dataset',data],['vintage-data',vintage()]]) {
+    const start = '<script type="application/json" id="'+id+'">';
+    const i = html.indexOf(start), j = html.indexOf('</script>',i);
+    assert.ok(i>=0 && j>i && html.indexOf(start,i+1)===-1);
+    if (mode==='--build') {
+      const text = '[\n'+rows.map(r=>JSON.stringify(r).replaceAll('<','\\u003c')).join(',\n')+'\n]';
+      html = html.slice(0,i+start.length)+text+html.slice(j);
+    } else assert.equal(digest(JSON.parse(html.slice(i+start.length,j))),digest(rows));
   }
+  if (mode==='--build') writeFileSync(path,html);
 }
