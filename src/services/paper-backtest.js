@@ -506,4 +506,4 @@ function run(input) {
     sources: data.series.map(({secid,source})=>({secid,source:source || ''})), tuning };
 }
 
-module.exports = { run, prepare, simulate, candidates };
+module.exports = { run, prepare, simulate, assessment, entryCheck, candidates };

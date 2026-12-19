@@ -11,7 +11,22 @@ import {readActions} from './stock-comparison-actions.mjs';
 import {members,digest} from './stock-comparison-data.mjs';
 const path = new URL('../../docs/verification/stock-report-20261219.html',import.meta.url);
 const read = file => JSON.parse(readFileSync(new URL(file,path)));
-const temp = '../../.probe/quant-dev/curves-impact.json';
+const temp = '../../.probe/quant-dev/curves-final.json';
+
+function vintage() {
+  const d = read('stock-vintage-status-20261219.json');
+  assert.equal(d.today,digest(read('stock-vintage-20261219.json')));
+  return d.results.map(w=>{
+    const {name,from,end,days,index,panel,costAndImpact} = w;
+    const {n,up} = panel.commonModel;
+    const values = ['strategy','previous','control'].map(k=>{
+      const {pct,mdd,missingDays,halted} = costAndImpact[k];
+      return {pct,mdd,missingDays,halted};
+    });
+    return {name,from,end,days,values,index:index.pct,n,up,
+      hits:[panel.commonModel,panel.commonPrevious,panel.commonScore].map(x=>100*(x.hitUp+x.hitOther)/n)};
+  });
+}
 
 export function build(snapshots,actions) {
   const first = read('stock-multi-20261219.json'), adjusted = read('stock-adjusted-20261219.json');
@@ -36,6 +51,9 @@ export function build(snapshots,actions) {
         const events = !use ? [] : actions.events.filter(e => ids.includes(e.secid)
           && e.exDate >= input.index[0].d && e.exDate <= input.end);
         const data = BT.prepare({...input,events});
+        const measured = BT.assessment(data);
+        assert.deepEqual(measured.panel,expected.panel);
+        if (use) assert.deepEqual(measured.panelIntervals,check.intervals);
         const series = data.dates.map((day,i) => i).filter(i => !i || d.market.minutes || (i+1)%5===0);
         assert.equal(series.at(-1),input.days-1);
         window.dates = series.map(i=>data.dates[i]);
@@ -47,7 +65,9 @@ export function build(snapshots,actions) {
           scenarios[bps] = choices.map((rules,i)=>{
             const label = ['strategy','previous','control','limited'][i];
             const v = BT.simulate(scenario,rules,0,input.days,{details:true});
+            const entries = d.market.minutes ? null : BT.entryCheck(scenario,v.fills);
             if (!bps) {
+              if (entries && i<3) assert.deepEqual(entries,expected.entries[label]);
               for (const k of ['pct','mdd','buys','sells','winPct','averageExposurePct','missingDays']) {
                 assert.equal(v[k],expected[label][k]);
               }
@@ -58,11 +78,12 @@ export function build(snapshots,actions) {
               assert.equal(v.pct,value);
             }
             return {pct:v.pct,mdd:v.mdd,exposure:v.averageExposurePct,win:v.winPct,buys:v.buys,sells:v.sells,
-              gaps:v.missingDays,fees:v.fees,series:series.map(i=>v.curve[i].pct)};
+              gaps:v.missingDays,fees:v.fees,series:series.map(i=>v.curve[i].pct),entries};
           });
         }
         const {n,up} = expected.panel.commonModel;
         window[use?'actions':'regular'] = {scenarios, events:use ? check.events : 0,
+          ready:measured.ready, intervals:measured.panelIntervals,
           n, up, equal:expected.equal.pct, validation:use ? check.validation : row.validation.passed,
           hits:maps.map(k => {const v=expected.panel[k];return [v.hitUp,v.hitOther,v.brier];})};
       }
@@ -78,13 +99,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const data = mode==='--embed' ? read(temp) : build(readCache(),readActions());
   if (mode==='--data') writeFileSync(new URL(temp,path),JSON.stringify(data),{flag:'wx'});
   else {
-    const html = readFileSync(path,'utf8');
-    const pattern=/(<script type="application\/json" id="dataset">)([\s\S]*?)(<\/script>)/;
-    const match=html.match(pattern);
-    assert.ok(match);
-    if (mode==='--embed' || mode==='--build') {
-      const text = '[\n'+data.map(r=>JSON.stringify(r).replaceAll('<','\\u003c')).join(',\n')+'\n]';
-      writeFileSync(path,html.replace(pattern,()=>match[1]+text+match[3]));
-    } else assert.equal(digest(JSON.parse(match[2])),digest(data));
+    let html = readFileSync(path,'utf8');
+    const writing = mode==='--embed' || mode==='--build';
+    for (const [id,rows] of [['dataset',data],['vintage-data',vintage()]]) {
+      const start = '<script type="application/json" id="'+id+'">';
+      const i = html.indexOf(start), j = html.indexOf('</script>',i);
+      assert.ok(i>=0 && j>i && html.indexOf(start,i+1)===-1);
+      if (writing) {
+        const text = '[\n'+rows.map(r=>JSON.stringify(r).replaceAll('<','\\u003c')).join(',\n')+'\n]';
+        html = html.slice(0,i+start.length)+text+html.slice(j);
+      } else assert.equal(digest(JSON.parse(html.slice(i+start.length,j))),digest(rows));
+    }
+    if(writing) writeFileSync(path,html);
   }
 }
