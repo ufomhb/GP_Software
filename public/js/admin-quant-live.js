@@ -25,6 +25,23 @@ window.mountQuantLive = function (ui) {
   };
   let current, series, feed, refresh, countdown, request, nextAt, snapshotKey;
   const expanded = new Set();
+  const evidence = new Set();
+
+  function focusView(enabled) {
+    $('#adminApp').classList.toggle('ql-focused', enabled);
+    $('#qlFocus').textContent = enabled ? '退出专注' : '专注盯盘';
+    $('#qlFocus').setAttribute('aria-pressed', enabled);
+  }
+  $('#qlFocus').addEventListener('click', () => {
+    focusView(!$('#adminApp').classList.contains('ql-focused'));
+    document.documentElement.scrollTop = 0;
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && $('#adminApp').classList.contains('ql-focused') && inspected == null) {
+      focusView(false);
+      $('#qlFocus').focus({ preventScroll: true });
+    }
+  });
 
   function header(d) {
     const stale = d.enabled && d.writable && d.session.open && d.now - (d.lastAt || d.changedAt) > 120000;
@@ -168,6 +185,7 @@ window.mountQuantLive = function (ui) {
         : row.held ? digits(row.held, 0) + ' 股' : '未持仓';
       const last = prior.get(row.secid);
       const changed = last && (decision(last)[1] !== label || last.reason !== row.reason);
+      const movement = last && finite(last.price) && finite(row.price) ? row.price - last.price : 0;
       const reason = row.reason || p?.reason || '等待扫描';
       const basis = [
         `报价 ${time(row.quoteAt)}`, row.provider, `技术分 ${digits(row.score, 0)}`,
@@ -183,7 +201,7 @@ window.mountQuantLive = function (ui) {
       return `<details class="ql-row ${changed ? 'ql-new' : ''}" data-id="${esc(row.secid)}"${expanded.has(row.secid) ? ' open' : ''}>
         <summary class="ql-columns">
           ${cell(row.name || code(row), code(row))}
-          ${cell(digits(row.price), pct(row.changePct), tone(row.changePct))}
+          ${cell(digits(row.price), pct(row.changePct), tone(row.changePct) + (movement ? ' ql-price-change' : ''))}
           <span class="ql-strength"><small>${column}</small><b>${metric}</b><i><i style="width:${width}%"></i></i></span>
           <span class="ql-secondary"><small>${second}</small><b class="${tone(value)}">${adaptive ? pct(value) : signed(value)}</b><small>${sub}</small></span>
           <span class="ql-why"><b data-kind="${kind}">${label}</b><span>${esc(reason)}</span></span>
@@ -191,15 +209,19 @@ window.mountQuantLive = function (ui) {
         <div class="ql-detail">${basis.map(v => `<span>${esc(v)}</span>`).join('')}${prediction}</div>
       </details>`;
     }).join('') : empty(d.items.length ? '没有符合条件的股票。' : '自选列表为空，请先在终端添加股票。');
-    if (focus) [...box.querySelectorAll('.ql-row')].find(el => el.dataset.id === focus)
-      ?.querySelector('summary').focus({ preventScroll: true });
+    for (const item of box.querySelectorAll('.ql-row')) {
+      const details = item.querySelector('.quant-prediction');
+      if (details && evidence.has(item.dataset.id)) details.open = true;
+      if (item.dataset.id === focus) item.querySelector('summary').focus({ preventScroll: true });
+    }
   }
 
   $('#qlRows').addEventListener('toggle', e => {
-    const item = e.target;
-    if (!item.classList.contains('ql-row') || !item.isConnected) return;
-    if (item.open) expanded.add(item.dataset.id);
-    else expanded.delete(item.dataset.id);
+    const item = e.target.closest('.ql-row');
+    if (!item?.isConnected) return;
+    const selected = item === e.target ? expanded : evidence;
+    if (e.target.open) selected.add(item.dataset.id);
+    else selected.delete(item.dataset.id);
   }, true);
   search.addEventListener('input', () => { if (current) renderRows(); });
   filter.addEventListener('change', () => { if (current) renderRows(); });
@@ -241,10 +263,16 @@ window.mountQuantLive = function (ui) {
     const height = Math.max(160, Math.floor(chart.clientHeight || 196));
     const top = 14, bottom = height - 26;
     const hi = Math.max(...valid), lo = Math.min(...valid);
-    const pad = Math.max(.01, (hi - lo) * .12, hi === lo ? Math.abs(hi) * .05 : 0);
-    const upper = hi + pad, lower = lo - pad;
-    const tick = n => Math.abs(n) >= 10000 ? digits(n / 10000, 2) + '万'
-      : digits(n, pad < .05 ? 3 : 2) + (reference ? '%' : '');
+    // 选择易读的刻度，涨跌跨零时让零线与刻度重合。
+    const range = hi - lo || Math.max(reference ? .04 : 4, Math.abs(hi) * .04);
+    const scale = 10 ** Math.floor(Math.log10(range / 4));
+    const step = [1, 2, 2.5, 5, 10].find(k => k * scale >= range / 4) * scale;
+    const lower = Math.floor((lo - range * .035) / step) * step;
+    const intervals = Math.max(2, Math.ceil((hi + range * .035 - lower) / step));
+    const upper = lower + intervals * step;
+    const decimals = Math.min(5, Math.max(0, -Math.floor(Math.log10(step))) + (step / scale === 2.5 ? 1 : 0));
+    const tick = n => step >= 1000 && Math.abs(n) >= 10000 ? digits(n / 10000, 2) + '万'
+      : digits(Math.abs(n) < step / 1000 ? 0 : n, decimals) + (reference ? '%' : '');
     const left = Math.max(tick(upper).length, tick(lower).length) * 7 + 14, right = width - 11;
     const minutes = (p, i) => {
       if (history) return i;
@@ -257,11 +285,10 @@ window.mountQuantLive = function (ui) {
     const y = v => top + (upper - v) * (bottom - top) / (upper - lower);
     const pos = i => `${xs[i].toFixed(2)} ${y(value(points[i])).toFixed(2)}`;
     let axes = '', strokes = '', pins = '';
-    for (let j = 0; j <= 4; j++) {
-      const v = upper - (upper - lower) * j / 4, line = y(v);
-      axes += `<path class="ql-gridline" d="M${left} ${line}H${right}"/><text x="${left - 9}" y="${line + 4}" text-anchor="end">${tick(v)}</text>`;
+    for (let j = 0; j <= intervals; j++) {
+      const v = upper - j * step, line = y(v);
+      axes += `<path class="${Math.abs(v) < step / 1000 ? 'ql-zero' : 'ql-gridline'}" d="M${left} ${line}H${right}"/><text x="${left - 14}" y="${line + 4}" text-anchor="end">${tick(v)}</text>`;
     }
-    if (lower < 0 && upper > 0) axes += `<path class="ql-zero" d="M${left} ${y(0)}H${right}"/>`;
     let prevX = -Infinity;
     const spacing = Math.max(56, (right - left) / 6);
     for (let i = 0; i < points.length; i++) {
@@ -281,9 +308,10 @@ window.mountQuantLive = function (ui) {
         else strokes += `<path fill="url(#qlGradient)" d="${path}V${bottom}H${x}Z"/><path class="ql-stroke" d="${path}"/>`;
       }
       if (!history && !reference && (p.buys || p.sells)) {
-        const text = p.buys && p.sells ? '双' : p.buys ? '买' : '卖';
-        pins += `<g transform="translate(${x} ${y(v)})" class="ql-pin ${p.buys ? 'ql-up' : 'ql-down'}">
-          <circle r="10"/><text y="3.6" text-anchor="middle">${text}</text></g>`;
+        const both = p.buys && p.sells;
+        const text = both ? '买卖' : p.buys ? '买' : '卖';
+        pins += `<g transform="translate(${x} ${y(v)})" class="ql-pin ${both ? '' : p.buys ? 'ql-up' : 'ql-down'}">
+          ${both ? '<rect x="-15" y="-10" width="30" height="20" rx="8"/>' : '<circle r="10"/>'}<text y="3.6" text-anchor="middle">${text}</text></g>`;
       } else if (i === points.length - 1) {
         pins += `<circle class="ql-halo" cx="${x}" cy="${y(v)}" r="8"/><circle class="ql-dot" cx="${x}" cy="${y(v)}" r="4"/>`;
       }
@@ -334,6 +362,7 @@ window.mountQuantLive = function (ui) {
     if (!plot) return;
     const end = plot.points.length - 1, i = inspected ?? end;
     const key = { Home: 0, End: end, ArrowLeft: i - 1, ArrowRight: i + 1, Escape: null };
+    if (e.key === 'Escape' && inspected !== null) e.stopPropagation();
     if (Object.hasOwn(key, e.key)) { e.preventDefault(); inspect(key[e.key]); }
   });
   if (window.ResizeObserver) {
@@ -343,12 +372,14 @@ window.mountQuantLive = function (ui) {
   function reset() {
     current = snapshotKey = plot = inspected = series = feed = null;
     expanded.clear();
+    evidence.clear();
     search.value = '';
     filter.value = 'all';
     panel.dataset.live = 'off';
     $('#qlBody').hidden = true;
     for (const id of ['qlMetrics', 'qlValue', 'qlChart', 'qlBasis', 'qlSession', 'qlAnalysis', 'qlRows',
       'qlCount', 'qlFeed', 'qlFeedNote', 'qlSync', 'qlNotice', 'qlError']) $('#' + id).replaceChildren();
+    chart.removeAttribute('aria-valuetext');
     $('#qlMode').textContent = '量化盯盘';
     $('#qlStatus').textContent = '正在同步';
     $('#qlNotice').hidden = $('#qlError').hidden = true;
@@ -385,6 +416,7 @@ window.mountQuantLive = function (ui) {
   }
   function stop() {
     suspend();
+    if ($('#adminApp').classList.contains('ql-focused')) focusView(false);
     if (current || !$('#qlError').hidden) reset();
   }
   function schedule(delay) {
@@ -422,6 +454,7 @@ window.mountQuantLive = function (ui) {
     }
   }
 
+  $('#qlSync').addEventListener('click', load);
   $('#qlSeries').addEventListener('click', e => {
     const key = e.target.closest('button')?.dataset.series;
     if (!key || !current || key === series) return;

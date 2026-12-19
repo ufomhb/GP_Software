@@ -308,6 +308,178 @@ test('DOM：模拟交易分组展示本人策略，启动需确认，暂停不�
   } finally { ui.window.close(); }
 });
 
+
+function liveFixture() {
+  const day = '2026-12-17', now = at(day, '10:04');
+  const points = [0, -5, null, 40, 65].map((pnl, i) => ({
+    at: now - (4 - i) * 60000, pnl, meanPct: i / 10, quoted: 2, buys: i === 1 ? 1 : 0, sells: 0,
+  }));
+  return {
+    venue: 'paper', username: 'tester', version: 'first', writable: true, enabled: true,
+    session: {open:true, label:'交易中'}, now, lastAt: now, rules: Q.DEFAULTS, model: {ready:0, passed:0},
+    available: 123400, observeOnly: false, eligible: 2, scored: 2, today: {day, buys:1, sells:0, realized:0},
+    items: [
+      {secid:'1.600001', name:'甲<img src=x>', action:'skip', intent:'buy', held:0, quoteAt:now, score:84,
+        price:10.02, changePct:1.1, reason:'余额不足<script>alert(1)</script>'},
+      {secid:'1.600002', name:'乙', action:'hold', held:100, price:10.5, changePct:-.25, quoteAt:now,
+        cost:10, score:56, floating:50, provider:'<svg onload=x>', reason:'继续持有'},
+    ],
+    operations:[{ts:points[1].at,secid:'1.600002',side:'buy',name:'乙',shares:100,price:10.45,fee:5,note:'达到买入线'}],
+    scans:[{at:now, count:2, scored:2, skipped:1, signals:0, observation:false}],
+    curve: {day, since:points[0].at, principal:100000, points},
+    history: [{day, realized:0, cumulative:852, buys:1, sells:0}],
+  };
+}
+
+test('DOM：量化盯盘独立只读，曲线缺价断开，键盘查点，刷新保留筛选和逐股判断', async () => {
+  const ui = mountAdmin();
+  const get = s => ui.d.querySelector(s), data = liveFixture(), requests = [];
+  try {
+    get('#adminApp').hidden = false;
+    ui.window.fetch = async (url, opts) => {
+      requests.push([url,opts.method || 'GET']);
+      return url === '/api/admin/paper/quant/live'
+        ? {ok:true,json:async()=>structuredClone(data)} : new Promise(()=>{});
+    };
+    ui.nav('paper');
+    ui.tab('quantLive');
+    await ui.tick();
+    assert.deepEqual(ui.activeSection(), ['sec-quantLive']);
+    assert.equal(ui.window.location.hash, '#quantLive');
+    assert.equal(get('#qlStatus').textContent, '模拟运行中');
+    assert.equal(get('#qlMode').textContent, '技术评分');
+    assert.match(get('#qlValue').textContent, /\+65\.00 元/);
+    assert.equal(get('#qlChart').querySelectorAll('.ql-stroke').length, 2);
+    assert.equal(get('#qlChart .ql-pin text').textContent, '买');
+    const key = k => get('#qlChart').dispatchEvent(new ui.window.KeyboardEvent('keydown',{key:k}));
+    key('Home'); key('ArrowRight');
+    assert.match(get('.ql-tooltip').textContent, /10:01:00.*-5\.00 元.*买 1/);
+    key('ArrowRight');
+    assert.match(get('.ql-tooltip').textContent, /10:02:00.*—/);
+    key('Escape');
+    assert.ok(get('.ql-tooltip').hidden);
+    get('[data-series=history]').click();
+    assert.match(get('#qlValue').textContent, /\+852\.00 元.*全部模式/);
+    assert.equal(get('.ql-pin'), null);
+    get('[data-series=meanPct]').click();
+    assert.match(get('#qlValue').textContent, /\+0\.40%/);
+    assert.match(get('#qlFeed').textContent, /买入.*乙[\s\S]*100 股.*费用 5\.00/);
+    get('[data-feed=scans]').click();
+    assert.match(get('#qlFeed').textContent, /扫描完成.*10:04:00/);
+    assert.match(get('#qlRows').textContent, /买入受限.*余额不足/);
+    assert.equal(get('#qlRows img,#qlRows script,#qlRows svg'),null);
+    get('#qlSearch').value='600002';
+    get('#qlSearch').dispatchEvent(new ui.window.Event('input'));
+    assert.equal(ui.d.querySelectorAll('.ql-row').length,1);
+    get('.ql-row summary').click();
+    await ui.tick();
+    data.lastAt += 60000;
+    data.now += 60000;
+    data.items[1].score=68;
+    get('#adminRefresh').click();
+    await ui.tick();
+    assert.equal(get('#qlSearch').value, '600002');
+    assert.ok(get('.ql-row').open);
+    assert.match(get('.ql-row').textContent,/68/);
+    assert.equal(get('[data-series=meanPct]').getAttribute('aria-pressed'), 'true');
+    assert.doesNotMatch(get('#sec-quantLive').textContent, /NaN|Infinity|undefined/);
+    assert.deepEqual(requests.filter(([url])=>url.includes('/quant')), Array(2).fill(['/api/admin/paper/quant/live','GET']));
+    get('#sec-quantLive [data-goto-sec=quant]').click();
+    assert.deepEqual(ui.activeSection(),['sec-quant']);
+    assert.equal(get('#qlRows').textContent,'');
+    assert.equal(ui.window.location.hash,'');
+    assert.deepEqual(ui.errors,[]);
+  } finally { ui.window.close(); }
+});
+
+test('DOM：盯盘展示已保存的量化模式与观察信号，区分休市、同步失败和权限失效', async () => {
+  const ui = mountAdmin();
+  const get = s => ui.d.querySelector(s), data = liveFixture();
+  try {
+    get('#adminApp').hidden = false;
+    let error = 0;
+    ui.window.fetch = async url => url !== '/api/admin/paper/quant/live' ? new Promise(()=>{})
+      : error ? {ok:false,status:error,json:async()=>({error:'暂时不可用'})}
+      : {ok:true,json:async()=>structuredClone(data)};
+    const refresh = async () => { get('#adminRefresh').click(); await ui.tick(); };
+    data.observeOnly=true;
+    data.curve.points.forEach(p=>{p.pnl=null;});
+    data.operations=[{ts:data.now,name:'观察甲',secid:'1.600001',side:'sell',shares:100,price:10.05,note:'触发止损'}];
+    data.items[0]={...data.items[0],action:'hold',planned:'sell',intent:'sell',reason:'拟卖出',
+      prediction:{ready:true, up:.65,expected:.31,quality:{passed:true,n:30},market:{pct:.98},
+        cycle:{room:2.75},breadth:{above:5,n:10},trend:{rising:true}}};
+    data.model={ready:1,passed:1};
+    data.rules={...adaptiveRules,engine:'adaptive'};
+    ui.nav('paper');
+    get('[data-goto-sec=quantLive]').click();
+    await ui.tick();
+    assert.equal(get('#qlMode').textContent,'自适应量化');
+    assert.equal(get('#qlStatus').textContent,'只观察');
+    assert.equal(get('[data-series=pnl]').hidden,true);
+    assert.match(get('#qlValue').textContent, /有效报价/);
+    assert.match(get('#qlFeed').textContent,/拟卖出.*观察甲/);
+    assert.doesNotMatch(get('#qlFeed').textContent,/费用|已实现|已卖出/);
+    assert.match(get('#qlRows').textContent,/一日预期.*\+0\.31%/s);
+    for (const [engine,label] of [['multi','多周期量化'],['breadth','多周期量化 · 增强版'],['trend','多周期量化 · 趋势版']]) {
+      data.rules.engine=data.version=engine;
+      await refresh();
+      assert.equal(get('#qlMode').textContent,label);
+      assert.match(get('#qlRows').textContent,/十日情景.*\+2\.75%/s);
+    }
+    assert.match(get('#qlAnalysis').textContent,/上升期.*站上 20 日线 5\/10/);
+    data.now+=121000;
+    await refresh();
+    assert.equal(get('#qlStatus').textContent,'扫描延迟');
+    data.session={open:false,label:'休市',next:'2026-12-18 09:30'};
+    await refresh();
+    assert.equal(get('#qlStatus').textContent,'休市待机');
+    assert.match(get('#qlSession').textContent,/下次开盘/);
+    error=500;
+    await refresh();
+    assert.match(get('#qlError').textContent,/保留上次快照/);
+    assert.match(get('#qlFeed').textContent,/观察甲/);
+    error=403;
+    await refresh();
+    assert.equal(get('#qlFeed').textContent,'');
+    assert.equal(get('#qlBody').hidden,true);
+    assert.deepEqual(ui.errors,[]);
+  } finally { ui.window.close(); }
+});
+
+test('DOM：量化盯盘防止并发轮询，切到后台取消请求，返回立即刷新，离开后丢弃迟到结果',async()=>{
+  const ui=mountAdmin();
+  const get=s=>ui.d.querySelector(s);
+  try {
+    get('#adminApp').hidden=false;
+    const pending=[];
+    ui.window.fetch=(url,opts)=>new Promise(resolve=>{
+      if (url.endsWith('/quant/live')) pending.push({resolve,signal:opts.signal});
+    });
+    const reply={ok:true,json:async()=>liveFixture()};
+    ui.nav('paper');
+    ui.tab('quantLive');
+    get('#adminRefresh').click();
+    assert.equal(pending.length,1);
+    const visible = flag => {
+      Object.defineProperty(ui.d,'hidden',{value:!flag,configurable:true});
+      ui.d.dispatchEvent(new ui.window.Event('visibilitychange'));
+    };
+    visible(false);
+    assert.equal(pending[0].signal.aborted,true);
+    visible(true);
+    assert.equal(pending.length,2);
+    pending[0].resolve(reply);
+    await ui.tick();
+    assert.equal(get('#qlBody').hidden,true);
+    ui.nav('users');
+    assert.equal(pending[1].signal.aborted,true);
+    pending[1].resolve(reply);
+    await ui.tick();
+    assert.equal(get('#qlRows').textContent,'');
+    assert.deepEqual(ui.errors,[]);
+  } finally { ui.window.close(); }
+});
+
 test('DOM：量化草稿、分时对比和解释、确认观察与快速暂停，切换账号不残留记录', async () => {
   let endSession;
   const ui = mountAdmin(() => new Promise(resolve => { endSession = resolve; }));
