@@ -179,7 +179,7 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
         const change = held ? ((intraday ? signal.price : sample.prev) / pos.cost - 1) * 100 : null;
         const decision = hold
           ? { side: 'buy', rank: sample.score, reason: '期初等额买入', budgetPct: 100 / Math.max(1, data.sizes[start]) }
-          : Strategy.decide({ held, change, score: signal.score, rules, prediction: signal.prediction });
+          : Strategy.decide({ held, change, score: signal.score, rules, prediction: signal.prediction, risk });
         if (decision.side) intents.push({ stock, sample, held, signal, ...decision });
       }
       if (incomplete) missing = true;

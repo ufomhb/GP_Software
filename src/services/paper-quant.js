@@ -154,7 +154,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     if (row.reason) continue;
     const change = held && pos.cost > 0 ? (q.price / pos.cost - 1) * 100 : null;
     if (held && change == null) { row.reason = '持仓成本缺失'; continue; }
-    const decision = Strategy.decide({ held, change, score: row.score, rules, prediction: row.prediction });
+    const decision = Strategy.decide({ held, change, score: row.score, rules, prediction: row.prediction, risk });
     row.reason = decision.reason;
     if (adaptive) {
       row.intent = decision.side || '';
