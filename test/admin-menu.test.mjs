@@ -18,6 +18,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
+import BT from '../src/services/paper-backtest.js';
+import Q from '../src/services/paper-quant.js';
+import { at, sample, minuteBars, rules as adaptiveRules } from './helpers/adaptive-stock.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(ROOT, 'public', 'admin.html'), 'utf8');
@@ -126,7 +129,7 @@ test('版本串保持一致（改版本时 8 处必须一起改）', () => {
    --------------------------------------------------------- */
 
 /** 载入后台页面并执行 admin.js；fetch 默认永远 pending，避免测试真发请求 */
-function mountAdmin() {
+function mountAdmin(initialFetch = () => new Promise(() => {})) {
   const dom = new JSDOM(html, {
     url: 'http://127.0.0.1:8090/admin.html',
     runScripts: 'outside-only',
@@ -136,7 +139,7 @@ function mountAdmin() {
   const errors = [];
   window.addEventListener('error', (e) => errors.push(e.message));
   window.addEventListener('unhandledrejection', (e) => errors.push(String((e.reason && e.reason.message) || e.reason)));
-  window.fetch = () => new Promise(() => {});
+  window.fetch = initialFetch;
   window.eval(readFileSync(join(ROOT, 'public', 'js', 'admin-research.js'), 'utf8'));
   window.eval(readFileSync(join(ROOT, 'public', 'js', 'admin-witness.js'), 'utf8'));
   window.eval(js);
@@ -298,6 +301,111 @@ test('DOM：模拟交易分组展示本人策略，启动需确认，暂停不�
     assert.equal(ui.d.querySelector('#quantQuick').hidden, true);
     assert.deepEqual(posts[1], { enabled: false });
     assert.equal(input.disabled, false);
+    assert.deepEqual(ui.errors, []);
+  } finally { ui.window.close(); }
+});
+
+test('DOM：量化草稿、分时对比和解释、确认观察与快速暂停，切换账号不残留记录', async () => {
+  let endSession;
+  const ui = mountAdmin(() => new Promise(resolve => { endSession = resolve; }));
+  const get = selector => ui.d.querySelector(selector);
+  const count = selector => ui.d.querySelectorAll(selector).length;
+  const change = (field, value, event = 'change') => {
+    get(field).value = value;
+    get(field).dispatchEvent(new ui.window.Event(event, { bubbles: true }));
+  };
+  try {
+    const input = sample();
+    input.stocks[0].minutes = minuteBars(input.stocks[0].bars);
+    const report = BT.run({ ...input, days: 10, minutes: minuteBars(input.index), interval: '5m' });
+    const now = at(input.end);
+    const prediction = report.fills[0].prediction;
+    prediction.drivers[0].name = '<img src=x>';
+    report.model.preview[0].name = '<svg onload=alert()>';
+    const items = [{ secid: '1.600001', name: '样本甲', held: 0, action: 'hold', reason: '拟买入', planned: 'buy',
+      quoteAt: now, prediction }, { secid: '0.000002', name: '样本乙', held: 0, reason: '等待模型', action: 'skip' }];
+    const data = { username: 'admin', enabled: false, rules: Q.DEFAULTS, writable: true, eligible: 2, version: '',
+      principal: input.principal, available: 10, session: { open: true, label: '交易中' },
+      today: { buys: 0, sells: 0, realized: 0 }, items, trades: [], count: 0, realized: 0,
+      versions: [{ version: 'stock-v1', at: now, rules: { ...adaptiveRules, riskBps: 8 }, source: '历史' }] };
+    const posts = [], queries = [], reply = body => ({ ok: true, json: async () => structuredClone(body) });
+    get('#adminApp').hidden = false;
+    ui.window.fetch = async (url, { body } = {}) => {
+      if (url === '/api/admin/paper/quant/backtest') {
+        if (body) queries.push(JSON.parse(body));
+        return reply(queries.length ? { phase: 'done', at: now, runId: 'trial', report } : { phase: 'idle' });
+      }
+      if (url !== '/api/admin/paper/quant') return new Promise(() => {});
+      if (body) {
+        const cmd = JSON.parse(body);
+        posts.push(cmd);
+        Object.assign(data, cmd, { version: String(posts.length), lastAt: now,
+          model: { ready: 1, passed: 1, evidence: { ...report.model, from: input.end, to: input.end, days: 1 } } });
+      }
+      return reply(data);
+    };
+    ui.nav('paper');
+    ui.tab('quant');
+    await ui.tick();
+    assert.equal(get('#quantAdaptivePanel').hidden, true);
+    get('#quantAutoTune').click();
+    get('#quantEngineAdaptive').click();
+    assert.equal(get('#quantAdaptivePanel').hidden, false);
+    assert.equal(get('#quantAutoTune').checked, false);
+    assert.equal(get('#quantObserve').checked, true);
+    assert.equal(get('#quantOptimize').hidden, true);
+    assert.equal(get('#quantFive').disabled, false);
+    change('#quantPeriod', '5m');
+    assert.equal(get('#quantFiveNote').hidden, false);
+    get('#quantRun').click();
+    await ui.tick();
+    assert.deepEqual(queries, [{ days: 10, interval: '5m', optimize: false, rules: adaptiveRules }]);
+    assert.equal(posts.length, 0);
+    assert.equal(get('#quantReport').hidden, false, get('#quantLabStatus').textContent);
+    assert.equal(get('#quantDraftNotice').hidden, true);
+    assert.equal(count('#quantChart polyline'), 4);
+    assert.equal(count('#quantStress tbody tr'), 3);
+    get('#quantPair').click();
+    assert.equal(count('#quantChart polyline'), 2);
+    assert.equal(get('#quantPair').getAttribute('aria-pressed'), 'true');
+    assert.match(get('#quantModelScores').textContent, /基准命中/);
+    assert.match(get('#quantFills').textContent, /09:35.*09:40.*校准/);
+    assert.equal(count('#quantFills img, #quantPreview svg'), 0);
+    change('#quantModelInputs [name="edgeBps"]', '25', 'input');
+    assert.equal(get('#quantDraftNotice').hidden, false);
+    get('#quantEngineRules').click();
+    assert.equal(get('#quantPeriod').value, '120');
+    get('#quantRestore').click();
+    assert.equal(get('#quantEngineAdaptive').checked, true);
+    assert.equal(get('#quantModelInputs [name="riskBps"]').value, '8');
+    assert.equal(get('#quantObserve').checked, true);
+    ui.window.confirm = () => false;
+    get('#quantToggle').click();
+    assert.equal(posts.length, 0);
+    ui.window.confirm = () => true;
+    get('#quantToggle').click();
+    await ui.tick();
+    assert.equal(posts[0].observeOnly, true);
+    assert.equal(posts[0].autoTune, false);
+    assert.equal(posts[0].rules.engine, 'adaptive');
+    assert.equal(get('#quantEngines').disabled, true);
+    assert.equal(get('#quantForward').hidden, false);
+    assert.equal(count('#quantEvidence tr'), 3);
+    for (const filter of ['qualified', 'planned']) {
+      change('#quantFilter', filter);
+      assert.equal(count('#quantRows tbody tr'), 1);
+      assert.match(get('#quantRows').textContent, /样本甲.*上涨概率/);
+      assert.equal(count('#quantRows img'), 0);
+    }
+    get('#quantPauseQuick').click();
+    await ui.tick();
+    assert.deepEqual(posts[1], { enabled: false });
+    endSession(reply({ user: null }));
+    await ui.tick();
+    assert.equal(get('#adminApp').hidden, true);
+    for (const selector of ['#quantRows', '#quantEvidence', '#quantModelScores', '#quantStress div', '#quantPreview div']) {
+      assert.equal(get(selector).textContent, '');
+    }
     assert.deepEqual(ui.errors, []);
   } finally { ui.window.close(); }
 });

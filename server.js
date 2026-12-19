@@ -64,6 +64,7 @@ const tasks = require('./src/services/task-monitor').createMonitor({
   push:'定时推送检查', equity:'历史权益回补', archive:'市场快照归档', strategy:'持仓策略评价',
 });
 const { createQuantRunner } = require('./src/services/paper-quant-runner');
+const { slippageBps } = require('./src/services/paper-quant-execution');
 const { createResearch } = require('./src/services/paper-research');
 const { auditEquity } = require('./src/services/paper-insights');
 // 模拟盘自动化（v2.12.0）：委托/条件单/网格/定投/分红除权/周期收益/复盘
@@ -10671,14 +10672,7 @@ async function getPaper(user) {
  * 这是纯模拟的经验系数（不接盘口深度），界面上会明确写「估算」。
  */
 function paperSlippageBpsOf({ quote, amount, cfg = loadPaperConfig() } = {}) {
-  const base = Math.max(0, Number(cfg.fees.slippageBps) || 0);
-  if (cfg.trading.slippageScale !== true) return base;
-  const turnover = Number(quote && (quote.dollarVolume || quote.amount)) || 0;
-  const amt = Math.max(0, Number(amount) || 0);
-  if (!(turnover > 0) || !(amt > 0)) return base;
-  const participation = Math.min(1, amt / turnover);
-  const impact = Math.min(50, participation * 500);
-  return Math.min(200, Math.round((base + impact) * 100) / 100);
+  return slippageBps({ quote, amount, cfg });
 }
 
 /**

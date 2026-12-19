@@ -29,8 +29,9 @@ function exposureIssue(account, quotes, secid, shares, price, fees, rules) {
 function slippageBps({ quote, amount, cfg }) {
   const base = Math.max(0, Number(cfg.fees.slippageBps) || 0);
   const turnover = Number(quote?.dollarVolume || quote?.amount) || 0;
-  if (!cfg.trading.slippageScale || !(turnover > 0) || !(amount > 0)) return base;
-  return Math.min(200, L.round2(base + Math.min(50, 500 * amount / turnover)));
+  if (cfg.trading.slippageScale !== true || !(turnover > 0) || !(amount > 0)) return base;
+  const impact = Math.min(50, Math.min(1, amount / turnover) * 500);
+  return Math.min(200, Math.round((base + impact) * 100) / 100);
 }
 
 // 以同一中间价反向平仓，估算往返保本门槛。最低佣金和按最小价位取整均按实际股数计算。

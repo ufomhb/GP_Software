@@ -772,7 +772,7 @@
           <p class="admin-note" id="quantSizing"></p>
           <details class="quant-notes"><summary>模型如何做决定</summary>
             <p>用个股和沪深 300 的趋势、波动、相对强弱、成交量等 10 项因子，估计下一交易日开盘至再下一交易日开盘的上涨概率与涨跌幅。盘中用实时快照近似当日收盘，按交易时间折算成交量。概率为模型估计。</p>
-            <p>每只股票最多用最近 120 个已兑现样本训练。最近 50 个样本外预测中至少有 30 次有效核对，概率误差须低于历史频率基准，方向命中率不低于基准和 50%。验证没通过时不按模型交易。</p>
+            <p>每只股票最多用最近 120 个已兑现样本训练。用过去 40 次中至少 20 次有效结果校准，降低信心过高的预测。最近 50 次样本外验证中至少需要 30 次有效核对。概率误差须低于历史频率基准，方向命中率不低于基准和 50%。方向或收益预测缺少增益时暂停模型交易。</p>
             <p>上涨概率超过 50% 且预期涨幅覆盖双边费用、滑点和缓冲时才考虑开仓。优先选择单位波动预期收益较高的股票。指数在 20 日均线下急跌时停买。上涨概率低于 50% 且预期跌幅超过缓冲时考虑卖出。止损、止盈仍优先执行。</p>
           </details>
         </article>
@@ -845,6 +845,7 @@
             <button type="button" id="quantCancel" class="admin-btn" hidden>取消等待或取数</button></div>
           <p id="quantLabStatus" role="status" class="quant-scope"></p>
           <div id="quantReport" hidden>
+            <p id="quantDraftNotice" class="quant-scope" hidden>当前表单与下方报告所用参数或区间不同。重新回测后才能比较本次设置。</p>
             <div id="quantMetrics" class="admin-cards"></div>
             <div class="quant-legend"><span id="quantPlanLegend">回测方案</span><span id="quantEqualLegend">自选等额持有</span><span id="quantIndexLegend">沪深 300</span><span id="quantControlLegend" hidden>技术评分</span>
               <button id="quantPair" type="button" class="admin-btn" aria-pressed="false" hidden>只看两种策略</button>
@@ -860,6 +861,12 @@
               <p class="admin-note">频率基准采用每次预测当时训练窗的上涨比例。Brier 分数衡量概率误差，越低越好。验证通过指在该次预测之前已满足交易门槛，不能保证本次判断正确。</p>
               <details id="quantPreview" class="quant-notes"><summary>查看区间末的个股模型分析</summary><div class="admin-table-wrap"></div></details>
             </div>
+            <details id="quantStress" class="quant-notes" hidden>
+              <summary>滑点压力测试与未成交原因</summary>
+              <p class="admin-note">分别提高每次买入和卖出的基础滑点，重新计算成本门槛、下单数量和净收益。滑点增加时，部分交易可能不再触发。</p>
+              <div class="admin-table-wrap"></div>
+              <p id="quantBlocked" class="admin-note"></p>
+            </details>
             <p id="quantCoverage" class="admin-note"></p>
             <section id="quantWindows" aria-label="多窗口验证"></section>
             <details id="quantChanges" class="quant-notes" hidden><summary>历史自选变更</summary><div class="admin-table-wrap"></div></details>

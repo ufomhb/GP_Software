@@ -135,6 +135,11 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
   let account = L.normalizeAccount(null, { globalInitial: principal });
   let risk = null, fees = 0, turnover = 0, bought = 0, sold = 0, wins = 0, blocked = 0;
   const curve = [], fills = [], marks = new Map();
+  const blockedBy = new Map();
+  const reject = reason => {
+    blocked++;
+    if (details) blockedBy.set(reason, (blockedBy.get(reason) || 0) + 1);
+  };
   let missingDays = 0;
   const byId = new Map(series.map(s => [s.secid, s]));
   for (let i = start; i < end; i++) {
@@ -179,15 +184,18 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
       for (const { stock, sample, held, reason, side, budgetPct, signal } of intents) {
         const { secid } = stock;
         const { name, ratio } = sample;
-        if (!held && !hold && (stop || incomplete || risk?.haltedAt || buys >= rules.maxBuys)) { blocked++; continue; }
+        if (!held && !hold && (stop || incomplete || risk?.haltedAt || buys >= rules.maxBuys)) {
+          reject(stop ? '日亏停买' : incomplete ? '估值不完整' : risk?.haltedAt ? '回撤停买' : '达到每日买入上限');
+          continue;
+        }
         const q = { secid, code: secid.slice(2), name, priceMode: 'live', price: prices.get(secid).price,
           prevClose: sample.prev, amount: intraday ? signal.amount : sample.turnover };
         const plan = Execution.plan({ account, quotes: prices, q, side, day, cfg, rules, ratio, hold,
           budget: principal * (budgetPct || rules.budgetPct) / 100, prediction: signal.prediction });
-        if (plan.reason) { blocked++; continue; }
+        if (plan.reason) { reject(plan.reason); continue; }
         const { price, shares } = plan.order;
         const fill = Execution.submit(account, plan.order, { quote: q, at: time, fees: cfg.fees });
-        if (fill.error) { blocked++; continue; }
+        if (fill.error) { reject(fill.error.message); continue; }
         account = fill.account;
         traded.add(secid);
         const t = fill.trade;
@@ -222,7 +230,8 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
     pct: L.round4((risk.equity / principal - 1) * 100), mdd: risk.max, haltedAt: risk.haltedAt,
     buys: bought, sells: sold, missingDays, winPct: sold ? L.round2(wins / sold * 100) : null,
     fees: L.round2(fees), turnoverPct: L.round2(turnover / principal * 100), blocked,
-    ...(details ? { curve, fills } : {}) };
+    ...(details ? { curve, fills, blockedBy: Array.from(blockedBy, ([reason, count]) => ({ reason, count }))
+      .sort((a, b) => b.count - a.count) } : {}) };
 }
 
 function candidates(base) {
@@ -336,6 +345,19 @@ function assessment(data) {
     all: Model.metrics(resolved), passed: Model.metrics(resolved.filter(r => r.passed)), preview };
 }
 
+// 固定情景只用于检验摩擦成本的敏感性，不按回放结果选择参数。
+// 加价后重新走成本过滤、整手预算与完整的账本路径，不能在原收益上直接减固定费用。
+function stressTest(data, rules) {
+  const { cfg } = data;
+  const base = Number(cfg.fees.slippageBps) || 0;
+  return [5, 10].filter(extra => base + extra <= (cfg.trading.slippageScale ? 200 : 500)).map(extra => {
+    const fees = { ...cfg.fees, slippageBps: base + extra };
+    const scenario = { ...data, cfg: { ...cfg, fees } };
+    const run = settings => simulate(scenario, settings, 0, data.dates.length);
+    return { extra, strategy: run(rules), control: run(ruleControl(rules)) };
+  });
+}
+
 function run(input) {
   const rules = Q.settings(input.rules);
   const adaptive = Strategy.adaptive(rules);
@@ -369,7 +391,8 @@ function run(input) {
   delete check.last;
   return { rules, days: n, principal: input.principal, fees: input.cfg.fees, strategy, equal, index,
     ...(data.interval ? { interval: data.interval } : {}),
-    ...(control ? { control, excessControl: L.round4(strategy.pct - control.pct), model: assessment(data) } : {}),
+    ...(control ? { control, excessControl: L.round4(strategy.pct - control.pct),
+      model: assessment(data), stress: stressTest(data, rules) } : {}),
     excess: L.round4(strategy.pct - equal.pct), excessIndex: index ? L.round4(strategy.pct - index.pct) : null,
     universe:data.coverage.universe, coverage:data.coverage, validation:check, included: data.series.length, omitted, gaps, curve, fills,
     names: data.series.map(s => s.secid), staleEnd: dates.at(-1) !== input.end,

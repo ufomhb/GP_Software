@@ -302,6 +302,8 @@ function showLogin(message = '', ok = false) {
   }
   $('#quantRules').reset();
   $('#quantModelInputs').reset();
+  $('#quantFilter').value = 'all';
+  $('#quantObserve').checked = $('#quantAutoTune').checked = $('#quantHistoryOnly').checked = false;
   $('#quantEngineRules').checked = true;
   $('#quantEngines').disabled = true;
   $('#quantAdaptivePanel').hidden = $('#quantForward').hidden = true;
@@ -3406,6 +3408,8 @@ function quantPrediction(p, item = {}) {
   const details = [
     q.passed ? '近期验证通过' : q.reason,
     '训练 ' + p.samples + ' 次，结果截至 ' + p.through,
+    p.calibration && '校准 ' + p.calibration.n + ' 次，方向权重 ' + quantRate(p.calibration.direction)
+      + '，收益权重 ' + quantRate(p.calibration.returns),
     '验证 ' + q.n + ' 次，命中 ' + quantRate(q.accuracy) + '，基准 ' + quantRate(q.baseline),
     q.n && 'Brier ' + Number(q.brier).toFixed(4) + '，基准 ' + Number(q.baseBrier).toFixed(4),
     '日波动 ' + quantPct(p.volPct) + (item.budgetPct != null ? '，预算上限 ' + quantPct(item.budgetPct) : ''),
@@ -3415,7 +3419,7 @@ function quantPrediction(p, item = {}) {
     '预期涨跌幅的主要贡献（百分点）',
     ...(p.drivers || []).map(d => d.name + ' ' + (d.effect > 0 ? '+' : '') + Number(d.effect).toFixed(3)),
   ];
-  return '<details class="quant-prediction"><summary>估涨 ' + quantRate(p.up) + ' · 预期 ' + quantPct(p.expected)
+  return '<details class="quant-prediction"><summary>上涨概率 ' + quantRate(p.up) + ' · 预期 ' + quantPct(p.expected)
     + '<small class="' + (q.passed ? 'quant-pass' : 'quant-block') + '">' + (q.passed ? '验证通过' : '验证未通过')
     + ' · 查看依据</small></summary>' + details.filter(Boolean).map(x => '<div>' + esc(x) + '</div>').join('') + '</details>';
 }
@@ -3453,6 +3457,7 @@ function quantModelView() {
   $('#quantBuyLabel').textContent = adaptive ? '对照组买入评分 ≥' : '买入评分 ≥';
   $('#quantSellLabel').textContent = adaptive ? '对照组卖出评分 ≤' : '卖出评分 ≤';
   $('#quantTuneSetting').hidden = adaptive;
+  $('#quantLastTune').hidden = adaptive;
   $('#quantRuleLabNote').hidden = adaptive;
   $('#quantModelLabNote').hidden = !adaptive;
   $('#quantOptimize').hidden = adaptive;
@@ -3540,7 +3545,8 @@ function renderQuant(d) {
   $('#quantState').textContent = !d.enabled ? '未启用' : !d.writable ? '本机不执行' : d.observeOnly ? '只观察' : d.today.halted || d.risk?.haltedAt || d.incomplete ? '仅卖出' : d.session.open ? '已启用' : '休市待机';
   $('#quantState').classList.toggle('on', d.enabled && d.writable);
   $('#quantQuick').hidden = !d.enabled || !d.writable;
-  $('#quantQuickState').textContent = $('#quantState').textContent + ' · 已评分 ' + d.scored + '/' + d.eligible;
+  $('#quantQuickState').textContent = $('#quantState').textContent
+    + (d.rules.engine === 'adaptive' ? ' · 已预测 ' + (d.model?.ready || 0) : ' · 已评分 ' + d.scored) + '/' + d.eligible;
   $('#quantScope').textContent = d.username + ' 的模拟盘 · 仅管理本账号自选中的沪深 A 股，包含已有和手动买入的持仓。不会触发跟单或实盘委托。';
   $('#quantStatus').textContent = [d.session.label, d.session.next && '下次开盘 ' + d.session.next,
     '自选 ' + d.items.length + ' 只，支持 ' + d.eligible + ' 只',

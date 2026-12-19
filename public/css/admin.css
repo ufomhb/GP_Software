@@ -948,6 +948,8 @@ body.admin-modal-open { overflow: hidden; }
 #quantModelInputs { grid-template-columns:repeat(2, minmax(0,1fr)); margin-top:12px; max-width:580px; }
 #quantModelResult { margin-top:18px; padding:14px 0; border-block:1px solid var(--line-strong); }
 #quantModelResult h3 { font-size:14px; margin:0 0 8px; }
+#quantDraftNotice { color:var(--gold); }
+#quantStress .admin-table-wrap { margin:10px 0; }
 #quantModelScores, #quantEvidence, #quantPreview .admin-table-wrap { margin:10px 0; }
 #quantAdaptivePanel .text-link { color:var(--accent); font-size:13px; }
 .quant-prediction { max-width:340px; min-width:165px; font-size:12px; line-height:1.7; }

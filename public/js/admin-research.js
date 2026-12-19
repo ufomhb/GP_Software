@@ -5,7 +5,7 @@ window.mountPaperResearch = function (ui) {
   const $ = ui.$;
   const url = '/api/admin/paper/quant/backtest';
   let timer, seq = 0, report = null, pending = false, previous = '';
-  let available = null, pair = false;
+  let available = null, pair = false, running = false;
   const intraday = () => $('#quantPeriod').value === '5m';
   const pct = x => {
     if (x == null || !Number.isFinite(Number(x))) return '—';
@@ -20,6 +20,7 @@ window.mountPaperResearch = function (ui) {
     seq++;
     clearTimeout(timer);
     pending = false;
+    running = false;
   }
   function clear() {
     stop();
@@ -36,12 +37,29 @@ window.mountPaperResearch = function (ui) {
     previous = '';
     $('#quantReport').hidden = true;
     $('#quantModelResult').hidden = true;
+    $('#quantStress').hidden = true;
+    $('#quantStress div').replaceChildren();
+    $('#quantBlocked').textContent = '';
+    $('#quantDraftNotice').hidden = true;
     $('#quantPreview div').replaceChildren();
     for (const key of ['Metrics', 'Readout', 'Compare', 'Coverage', 'Windows', 'Tuning', 'Fills', 'Chart', 'ModelSummary', 'ModelScores']) $('#quant' + key).replaceChildren();
     status('');
     buttons(true);
   }
+  function draft() {
+    const notice = $('#quantDraftNotice');
+    if (!report) { notice.hidden = true; return; }
+    const inputs = [...fields(), ...(ui.quantAdaptive() ? $('#quantModelInputs').elements : [])];
+    const period = intraday() ? 10 : Number($('#quantPeriod').value);
+    const mismatch = !!report.interval !== intraday() || (report.coverage?.requested ?? report.days) !== period
+      || (report.coverage?.mode || 'current') !== $('#quantMode').value
+      || (report.rules.engine === 'adaptive') !== ui.quantAdaptive()
+      || inputs.some(f => f.valueAsNumber !== report.rules[f.name]);
+    notice.hidden = !mismatch;
+  }
   function buttons(busy) {
+    busy = busy || running;
+    draft();
     const d = ui.data();
     const historical = $('#quantMode').value === 'history';
     const blocked = busy || !d?.writable || (historical ? !available?.first : !d?.eligible);
@@ -81,8 +99,11 @@ window.mountPaperResearch = function (ui) {
     $('#quantIndexLegend').hidden = !report.index || pair;
     $('#quantEqualLegend').hidden = pair;
     const values = curve.flatMap(p => keys.map(k => p[k]));
-    const top = Math.max(1, Math.ceil(Math.max(...values)));
-    const bottom = Math.min(-1, Math.floor(Math.min(...values)));
+    const scale = Math.max(...values.map(Math.abs));
+    const step = scale && scale < 0.1 ? 0.01 : scale && scale < 1 ? 0.1 : 1;
+    const bound = v => Number((step * Math.max(1, Math.ceil(v / step))).toFixed(2));
+    const top = bound(Math.max(...values));
+    const bottom = -bound(-Math.min(...values));
     const y = v => 12 + (top - v) * 166 / (top - bottom);
     const grid = [top, 0, bottom].map(v => '<path d="M62 ' + y(v) + 'H772" stroke="var(--line-strong)"/>'
       + '<text x="55" y="' + (y(v) + 4) + '" text-anchor="end">' + v + '%</text>').join('');
@@ -102,6 +123,20 @@ window.mountPaperResearch = function (ui) {
 
   function renderModel(r) {
     const m = r.model;
+    const stress = $('#quantStress');
+    stress.hidden = !r.stress?.length;
+    stress.open = false;
+    $('#quantStress div').replaceChildren();
+    const reasons = r.strategy.blockedBy || [];
+    $('#quantBlocked').textContent = reasons.length ? '原滑点下未成交的信号按原因统计，'
+      + reasons.map(b => b.reason + ' ' + b.count + ' 次').join('，') + '。' : '原滑点下未出现被拦截的交易意向。';
+    if (!stress.hidden) {
+      const rows = [{ extra: 0, strategy: r.strategy, control: r.control }, ...r.stress];
+      $('#quantStress div').innerHTML = ui.quantTable(
+        ['单边基础滑点', '自适应收益', '自适应回撤', '买 / 卖', '技术评分收益', '技术评分回撤'],
+        rows.map(x => [(Number(r.fees.slippageBps || 0) + x.extra) + ' 基点', pct(x.strategy.pct),
+          pct(x.strategy.mdd), nPair(x.strategy.buys, x.strategy.sells), pct(x.control.pct), pct(x.control.mdd)]));
+    }
     $('#quantModelResult').hidden = !m;
     $('#quantModelScores').replaceChildren();
     $('#quantPreview div').replaceChildren();
@@ -118,6 +153,7 @@ window.mountPaperResearch = function (ui) {
       m.all.n && m.all.brier >= m.all.baseBrier && '全样本概率误差未优于频率基准',
       m.all.n && m.all.accuracy <= m.all.baseline && '方向命中率未超过频率基准',
       !r.strategy.sells && '没有已平仓交易，不足以判断策略盈亏能力',
+      r.strategy.sells > 0 && !r.validation?.passed && '尚未通过三段滚动验证，建议继续观察',
     ].filter(Boolean).join('。');
     $('#quantModelScores').innerHTML = ui.quantAccuracyTable(m);
     $('#quantPreview div').innerHTML = ui.quantTable(['信号日', '股票', '模型结果与依据'], preview.map(row => [
@@ -237,9 +273,10 @@ window.mountPaperResearch = function (ui) {
       const res = body ? await ui.apiPost(url, body) : await ui.api(url+(selected?'?run='+encodeURIComponent(selected):''));
       if (seq !== generation || !ui.active()) return;
       available = res.available || available;
+      running = ['queued', 'loading', 'computing'].includes(res.phase);
       $('#quantCancel').hidden = !['queued','loading'].includes(res.phase) || !!res.cancelled;
       archive.disabled=false;
-      if (['queued', 'loading', 'computing'].includes(res.phase)) {
+      if (running) {
         archive.disabled=true;
         $('#quantReport').hidden = true;
         status(res.phase === 'loading' ? (res.intraday ? '加载日线和 5 分钟线 ' : '加载日线 ') + res.done + '/' + res.total
@@ -265,7 +302,13 @@ window.mountPaperResearch = function (ui) {
       }
       buttons(false);
     } catch (err) {
-      if (seq === generation) { status('无法获取回测结果。' + err.message); buttons(false); }
+      if (seq === generation) {
+        running = false;
+        $('#quantArchive').disabled = false;
+        $('#quantReport').hidden = true;
+        status('无法获取回测结果。' + err.message);
+        buttons(false);
+      }
     } finally { if (seq === generation) pending = false; }
   }
 
@@ -278,6 +321,8 @@ window.mountPaperResearch = function (ui) {
     load({ rules: current, ...period, optimize, ...(mode === 'history' ? { mode } : {}) });
   }
   $('#quantPeriod').onchange = $('#quantMode').onchange = () => buttons(pending);
+  $('#quantRules').addEventListener('input', draft);
+  $('#quantModelInputs').addEventListener('input', draft);
   $('#quantPair').onclick = () => {
     if (!report?.control) return;
     pair = !pair;
@@ -301,6 +346,7 @@ window.mountPaperResearch = function (ui) {
       if (['buyScore', 'sellScore', 'takeProfit'].includes(field.name)) field.value = report.tuning.selected[field.name];
     }
     ui.quantBudget();
+    draft();
     fields()[0].focus();
     ui.toast('已填入买卖分数和止盈幅度，尚未启动。');
   });
