@@ -30,6 +30,14 @@ test('逐日回放与原策略同资金、同成本，技术分只影响对照�
   assert.equal(report.validation.adaptive, true);
   assert.equal(report.tuning, null);
   assert.equal(report.model.all.n, 119);
+  assert.ok(report.model.uncertainty.all.days >= 30);
+  const matched = report.model.comparison.all;
+  assert.ok(Math.abs(report.model.uncertainty.all.delta - (matched.modelHits - matched.ruleHits) / matched.n) < 1e-6);
+  assert.ok(Number.isFinite(report.model.uncertainty.all.low));
+  assert.ok(report.strategy.averageExposurePct > 0 && report.strategy.averageExposurePct < 10);
+  assert.ok(report.strategy.investedDays > 0 && report.strategy.investedDays < report.days);
+  assert.equal(report.equal.investedDays, report.days);
+  assert.ok(report.equal.averageExposurePct > 99 && report.equal.averageExposurePct <= 100);
   assert.equal(report.model.pending, 1);
   assert.equal(report.model.preview[0].day, input.end);
   assert.ok(report.model.passed.n && report.strategy.buys && report.strategy.sells);
@@ -66,6 +74,8 @@ test('两种滑点压力情景都重新计算意向、整手与账户，阻止�
   assert.ok(small.fills[0].shares < r.fills[0].shares);
   const cash = BT.run({ ...input, principal: 10000 });
   assert.equal(cash.strategy.buys, 0);
+  assert.equal(cash.strategy.averageExposurePct, 0);
+  assert.equal(cash.strategy.investedDays, 0);
   assert.ok(cash.strategy.blockedBy.some(b => b.reason.includes('现金不足')));
 });
 

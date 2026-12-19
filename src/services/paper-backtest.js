@@ -148,7 +148,7 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
     blocked++;
     if (details) blockedBy.set(reason, (blockedBy.get(reason) || 0) + 1);
   };
-  let missingDays = 0;
+  let missingDays = 0, investedDays = 0, exposureSum = 0;
   const byId = new Map(series.map(s => [s.secid, s]));
   for (let i = start; i < end; i++) {
     const day = dates[i];
@@ -230,7 +230,9 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
     }
     if (missing) missingDays++;
     // 移出自选后仍有持仓时可能缺少 K 线，沿用最近可得价用于展示，不能当作完整估值通过调参。
-    const equity = L.accountTotals(account, marks).total;
+    const { total: equity, marketValue } = L.accountTotals(account, marks);
+    if (marketValue > 0) investedDays++;
+    if (equity > 0) exposureSum += marketValue / equity;
     risk = observe(risk, equity, 0, hold ? 101 : rules.drawdownPct, Date.parse(day + 'T15:00:00+08:00'));
     if (details) curve.push({ day, equity, pct: L.round4((equity / principal - 1) * 100), drawdown: risk.current, estimated:missing });
   }
@@ -238,7 +240,8 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
     pct: L.round4((risk.equity / principal - 1) * 100), mdd: risk.max, haltedAt: risk.haltedAt,
     buys: bought, sells: sold, missingDays, winPct: sold ? L.round2(wins / sold * 100) : null,
     fees: L.round2(fees), turnoverPct: L.round2(turnover / principal * 100), blocked,
-    ...(details ? { curve, fills, blockedBy: Array.from(blockedBy, ([reason, count]) => ({ reason, count }))
+    ...(details ? { curve, fills, investedDays, averageExposurePct: L.round4(100 * exposureSum / (end - start)),
+      blockedBy: Array.from(blockedBy, ([reason, count]) => ({ reason, count }))
       .sort((a, b) => b.count - a.count) } : {}) };
 }
 
@@ -333,7 +336,7 @@ function optimize(data, rules, check, strategy, equal) {
 }
 
 function assessment(data) {
-  const resolved = [], preview = [];
+  const resolved = [], preview = [], byDay = new Map();
   let unavailable = 0, ready = 0, pending = 0, excluded = 0, qualified = 0;
   for (const s of data.series) {
     if (s.preview) preview.push(s.preview);
@@ -344,14 +347,18 @@ function assessment(data) {
       ready++;
       if (p.quality.passed) qualified++;
       if (sample.outcome) {
-        resolved.push({ up: p.up, base: p.base, expected: p.expected, ret: sample.outcome.ret,
-          passed: p.quality.passed, referenceUp: sample.referenceUp });
+        const row = { up: p.up, base: p.base, expected: p.expected, ret: sample.outcome.ret,
+          passed: p.quality.passed, referenceUp: sample.referenceUp };
+        resolved.push(row);
+        if (!byDay.has(sample.signalDay)) byDay.set(sample.signalDay, []);
+        byDay.get(sample.signalDay).push(row);
       } else if (sample.signalDay >= data.dates.at(-2) || data.dates.length === 1) pending++;
       else excluded++;
     }
   }
+  const days = [...byDay.keys()].sort().map(d => ({ comparison: Evidence.compare(byDay.get(d)) }));
   return { version: Model.VERSION, target: Model.LABEL, ready, qualified, unavailable, pending, excluded,
-    comparison: Evidence.compare(resolved),
+    comparison: Evidence.compare(resolved), uncertainty: Evidence.uncertainty(days),
     all: Model.metrics(resolved), passed: Model.metrics(resolved.filter(r => r.passed)), preview };
 }
 

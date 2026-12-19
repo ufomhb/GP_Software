@@ -233,6 +233,26 @@ test('评分方向对照只包括越过买卖线的时点，保留观望与缺�
   assert.deepEqual(pairs.passed, { n: 2, modelHits: 1, ruleHits: 1, modelOnly: 1, ruleOnly: 1 });
 });
 
+test('命中率差按日成组估计，增加同日重复股票不会虚增有效日数或缩窄区间', () => {
+  const series = scale => Array.from({ length: 60 }, (_, i) => {
+    const n = scale * (i % 10 < 5 ? 2 : 1);
+    const all = { n, modelHits: n > scale ? n : 0, ruleHits: n > scale ? 0 : n };
+    return { comparison: { all, passed: i < 29 ? all : { n: 0, modelHits: 0, ruleHits: 0 } } };
+  });
+  const u = Evidence.uncertainty(series(1));
+  assert.deepEqual(u, Evidence.uncertainty(series(100)));
+  assert.equal(u.all.days, 60);
+  assert.equal(u.all.delta, .333333);
+  assert.ok(u.all.low < u.all.delta && u.all.high > u.all.delta);
+  assert.equal(u.passed.days, 29);
+  assert.equal(u.passed.low, null);
+  assert.equal(u.passed.high, null);
+  const pair = { n: 10, modelHits: 5, ruleHits: 7 };
+  const fixed = Evidence.uncertainty(Array(40).fill({ comparison: { all: pair } }));
+  assert.deepEqual(fixed.all, { days: 40, delta: -.2, low: -.2, high: -.2 });
+  assert.deepEqual(fixed.passed, { days: 0, delta: null, low: null, high: null });
+});
+
 test('同一信号日分批核对，离开自选和临时缺报不拖延其他股票，也不重复计入汇总', () => {
   const other = '0.000002';
   const rows = [id, other].map((secid, i) => ({ secid, quoteAt: at(day), score: i ? 8 : 95, prediction: { version: M.VERSION,

@@ -371,6 +371,9 @@ test('DOM：量化草稿、分时对比和解释、确认观察与快速暂停�
     assert.equal(count('#quantChart polyline'), 2);
     assert.equal(get('#quantPair').getAttribute('aria-pressed'), 'true');
     assert.match(get('#quantModelScores').textContent, /基准命中/);
+    assert.match(get('#quantModelScores').textContent, /命中率差.*95% 区间/);
+    assert.match(get('#quantCompare').textContent, /日均仓位.*持仓 \d+ 日/);
+    assert.doesNotMatch(get('#quantModelScores').textContent, /NaN|Infinity/);
     assert.match(get('#quantFills').textContent, /09:35.*09:40.*校准/);
     assert.equal(count('#quantFills img, #quantPreview svg'), 0);
     change('#quantModelInputs [name="edgeBps"]', '25', 'input');

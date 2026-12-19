@@ -131,6 +131,7 @@ window.mountPaperResearch = function (ui) {
     if (!r.model) return;
     const s = r.strategy, m = r.model;
     const pair = m.comparison?.passed;
+    const estimate = m.uncertainty?.passed;
     const issues = [
       !s.sells ? '没有已平仓交易' : s.pct <= 0 && '本期扣费收益未转正',
       !r.validation?.passed && '三段滚动对比未通过或样本不足',
@@ -138,6 +139,8 @@ window.mountPaperResearch = function (ui) {
         || r.interval?.marketGaps || r.interval?.available < r.interval?.expected) && '行情、估值或名单有缺口',
       (r.stress || []).some(x => x.strategy.pct <= 0 || !x.strategy.sells) && '增加滑点后有亏损、持平或未平仓的情景',
       pair?.n && pair.modelHits <= pair.ruleHits && '通过验证的共同样本中，模型方向命中率未超过技术评分',
+      estimate && (!Number.isFinite(estimate.low) ? '共同判断的日期不足，无法估计命中率差的区间'
+        : estimate.delta > 0 && estimate.low <= 0 && '通过验证的命中率差区间包含零'),
       m.passed.n && m.passed.brier >= m.passed.baseBrier && '通过验证的预测仍未降低概率误差',
     ].filter(Boolean);
     el.classList.toggle('caution', !!issues.length);
@@ -207,17 +210,20 @@ window.mountPaperResearch = function (ui) {
     ];
     $('#quantMetrics').innerHTML = metrics.map(([name, value]) => '<div class="admin-stat"><span>' + name + '</span><b>' + value + '</b></div>').join('');
     chart(r.curve);
-    $('#quantCompare').innerHTML = ui.quantTable(['比较对象', '收益率', '最大回撤', '买 / 卖', '费用（元）', '卖出胜率'], [
+    $('#quantCompare').innerHTML = ui.quantTable(['比较对象', '收益率', '最大回撤', '日均仓位', '买 / 卖', '费用（元）', '卖出胜率'], [
       ...[[s, engineName(r.rules.engine)], ...(r.control ? [[r.control, '技术评分']] : []), [r.equal, '自选等额持有']].map(([v, name]) =>
-        [name, pct(v.pct), pct(v.mdd), nPair(v.buys, v.sells), ui.quantMoney(v.fees), pct(v.winPct)]),
-      ['沪深 300 价格指数', pct(r.index?.pct), pct(r.index?.mdd), '—', '—', '—'],
-      ['现金', '0.00%', '0.00%', '—', '—', '—'],
+        [name, pct(v.pct), pct(v.mdd), pct(v.averageExposurePct)
+          + (v.investedDays != null ? '<small>持仓 ' + Number(v.investedDays) + ' 日</small>' : ''),
+          nPair(v.buys, v.sells), ui.quantMoney(v.fees), pct(v.winPct)]),
+      ['沪深 300 价格指数', pct(r.index?.pct), pct(r.index?.mdd), '—', '—', '—', '—'],
+      ['现金', '0.00%', '0.00%', '0.00%', '—', '—', '—'],
     ]);
     $('#quantCoverage').textContent = [
       r.coverage?.mode === 'history' ? '历史自选覆盖 '+r.coverage.covered+'/'+r.coverage.requested+' 日，缺少早期快照 '+r.coverage.missing+' 日，空名单 '+r.coverage.emptyDays+' 日' : '固定使用当前自选，可能有选股偏差',
       r.interval && '每 5 分钟计算一次，下一根 5 分钟线收盘成交。可用信号时点 ' + r.interval.available + '/' + r.interval.expected
         + '，指数缺失 ' + r.interval.marketGaps + ' 个时点，未用日线补盘中缺口',
       r.model && '模型 ' + r.model.version + '，净收益缓冲 ' + r.rules.edgeBps + ' 基点，单股波动预算 ' + r.rules.riskBps + ' 基点',
+      r.control && s.averageExposurePct != null && '日均仓位按每天收盘持仓市值占总资产的比例计算，含空仓日。低仓位也会降低组合波动',
       (r.model ? '技术评分对照 ' : '报告参数 ') + label(r.rules) + '，止损 ' + r.rules.stopLoss + '%，预算 ' + r.rules.budgetPct + '%，每日 ' + r.rules.maxBuys + ' 笔，日亏 / 回撤 ' + r.rules.lossPct + '% / ' + r.rules.drawdownPct + '%',
       '总仓位上限 '+(r.rules.exposurePct??100)+'%，单行业上限 '+(r.rules.industryPct??100)+'%',
       '本金 ' + ui.quantMoney(r.principal) + ' 元，盈亏 ' + ui.quantMoney(s.profit) + ' 元，双边成交额 / 本金 ' + pct(s.turnoverPct),

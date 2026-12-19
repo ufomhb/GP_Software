@@ -37,8 +37,7 @@
       "period": "daily",
       "requested": 4,
       "sources": {
-        "sohu": ["0.000001"],
-        "sina": ["1.600000","1.600519","0.000333"]
+        "sina": ["0.000001","1.600000","1.600519","0.000333"]
       },
       "omitted": [],
       "gaps": 0,
@@ -63,7 +62,9 @@
             "reason": "预期收益不足以覆盖往返成本和缓冲",
             "count": 3
           }
-        ]
+        ],
+        "investedDays": 47,
+        "averageExposurePct": 0.9473
       },
       "control": {
         "pct": -0.2558,
@@ -81,7 +82,9 @@
             "reason": "单股预算或可用现金不足",
             "count": 61
           }
-        ]
+        ],
+        "investedDays": 177,
+        "averageExposurePct": 6.19
       },
       "excessControl": 0.5659,
       "equal": {
@@ -95,11 +98,13 @@
         "profit": 26987.74,
         "winPct": null,
         "blocked": 0,
-        "blockedBy": []
+        "blockedBy": [],
+        "investedDays": 250,
+        "averageExposurePct": 88.0073
       },
       "index": {
-        "pct": -13.4598,
-        "mdd": 22.9546
+        "pct": -13.4597,
+        "mdd": 22.9545
       },
       "validation": {
         "completed": 0,
@@ -135,7 +140,7 @@
           "baseline": 0.553213,
           "brier": 0.250993,
           "baseBrier": 0.249369,
-          "mae": 0.952914
+          "mae": 0.952913
         },
         "passed": {
           "n": 146,
@@ -143,7 +148,24 @@
           "baseline": 0.506849,
           "brier": 0.254018,
           "baseBrier": 0.256101,
-          "mae": 0.883735
+          "mae": 0.883734
+        },
+        "uncertainty": {
+          "block": 5,
+          "repeats": 2000,
+          "minDays": 30,
+          "all": {
+            "days": 242,
+            "delta": 0.017937,
+            "low": -0.032885,
+            "high": 0.06577
+          },
+          "passed": {
+            "days": 92,
+            "delta": -0.009901,
+            "low": -0.101852,
+            "high": 0.076087
+          }
         }
       },
       "stress": [
@@ -231,7 +253,9 @@
         "profit": 0,
         "winPct": null,
         "blocked": 0,
-        "blockedBy": []
+        "blockedBy": [],
+        "investedDays": 0,
+        "averageExposurePct": 0
       },
       "control": {
         "pct": 0,
@@ -249,7 +273,9 @@
             "reason": "单股预算或可用现金不足",
             "count": 312
           }
-        ]
+        ],
+        "investedDays": 0,
+        "averageExposurePct": 0
       },
       "excessControl": 0,
       "equal": {
@@ -263,7 +289,9 @@
         "profit": -8578.07,
         "winPct": null,
         "blocked": 0,
-        "blockedBy": []
+        "blockedBy": [],
+        "investedDays": 10,
+        "averageExposurePct": 89.2094
       },
       "index": {
         "pct": -0.1021,
@@ -312,6 +340,23 @@
           "brier": null,
           "baseBrier": null,
           "mae": null
+        },
+        "uncertainty": {
+          "block": 5,
+          "repeats": 2000,
+          "minDays": 30,
+          "all": {
+            "days": 8,
+            "delta": 0,
+            "low": null,
+            "high": null
+          },
+          "passed": {
+            "days": 0,
+            "delta": null,
+            "low": null,
+            "high": null
+          }
         }
       },
       "stress": [
@@ -398,7 +443,9 @@
             "reason": "预期收益不足以覆盖往返成本和缓冲",
             "count": 18
           }
-        ]
+        ],
+        "investedDays": 207,
+        "averageExposurePct": 5.7187
       },
       "control": {
         "pct": -3.1049,
@@ -411,7 +458,9 @@
         "profit": -31049.09,
         "winPct": 26.98,
         "blocked": 0,
-        "blockedBy": []
+        "blockedBy": [],
+        "investedDays": 232,
+        "averageExposurePct": 17.7369
       },
       "excessControl": 3.2421,
       "equal": {
@@ -425,11 +474,13 @@
         "profit": -92026.05,
         "winPct": null,
         "blocked": 0,
-        "blockedBy": []
+        "blockedBy": [],
+        "investedDays": 250,
+        "averageExposurePct": 94.9303
       },
       "index": {
-        "pct": -13.4598,
-        "mdd": 22.9546
+        "pct": -13.4597,
+        "mdd": 22.9545
       },
       "validation": {
         "completed": 2,
@@ -474,6 +525,23 @@
           "brier": 0.265481,
           "baseBrier": 0.25462,
           "mae": 1.086654
+        },
+        "uncertainty": {
+          "block": 5,
+          "repeats": 2000,
+          "minDays": 30,
+          "all": {
+            "days": 249,
+            "delta": 0.019384,
+            "low": -0.010411,
+            "high": 0.049559
+          },
+          "passed": {
+            "days": 172,
+            "delta": -0.007752,
+            "low": -0.097166,
+            "high": 0.086957
+          }
         }
       },
       "stress": [
@@ -561,7 +629,9 @@
         "profit": 0,
         "winPct": null,
         "blocked": 0,
-        "blockedBy": []
+        "blockedBy": [],
+        "investedDays": 0,
+        "averageExposurePct": 0
       },
       "control": {
         "pct": -0.4433,
@@ -574,7 +644,9 @@
         "profit": -4433.1,
         "winPct": 0,
         "blocked": 0,
-        "blockedBy": []
+        "blockedBy": [],
+        "investedDays": 10,
+        "averageExposurePct": 9.5984
       },
       "excessControl": 0.4433,
       "equal": {
@@ -588,7 +660,9 @@
         "profit": -6209.91,
         "winPct": null,
         "blocked": 0,
-        "blockedBy": []
+        "blockedBy": [],
+        "investedDays": 10,
+        "averageExposurePct": 95.9867
       },
       "index": {
         "pct": -0.1021,
@@ -637,6 +711,23 @@
           "brier": 0.224458,
           "baseBrier": 0.246007,
           "mae": 0.303913
+        },
+        "uncertainty": {
+          "block": 5,
+          "repeats": 2000,
+          "minDays": 30,
+          "all": {
+            "days": 8,
+            "delta": -0.072727,
+            "low": null,
+            "high": null
+          },
+          "passed": {
+            "days": 1,
+            "delta": -1,
+            "low": null,
+            "high": null
+          }
         }
       },
       "stress": [
@@ -702,7 +793,8 @@
       "period": "daily",
       "requested": 40,
       "sources": {
-        "sina": ["1.600021","0.300347","0.002457","1.600724","1.600801","1.601777","1.600103","1.601006","0.300015","1.600444","1.600048","1.600720","0.000913","1.600433","1.601111","1.600674","0.300244","0.002324","1.600732","0.002302","1.600099","1.600567","0.000538","1.600110","0.300404","0.300218","0.000981","0.000546","1.600877","1.600235","1.601628","0.000601","0.300238","0.002263","0.000014","0.000672","0.001696","0.002235","1.600987"]
+        "sina": ["1.600021","0.002457","1.600724","1.600801","1.601777","1.600103","1.601006","0.300015","1.600444","1.600048","1.600720","0.000913","1.600433","1.601111","1.600674","0.300244","0.002324","1.600732","0.002302","1.600099","1.600567","0.000538","1.600110","0.300404","0.300218","0.000981","0.000546","1.600877","1.600235","1.601628","0.000601","0.300238","0.002263","0.000014","0.000672","0.001696","0.002235","1.600987"],
+        "sohu": ["0.300347"]
       },
       "omitted": [
         {
@@ -729,7 +821,9 @@
             "reason": "预期收益不足以覆盖往返成本和缓冲",
             "count": 33
           }
-        ]
+        ],
+        "investedDays": 183,
+        "averageExposurePct": 5.2541
       },
       "control": {
         "pct": -2.9645,
@@ -771,7 +865,9 @@
             "reason": "已涨停（4.31 元），涨停价不能买入",
             "count": 1
           }
-        ]
+        ],
+        "investedDays": 119,
+        "averageExposurePct": 26.3396
       },
       "excessControl": 0.9225,
       "equal": {
@@ -790,11 +886,13 @@
             "reason": "已涨停（11.24 元），涨停价不能买入",
             "count": 1
           }
-        ]
+        ],
+        "investedDays": 250,
+        "averageExposurePct": 92.3132
       },
       "index": {
-        "pct": -13.4597,
-        "mdd": 22.9545
+        "pct": -13.4598,
+        "mdd": 22.9546
       },
       "validation": {
         "completed": 3,
@@ -839,6 +937,23 @@
           "brier": 0.255603,
           "baseBrier": 0.248267,
           "mae": 1.888828
+        },
+        "uncertainty": {
+          "block": 5,
+          "repeats": 2000,
+          "minDays": 30,
+          "all": {
+            "days": 249,
+            "delta": 0.017699,
+            "low": 0.000739,
+            "high": 0.034705
+          },
+          "passed": {
+            "days": 238,
+            "delta": -0.031161,
+            "low": -0.076923,
+            "high": 0.015337
+          }
         }
       },
       "stress": [
@@ -937,7 +1052,9 @@
             "reason": "预期收益不足以覆盖往返成本和缓冲",
             "count": 18
           }
-        ]
+        ],
+        "investedDays": 8,
+        "averageExposurePct": 6.4035
       },
       "control": {
         "pct": -0.2065,
@@ -971,7 +1088,9 @@
             "reason": "已涨停（7.46 元），涨停价不能买入",
             "count": 5
           }
-        ]
+        ],
+        "investedDays": 10,
+        "averageExposurePct": 48.8413
       },
       "excessControl": -0.0136,
       "equal": {
@@ -985,7 +1104,9 @@
         "profit": 54084.4,
         "winPct": null,
         "blocked": 0,
-        "blockedBy": []
+        "blockedBy": [],
+        "investedDays": 10,
+        "averageExposurePct": 95.6242
       },
       "index": {
         "pct": -0.1021,
@@ -1034,6 +1155,23 @@
           "brier": 0.249211,
           "baseBrier": 0.245091,
           "mae": 1.268985
+        },
+        "uncertainty": {
+          "block": 5,
+          "repeats": 2000,
+          "minDays": 30,
+          "all": {
+            "days": 8,
+            "delta": 0.0875,
+            "low": null,
+            "high": null
+          },
+          "passed": {
+            "days": 7,
+            "delta": 0.090909,
+            "low": null,
+            "high": null
+          }
         }
       },
       "stress": [

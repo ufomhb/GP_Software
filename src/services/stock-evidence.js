@@ -31,6 +31,41 @@ function matched(rows) {
 
 const compare = rows => ({ all: matched(rows), passed: matched(rows.filter(r => r.passed)) });
 
+// 同日的股票共享市场波动。以连续 5 个核对日为一组进行配对循环区块重采样，
+// 保留同日所有股票及各日实际样本数。固定随机序列，便于复核同一份报告。
+function uncertainty(days) {
+  const block = 5, repeats = 2000, minDays = 30;
+  function estimate(group) {
+    const pairs = days.map(d => d.comparison?.[group] || { n: 0, modelHits: 0, ruleHits: 0 });
+    const active = pairs.filter(p => p.n > 0).length;
+    const count = pairs.reduce((n, p) => n + p.n, 0);
+    const diff = pairs.reduce((n, p) => n + p.modelHits - p.ruleHits, 0);
+    const round = x => Math.round(1e6 * x) / 1e6;
+    const value = { days: active, delta: count ? round(diff / count) : null, low: null, high: null };
+    if (active < minDays) return value;
+    let seed = 20261219;
+    const draws = [];
+    for (let i = 0; i < repeats; i++) {
+      let n = 0, diff = 0;
+      for (let k = 0; k < pairs.length; k += block) {
+        seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+        const start = Math.floor(seed / 4294967296 * pairs.length);
+        for (let j = 0; j < block && k + j < pairs.length; j++) {
+          const p = pairs[(start + j) % pairs.length];
+          n += p.n;
+          diff += p.modelHits - p.ruleHits;
+        }
+      }
+      if (n) draws.push(diff / n);
+    }
+    if (draws.length < repeats * .95) return value;
+    draws.sort((a, b) => a - b);
+    return { ...value, low: round(draws[Math.floor(draws.length * .025)]),
+      high: round(draws[Math.ceil(draws.length * .975) - 1]) };
+  }
+  return { block, repeats, minDays, all: estimate('all'), passed: estimate('passed') };
+}
+
 function mergeComparison(comparisons) {
   const result = compare([]);
   for (const group of comparisons) if (group) {
@@ -119,8 +154,8 @@ function summary(state) {
     recent: state.recent || [],
     pending: state.pending.reduce((n, batch) => n + batch.items.length, 0),
     excluded: days.reduce((n, d) => n + d.excluded, 0),
-    comparison: mergeComparison(days.map(d => d.comparison)),
+    comparison: mergeComparison(days.map(d => d.comparison)), uncertainty: uncertainty(days.filter(d => d.all.n)),
     all: combine(days.map(d => d.all)), passed: combine(days.map(d => d.passed)) };
 }
 
-module.exports = { advance, summary, compare, referenceUp };
+module.exports = { advance, summary, compare, uncertainty, referenceUp };

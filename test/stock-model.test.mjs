@@ -42,6 +42,24 @@ test('逐日训练和验证只读取当时已经完成的标签，实时预热�
   assert.ok(live.drivers.length && live.drivers.every(d => Number.isFinite(d.effect)));
 });
 
+test('指数日线漏报不会错配交易日、压缩特征窗口或引入截点之后的个股数据', () => {
+  const full = M.walk({ bars: series, index: data.index, from: day });
+  const cut = M.walk({ bars: series, index: data.index.slice(0, point + 1), from: day });
+  assert.equal(cut.signals.size, 1);
+  assert.deepEqual(cut.signals.get(day), full.signals.get(day));
+  for (const missing of ['2026-12-02', '2026-12-03']) {
+    const incomplete = M.walk({ bars: series, index: data.index.filter(b => b.d !== missing), from: day });
+    assert.equal(incomplete.outcomes.has(day), false);
+    assert.deepEqual(incomplete.signals.get(day), full.signals.get(day));
+    assert.equal(incomplete.signals.get('2026-12-04').ready, false);
+    const params = input('2026-12-04');
+    params.market.candles = params.market.candles.filter(b => b.d !== missing);
+    const context = Training.train(params).get(id);
+    const i = series.findIndex(b => b.d === '2026-12-04');
+    assert.equal(M.update(context, series[i], data.index[i]).ready, false);
+  }
+});
+
 test('校准只向历史频率和零收益收缩，校准不足、时间越界或没有正向增益不能下单', () => {
   const context = Training.train(input(day)).get(id);
   const get = calibration => M.update({ ...context, model: { ...context.model, calibration } },
