@@ -551,6 +551,70 @@ test('DOM：多周期默认观察，固定日期三方回测、预算敏感性�
   } finally { ui.window.close(); }
 });
 
+test('DOM：增强版区分原多周期、技术评分和费用，只在明确勾选后补充公开分派',async()=>{
+  const ui=mountAdmin();
+  const get=selector=>ui.d.querySelector(selector);
+  try {
+    const x=sample();
+    x.rules={...adaptiveRules,engine:'breadth'};
+    x.cfg.trading={volumeCap:true,volumeCapPct:1,slippageScale:true};
+    const report=BT.run(x);
+    const info={username:'tester',enabled:false,writable:true,rules:Q.DEFAULTS,eligible:1,
+      version:'',principal:x.principal,available:1,session:{open:true,label:'交易中'},
+      today:{buys:0,sells:0,realized:0},items:[{secid:'1.600001',name:'股票',held:0,reason:'等待',action:'hold'}],
+      trades:[],count:0,realized:0,model:{thirdEvidence:{...report.model,days:1,pending:1,excluded:0,from:x.end,to:x.end}}};
+    const queries=[],posts=[],reply=data=>({ok:true,json:async()=>structuredClone(data)});
+    get('#adminApp').hidden=false;
+    ui.window.fetch=async(url,{body}={})=>{
+      if(url==='/api/admin/paper/quant/backtest'){
+        if(body)queries.push(JSON.parse(body));
+        if(!queries.length)return reply({phase:'idle'});
+        const q=queries.at(-1);
+        const actions=q.publicActions?{registered:0,overlap:0,added:[],from:report.strategy.from,to:x.end}:undefined;
+        return reply({phase:'done',at:at(x.end),runId:'enhanced-'+queries.length,
+          report:{...report,withImpact:q.withImpact,actions}});
+      }
+      if(url!=='/api/admin/paper/quant')return new Promise(()=>{});
+      if(body)posts.push(JSON.parse(body));
+      return reply(info);
+    };
+    ui.nav('paper');ui.tab('quant');
+    await ui.tick();
+    get('#quantEngineBreadth').click();
+    assert.equal(get('#quantObserve').checked,true);
+    assert.equal(get('#quantWithImpact').checked,true);
+    assert.equal(get('#quantPublicActions').checked,false);
+    assert.equal(get('#quantBreadthNotes').hidden,false);
+    assert.equal(get('#quantMultiNotes').hidden,true);
+    assert.match(get('#quantForwardStatus').textContent,/增强版/);
+    get('#quantRun').click();
+    await ui.tick();
+    assert.deepEqual(queries,[{rules:x.rules,days:120,optimize:false,withImpact:true}]);
+    assert.equal(get('#quantReport').hidden,false,get('#quantLabStatus').textContent);
+    assert.equal(get('#quantDraftNotice').hidden,true);
+    assert.match(get('#quantCompare').textContent,/多周期量化 · 增强版.*多周期量化.*技术评分/);
+    assert.match(get('#quantCostReport').textContent,/基础滑点.*成交冲击.*持仓缺价/);
+    assert.equal(get('#quantCostReport').querySelectorAll('tbody tr').length,4);
+    assert.equal(get('#quantWindows').querySelectorAll('tbody tr').length,3);
+    assert.match(get('#quantWindows').textContent,/原多周期.*整组.*结果与原因/);
+    assert.match(get('#quantModelScores').textContent,/多周期量化 · 增强版/);
+    assert.doesNotMatch(get('#quantCompare').textContent,/自适应|undefined|NaN/);
+    assert.equal(get('#quantFunnel').textContent,'');
+    get('#quantPublicActions').click();
+    assert.equal(get('#quantDraftNotice').hidden,false);
+    get('#quantRun').click();
+    await ui.tick();
+    assert.deepEqual(queries.at(-1),{...queries[0],publicActions:true});
+    assert.equal(get('#quantDraftNotice').hidden,true);
+    get('#quantWithImpact').click();
+    assert.equal(get('#quantDraftNotice').hidden,false);
+    get('#quantEngineRules').click();
+    assert.equal(get('#quantActionSetting').hidden,true);
+    assert.equal(posts.length,0);
+    assert.deepEqual(ui.errors,[]);
+  } finally { ui.window.close(); }
+});
+
 test('DOM：更新履历渲染成一览表，点「详细」在弹窗里展开全文', async () => {
   const ui = mountAdmin();
   try {

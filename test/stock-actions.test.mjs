@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import Actions from '../src/services/stock-actions.js';
 import R from '../src/services/paper-research.js';
+import Q from '../src/services/paper-quant.js';
 import M from '../lib/quant/stock-model.js';
 import L from '../src/services/paper-ledger.js';
 import {id,security,sample,at,cfg,rules} from './helpers/adaptive-stock.mjs';
@@ -86,7 +87,8 @@ test('仅主动选择多周期回测才补充分派，结果进入本人的报�
       return Actions.supplement({...o,transport:options.transport});
     }});
   const cmd = {rules:{...rules,engine:'multi'},days:250,asOf:'2025-12-01',optimize:false};
-  for(const patch of [{publicActions:1},{publicActions:true,rules},{rawEventPrices:true},{events:[row]}]) {
+  for(const patch of [{publicActions:1},{publicActions:true,rules},{rawEventPrices:true},{events:[row]},
+    {withImpact:1},{withImpact:true,rules},{withImpact:true,rules:Q.DEFAULTS}]) {
     assert.throws(()=>service.start(u,{...cmd,...patch}),e=>e.status===400);
   }
   service.start(u,cmd);
@@ -108,6 +110,30 @@ test('仅主动选择多周期回测才补充分派，结果进入本人的报�
   assert.equal(service.status(u).phase,'failed');
   assert.equal(calls,2);
   assert.equal(service.status(u,accepted.runId).report.actions.added.length,1);
+  fail=false;
+  const before=structuredClone(cfg);
+  const enhanced={...cmd,rules:{...rules,engine:'breadth'},withImpact:true};
+  service.start(u,enhanced);
+  await service.idle();
+  const offline=service.status(u);
+  assert.equal(offline.phase,'done',offline.error);
+  assert.equal(calls,2);
+  assert.equal(offline.report.actions,undefined);
+  assert.equal(offline.report.withImpact,true);
+  assert.equal(offline.report.fees.slippageBps,5);
+  assert.equal(offline.report.rules.engine,'breadth');
+  assert.deepEqual(offline.report.execution,{slippageScale:true,volumeCap:true,volumeCapPct:1});
+  service.start(u,{...enhanced,publicActions:true});
+  await service.idle();
+  const both=service.status(u);
+  assert.equal(both.phase,'done',both.error);
+  assert.equal(calls,3);
+  assert.equal(both.report.actions.added.length,1);
+  assert.equal(both.history[0].withImpact,true);
+  assert.equal(both.history[0].publicActions,true);
+  assert.equal(both.changed,false);
+  assert.deepEqual(cfg,before);
+  assert.ok(both.report.previous.costs&&both.report.control.costs&&both.report.strategy.costs);
   assert.deepEqual(registered,[]);
   assert.deepEqual(account,source);
 });
