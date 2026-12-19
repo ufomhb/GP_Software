@@ -249,7 +249,7 @@ function rolling(){
       return [state.pick===i?'active':'',rowLink(r,i),dots(false),pass(v),dots(true),pass(v.review),sign(v.meanExcess)+' 个百分点','<div class="reason">'+detail(v.review,r.windows,v)+'</div>'];
     }),'matrix')+
     sub('“缺”指样本数量或估值凭证不足，也可能同时跑输。“负”指资料充分但未满足胜出条件。三窗的超额按相同权重计算。')+
-    (state.scope==='nine'?tip('原多周期在 G5 截至 2025 年的三个窗口全部胜出。第二窗中，技术评分收益 9.40%，原多周期 12.34%，增强版和趋势版都是 9.25%。两版量化回撤较小，仍因少赚 0.15 个百分点失去该窗。复核后新增的两个全胜组均截至 2026 年，部分窗口只是亏得更少。'):''),
+    (state.scope==='nine'?tip('原多周期在 G5 截至 2025 年的三个窗口全部胜出。第二窗中，技术评分收益 9.40%，原多周期 12.34%，增强版和趋势版都是 9.25%。两版量化回撤较小，仍因少赚 0.1476 个百分点失去该窗。成本页列出逐项金额。复核后新增的两个全胜组均截至 2026 年，部分窗口只是亏得更少。'):''),
 
     choices('engine',{trend:'趋势版',breadth:'增强版',multi:'原多周期'}));
   const r=rows[state.pick],v=r.validation[k];
@@ -270,7 +270,7 @@ function rolling(){
     '<p class="sub">截至 2024 年 11 月的第三个滚动窗口。观察 '+reversal.from+' 至 '+reversal.to+'，按池等权。此处从窗口首日空仓起步。</p>'+
     table(['策略',reversal.before+' 仓位','六日平均仓位','净值变化 / 初始本金'],arms.map(key=>[color(key),names[key],pct(reversal[key].initial),pct(reversal[key].mean),pct(reversal[key].contribution)]))+
     sub('固定 250 日与窗口起点不同，仓位和回撤停买历史也会不同。此处的净值贡献不能替代完整区间收益。'));
-  return stats+overview+checks+explain;
+  return stats+overview+checks+selectedCosts(k)+explain;
 }
 function budget(){
   const {summary:s}=current(),base=s.annual.all,up=s.annual.positive,v=s.validation.trend;
@@ -307,6 +307,48 @@ function budget(){
       const a=tests[key];return ['',name,pct(a.pct),sign(a.pct-base.trend.pct)+' 个百分点',pct(a.mdd),number(a.buys,1)];
     }))+sub('各动作会互相影响，差值不能直接相加。'));
   return comparison+vtable+armsTable+parts;
+}
+
+const costNames={base:'5 基点',transfer:'5 基点 + 过户费',ten:'10 基点',fifteen:'15 基点',combined:'组合压力'};
+const costNote='所有情景计入成交冲击。过户费为双边 0.001%。组合压力为 10 基点滑点、过户费和现金分红八折。';
+function selectedCosts(k){
+  const {windowCosts,rows}=current();
+  if(!windowCosts)return '';
+  const modes=windowCosts.rows[state.pick];
+  const status=v=>v.wins+'/3 胜'+sub(v.passed?'整组通过':'整组未通过');
+  return block(rowId(rows[state.pick])+' · 改变成本后还能胜出吗',
+    '<p class="sub">'+names[k]+'相对技术评分的净收益差，单位为百分点。各窗分别从现金起步。'+costNote+'</p>'+
+    table(['单边滑点','第一窗','第二窗','第三窗','平均超额','严格判定','复核判定'],Object.entries(costNames).map(([key,label])=>{
+      const v=modes[key],c=v.checks[k];
+      return [key==='base'?'active':'',label,...v.excess.map(e=>sign(e[k])),sign(c.meanExcess),status(c),status(c.review)];
+    }))+sub('每档都重新走撮合和风控，同一组参数的成交和持仓可能不同。'));
+}
+function compareWindowCosts(){
+  const a=current().windowCosts;
+  if(!a)return '';
+  const wins=v=>v.passed+'/9'+sub('全胜 '+v.all+' 组');
+  return block('滚动验证对交易成本的敏感性',
+    '<p class="sub">主表为严格通过组数，下行注明三窗全胜组数。复核列另计停牌凭证和压力回撤。'+costNote+'</p>'+
+    table(['单边滑点',...strategies.flatMap(k=>[names[k]+' · 严格',names[k]+' · 复核'])],
+      Object.entries(costNames).map(([key,name])=>[key==='base'?'active':'',name,...strategies.flatMap(k=>{
+        const z=a.summary[key][k];return [wins(z.strict),wins(z.review)];
+      })]))+
+    sub('到“滚动验证”中选择任一组，可按窗口查看三段净收益差。'+
+      (state.scope==='nine'?'15 基点时趋势版复核多过一组，整体回报反而降低。相对胜出和绝对盈利需要分别判断。':'')));
+}
+function lostWindow(){
+  if(state.scope!=='nine')return '';
+  const p=report.g5;
+  return block('G5 第二窗为何丢掉全胜',
+    '<p class="sub">2025 年 6 月 20 日至 8 月 15 日，单位为元。以相同股数和时点，按滑点前价格拆分每笔成交，并计入期末持仓市值。</p>'+
+    table(['策略','价格损益','现金分红','费税','滑点','冲击','结算尾差','净利润'],arms.map(k=>{
+      const v=p[k];
+      return [color(k),names[k],...['gross','dividends','fees','slippage','impact','rounding','net'].map(f=>number(v[f]))];
+    }))+
+    tip('增强版与趋势版的交易完全一致。相对技术评分少赚 '+number(p.control.net-p.breadth.net)+' 元，其中股票价格损益少 '+
+      number(p.control.gross-p.breadth.gross)+' 元，分红少 '+number(p.control.dividends-p.breadth.dividends)+
+      ' 元。费税和滑点合计节省 '+number(p.control.fees+p.control.slippage-p.breadth.fees-p.breadth.slippage)+' 元。',true)+
+    sub('费用和滑点列均以正数表示支出。本窗计入了冲击模型，逐笔按报价单位取整后，额外冲击成本为零。'));
 }
 
 function costs(){
@@ -348,7 +390,7 @@ function costs(){
       const item=z=>pct(z.accuracy)+sub(z.up+' / '+z.n+' 笔');
       return [color(k),names[k],pct(x.averageExposurePct),number(x.buys,1)+' / '+number(x.sells,1),item(one),pct(one.avgPct),item(ten),pct(ten.avgPct)];
     }))+sub('不同策略买入的股票和时点不同。方向判断则使用共同样本，二者不可互换。'));
-  return main+stress+scales+proof+orders;
+  return main+stress+compareWindowCosts()+lostWindow()+scales+proof+orders;
 }
 function method(){
   const m=report.minute;

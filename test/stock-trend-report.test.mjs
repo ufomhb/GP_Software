@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {JSDOM,VirtualConsole} from 'jsdom';
 import {verifyArchive,read} from './manual/stock-trend-archive.mjs';
 import {renderReport} from './manual/stock-trend-report.mjs';
+import {verifyWindowsCosts} from './manual/stock-trend-window-costs.mjs';
 import {digest} from './manual/stock-comparison-data.mjs';
 import {blocks} from './manual/stock-trend-paired.mjs';
 
@@ -70,6 +71,20 @@ test('另取名单不替换退市股，补核前后单列。费用、压力、�
   for(const row of sample())row.forEach((v,i)=>{if(i%4)assert.equal(v,(row[i-1]+1)%11);});
 });
 
+test('滚动复算能由各窗独立核验。G5 第二窗按股拆解净利润，费用和分红只计一次',()=>{
+  const stress=verifyWindowsCosts(archived),{g5}=stress;
+  assert.equal(g5.control.totals.net,94003.08);
+  assert.equal(g5.breadth.totals.net,92526.93);
+  assert.deepEqual(g5.breadth,g5.trend);
+  for(const {trend,breadth}of Object.values(stress.nine.summary)){
+    for(const v of [trend,breadth])assert.deepEqual([v.strict.passed,v.strict.all],[2,0]);
+  }
+  const s=stress.nine.rows.find(r=>r.g===5&&r.w===1);
+  for(const r of Object.values(s.runs))assert.ok(r.windows[1].breadth.excess<0);
+  s.runs.ten.windows[1].breadth.excess=1;
+  assert.throws(()=>verifyWindowsCosts(archived,stress),{name:'AssertionError'});
+});
+
 test('离线报告无外部脚本和请求，逐一验证九类样本、同日信号、预算、成本和全部组别',()=>{
   assert.equal(digest(source),digest(renderReport()));
   const console=new VirtualConsole(),issues=[];
@@ -88,6 +103,10 @@ test('离线报告无外部脚本和请求，逐一验证九类样本、同日�
     for(const metric of ['rise','short','long','win','all']){click('[data-val="'+metric+'"]');check();}
     for(const phase of ['other','all','rising']){click('[data-val="'+phase+'"]');check();}
     for(const sample of ['models','common']){click('[data-val="'+sample+'"]');check();}
+    page('costs');
+    assert.match(el('#screen').textContent,/滚动验证对交易成本的敏感性.*1,476\.15 元/);
+    page('rolling');click('[data-group="7"]');
+    assert.match(el('#screen').textContent,/G5 · 2025 · 改变成本后还能胜出吗.*组合压力/);
     click('[data-group="5"]');
     assert.match(el('#inspection').textContent,/300246.*-19\.99%/);
     for(const [key,c]of Object.entries(cohorts)){

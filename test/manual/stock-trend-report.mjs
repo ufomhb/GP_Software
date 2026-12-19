@@ -5,6 +5,7 @@ import {resolve} from 'node:path';
 import assert from 'node:assert/strict';
 import {verifyArchive,read} from './stock-trend-archive.mjs';
 import {digest} from './stock-comparison-data.mjs';
+import {verifyWindowsCosts} from './stock-trend-window-costs.mjs';
 
 const file=new URL('../../docs/verification/stock-trend-20261219.html',import.meta.url);
 const template=new URL('./stock-trend-report.template.html',import.meta.url);
@@ -31,7 +32,7 @@ function compact(x,records){
   return y;
 }
 export function reportData(){
-  const result=verifyArchive(),scopes={};
+  const result=verifyArchive(),stress=verifyWindowsCosts(result),scopes={};
   for(const [key,[name,description]]of Object.entries(cohorts)){
     const {groups,summary}=structuredClone(result.cohorts[key]),rows=[];
     for(const g of groups){
@@ -58,10 +59,17 @@ export function reportData(){
         item[k].mdd=parts.reduce((v,r)=>v+Math.round(r.annual[k].mdd*10000),0)/parts.length/10000;
       }
     }
-    scopes[key]={name,description,groups,from:rows[0].from,to:rows.at(-1).to,rows,summary};
+    const extra=stress[key];
+    const windowCosts=extra&&{summary:extra.summary,rows:extra.rows.map((row,i)=>{
+      assert.equal(row.g,rows[i].g);assert.equal(row.w,rows[i].w);
+      return Object.fromEntries(Object.entries(row.runs).map(([mode,r])=>[mode,{
+        checks:r.checks,excess:r.windows.map(w=>Object.fromEntries(arms.slice(1).map(k=>[k,w[k].excess])))
+      }]));
+    })};
+    scopes[key]={name,description,groups,from:rows[0].from,to:rows.at(-1).to,rows,summary,windowCosts};
   }
   return {scopes,version:result.version,hash:digest(result),minute:result.minute,plan:read('-plan').recordedAt,
-    settings:read('-budget-plan').settings};
+    settings:read('-budget-plan').settings,g5:pack(k=>stress.g5[k].totals)};
 }
 export function renderReport(){
   const json=JSON.stringify(reportData()).replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('&','\\u0026');
