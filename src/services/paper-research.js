@@ -86,7 +86,7 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     const coverage = saved.report?.coverage;
     const digest = coverage?.mode === 'history' ? H.plan(rows,end,coverage.requested,limitRatio).digest : '';
     return { ...saved, history, available, changed: saved.signature !== JSON.stringify(watch(u))
-      || (saved.report?.model && saved.report.model.version !== Model.VERSION)
+      || (saved.report?.model && saved.report.model.version !== Strategy.version(saved.report.rules))
       || saved.basis !== basis(principal, config(), corporateOf(), end, digest) };
   }
   async function execute(id, job, context) {

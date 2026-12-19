@@ -24,12 +24,12 @@ const RANGES = {
 function settings(input) {
   const invalid = msg => Object.assign(new Error(msg), { status: 400 });
   if (!input || typeof input !== 'object' || Array.isArray(input)
-      || (input.engine !== undefined && !['rules', 'adaptive'].includes(input.engine))) {
-    throw invalid('请选择技术评分或自适应量化策略');
+      || (input.engine !== undefined && !['rules', 'adaptive', 'multi'].includes(input.engine))) {
+    throw invalid('请选择技术评分、自适应量化或多周期量化');
   }
   const cfg = {};
   if (Strategy.adaptive(input)) {
-    cfg.engine = 'adaptive';
+    cfg.engine = input.engine;
     for (const [key, [min, max]] of Object.entries(Strategy.RANGES)) {
       const value = input[key] === undefined ? Strategy.DEFAULTS[key] : input[key];
       if (!Number.isInteger(value) || value < min || value > max) throw invalid('量化参数超出范围（' + key + '）');
@@ -144,7 +144,9 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     const history = histories.get(secid);
     row.score = scoreOf(q, history, day, previous);
     if (adaptive && row.score != null) {
-      row.prediction = Strategy.live({ context: models?.get(secid), quote: q, market, marketIssue, day, previous, source: history.source });
+      const context = models?.get(secid);
+      row.prediction = Strategy.live({ context: Strategy.multi(rules) ? context?.multi : context,
+        quote: q, market, marketIssue, day, previous, source: history.source });
     }
     if (activeConflict(account, secid)) row.reason = '已有挂单、条件单或交易计划';
     else if (traded.has(secid)) row.reason = '当日已有成交，不重复操作';
@@ -159,6 +161,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     if (adaptive) {
       row.intent = decision.side || '';
       row.budgetPct = !held && decision.budgetPct ? L.round4(decision.budgetPct) : null;
+      if (decision.cap != null) row.cap = L.round4(decision.cap);
     }
     if (!decision.side) { row.action = decision.blocked ? 'skip' : 'hold'; continue; }
     candidates.push({ row, q, ...decision });
@@ -167,7 +170,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
   // 先卖再买。每笔都根据上一笔入账后的余额重算。
   candidates.sort(Strategy.compare);
   let realized = state.realized || 0;
-  for (const { row, q, side, budgetPct } of candidates) {
+  for (const { row, q, side, budgetPct, cap } of candidates) {
     const id = row.secid;
     const buy = side === 'buy';
     if (buy && !risk) { row.reason = '全户估值不完整，暂停买入'; continue; }
@@ -175,14 +178,16 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     if (buy && today.halted) { row.reason = '自动卖出日亏损触线，暂停买入'; continue; }
     if (buy && today.buys >= rules.maxBuys) { row.reason = '今日开仓次数已满'; continue; }
     const plan = Execution.plan({ account, quotes, q, side, cfg, day, ratio: limitRatio(q), rules,
-      budget: principal * (budgetPct || rules.budgetPct) / 100, prediction: row.prediction, slippage });
+      budget: principal * (budgetPct || rules.budgetPct) / 100, prediction: row.prediction, slippage, cap });
     if (plan.costPct != null) row.costPct = plan.costPct;
     if (plan.reason) { row.reason = plan.reason; continue; }
     const { shares } = plan.order;
     const signal = { stockScore: row.score, quoteAt: q.quoteAt, quoteSource: row.provider, version: state.version, rules };
     if (adaptive) Object.assign(signal, { prediction: row.prediction, costPct: plan.costPct, budgetPct: row.budgetPct });
+    if (row.cap != null) signal.cap = row.cap;
     const fill = Execution.submit(account, plan.order, { quote: q, at: now, fees: cfg.fees, signal,
-      note: adaptive ? '自适应量化 · ' + row.reason : '自选量化 · ' + row.reason + ' · ' + row.score + ' 分',
+      note: Strategy.multi(rules) ? '多周期量化 · ' + row.reason
+        : adaptive ? '自适应量化 · ' + row.reason : '自选量化 · ' + row.reason + ' · ' + row.score + ' 分',
       clientOrderId: 'quant-' + day + '-' + id,
     });
     if (fill.error) { row.reason = fill.error.message; continue; }

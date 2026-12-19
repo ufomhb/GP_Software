@@ -10,6 +10,7 @@ const Evidence = require('./stock-evidence');
 const Minute = require('./paper-intraday');
 const Execution = require('./paper-quant-execution');
 const Model = require('../../lib/quant/stock-model');
+const Multi = require('../../lib/quant/stock-multi');
 const { observe } = require('./paper-risk');
 const { stockAdvice } = require('../../lib/engine');
 
@@ -29,6 +30,7 @@ function barsOf(rows, end, strict) {
 function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, rules, events = [], snapshots = null, holidays = [] }) {
   const off = new Set(holidays);
   const adaptive = Strategy.adaptive(rules);
+  const multi = Strategy.multi(rules);
   const daysOf = rows => barsOf(rows, end, adaptive).filter(bar => A.isTradingDay(bar.d, off));
   const indexBars = daysOf(index);
   const raw = stocks.map(s => ({ ...s, bars: daysOf(s.bars) }));
@@ -70,8 +72,10 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
     const first = membership ? membership.find(m=>m.byId.has(secid))?.byId.get(secid) : stock;
     if (!first) continue;
     const grouped = intraday ? Minute.group(stock.minutes) : null;
-    const study = adaptive ? Model.walk({ bars, index: indexBars, from: calendar[0], limit: stock.boardLimit ?? first.ratio, intraday,
-      exDates: events.filter(e => e.secid === secid).map(e => e.exDate) }) : null;
+    const params = { bars, index: indexBars, from: calendar[0], limit: stock.boardLimit ?? first.ratio, intraday,
+      exDates: events.filter(e => e.secid === secid).map(e => e.exDate) };
+    const study = adaptive ? Model.walk(params) : null;
+    const current = multi ? Multi.walk(params) : study;
     let valid = 0;
     const samples = dates.map((d, t) => {
       const bar = bars[lookup.get(d)];
@@ -83,14 +87,15 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
       const eligible = signalReady && (intraday || (bar && bar.v > 0));
       const points = intraday ? Minute.prices({ secid, day: d, name: item?.name, grouped,
         prevClose: bars[i]?.c, history: { candles: eligible ? bars.slice(i - 119 < 0 ? 0 : i - 119, i + 1) : [], source: stock.source },
-        source: stock.source, context: study.contexts.get(d), market: feed.market[t], stats: feed.stats, eligible }) : null;
+        source: stock.source, context: current.contexts.get(d), previousContext: multi ? study.contexts.get(d) : null,
+        market: feed.market[t], stats: feed.stats, eligible }) : null;
       if (!item) return {bar,score:null,active:false,points};
       expected++;
       if (!eligible) {
         gaps++;
         // 次日停牌只让成交和标签缺失，保留停牌前已经作出的有效预测。
         return { bar, score: null, active: true, points,
-          ...(signalReady && study ? { signalDay: calendar[t], prediction: study.signals.get(calendar[t]) } : {}) };
+          ...(signalReady && current ? { signalDay: calendar[t], prediction: current.signals.get(calendar[t]) } : {}) };
       }
       const last = bars[i];
       const pct = (last.c / bars[i - 1].c - 1) * 100;
@@ -104,11 +109,13 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
         sample.points = points;
         const first = points.find(p => p?.prediction?.ready);
         sample.prediction = first?.prediction;
+        if (multi) sample.previousPrediction = first?.previousPrediction;
         sample.referenceUp = Evidence.referenceUp(first?.score, rules);
         sample.outcome = study.outcomes.get(d);
         sample.signalDay = d;
       } else if (study) {
-        sample.prediction = study.signals.get(last.d) || Model.unavailable('模型历史不足');
+        sample.prediction = current.signals.get(last.d) || Model.unavailable('模型历史不足');
+        if (multi) sample.previousPrediction = study.signals.get(last.d);
         sample.referenceUp = Evidence.referenceUp(score, rules);
         // 成熟收益独立存放，只用于事后统计，不传给决策或撮合。
         sample.outcome = study.outcomes.get(last.d);
@@ -122,7 +129,7 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
     const previewDay = !intraday && membership ? calendar.at(-2) : calendar.at(-1);
     const latest = membership ? membership.at(-1).byId.get(secid) : stock;
     const lastPoint = intraday ? samples.at(-1).points.findLastIndex(p => !!p?.prediction) : -1;
-    const prediction = intraday ? samples.at(-1).points[lastPoint]?.prediction : study?.signals.get(previewDay);
+    const prediction = intraday ? samples.at(-1).points[lastPoint]?.prediction : current?.signals.get(previewDay);
     const preview = study && latest && latest.name && !/^(N|C)|ST|退/i.test(latest.name)
       ? { secid, name: latest.name, day: previewDay + (lastPoint >= 0 ? ' ' + Minute.times[lastPoint] : ''),
         prediction: prediction || Model.unavailable(intraday ? '当日分时数据不足' : '模型历史不足') } : null;
@@ -135,11 +142,12 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
     universe:series.length+omitted.length };
   const sizes = membership ? membership.map(m=>m.byId.size) : dates.map(()=>series.length + omitted.length);
   if (feed && !feed.stats.available) throw new Error('未取得与沪深 300 同时点的个股 5 分钟线，无法回放');
-  return {dates,series,indexMap,useIndex,omitted,gaps,cfg,principal,events,coverage,sizes,interval:feed?.stats};
+  return {dates,series,indexMap,useIndex,omitted,gaps,cfg,principal,events,coverage,sizes,interval:feed?.stats,multi};
 }
 
 function simulate(data, rules, start, end, { hold = false, details = false } = {}) {
   const { principal, cfg, dates, events, series } = data;
+  const previous = data.multi && rules.engine === 'adaptive';
   let account = L.normalizeAccount(null, { globalInitial: principal });
   let risk = null, fees = 0, turnover = 0, bought = 0, sold = 0, wins = 0, blocked = 0;
   const curve = [], fills = [], marks = new Map();
@@ -153,6 +161,7 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
   for (let i = start; i < end; i++) {
     const day = dates[i];
     const at = Date.parse(day + 'T09:30:00+08:00');
+    if (!risk && Strategy.multi(rules)) risk = observe(null, principal, 0, rules.drawdownPct, at);
     const actions = events.filter(e => e.exDate === day && byId.has(e.secid));
     if (actions.length) A.applyCorporateActions({ account, events: actions, todayKey: day, at });
     let buys = 0, loss = 0, stop = false;
@@ -176,11 +185,12 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
         if (intraday && (!Minute.tradable(frame) || traded.has(secid))) continue;
         const signal = intraday ? sample.points[frame - 1] : sample;
         if (!price || signal?.score == null || (hold && i !== start)) continue;
+        const prediction = previous ? signal.previousPrediction : signal.prediction;
         const change = held ? ((intraday ? signal.price : sample.prev) / pos.cost - 1) * 100 : null;
         const decision = hold
           ? { side: 'buy', rank: sample.score, reason: '期初等额买入', budgetPct: 100 / Math.max(1, data.sizes[start]) }
-          : Strategy.decide({ held, change, score: signal.score, rules, prediction: signal.prediction, risk });
-        if (decision.side) intents.push({ stock, sample, held, signal, ...decision });
+          : Strategy.decide({ held, change, score: signal.score, rules, prediction, risk });
+        if (decision.side) intents.push({ stock, sample, held, signal, prediction, ...decision });
       }
       if (incomplete) missing = true;
       const mark = () => {
@@ -189,7 +199,7 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
       };
       mark();
       intents.sort(Strategy.compare);
-      for (const { stock, sample, held, reason, side, budgetPct, signal } of intents) {
+      for (const { stock, sample, held, reason, side, budgetPct, signal, prediction, cap } of intents) {
         const { secid } = stock;
         const { name, ratio } = sample;
         if (!held && !hold && (stop || incomplete || risk?.haltedAt || buys >= rules.maxBuys)) {
@@ -199,7 +209,7 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
         const q = { secid, code: secid.slice(2), name, priceMode: 'live', price: prices.get(secid).price,
           prevClose: sample.prev, amount: intraday ? signal.amount : sample.turnover };
         const plan = Execution.plan({ account, quotes: prices, q, side, day, cfg, rules, ratio, hold,
-          budget: principal * (budgetPct || rules.budgetPct) / 100, prediction: signal.prediction });
+          budget: principal * (budgetPct || rules.budgetPct) / 100, prediction, cap });
         if (plan.reason) { reject(plan.reason); continue; }
         const { price, shares } = plan.order;
         const fill = Execution.submit(account, plan.order, { quote: q, at: time, fees: cfg.fees });
@@ -219,7 +229,8 @@ function simulate(data, rules, start, end, { hold = false, details = false } = {
         if (details) fills.push({ day, signalDay: sample.signalDay, secid, name, side, price, shares, reason,
           score: signal.score, fee: t.fee, realized: t.realized,
           ...(intraday ? { signalTime: Minute.times[frame - 1], fillTime: Minute.times[frame] } : {}),
-          ...(!hold && Strategy.adaptive(rules) ? { prediction: signal.prediction,
+          ...(cap != null ? { cap:L.round4(cap) } : {}),
+          ...(!hold && Strategy.adaptive(rules) ? { prediction,
             budgetPct: held ? null : L.round4(budgetPct), costPct: plan.costPct } : {}) });
       }
     }
@@ -357,7 +368,7 @@ function assessment(data) {
     }
   }
   const days = [...byDay.keys()].sort().map(d => ({ comparison: Evidence.compare(byDay.get(d)) }));
-  return { version: Model.VERSION, target: Model.LABEL, ready, qualified, unavailable, pending, excluded,
+  return { version: data.multi ? Multi.VERSION : Model.VERSION, target: Model.LABEL, ready, qualified, unavailable, pending, excluded,
     comparison: Evidence.compare(resolved), uncertainty: Evidence.uncertainty(days),
     all: Model.metrics(resolved), passed: Model.metrics(resolved.filter(r => r.passed)), preview };
 }
@@ -371,7 +382,8 @@ function stressTest(data, rules) {
     const fees = { ...cfg.fees, slippageBps: base + extra };
     const scenario = { ...data, cfg: { ...cfg, fees } };
     const run = settings => simulate(scenario, settings, 0, data.dates.length);
-    return { extra, strategy: run(rules), control: run(ruleControl(rules)) };
+    return { extra, strategy: run(rules), control: run(ruleControl(rules)),
+      ...(data.multi ? { previous: run({ ...rules, engine:'adaptive' }) } : {}) };
   });
 }
 
@@ -387,6 +399,7 @@ function run(input) {
   const strategy = simulate(data, rules, 0, n, { details: true });
   const equal = simulate(data, rules, 0, n, { hold: true, details: true });
   const control = adaptive ? simulate(data, ruleControl(rules), 0, n, { details: true }) : null;
+  const previous = data.multi ? simulate(data, { ...rules, engine:'adaptive' }, 0, n, { details:true }) : null;
   const indexOpen = useIndex ? indexMap.get(dates[0]).o : null;
   let indexRisk = null;
   const curve = strategy.curve.map((point, i) => {
@@ -397,17 +410,19 @@ function run(input) {
       indexRisk = observe(indexRisk, bar.c / indexOpen * 100, 0, 101, point.day);
     }
     return { ...point, equal: equal.curve[i].pct, index, members:data.sizes[i],
-      ...(control ? { control: control.curve[i].pct } : {}) };
+      ...(control ? { control: control.curve[i].pct } : {}), ...(previous ? { previous:previous.curve[i].pct } : {}) };
   });
   const fills = strategy.fills;
   delete strategy.curve; delete strategy.fills; delete equal.curve; delete equal.fills;
   if (control) { delete control.curve; delete control.fills; }
+  if (previous) { delete previous.curve; delete previous.fills; }
   const index = useIndex ? { pct: curve.at(-1).index, mdd: indexRisk.max } : null;
   const check = rolling(data, rules, !!input.optimize);
   const tuning = input.optimize ? optimize(data, rules, check, strategy, equal) : null;
   delete check.last;
   return { rules, days: n, principal: input.principal, fees: input.cfg.fees, strategy, equal, index,
     ...(data.interval ? { interval: data.interval } : {}),
+    ...(previous ? { previous, excessPrevious:L.round4(strategy.pct - previous.pct) } : {}),
     ...(control ? { control, excessControl: L.round4(strategy.pct - control.pct),
       model: assessment(data), stress: stressTest(data, rules) } : {}),
     excess: L.round4(strategy.pct - equal.pct), excessIndex: index ? L.round4(strategy.pct - index.pct) : null,

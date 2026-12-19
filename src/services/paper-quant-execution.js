@@ -42,9 +42,12 @@ function roundTripPct(id, mid, price, shares, fees) {
   return (debit - proceeds) / (mid * shares) * 100;
 }
 
-function plan({ account, quotes, q, side, budget, cfg, day, ratio, rules, prediction, slippage = slippageBps, hold = false }) {
+function plan({ account, quotes, q, side, budget, cfg, day, ratio, rules, prediction, cap, slippage = slippageBps, hold = false }) {
   const id = q.secid;
   const buy = side === 'buy';
+  if (buy && !hold && Strategy.multi(rules) && Strategy.coarsePrice(q.price)) {
+    return { reason: '一档价差超过 50 基点，暂停低价股开仓' };
+  }
   if (!(ratio > 0) || Math.abs(q.price - q.prevClose) > q.prevClose * ratio + 0.0051) {
     return { reason: '价格超出模拟涨跌幅范围' };
   }
@@ -67,13 +70,18 @@ function plan({ account, quotes, q, side, budget, cfg, day, ratio, rules, predic
   }
   let costPct = null;
   if (!hold && buy) {
-    const issue = exposureIssue(account, quotes, id, shares, price, cfg.fees, rules);
+    const multi = Strategy.multi(rules);
+    if (multi && (!Number.isFinite(cap) || !(cap > 0) || prediction?.version !== Strategy.version(rules))) {
+      return { reason: '多周期风险预算或信号缺失' };
+    }
+    const limits = multi ? { ...rules, exposurePct: Math.min(cap, rules.exposurePct) } : rules;
+    const issue = exposureIssue(account, quotes, id, shares, price, cfg.fees, limits);
     if (issue) return { reason: issue };
     if (Strategy.adaptive(rules)) {
       costPct = roundTripPct(id, q.price, price, shares, fees);
-      if (!prediction?.quality?.passed || !Number.isFinite(prediction.expected)
-          || !(prediction.expected > costPct + rules.edgeBps / 100)) {
-        return { reason: '预期收益不足以覆盖往返成本和缓冲', costPct: L.round4(costPct) };
+      const edge = multi ? prediction.cycle?.room : prediction?.quality?.passed ? prediction.expected : null;
+      if (!Number.isFinite(edge) || !(edge > costPct + rules.edgeBps / 100)) {
+        return { reason: (multi ? '十日情景空间' : '预期收益') + '不足以覆盖往返成本和缓冲', costPct: L.round4(costPct) };
       }
     }
   }

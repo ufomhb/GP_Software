@@ -55,7 +55,7 @@ function marketSeries(candles, calendar, indexMap) {
   return { market, stats: { period: '5m', marketGaps: market.length * times.length - count, available: 0, expected: 0 } };
 }
 
-function prices({ secid, name, day, grouped, prevClose, source, history, context, market, stats, eligible }) {
+function prices({ secid, name, day, grouped, prevClose, source, history, context, previousContext, market, stats, eligible }) {
   const quotes = snapshots({ secid, name, day, grouped, prevClose });
   if (eligible) stats.expected += times.length;
   return quotes.map((q, i) => {
@@ -67,6 +67,8 @@ function prices({ secid, name, day, grouped, prevClose, source, history, context
         if (market[i]) stats.available++;
         point.prediction = Strategy.live({ context, quote: q, market: market[i], day,
           previous: history.candles.at(-1).d, source });
+        if (previousContext) point.previousPrediction = Strategy.live({ context: previousContext, quote: q,
+          market: market[i], day, previous: history.candles.at(-1).d, source });
       }
     }
     return point;

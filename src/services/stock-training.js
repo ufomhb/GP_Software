@@ -4,6 +4,7 @@
 // 缓存中不保留盘中 K 线，预测时再用这一轮的快照补齐最后一根。
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const Model = require('../../lib/quant/stock-model');
+const Multi = require('../../lib/quant/stock-multi');
 const A = require('./paper-automation');
 
 function completed(history, day, holidays) {
@@ -24,11 +25,13 @@ function train({ stocks, market, day, holidays, corporate }) {
   const previous = A.prevTradingDay(day, off);
   const models = new Map();
   if (index.at(-1)?.d !== previous) return models;
-  for (const { secid, history, limit } of stocks) {
+  for (const { secid, history, limit, multi } of stocks) {
     const bars = completed(history, day, off);
     if (bars.at(-1)?.d !== previous) continue;
     const exDates = corporate.filter(e => e.secid === secid && e.exDate <= day).map(e => e.exDate);
-    const context = Model.walk({ bars, index, exDates, limit, live: true });
+    const input = { bars, index, exDates, limit, live:true };
+    const context = Model.walk(input);
+    if (multi) context.multi = Multi.walk(input);
     models.set(secid, context);
   }
   return models;

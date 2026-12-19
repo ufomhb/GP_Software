@@ -5,6 +5,7 @@
 const Model = require('../../lib/quant/stock-model');
 const { completed } = require('./stock-training');
 const A = require('./paper-automation');
+const Strategy = require('./stock-strategy');
 
 // 评分线之间没有方向判断。只在同股、同时点、同一兑现区间比较，不把观望判成看跌。
 function referenceUp(score, rules) {
@@ -77,7 +78,8 @@ function mergeComparison(comparisons) {
 }
 
 function advance(prior, { day, rows, histories, corporate, holidays, rules }) {
-  const state = prior?.version === Model.VERSION ? prior : {};
+  const version = Strategy.version(rules);
+  const state = prior?.version === version ? prior : {};
   const settled = new Map((state.settled || []).map(batch => [batch.day, batch]));
   const pending = [], recent = [...(state.recent || [])];
   const off = new Set(holidays);
@@ -124,7 +126,7 @@ function advance(prior, { day, rows, histories, corporate, holidays, rules }) {
   }
   const seen = new Set(today.map(r => r.secid));
   for (const { secid, name, prediction: p, quoteAt, score } of rows) {
-    if (seen.has(secid) || !p?.ready || p.version !== Model.VERSION || p.day !== day) continue;
+    if (seen.has(secid) || !p?.ready || p.version !== version || p.day !== day) continue;
     seen.add(secid);
     today.push({ secid, at: quoteAt, up: p.up, base: p.base, expected: p.expected, passed: p.quality.passed,
       name: name || '', referenceUp: referenceUp(score, rules) });
@@ -132,7 +134,7 @@ function advance(prior, { day, rows, histories, corporate, holidays, rules }) {
   if (today.length) pending.push({ day, items: today });
   // 保留少量可逐笔复核的原始依据。明细截断不影响上面的按日汇总。
   recent.sort((a, b) => b.at - a.at || a.secid.localeCompare(b.secid));
-  return { version: Model.VERSION, pending, recent: recent.slice(0, 60),
+  return { version, pending, recent: recent.slice(0, 60),
     settled: [...settled.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-60) };
 }
 
@@ -147,8 +149,8 @@ function combine(list, rounded = true) {
   return result;
 }
 
-function summary(state) {
-  if (state?.version !== Model.VERSION) return null;
+function summary(state, version = Model.VERSION) {
+  if (state?.version !== version) return null;
   const days = state.settled;
   return { version: state.version, days: days.length, from: days[0]?.day, to: days.at(-1)?.day,
     recent: state.recent || [],

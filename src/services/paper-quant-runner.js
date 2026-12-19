@@ -5,6 +5,7 @@ const Q = require('./paper-quant');
 const L = require('./paper-ledger');
 const A = require('./paper-automation');
 const Model = require('../../lib/quant/stock-model');
+const Multi = require('../../lib/quant/stock-multi');
 const Strategy = require('./stock-strategy');
 const Training = require('./stock-training');
 const Evidence = require('./stock-evidence');
@@ -65,13 +66,18 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     }
     const held = items.filter(i => i.held);
     const floating = held.some(i => i.floating == null) ? null : L.round2(held.reduce((n, i) => n + i.floating, 0));
+    const multi = Strategy.multi(state.rules);
+    const evidence = Evidence.summary(state.evidence);
+    const multiEvidence = Evidence.summary(state.multiEvidence, Multi.VERSION);
     return {
       enabled: state.enabled === true, username: user.username, version: state.version || '',
       rules: { ...Q.DEFAULTS, ...state.rules }, changedAt: state.changedAt || null,
       venue: 'paper', adaptiveDefaults: Strategy.DEFAULTS,
-      model: { version: Model.VERSION, target: Model.LABEL, train: Model.TRAIN, calibrate: Model.CALIBRATE, test: Model.TEST,
+      model: { version: Strategy.version(state.rules), target: Model.LABEL, train: Model.TRAIN,
+        calibrate:multi ? null : Model.CALIBRATE, test: Model.TEST,
         ready: items.filter(i => i.prediction?.ready).length, passed: items.filter(i => i.prediction?.quality?.passed).length,
-        evidence: Evidence.summary(state.evidence) },
+        evidence: multi ? multiEvidence : evidence, otherEvidence: multi ? evidence : multiEvidence,
+        allocation:multi ? Strategy.allocation(state.rules, state.risk) : null },
       risk: state.risk || null, incomplete: !!last?.incomplete, autoTune: !!state.autoTune, tuneHistoryOnly:state.tuneHistoryOnly===true,
       lastTune: state.lastTune || null, observeOnly:!!state.observeOnly, scans:state.scans || [],
       versions:state.versions || [],
@@ -172,7 +178,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     }
   }
 
-  async function prepareModels(ids, day, holidays) {
+  async function prepareModels(ids, multiIds, day, holidays) {
     if (!ids.size) { models.clear(); modelKey = ''; return ''; }
     const corporate = corporateOf();
     const key = signature(day, holidays, corporate);
@@ -183,8 +189,9 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const stocks = [];
     for (const secid of ids) {
       const history = histories.get(secid);
-      if (!models.has(secid) && history?.depth === Model.HISTORY) {
-        stocks.push({ secid, history, limit: limitRatio({ code: secid.slice(2), name: '' }) });
+      const multi = multiIds.has(secid);
+      if ((!models.has(secid) || (multi && !models.get(secid).multi)) && history?.depth === Model.HISTORY) {
+        stocks.push({ secid, history, multi, limit: limitRatio({ code: secid.slice(2), name: '' }) });
       }
       if (stocks.length >= 20) break;
     }
@@ -244,8 +251,11 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         skipped:rows.filter(r=>r.action==='skip').length, incomplete:result.incomplete }].slice(-30);
       const next = observation ? account : result.account;
       next.adminAuto={...next.adminAuto,scans,lastScan:report};
-      if (adaptive) next.adminAuto.evidence = Evidence.advance(account.adminAuto.evidence,
-        { day, rows, histories, corporate, holidays, rules: account.adminAuto.rules });
+      if (adaptive) {
+        const field = Strategy.multi(account.adminAuto.rules) ? 'multiEvidence' : 'evidence';
+        next.adminAuto[field] = Evidence.advance(account.adminAuto[field],
+          { day, rows, histories, corporate, holidays, rules: account.adminAuto.rules });
+      }
       save(current,next,{touch:!observation && !!result.trades.length});
       reports.set(user.id,report);
       return report;
@@ -263,6 +273,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       const jobs = [];
       const ids = new Set();
       const adaptiveIds = new Set();
+      const multiIds = new Set();
       for (const user of users().filter(isAdmin)) {
         const account = accountOf(user);
         if (account.adminAuto?.enabled !== true) continue;
@@ -272,6 +283,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         const held = Object.keys(account.positions).filter(id => account.positions[id].shares > 0);
         const adaptive = Strategy.adaptive(account.adminAuto.rules);
         if (adaptive) stocks.forEach(id => adaptiveIds.add(id));
+        if (Strategy.multi(account.adminAuto.rules)) stocks.forEach(id => multiIds.add(id));
         jobs.push({ user, version: account.adminAuto.version, needIndustry:account.adminAuto.rules?.industryPct<100,
           stocks: [...new Set([...held, ...stocks, ...(adaptive ? [Model.INDEX] : [])])] });
       }
@@ -282,7 +294,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       try {
         await Promise.race([warmingUp, new Promise(resolve => { timer = setTimeout(resolve, 5000); })]);
       } finally { clearTimeout(timer); }
-      const modelError = await prepareModels(adaptiveIds, day, holidays);
+      const modelError = await prepareModels(adaptiveIds, multiIds, day, holidays);
       let count=0, failures=0;
       for (const { user, version, stocks, needIndustry } of jobs) {
         try {
