@@ -813,7 +813,7 @@
           <details class="quant-notes"><summary>按成交来源核对盈亏</summary>
             <p class="admin-note">按当前模拟盘保留的成交记录汇总。卖出盈亏按账户平均成本计算，可能包含其他来源的持仓成本。</p>
             <div id="quantSources" class="admin-table-wrap"></div></details>
-          <div class="quant-links"><a href="#quantLab">回测</a> · <a href="#quantRows">扫描</a> · <a href="#quantTrades">成交</a></div>
+          <div class="quant-links"><a href="#quantLab">回测</a> · <a href="#quantScan">扫描</a> · <a href="#quantTrades">成交</a></div>
           <details class="quant-notes"><summary>查看买卖条件和盈亏口径</summary>
             <p>全户回撤从策略首次完整估值开始，包含手动持仓，扣除追加资金影响。持仓缺价时暂停新买入。回撤触线后保留卖出规则，跨日仍停买，需暂停并明确重设基准才能恢复。手动交易和其他交易计划不受此开关限制。</p>
             <p>自动优化默认关闭。开启后每周最后一个交易日 15:30 后，以最近 250 个交易日择参，仅在独立验证通过、行情完整且没有触发停买时更新。不会调整仓位、止损和回撤限制。</p>
@@ -829,6 +829,7 @@
                 <option value="current">当前自选</option><option value="history">历史自选快照</option>
               </select>
               <select id="quantPeriod" aria-label="回测区间">
+                <option value="5m" id="quantFive" hidden disabled>近 10 日 · 5 分钟</option>
                 <option value="60">60 个交易日</option><option value="120" selected>120 个交易日</option><option value="250">250 个交易日</option>
               </select>
               <button type="button" id="quantRun" class="admin-btn" disabled>回测当前参数</button>
@@ -836,7 +837,8 @@
             </div>
           </div>
           <p id="quantHistoryHint" class="quant-scope"></p>
-          <p class="admin-note">从空仓开始，前一日收盘信号在次日开盘模拟成交。计入费税、滑点及登记分红送转。移出自选后保留仓位，仅继续估值。等额基准固定持有期初名单。</p>
+          <p class="admin-note" id="quantDailyNote">从空仓开始，前一日收盘信号在次日开盘模拟成交。计入费税、滑点及登记分红送转。移出自选后保留仓位，仅继续估值。等额基准固定持有期初名单。</p>
+          <p class="admin-note" id="quantFiveNote" hidden>从空仓开始，每 5 分钟用当时已知的量价产生信号，下一根 5 分钟线收盘模拟成交。午休、收盘不延续未成交信号。历史名单用前一日收盘快照。计入费税、滑点和已登记分红送转。</p>
           <p class="admin-note" id="quantRuleLabNote">手动回测不改账户。三段滚动选参，末段占 30%。同一候选须在末段和至少一个早期窗口均跑赢原参数且回撤未增加。60 日仅供探索。每周优化按上方设置决定是否接受当前自选。历史表现不能保证未来收益。</p>
           <p class="admin-note" id="quantModelLabNote" hidden>按相同名单、本金、风控和费率与技术评分对比。每个信号只用当时已经兑现的历史结果训练。回测不还原分钟内价格路径，不会改动模拟账户，历史结果不保证未来收益。</p>
           <div class="admin-filter"><select id="quantArchive" aria-label="选择报告"><option value="">最近任务</option></select>
@@ -844,7 +846,9 @@
           <p id="quantLabStatus" role="status" class="quant-scope"></p>
           <div id="quantReport" hidden>
             <div id="quantMetrics" class="admin-cards"></div>
-            <div class="quant-legend"><span id="quantPlanLegend">回测方案</span><span>自选等额持有</span><span id="quantIndexLegend">沪深 300</span><span id="quantControlLegend" hidden>技术评分</span></div>
+            <div class="quant-legend"><span id="quantPlanLegend">回测方案</span><span id="quantEqualLegend">自选等额持有</span><span id="quantIndexLegend">沪深 300</span><span id="quantControlLegend" hidden>技术评分</span>
+              <button id="quantPair" type="button" class="admin-btn" aria-pressed="false" hidden>只看两种策略</button>
+            </div>
             <div id="quantChart"></div>
             <input id="quantCursor" type="range" min="0" max="1" aria-label="按交易日查看累计收益">
             <p id="quantReadout" class="quant-scope"></p>
@@ -864,7 +868,7 @@
             <details class="quant-notes"><summary>查看回测成交明细</summary><div id="quantFills" class="admin-table-wrap"></div></details>
           </div>
         </article>
-        <article class="admin-card">
+        <article class="admin-card" id="quantScan">
           <div class="admin-card-head"><h2>自选扫描</h2>
             <div class="admin-filter"><select id="quantFilter" aria-label="筛选自选扫描">
               <option value="all">全部自选</option><option value="held">当前持仓</option>

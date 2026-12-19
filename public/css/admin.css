@@ -996,7 +996,8 @@ body.admin-modal-open { overflow: hidden; }
 
 .quant-links { display:flex;gap:16px;align-items:center;margin:10px 0; }
 .quant-links a {color:var(--accent);padding:10px 4px;}
-#quantLab,#quantRows,#quantTrades {scroll-margin-top:175px;}
+#quantLab,#quantRows,#quantTrades,#quantScan {scroll-margin-top:175px;}
+#quantPair[aria-pressed="true"] {color:var(--accent);border-color:var(--accent);}
 #quantArchive,#quantVersion {max-width:100%;min-width:0;}
 @media(max-width:860px) {
   #sec-quant .admin-filter {min-width:0;max-width:100%;flex-wrap:wrap;}

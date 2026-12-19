@@ -3456,6 +3456,8 @@ function quantModelView() {
   $('#quantRuleLabNote').hidden = adaptive;
   $('#quantModelLabNote').hidden = !adaptive;
   $('#quantOptimize').hidden = adaptive;
+  $('#quantFive').hidden = $('#quantFive').disabled = !adaptive;
+  if (!adaptive && $('#quantPeriod').value === '5m') $('#quantPeriod').value = '120';
   $('#quantLabTitle').textContent = adaptive ? '历史回测与规则对比' : '历史回测与自动调参';
   $('#quantRun').textContent = adaptive ? '回测并对比' : '回测当前参数';
   $('#quantRun').classList.toggle('primary', adaptive);
