@@ -354,7 +354,8 @@ window.mountPaperResearch = function (ui) {
       '总仓位上限 '+(r.rules.exposurePct??100)+'%，单行业上限 '+(r.rules.industryPct??100)+'%',
       '本金 ' + ui.quantMoney(r.principal) + ' 元，盈亏 ' + ui.quantMoney(s.profit) + ' 元，双边成交额 / 本金 ' + pct(s.turnoverPct),
       r.fees && '佣金万分之 ' + Number((r.fees.rate * 10000).toFixed(3)) + '，最低 ' + ui.quantMoney(r.fees.min)
-        + ' 元，卖出税率 ' + pct(r.fees.taxRate * 100) + '，基础滑点 ' + Number(r.fees.slippageBps || 0) + ' 基点',
+        + ' 元，卖出税率 ' + pct(r.fees.taxRate * 100) + '，过户费率 ' + pct((r.fees.transferRate || 0) * 100)
+        + '，单边基础滑点 ' + Number(r.fees.slippageBps || 0) + ' 基点',
       '样本 ' + r.included + '/' + r.universe + '，缺数 ' + r.gaps + ' 股日，未成交信号 ' + s.blocked + ' 次',
       s.haltedAt && '回撤停买 ' + ui.fmtDateTime(s.haltedAt),
       !r.index && '指数缺报，使用样本交易日并集，指数对比留空',

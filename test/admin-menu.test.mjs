@@ -598,6 +598,9 @@ test('DOM：增强版区分原多周期、技术评分和费用，只在明确�
     assert.equal(get('#quantWindows').querySelectorAll('tbody tr').length,3);
     assert.match(get('#quantWindows').textContent,/原多周期.*整组.*结果与原因/);
     assert.match(get('#quantModelScores').textContent,/多周期量化 · 增强版/);
+    assert.match(get('#quantModelScores').textContent,/看涨后上涨.*上涨识别率.*未涨识别率/);
+    assert.doesNotMatch(get('#quantModelScores').textContent,/NaN|Infinity|undefined/);
+    assert.match(get('#quantCoverage').textContent,/过户费率.*单边基础滑点 5 基点/);
     assert.doesNotMatch(get('#quantCompare').textContent,/自适应|undefined|NaN/);
     assert.equal(get('#quantFunnel').textContent,'');
     get('#quantPublicActions').click();

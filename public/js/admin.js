@@ -3478,11 +3478,13 @@ function quantAccuracyTable(m) {
     + (flat == null ? '' : '<p class="quant-scope">在三方共同样本中，始终判断未涨的命中率为 ' + quantRate(flat)
       + '，始终判断上涨为 ' + quantRate(1-flat) + '。' + (commonModel.accuracy <= Math.max(flat,1-flat)
         ? '多周期方向命中率未超过样本中的多数方向。' : '') + '这是事后统计，不能作为事前预测。</p>')
-    + quantTable(['样本范围', '决策方式', '核对次数', '方向命中', '平衡准确率', '看涨后上涨', 'Brier'],
+    + quantTable(['样本范围', '决策方式', '核对次数', '方向命中', '平衡准确率', '看涨后上涨', '上涨识别率', '未涨识别率', 'Brier'],
       [['三方共同', current, p.commonModel], ['三方共同', before, p.commonPrevious], ['三方共同', 'rules', p.commonScore],
         ['双模型', current, p.model], ['双模型', before, p.previous]].map(([type,key,x]) =>
         [type, quantEngineName(key), Number(x.n), quantRate(x.accuracy), quantRate(x.balanced),
-          quantRate(x.hitUp / x.predictedUp) + '<small>看涨 ' + Number(x.predictedUp) + ' 次</small>', number(x.brier)]));
+          quantRate(x.hitUp / x.predictedUp) + '<small>看涨 ' + Number(x.predictedUp) + ' 次</small>',
+          quantRate(x.hitUp / x.up), quantRate(x.hitOther / (x.n - x.up)), number(x.brier)]))
+    + '<p class="admin-note">看涨后上涨表示看涨判断中实际上涨的比例。上涨识别率表示实际上涨的样本中提前看涨的比例，未涨识别率同理，平盘计入未涨。看涨次数减少可能提高命中率，也可能漏掉更多上涨。</p>';
   const paired = !m.panelIntervals ? '' : '<p class="admin-note">以下只用三方共同样本。按连续 5 个核对日分组重采样，命中率差的 95% 区间包含零时，无法确认方向优势。</p>'
     + quantTable(['三方共同样本','命中率差（百分点）','结论'], [[quantEngineName(before),m.panelIntervals.previous],['技术评分',m.panelIntervals.control]]
       .map(([name,x]) => [quantEngineName(current) + ' − ' + name, interval(x), !Number.isFinite(x?.low) ? '核对日数不足'

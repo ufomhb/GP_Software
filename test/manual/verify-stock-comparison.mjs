@@ -107,6 +107,18 @@ function inspect(input, report, data) {
   return explain;
 }
 
+// v2.45 档案完整存储了这三个窗口。仅剥离 v2.46 新增的诊断字段，
+// 收益、费用、成交、估值、持仓天数和通过门槛等原字段仍逐一参与指纹核对。
+function archivedWindow({issues,...window}) {
+  assert.equal(window.passed,!issues.length);
+  for(const key of ['candidate','baseline','hold']) {
+    const {costs,missingStocks,missingQuotes,...metrics}=window[key];
+    assert.ok(costs && missingStocks>=missingQuotes.length);
+    window[key]=metrics;
+  }
+  return window;
+}
+
 export function compare(inputs, log = () => {}) {
   const groups = {};
   for (const [label,d] of Object.entries(inputs)) {
@@ -128,7 +140,7 @@ export function compare(inputs, log = () => {}) {
         limited:net(reduced), equal:net(report.equal), index:report.index, panel, entries:report.entries,
         validation:selected(report.validation,['wins','passed','reason']),
         stress:report.stress.map(v => ({ extra:v.extra, strategy:draw(v.strategy), previous:draw(v.previous), control:draw(v.control) })),
-        ...(main ? { breakdown:inspect(input,report,data), validationWindows:report.validation.windows,
+        ...(main ? { breakdown:inspect(input,report,data), validationWindows:report.validation.windows.map(archivedWindow),
           monthly:report.curve.filter((p,i,all) => p.day.slice(0,7) !== all[i+1]?.day.slice(0,7))
             .map(p => selected(p,['day','pct','control','previous','index','equal'])) } : {}) };
       rows.push(row);
