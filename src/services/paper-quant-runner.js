@@ -103,12 +103,14 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       if (body.enabled && ['observeOnly', 'autoTune'].some(k => body[k] !== undefined && typeof body[k] !== 'boolean')) {
         throw fail(400, '请确认观察与自动调参模式');
       }
-      if (body.resetRisk && body.observeOnly) throw fail(400, '观察模式不能重设回撤基准');
+      // 观察默认值也必须参与风控校验，只有显式取消观察才能重设自适应策略的回撤基准。
+      const observeOnly = body.observeOnly === true || (Strategy.adaptive(rules) && body.observeOnly === undefined);
+      if (body.resetRisk && observeOnly) throw fail(400, '观察模式不能重设回撤基准');
       if (body.resetRisk && (!body.enabled || body.resetRisk !== true || !state.risk?.haltedAt)) throw fail(400, '仅可在回撤停买后重新启动时重设基准');
       account.adminAuto = { ...state, enabled: body.enabled, rules, version: randomUUID(), changedAt: clock() };
       if (body.enabled) {
         // 新模式必须显式取消观察才会在模拟账本上成交，旧评分策略兼容原有调用。
-        account.adminAuto.observeOnly = body.observeOnly === true || (Strategy.adaptive(rules) && body.observeOnly === undefined);
+        account.adminAuto.observeOnly = observeOnly;
         account.adminAuto.autoTune = body.autoTune === true && !account.adminAuto.observeOnly;
         if (body.tuneHistoryOnly!==undefined) account.adminAuto.tuneHistoryOnly = body.tuneHistoryOnly;
         account.adminAuto.versions = [...(state.versions || []),{ at:clock(), version:account.adminAuto.version, rules,

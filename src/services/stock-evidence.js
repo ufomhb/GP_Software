@@ -58,21 +58,23 @@ function advance(prior, { day, rows, histories, corporate, holidays, rules }) {
     const index = barsFor(Model.INDEX);
     const i = index.findIndex(b => b.d === batch.day);
     const entry = index[i + 1]?.d, end = index[i + 2]?.d;
-    const mature = index.at(-1)?.d === previous && i >= 0 && !!end;
+    const mature = index.at(-1)?.d === previous && i >= 0 && Model.validBar(index[i + 1]) && Model.validBar(index[i + 2]);
     const expired = batch.day < A.dateAddDays(day, -21);
     if (!mature && !expired) { pending.push(batch); continue; }
     const observed = [], waiting = [];
     for (const record of batch.items) {
       const bars = mature ? barsFor(record.secid) : [];
-      const ready = bars.at(-1)?.d === previous;
+      // 指数少报一日不能将个股开盘对照顺延。保留原记录等行情补齐，超期后单列。
+      const displaced = bars.some(b => b.d > batch.day && b.d < end && b.d !== entry && b.v > 0 && Model.validBar(b));
+      const ready = bars.at(-1)?.d === previous && !displaced;
       if (!ready && !expired) { waiting.push(record); continue; }
       const a = bars.find(b => b.d === entry), b = bars.find(b => b.d === end);
-      const reason = !ready ? '历史缺报超期'
+      const reason = displaced ? '指数交易日缺报超期' : !ready ? '历史缺报超期'
         : corporate.some(e => e.secid === record.secid && (e.exDate === entry || e.exDate === end)) ? '跨登记除权日'
         : !Model.validBar(a) || !Model.validBar(b) || !(a.v > 0 && b.v > 0) ? '停牌或开盘价缺失' : '';
       const ret = reason ? null : 100 * (b.o / a.o - 1);
       if (!reason) observed.push({ ...record, ret });
-      recent.push({ ...record, day: batch.day, entry: mature ? entry : null, end: mature ? end : null,
+      recent.push({ ...record, day: batch.day, entry: mature && !displaced ? entry : null, end: mature && !displaced ? end : null,
         fromPrice: reason ? null : a.o, toPrice: reason ? null : b.o, ret, reason });
     }
     // 逐只核对，单只停牌、移出自选或还没预热不会拖住同日其他股票，也不重复计数。

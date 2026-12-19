@@ -110,6 +110,27 @@ test('盘中只观察到模拟成交使用同一模型，训练按日共享、�
   assert.deepEqual(e.runner.status(user).model.evidence, evidence);
 });
 
+test('默认观察和显式观察都禁止清除回撤停买状态，只有确认模拟成交后可以重设', async () => {
+  const e = scenario();
+  const risk = { haltedAt: at(day), peak: 1, nav: .89, max: 11 };
+  e.account.adminAuto = { enabled: false, rules, risk, version: 'stopped' };
+  const start = { enabled: true, confirm: true, rules, version: 'stopped', resetRisk: true };
+  for (const options of [{}, { observeOnly: true }]) {
+    await assert.rejects(e.runner.change(user, { ...start, ...options }), /观察模式不能重设/);
+    assert.equal(e.saves, 0);
+    assert.deepEqual(e.account.adminAuto.risk, risk);
+    assert.equal(e.runner.status(user).enabled, false);
+  }
+  const observed = await e.runner.change(user, { ...start, resetRisk: false });
+  assert.equal(observed.observeOnly, true);
+  await e.runner.tick();
+  assert.deepEqual(e.account.adminAuto.risk, risk);
+  const stopped = await e.pause();
+  const resumed = await e.runner.change(user, { ...start, version: stopped.version, observeOnly: false });
+  assert.equal(resumed.observeOnly, false);
+  assert.equal(resumed.risk, null);
+});
+
 test('训练完成后到取价之间的版本变化、主备变化及当日公司行动都能阻止下单', async () => {
   for (const kind of ['paused', 'standby', 'corporate']) {
     const e = scenario();
@@ -181,6 +202,25 @@ test('同日留存不挑最好时点，除权、停牌、过期缺价均单列�
   assert.equal(Evidence.summary(save(pending, next, { histories: new Map() })).pending, 1);
   assert.equal(Evidence.summary(save(pending, '2027-01-04', { histories: new Map() })).excluded, 1);
   assert.equal(Evidence.summary({ ...pending, version: 'old' }), null);
+});
+
+test('沪深 300 漏报个股有交易的一天时，不顺延核对日期，补齐后再核对', () => {
+  const date = '2026-12-07';
+  const { histories } = market(data, date);
+  const context = { day: date, rows: [], histories, holidays: [], corporate: [], rules };
+  const saved = Evidence.advance(null, { ...context, day, rows: [{ secid: id, quoteAt: at(day),
+    prediction: { version: M.VERSION, ready: true, day, up: .7, base: .5, expected: .5, quality: { passed: true } } }] });
+  const candles = histories.get(M.INDEX).candles;
+  for (const missing of ['2026-12-02', '2026-12-03']) {
+    histories.get(M.INDEX).candles = candles.filter(b => b.d !== missing);
+    const waiting = Evidence.advance(saved, context);
+    assert.deepEqual(waiting, saved);
+    histories.get(M.INDEX).candles = candles;
+    const result = Evidence.summary(Evidence.advance(waiting, context));
+    assert.equal(result.all.n, 1);
+    assert.equal(result.recent[0].entry, '2026-12-02');
+    assert.equal(result.recent[0].end, '2026-12-03');
+  }
 });
 
 test('评分方向对照只包括越过买卖线的时点，保留观望与缺报，未涨含持平', () => {
