@@ -626,6 +626,11 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
     x.rules={...adaptiveRules,engine:'trend'};
     x.cfg.trading={volumeCap:true,volumeCapPct:1,slippageScale:true};
     const report=BT.run({...x,suspensions:{source:'eastmoney',from:x.index[0].d,to:x.end,records:[]}});
+    report.suspensions.calendar={gaps:1,checked:1,added:1,unavailable:false};
+    report.suspensions.exchange={gaps:2,checked:1,added:0,unavailable:true};
+    report.suspensions.records.push({secid:'0.000001',start:x.end,last:x.end,resume:x.end,source:'eastmoney-calendar'});
+    report.validation.windows[0].baseline.review.details.push({secid:'0.000001',first:x.end,last:x.end,
+      days:1,verified:true,resume:x.end,jump:-10});
     // 提示文本只以纯文本呈现，不执行证券代码、来源或缺报原因中的标记。
     report.validation.windows[0].baseline.review.details.push({secid:'1.<img src=x>',first:x.end,last:x.end,
       days:1,verified:false,reason:'<img src=x>错误'});
@@ -667,6 +672,8 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
     assert.match(get('#quantWindows').textContent,/严格滚动验证.*停牌复核.*压力回撤/);
     assert.equal(get('#quantWindows').querySelectorAll('img').length,0);
     assert.match(get('#quantWindows').textContent,/错误/);
+    assert.match(get('#quantWindows').textContent,/深市个股日历复核 1\/1.*上交所数据未能完整读取/);
+    assert.match(get('#quantWindows').textContent,/开盘跳空 -10.*东方财富个股日历/);
     assert.equal(get('#quantCostReport').querySelectorAll('tbody tr').length,5);
     assert.match(get('#quantStress').textContent,/趋势版收益.*增强版收益.*原多周期收益.*技术评分收益/);
     assert.doesNotMatch(get('#quantReport').textContent,/NaN|Infinity|undefined/);
