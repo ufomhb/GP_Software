@@ -86,6 +86,38 @@ test('日线未来收盘、名单变更及未来除权事件不会重写早期�
   assert.equal(alt.model.preview.length, 0);
 });
 
+test('停牌前已知的判断仍可审计，重复日线不能伪造成交或指数交易日', () => {
+  const data = sample();
+  const original = BT.prepare(data);
+  const at = 42, day = original.dates[at];
+  const stock = data.stocks[0];
+  const bar = stock.bars.find(b => b.d === day);
+  stock.bars.push({ ...bar, o: bar.c });
+  const changed = BT.prepare(data);
+  assert.deepEqual(changed.series[0].samples[at].prediction, original.series[0].samples[at].prediction);
+  assert.equal(changed.series[0].samples[at].score, null);
+  const report = BT.run(data);
+  assert.ok(report.model.excluded >= 2);
+  assert.equal(report.fills.some(f => f.day === day), false);
+  data.index.push(data.index.at(-5));
+  assert.throws(() => BT.run(data), /沪深 300/);
+});
+
+test('后来发生的股票更名与风险警示不会重定早先样本的涨跌幅范围', () => {
+  const data = sample();
+  const stock = data.stocks[0];
+  const start = data.index.at(-121).d;
+  const future = data.index.at(-20).d;
+  data.snapshots = [{ date: start, at: at(start), items: [security] }];
+  const initial = BT.run(data);
+  // 历史快照合并出的股票条目使用末次名称。模型不应把末次限制前移。
+  Object.assign(stock, { name: 'ST周期样本', ratio: .01 });
+  data.snapshots.push({ date: future, at: at(future), items: [stock] });
+  const after = BT.run(data);
+  assert.deepEqual(after.fills, initial.fills.filter(f => f.signalDay < future));
+  assert.ok(after.fills.length > 0);
+});
+
 test('5 分钟回放只在下一根成交，不越午休或尾盘，不用收盘结果决定早盘信号', () => {
   const data = intraday();
   const r = BT.run(data);
@@ -106,6 +138,11 @@ test('5 分钟回放只在下一根成交，不越午休或尾盘，不用收盘
     assert.ok(f.prediction.through < f.day);
   }
   const stock = data.stocks[0];
+  const absent = structuredClone(data);
+  absent.stocks[0].bars.splice(-10, 1);
+  const first = BT.prepare(absent).series[0].samples[0];
+  assert.equal(first.prediction.ready, true);
+  assert.equal(first.outcome.knownBy, data.index.at(-8).d);
   const daily = stock.bars.at(-10);
   Object.assign(daily, { c: daily.c + 1, h: daily.h + 1, v: daily.v * 5 });
   data.index.at(-10).c -= 5;

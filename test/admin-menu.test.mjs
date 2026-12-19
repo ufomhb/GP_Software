@@ -390,7 +390,9 @@ test('DOM：量化草稿、分时对比和解释、确认观察与快速暂停�
     assert.equal(posts[0].rules.engine, 'adaptive');
     assert.equal(get('#quantEngines').disabled, true);
     assert.equal(get('#quantForward').hidden, false);
-    assert.equal(count('#quantEvidence tr'), 3);
+    assert.equal(count('#quantEvidence tr'), 6);
+    assert.match(get('#quantEvidence').textContent, /同股同时点.*评分命中/);
+    assert.doesNotMatch(get('#quantEvidence').textContent, /NaN|Infinity/);
     for (const filter of ['qualified', 'planned']) {
       change('#quantFilter', filter);
       assert.equal(count('#quantRows tbody tr'), 1);

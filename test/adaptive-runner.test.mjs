@@ -174,13 +174,23 @@ test('同日留存不挑最好时点，除权、停牌、过期缺价均单列�
   assert.equal(Evidence.summary({ ...pending, version: 'old' }), null);
 });
 
+test('评分方向对照只包括越过买卖线的时点，保留观望与缺报，未涨含持平', () => {
+  const entries = [[rules.buyScore, .35, 1], [rules.sellScore, .55, 1], [73, .8, 1],
+    [rules.sellScore - 1, .4, 0], [null, .7, 1], [rules.buyScore + 1, .9, 2]];
+  const pairs = Evidence.compare(entries.map(([score, up, ret], i) => ({
+    up, ret, referenceUp: Evidence.referenceUp(score, rules), passed: i < 3,
+  })));
+  assert.deepEqual(pairs.all, { n: 4, modelHits: 3, ruleHits: 3, modelOnly: 1, ruleOnly: 1 });
+  assert.deepEqual(pairs.passed, { n: 2, modelHits: 1, ruleHits: 1, modelOnly: 1, ruleOnly: 1 });
+});
+
 test('同一信号日分批核对，离开自选和临时缺报不拖延其他股票，也不重复计入汇总', () => {
   const other = '0.000002';
-  const rows = [id, other].map((secid, i) => ({ secid, quoteAt: at(day), prediction: { version: M.VERSION,
+  const rows = [id, other].map((secid, i) => ({ secid, quoteAt: at(day), score: i ? 8 : 95, prediction: { version: M.VERSION,
     ready: true, day, up: i ? .8 : .4, base: .5, expected: i ? 1 : -1, quality: { passed: !i } } }));
   const date = '2026-12-04';
   const { histories } = market(data, date);
-  const context = { day: date, rows: [], histories, holidays: [], corporate: [] };
+  const context = { day: date, rows: [], histories, holidays: [], corporate: [], rules };
   const saved = Evidence.advance(null, { ...context, rows, day });
   const partial = Evidence.advance(saved, context);
   const interim = Evidence.summary(partial);
@@ -195,6 +205,9 @@ test('同一信号日分批核对，离开自选和临时缺报不拖延其他�
   assert.equal(full.all.n, 2);
   assert.equal(full.all.accuracy, .5);
   assert.equal(full.passed.n, 1);
+  assert.equal(full.comparison.passed.n, 1);
+  assert.equal(full.comparison.all.modelOnly, 1);
+  assert.equal(full.comparison.all.ruleOnly, 1);
   assert.equal(full.pending, 0);
   assert.equal(full.days, 1);
   assert.deepEqual(Evidence.advance(accepted, context), accepted);
@@ -259,6 +272,10 @@ test('经后端定时任务读取东财实时价和新浪日线，在临时 SQLi
   assert.equal(after.positions.length, 1);
   assert.equal(after.trades[0].orderId, after.orders[0].id);
   assert.ok(after.cash < before.cash);
+  const overview = await admin.get('/api/admin/paper');
+  assert.equal(overview.status, 200);
+  assert.equal(overview.body.users[0].trades[0].id, after.trades[0].id);
+  assert.equal(overview.body.users[0].trades[0].signal, undefined);
 });
 
 for (const mode of ['json', 'sqlite']) test('自适应启停、管理员隔离和交易通道限制 · ' + mode, async t => {
@@ -281,7 +298,9 @@ for (const mode of ['json', 'sqlite']) test('自适应启停、管理员隔离�
     { forecasts: [] }, { rules: { ...rules, riskBps: -1 } }]) {
     assert.equal((await admin.post(backtest, { ...request, ...patch })).status, 400);
   }
-  const enabled = await admin.post(path, command);
+  // 未传 observeOnly 时也只进入观察，只有显式 false 可在模拟盘成交。
+  const { observeOnly, ...implicit } = command;
+  const enabled = await admin.post(path, implicit);
   assert.equal(enabled.status, 200, enabled.text);
   assert.equal(enabled.body.venue, 'paper');
   assert.equal(enabled.body.observeOnly, true);

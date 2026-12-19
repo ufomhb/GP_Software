@@ -41,6 +41,8 @@ window.mountPaperResearch = function (ui) {
     $('#quantStress div').replaceChildren();
     $('#quantBlocked').textContent = '';
     $('#quantDraftNotice').hidden = true;
+    $('#quantReview').hidden = true;
+    $('#quantReview').textContent = '';
     $('#quantPreview div').replaceChildren();
     for (const key of ['Metrics', 'Readout', 'Compare', 'Coverage', 'Windows', 'Tuning', 'Fills', 'Chart', 'ModelSummary', 'ModelScores']) $('#quant' + key).replaceChildren();
     status('');
@@ -121,7 +123,29 @@ window.mountPaperResearch = function (ui) {
     readPoint();
   }
 
+  function review(r) {
+    const el = $('#quantReview');
+    el.textContent = '';
+    el.hidden = !r.model;
+    if (!r.model) return;
+    const s = r.strategy, m = r.model;
+    const pair = m.comparison?.passed;
+    const issues = [
+      !s.sells ? '没有已平仓交易' : s.pct <= 0 && '本期扣费收益未转正',
+      !r.validation?.passed && '三段滚动对比未通过或样本不足',
+      (r.gaps || r.omitted.length || r.staleEnd || r.coverage?.missing || s.missingDays || r.control.missingDays
+        || r.interval?.marketGaps || r.interval?.available < r.interval?.expected) && '行情、估值或名单有缺口',
+      (r.stress || []).some(x => x.strategy.pct <= 0 || !x.strategy.sells) && '增加滑点后有亏损、持平或未平仓的情景',
+      pair?.n && pair.modelHits <= pair.ruleHits && '通过验证的共同样本中，模型方向命中率未超过技术评分',
+      m.passed.n && m.passed.brier >= m.passed.baseBrier && '通过验证的预测仍未降低概率误差',
+    ].filter(Boolean);
+    el.classList.toggle('caution', !!issues.length);
+    el.textContent = issues.length ? '建议继续观察。' + issues.join('。') + '。'
+      : '回测只反映该区间，仍需用盘中留存的预测继续核对。';
+  }
+
   function renderModel(r) {
+    review(r);
     const m = r.model;
     const stress = $('#quantStress');
     stress.hidden = !r.stress?.length;
@@ -152,8 +176,7 @@ window.mountPaperResearch = function (ui) {
       !m.all.n && '未取得可核对结果，请检查样本、指数覆盖与历史长度',
       m.all.n && m.all.brier >= m.all.baseBrier && '全样本概率误差未优于频率基准',
       m.all.n && m.all.accuracy <= m.all.baseline && '方向命中率未超过频率基准',
-      !r.strategy.sells && '没有已平仓交易，不足以判断策略盈亏能力',
-      r.strategy.sells > 0 && !r.validation?.passed && '尚未通过三段滚动验证，建议继续观察',
+      m.qualified && !m.passed.n && '通过验证的预测尚无可核对结果',
     ].filter(Boolean).join('。');
     $('#quantModelScores').innerHTML = ui.quantAccuracyTable(m);
     $('#quantPreview div').innerHTML = ui.quantTable(['信号日', '股票', '模型结果与依据'], preview.map(row => [
@@ -197,6 +220,8 @@ window.mountPaperResearch = function (ui) {
       (r.model ? '技术评分对照 ' : '报告参数 ') + label(r.rules) + '，止损 ' + r.rules.stopLoss + '%，预算 ' + r.rules.budgetPct + '%，每日 ' + r.rules.maxBuys + ' 笔，日亏 / 回撤 ' + r.rules.lossPct + '% / ' + r.rules.drawdownPct + '%',
       '总仓位上限 '+(r.rules.exposurePct??100)+'%，单行业上限 '+(r.rules.industryPct??100)+'%',
       '本金 ' + ui.quantMoney(r.principal) + ' 元，盈亏 ' + ui.quantMoney(s.profit) + ' 元，双边成交额 / 本金 ' + pct(s.turnoverPct),
+      r.fees && '佣金万分之 ' + Number((r.fees.rate * 10000).toFixed(3)) + '，最低 ' + ui.quantMoney(r.fees.min)
+        + ' 元，卖出税率 ' + pct(r.fees.taxRate * 100) + '，基础滑点 ' + Number(r.fees.slippageBps || 0) + ' 基点',
       '样本 ' + r.included + '/' + r.universe + '，缺数 ' + r.gaps + ' 股日，未成交信号 ' + s.blocked + ' 次',
       s.haltedAt && '回撤停买 ' + ui.fmtDateTime(s.haltedAt),
       !r.index && '指数缺报，使用样本交易日并集，指数对比留空',

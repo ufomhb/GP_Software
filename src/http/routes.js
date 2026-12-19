@@ -561,7 +561,8 @@ async function handleAdmin(req, res, url) {
     }
     const result = await paperQuant.change(actor, body);
     recordLoginEvent(req, { user: actor, ok: true, action: 'paper',
-      reason: result.enabled ? '启动本人模拟盘自选量化 ' + JSON.stringify({ ...result.rules, autoTune: result.autoTune, resetRisk: !!body.resetRisk }) : '暂停本人模拟盘自选量化' });
+      reason: result.enabled ? '启动本人模拟盘自选量化 ' + JSON.stringify({ ...result.rules, observeOnly: result.observeOnly,
+        autoTune: result.autoTune, resetRisk: !!body.resetRisk }) : '暂停本人模拟盘自选量化' });
     return result;
   }
   if (p === '/api/admin/paper/config' && req.method === 'POST') {

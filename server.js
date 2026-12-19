@@ -12449,7 +12449,12 @@ async function getPaperAdminOverview() {
       positionCount: positions.filter((p) => Number(p.shares) > 0).length,
       positions,
       realized: paperLedger.realizedRows(account, qmap),
-      trades: account.trades.slice(-10).reverse(),
+      // 跨账户管理总览保留成交事实，模型快照及预测依据仅由本人的量化明细返回。
+      trades: account.trades.slice(-10).reverse().map(t => {
+        if (t.source !== 'quant' || !t.signal?.prediction) return t;
+        const { signal, ...summary } = t;
+        return summary;
+      }),
       // v2.12.0：委托 / 条件单 / 网格定投 / 跟单 / 除权入账 摘要
       orders: (account.orders || []).slice(-10).reverse().map((o) => paperAuto.orderView(o)),
       orderCount: (account.orders || []).filter((o) => o.status === 'pending' || o.status === 'partial').length,

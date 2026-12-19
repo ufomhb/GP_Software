@@ -3426,9 +3426,14 @@ function quantPrediction(p, item = {}) {
 
 function quantAccuracyTable(m) {
   const number = value => Number.isFinite(value) ? value.toFixed(4) : '—';
-  return quantTable(['预测范围', '核对次数', '方向命中', '基准命中', 'Brier', '基准 Brier', '平均绝对误差（百分点）'],
+  const frequency = quantTable(['预测范围', '核对次数', '方向命中', '基准命中', 'Brier', '基准 Brier', '平均绝对误差（百分点）'],
     [['全部预测', m.all], ['当时验证通过', m.passed]].map(([label, x]) =>
       [label, Number(x.n), quantRate(x.accuracy), quantRate(x.baseline), number(x.brier), number(x.baseBrier), number(x.mae)]));
+  if (!m.comparison) return frequency;
+  const matched = quantTable(['同股同时点', '共同样本', '模型命中', '评分命中', '只模型正确', '只评分正确'],
+    [['全部预测', m.comparison.all], ['当时验证通过', m.comparison.passed]].map(([label, x]) =>
+      [label, Number(x.n), quantRate(x.modelHits / x.n), quantRate(x.ruleHits / x.n), Number(x.modelOnly), Number(x.ruleOnly)]));
+  return frequency + '<p class="admin-note">与技术评分对比时，达到买入线视为看涨，低于或等于卖出线视为未涨。两线之间的观望不计入共同样本。这里仅比较方向，实际交易还受持仓和风控影响。</p>' + matched;
 }
 
 function quantReadRules() {

@@ -136,7 +136,9 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
       job.phase = 'computing';
       const report = await calculate({ days, end, principal, rules, cfg, events, optimize, holidays, snapshots:plan?.events,
         interval, index: fetched.get(Model.INDEX)?.bars, minutes: fetched.get(Model.INDEX)?.minutes,
-        stocks: stocks.map(stock => ({ ...stock, industry:labels.get(stock.secid), ...(fetched.get(stock.secid) || { error: '日线请求失败或已过期' }) })),
+        stocks: stocks.map(stock => ({ ...stock, industry:labels.get(stock.secid),
+          boardLimit: limitRatio({ code: stock.secid.slice(2), name: '' }),
+          ...(fetched.get(stock.secid) || { error: '日线请求失败或已过期' }) })),
       });
       await lock(() => {
         const u = check();

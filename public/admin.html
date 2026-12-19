@@ -780,7 +780,7 @@
           <div class="admin-card-head"><h2>盘中预测核对</h2><span class="muted small">最近 60 个已核对信号日</span></div>
           <p class="quant-scope" id="quantForwardStatus"></p>
           <div class="admin-table-wrap" id="quantEvidence"></div>
-          <p class="admin-note">每股每天只留第一次有效预测，包含观察模式。取得随后两个交易日的完整日线后按开盘价核对。多次刷新、启停不会重复计数。这里只统计预测方向，与模拟账户的实际盈亏分开。</p>
+          <p class="admin-note">每股每天只留第一次有效预测，包含观察模式。取得随后两个交易日的完整日线后按开盘价核对。多次刷新、启停不会重复计数。基准为当时训练窗的上涨频率，Brier 概率误差越低越好。核对结果与模拟账户的实际盈亏分开。</p>
         </article>
         <article class="admin-card">
           <div class="admin-card-head"><h2>交易规则</h2><span class="muted small" id="quantEditHint"></span></div>
@@ -840,13 +840,14 @@
           <p class="admin-note" id="quantDailyNote">从空仓开始，前一日收盘信号在次日开盘模拟成交。计入费税、滑点及登记分红送转。移出自选后保留仓位，仅继续估值。等额基准固定持有期初名单。</p>
           <p class="admin-note" id="quantFiveNote" hidden>从空仓开始，每 5 分钟用当时已知的量价产生信号，下一根 5 分钟线收盘模拟成交。午休、收盘不延续未成交信号。历史名单用前一日收盘快照。计入费税、滑点和已登记分红送转。</p>
           <p class="admin-note" id="quantRuleLabNote">手动回测不改账户。三段滚动选参，末段占 30%。同一候选须在末段和至少一个早期窗口均跑赢原参数且回撤未增加。60 日仅供探索。每周优化按上方设置决定是否接受当前自选。历史表现不能保证未来收益。</p>
-          <p class="admin-note" id="quantModelLabNote" hidden>按相同名单、本金、风控和费率与技术评分对比。每个信号只用当时已经兑现的历史结果训练。回测不还原分钟内价格路径，不会改动模拟账户，历史结果不保证未来收益。</p>
+          <p class="admin-note" id="quantModelLabNote" hidden>按相同名单、本金、风控和费率与技术评分对比。只用当时已兑现的数据训练。采用未复权行情，未登记分红送转可能影响结果。历史评分使用当时可得量价，未还原实时资金流和分钟内价格路径。回测不改账户，历史表现不保证未来收益。</p>
           <div class="admin-filter"><select id="quantArchive" aria-label="选择报告"><option value="">最近任务</option></select>
             <button type="button" id="quantCancel" class="admin-btn" hidden>取消等待或取数</button></div>
           <p id="quantLabStatus" role="status" class="quant-scope"></p>
           <div id="quantReport" hidden>
             <p id="quantDraftNotice" class="quant-scope" hidden>当前表单与下方报告所用参数或区间不同。重新回测后才能比较本次设置。</p>
             <div id="quantMetrics" class="admin-cards"></div>
+            <p id="quantReview" role="status" class="quant-scope" hidden></p>
             <div class="quant-legend"><span id="quantPlanLegend">回测方案</span><span id="quantEqualLegend">自选等额持有</span><span id="quantIndexLegend">沪深 300</span><span id="quantControlLegend" hidden>技术评分</span>
               <button id="quantPair" type="button" class="admin-btn" aria-pressed="false" hidden>只看两种策略</button>
             </div>

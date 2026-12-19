@@ -107,7 +107,8 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       if (body.resetRisk && (!body.enabled || body.resetRisk !== true || !state.risk?.haltedAt)) throw fail(400, '仅可在回撤停买后重新启动时重设基准');
       account.adminAuto = { ...state, enabled: body.enabled, rules, version: randomUUID(), changedAt: clock() };
       if (body.enabled) {
-        account.adminAuto.observeOnly = body.observeOnly===true;
+        // 新模式必须显式取消观察才会在模拟账本上成交，旧评分策略兼容原有调用。
+        account.adminAuto.observeOnly = body.observeOnly === true || (Strategy.adaptive(rules) && body.observeOnly === undefined);
         account.adminAuto.autoTune = body.autoTune === true && !account.adminAuto.observeOnly;
         if (body.tuneHistoryOnly!==undefined) account.adminAuto.tuneHistoryOnly = body.tuneHistoryOnly;
         account.adminAuto.versions = [...(state.versions || []),{ at:clock(), version:account.adminAuto.version, rules,

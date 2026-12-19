@@ -13,21 +13,23 @@ const Model = require('../../lib/quant/stock-model');
 const { observe } = require('./paper-risk');
 const { stockAdvice } = require('../../lib/engine');
 
-function barsOf(rows, end) {
+function barsOf(rows, end, strict) {
   const byDay = new Map();
   for (const bar of rows || []) {
     const d = String(bar.d).slice(0, 10);
     if (!/^\d{4}-\d\d-\d\d$/.test(d) || d > end || !A.isWorkday(d)) continue;
     if (![bar.o, bar.c, bar.h, bar.l].every(v => Number.isFinite(v) && v > 0)
       || bar.l > Math.min(bar.o, bar.c) || bar.h < Math.max(bar.o, bar.c)) continue;
-    byDay.set(d, { ...bar, d });
+    // 自适应量化不采用无法区分先后的重复日线，缺口由后续覆盖统计披露。
+    byDay.set(d, strict && byDay.has(d) ? null : { ...bar, d });
   }
-  return [...byDay.values()].sort((a, b) => a.d.localeCompare(b.d));
+  return [...byDay.values()].filter(Boolean).sort((a, b) => a.d.localeCompare(b.d));
 }
 
 function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, rules, events = [], snapshots = null, holidays = [] }) {
   const off = new Set(holidays);
-  const daysOf = rows => barsOf(rows, end).filter(bar => A.isTradingDay(bar.d, off));
+  const adaptive = Strategy.adaptive(rules);
+  const daysOf = rows => barsOf(rows, end, adaptive).filter(bar => A.isTradingDay(bar.d, off));
   const indexBars = daysOf(index);
   const raw = stocks.map(s => ({ ...s, bars: daysOf(s.bars) }));
   const universe = [...new Set(raw.flatMap(s => s.bars.map(b => b.d)))].sort();
@@ -36,7 +38,6 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
     && universe.every(d => d < indexBars.at(-days - 1).d || indexMap.has(d));
   const calendar = (useIndex ? indexBars.map(b => b.d) : universe).slice(-days - 1);
   if (calendar.length < days + 1) throw new Error('历史交易日不足，请缩短回测周期或稍后重试');
-  const adaptive = Strategy.adaptive(rules);
   if (adaptive && !useIndex) throw new Error('自适应量化需要覆盖整个回测区间的沪深 300 日线，请重试或缩短区间');
   const requestedFrom = calendar[1];
   let membership = null;
@@ -69,7 +70,7 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
     const first = membership ? membership.find(m=>m.byId.has(secid))?.byId.get(secid) : stock;
     if (!first) continue;
     const grouped = intraday ? Minute.group(stock.minutes) : null;
-    const study = adaptive ? Model.walk({ bars, index: indexBars, from: calendar[0], limit: stock.ratio, intraday,
+    const study = adaptive ? Model.walk({ bars, index: indexBars, from: calendar[0], limit: stock.boardLimit ?? first.ratio, intraday,
       exDates: events.filter(e => e.secid === secid).map(e => e.exDate) }) : null;
     let valid = 0;
     const samples = dates.map((d, t) => {
@@ -77,8 +78,9 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
       const item = membership ? membership[t].byId.get(secid) : stock;
       // 移出自选后不强平。仍按当日收盘价估值，再次加入后恢复信号。
       const i = lookup.get(calendar[t]);
-      const eligible = !!(item && Q.isStock(secid) && item.ratio && item.name && !/^(N|C)|ST|退/i.test(item.name)
-        && i != null && i >= 60 && bars[i].v > 0 && (intraday || (bar && bar.v > 0)));
+      const signalReady = !!(item && Q.isStock(secid) && item.ratio && item.name && !/^(N|C)|ST|退/i.test(item.name)
+        && i != null && i >= 60 && bars[i].v > 0);
+      const eligible = signalReady && (intraday || (bar && bar.v > 0));
       const points = intraday ? Minute.prices({ secid, day: d, name: item?.name, grouped,
         prevClose: bars[i]?.c, history: { candles: eligible ? bars.slice(i - 119 < 0 ? 0 : i - 119, i + 1) : [], source: stock.source },
         source: stock.source, context: study.contexts.get(d), market: feed.market[t], stats: feed.stats, eligible }) : null;
@@ -86,7 +88,9 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
       expected++;
       if (!eligible) {
         gaps++;
-        return {bar,score:null,active:true,points};
+        // 次日停牌只让成交和标签缺失，保留停牌前已经作出的有效预测。
+        return { bar, score: null, active: true, points,
+          ...(signalReady && study ? { signalDay: calendar[t], prediction: study.signals.get(calendar[t]) } : {}) };
       }
       const last = bars[i];
       const pct = (last.c / bars[i - 1].c - 1) * 100;
