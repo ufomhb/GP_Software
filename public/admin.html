@@ -878,6 +878,10 @@
             <p class="admin-note" id="quantActionHint">勾选后按股票代码和日期向东方财富查询已实施分派，含预热期。按税前金额估算，和已登记记录冲突时停止。只影响本次回测，不写入账户或用于盘中交易。</p>
             <label class="quant-setting"><input type="checkbox" id="quantWithImpact" aria-describedby="quantCostHint">本次回测计入基础滑点和成交冲击</label>
             <p class="admin-note" id="quantCostHint">各策略均按单边至少 5 基点计，另加按委托金额估计的冲击。单笔数量不超过信号时已知成交额折算股数的 1%。不勾选时沿用账户设置。</p>
+            <div id="quantTrialSetting" hidden>
+              <label class="quant-setting"><input type="checkbox" id="quantTrial" aria-describedby="quantTrialHint">本次日线回测另算三档开仓预算</label>
+              <p class="admin-note" id="quantTrialHint">每档每天最多买 5 笔，单股预算、波动预算和仓位上限分别为 3% / 6 基点 / 100%、4% / 8 基点 / 80%、5% / 10 基点 / 100%。部分上限可能比表单更高。仅用于历史试算，保留表单参数和账户设置。</p>
+            </div>
             <div id="quantSuspensionSetting">
               <label class="quant-setting"><input type="checkbox" id="quantPublicSuspensions" aria-describedby="quantSuspensionHint">本次日线回测核对公开停复牌</label>
               <p class="admin-note" id="quantSuspensionHint">按股票代码和日期查询东方财富。对尚未覆盖的缺口，按代码和日期核对上交所交易提示或东方财富深市个股日历。仅在当前窗口内核实完整停牌、复牌成交和持仓后，另列停牌仓位折价 20% 的复核结果。原严格结论保留。缺报、尚未复牌或跨除权仍按资料不足处理。</p>
@@ -919,6 +923,12 @@
               <p id="quantFunnel" class="quant-scope"></p>
               <div class="admin-table-wrap"></div>
               <p id="quantAttributionNote" class="admin-note"></p>
+            </details>
+            <details id="quantTrialReport" class="quant-notes" hidden>
+              <summary>三档开仓预算与固定对照的滚动验证</summary>
+              <p class="admin-note">固定对照始终使用表单参数下的技术评分。同档对照则同步改变技术评分的开仓笔数、单股预算和组合上限。两者都按相同费用重新回放。先看固定对照，避免将基准变化计作策略提升。</p>
+              <div class="admin-table-wrap"></div>
+              <p class="admin-note">各策略列分别为区间净收益和最大回撤。复核只在已勾选核对公开停复牌时显示。试算不会自动选档、改表单或启动交易。</p>
             </details>
             <details id="quantBudgetCheck" class="quant-notes" hidden>
               <summary>降低风险预算后，收益和回撤如何变化</summary>

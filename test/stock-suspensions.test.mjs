@@ -156,19 +156,24 @@ test('仅手动日线查询，按截止日封存，失败不中途采信，报�
       return H.supplement({...args,transport:async()=>response([row])});
     }});
   const cmd={rules:{...rules,engine:'trend'},days:250,asOf:'2025-12-01',optimize:false};
-  for(const patch of [{publicSuspensions:1},{suspensions:[row]},{publicSuspensions:true,rules},
+  for(const patch of [{budgetTrials:1},{budgetTrials:true,rules},{budgetTrials:true,days:10,asOf:undefined,interval:'5m'},
+    {publicSuspensions:1},{suspensions:[row]},{publicSuspensions:true,rules},
     {rules:Q.DEFAULTS,publicSuspensions:true},{publicSuspensions:true,days:10,asOf:undefined,interval:'5m'}]){
     assert.throws(()=>svc.start(u,{...cmd,...patch}),e=>e.status===400);
   }
   svc.start(u,cmd);await svc.idle();
   assert.equal(calls,0);
   assert.equal(svc.status(u).report.suspensions,undefined);
-  const on={...cmd,publicSuspensions:true,withImpact:true};
+  const on={...cmd,publicSuspensions:true,withImpact:true,budgetTrials:true};
   svc.start(u,on);await svc.idle();
   const result=svc.status(u);
   assert.equal(result.phase,'done',result.error);
   assert.equal(calls,1);
   assert.equal(result.history[0].publicSuspensions,true);
+  assert.equal(result.history[0].budgetTrials,true);
+  assert.equal(result.report.budgetTrials.capped.settings.riskBps,8);
+  assert.ok(result.report.budgetTrials.capped.fixed.review);
+  assert.deepEqual(result.report.rules,cmd.rules);
   assert.equal(result.report.suspensions.records.length,1);
   assert.equal(result.report.validation.review.haircut,20);
   assert.equal(result.report.execution.slippageScale,true);

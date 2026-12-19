@@ -24,6 +24,8 @@ window.mountPaperResearch = function (ui) {
   const canPin = () => multi() && !intraday();
   const cutoff = () => canPin() ? $('#quantAsOf').value : '';
   const supplement = () => multi() && $('#quantPublicActions').checked;
+  const canTrial = () => canPin() && ui.quantEngine()==='trend';
+  const tryBudgets = () => canTrial() && $('#quantTrial').checked;
   const verifyHalts = () => canPin() && $('#quantPublicSuspensions').checked;
   const impact = () => multi() && $('#quantWithImpact').checked;
   const label = r => '买入 ≥ ' + r.buyScore + ' · 卖出 ≤ ' + r.sellScore + ' · 止盈 ' + r.takeProfit + '%';
@@ -42,6 +44,9 @@ window.mountPaperResearch = function (ui) {
     $('#quantPeriod').value='120';
     $('#quantAsOf').value='';
     $('#quantPublicActions').checked=false;
+    $('#quantTrial').checked=false;
+    $('#quantTrialReport').hidden=true;
+    $('#quantTrialReport div').replaceChildren();
     $('#quantPublicSuspensions').checked=false;
     $('#quantWithImpact').checked=false;
     $('#quantCostReport').hidden=true;
@@ -88,6 +93,7 @@ window.mountPaperResearch = function (ui) {
       || (report.coverage?.mode || 'current') !== $('#quantMode').value
       || (report.rules.engine || 'rules') !== ui.quantEngine()
       || (report.asOf || '') !== cutoff()
+      || !!report.budgetTrials !== tryBudgets()
       || !!report.suspensions !== verifyHalts()
       || !!report.actions !== supplement()
       || !!report.withImpact !== impact()
@@ -105,6 +111,8 @@ window.mountPaperResearch = function (ui) {
     $('#quantAsOf').disabled = busy || !canPin();
     $('#quantLatest').disabled = busy || !cutoff();
     $('#quantActionSetting').hidden = !multi();
+    $('#quantTrialSetting').hidden = !canTrial();
+    $('#quantTrial').disabled = busy || !canTrial();
     $('#quantSuspensionSetting').hidden = !canPin();
     $('#quantPublicSuspensions').disabled = busy || !canPin();
     $('#quantPublicActions').disabled = $('#quantWithImpact').disabled = busy || !multi();
@@ -350,6 +358,27 @@ window.mountPaperResearch = function (ui) {
     box.append(details);
   }
 
+  function renderTrials(r) {
+    const panel=$('#quantTrialReport'), table=$('#quantTrialReport div');
+    panel.hidden=!r.budgetTrials;
+    panel.open=false;
+    table.replaceChildren();
+    if(!r.budgetTrials)return;
+    const stats=v=>pct(v.pct)+'<small>回撤 '+pct(v.mdd)+(v.haltedAt?' · 回撤停买':'')
+      +(v.missingDays?' · 缺价 '+Number(v.missingDays)+' 日':'')+'</small>';
+    const label=v=>Number(v.wins)+'/3 胜，'+(v.passed?'通过':'未通过')
+      +(v.completed<3?'（'+Number(v.completed)+'/3 资料充分）':'');
+    const checks=v=>!v?'不足三窗':'严格 '+label(v)+(v.review?'<small>复核 '+label(v.review)+'</small>':'');
+    const rows=[{settings:r.rules,results:{trend:r.strategy,breadth:r.previous,multi:r.original,control:r.control},
+      fixed:r.validation.windows.length===3?r.validation:null},...Object.values(r.budgetTrials)];
+    table.innerHTML=ui.quantTable(['每日笔数 / 单股预算','波动预算 / 组合上限','趋势版','增强版','原多周期','技术评分','固定对照','同档对照'],
+      rows.map(({settings:s,results:x,fixed,matched},i)=>[
+        (i?'':'表单 · ')+Number(s.maxBuys)+' 笔 / '+Number(s.budgetPct)+'%',
+        Number(s.riskBps)+' 基点 / '+Number(s.exposurePct)+'%',
+        stats(x.trend),stats(x.breadth),stats(x.multi),stats(x.control),checks(fixed),i?checks(matched):'同固定对照'
+      ]));
+  }
+
   function render(result) {
     const r = result.report;
     const s = r.strategy;
@@ -394,6 +423,7 @@ window.mountPaperResearch = function (ui) {
         Number(v.missingDays) + (v.missingQuotes?.length ? '<small>'+v.missingQuotes.map(g=>
           ui.esc(g.secid.slice(2)+' · '+g.first+' 起 '+g.days+' 天')).join('<br>')+'</small>' : '')]));
     diagnostics(r);
+    renderTrials(r);
     const budget = $('#quantBudgetCheck');
     budget.hidden = !r.reduced;
     budget.open = false;
@@ -535,7 +565,7 @@ window.mountPaperResearch = function (ui) {
       if (res.phase === 'done' || res.history?.length) {
         archive.innerHTML='<option value="">最近任务</option>'+(res.history || []).map(h=>
           '<option value="'+ui.esc(h.id)+'">'+ui.esc(ui.fmtDateTime(h.at)+' · '+engineName(h.engine)+' · '+(h.mode==='history'?'历史':'当前')
-            +' · '+h.days+' 日'+(h.intraday?'分时':'')+(h.publicActions?' · 补充分红':'')+(h.withImpact?' · 含冲击':'')+(h.publicSuspensions?' · 复核停牌':'')+' · '+pct(h.pct))+'</option>').join('');
+            +' · '+h.days+' 日'+(h.intraday?'分时':'')+(h.publicActions?' · 补充分红':'')+(h.withImpact?' · 含冲击':'')+(h.publicSuspensions?' · 复核停牌':'')+(h.budgetTrials?' · 预算试算':'')+' · '+pct(h.pct))+'</option>').join('');
         if (selected) archive.value=selected;
       }
       if (res.phase === 'done') {
@@ -543,6 +573,7 @@ window.mountPaperResearch = function (ui) {
         status((selected ? '归档报告' : res.scheduled ? '每周优化' : '最近回测') + ' · ' + engineName(res.report.rules.engine)
           + ' · ' + res.report.strategy.from + ' 至 ' + res.report.strategy.to
           + ' · ' + res.report.days + ' 个交易日' + (res.report.interval ? ' · 5 分钟回放' : ' · 日线')
+          + (res.report.budgetTrials ? ' · 含预算试算' : '')
           + (res.report.suspensions ? ' · 含停复牌复核' : '')
           + (res.report.actions ? ' · 补充公开分派 ' + res.report.actions.added.length + ' 笔' : '')
           + ' · 生成于 ' + ui.fmtDateTime(res.at));
@@ -571,12 +602,12 @@ window.mountPaperResearch = function (ui) {
     const period = intraday() ? { days: 10, interval: '5m' } : { days: Number($('#quantPeriod').value) };
     if (canPin() && !$('#quantAsOf').reportValidity()) return;
     load({ rules: current, ...period, optimize, ...(mode === 'history' ? { mode } : {}), ...(cutoff() ? { asOf:cutoff() } : {}),
-      ...(verifyHalts() ? {publicSuspensions:true} : {}),
+      ...(tryBudgets() ? {budgetTrials:true} : {}), ...(verifyHalts() ? {publicSuspensions:true} : {}),
       ...(supplement() ? { publicActions:true } : {}), ...(impact() ? { withImpact:true } : {}) });
   }
   $('#quantPeriod').onchange = $('#quantMode').onchange = () => buttons(pending);
   $('#quantAsOf').oninput = $('#quantAsOf').onchange = () => buttons(pending);
-  $('#quantPublicSuspensions').onchange = $('#quantPublicActions').onchange = $('#quantWithImpact').onchange = draft;
+  $('#quantTrial').onchange = $('#quantPublicSuspensions').onchange = $('#quantPublicActions').onchange = $('#quantWithImpact').onchange = draft;
   $('#quantLatest').onclick = () => { $('#quantAsOf').value = ''; buttons(pending); };
   $('#quantRules').addEventListener('input', draft);
   $('#quantModelInputs').addEventListener('input', draft);

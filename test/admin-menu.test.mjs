@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
+import Trial from '../src/services/stock-budget-trials.js';
 import BT from '../src/services/paper-backtest.js';
 import Q from '../src/services/paper-quant.js';
 import { at, sample, minuteBars, rules as adaptiveRules } from './helpers/adaptive-stock.mjs';
@@ -626,6 +627,7 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
     x.rules={...adaptiveRules,engine:'trend'};
     x.cfg.trading={volumeCap:true,volumeCapPct:1,slippageScale:true};
     const report=BT.run({...x,suspensions:{source:'eastmoney',from:x.index[0].d,to:x.end,records:[]}});
+    report.budgetTrials=Trial.run({...x,suspensions:report.suspensions},report);
     report.suspensions.calendar={gaps:1,checked:1,added:1,unavailable:false};
     report.suspensions.exchange={gaps:2,checked:1,added:0,unavailable:true};
     report.suspensions.records.push({secid:'0.000001',start:x.end,last:x.end,resume:x.end,source:'eastmoney-calendar'});
@@ -660,16 +662,22 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
     assert.equal(get('#quantTrendNotes').hidden,false);
     assert.equal(get('#quantBreadthNotes').hidden,true);
     assert.match(get('#quantForwardStatus').textContent,/趋势版/);
+    assert.equal(get('#quantTrialSetting').hidden,false);
+    assert.equal(get('#quantTrial').checked,false);
+    get('#quantTrial').click();
     get('#quantPublicSuspensions').click();
     get('#quantPublicActions').click();
     get('#quantRun').click();await ui.tick();
-    assert.deepEqual(queries,[{rules:x.rules,days:120,optimize:false,withImpact:true,publicActions:true,publicSuspensions:true}]);
+    assert.deepEqual(queries,[{rules:x.rules,days:120,optimize:false,withImpact:true,publicActions:true,publicSuspensions:true,budgetTrials:true}]);
     assert.equal(get('#quantDraftNotice').hidden,true);
     assert.equal(get('#quantReport').hidden,false,get('#quantLabStatus').textContent);
     assert.equal(get('#quantOriginalLegend').hidden,false);
     assert.match(get('#quantCompare').textContent,/趋势版.*增强版.*原多周期.*技术评分/);
     assert.match(get('#quantModelScores').textContent,/上升期.*看涨后上涨.*上涨识别率/);
     assert.match(get('#quantWindows').textContent,/严格滚动验证.*停牌复核.*压力回撤/);
+    assert.equal(get('#quantTrialReport').hidden,false);
+    assert.match(get('#quantTrialReport').textContent,/固定对照.*同档对照.*5 笔 \/ 4%.*8 基点 \/ 80%/s);
+    assert.equal(get('#quantTrialReport').querySelectorAll('tbody tr').length,4);
     assert.equal(get('#quantWindows').querySelectorAll('img').length,0);
     assert.match(get('#quantWindows').textContent,/错误/);
     assert.match(get('#quantWindows').textContent,/深市个股日历复核 1\/1.*上交所数据未能完整读取/);
@@ -686,6 +694,8 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
     get('#quantRun').click();await ui.tick();
     assert.equal(queries[1].interval,'5m');
     assert.equal(queries[1].publicSuspensions,undefined);
+    assert.equal(queries[1].budgetTrials,undefined);
+    assert.equal(get('#quantTrialSetting').hidden,true);
     assert.equal(posts.length,0);
     assert.deepEqual(ui.errors,[]);
   } finally {ui.window.close();}
