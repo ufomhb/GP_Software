@@ -1,0 +1,203 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createQuantRunner } from '../src/services/paper-quant-runner.js';
+import Q from '../src/services/paper-quant.js';
+import L from '../src/services/paper-ledger.js';
+import M from '../lib/quant/stock-model.js';
+import Evidence from '../src/services/stock-evidence.js';
+import Training from '../src/services/stock-training.js';
+import { at, security, sample, rules, id, quote, market, cfg } from './helpers/adaptive-stock.mjs';
+import { startApp, bootstrapAdmin } from './helpers/app.mjs';
+
+const user = { role: 'admin', id: 'only', username: '测试管理员' };
+const day = '2026-12-01';
+const data = sample();
+function scenario() {
+  const e = { day, saves: 0, active: true, requests: [], quoteRequests: [], events: [],
+    account: { ...L.normalizeAccount(null), orders: [], conditions: [], plans: [] } };
+  e.runner = createQuantRunner({
+    users: () => [user], isAdmin: u => u.role === 'admin', portfolio: () => ({ watchlist: [security] }),
+    accountOf: () => structuredClone(e.account),
+    save: (_u, account) => { e.saves++; e.account = structuredClone(account); },
+    lock: async fn => fn(), config: () => cfg, corporateOf: () => e.events, holidaysOf: () => [],
+    limitRatio: () => .1, writable: () => e.active, clock: () => at(e.day),
+    quotesFor: async ids => {
+      e.quoteRequests.push(ids);
+      await e.beforeQuote?.();
+      return ids.filter(k => !e.omit || e.omit !== k).map(k => ({ ...quote(data, k, e.day), ...e.quote?.[k] }));
+    },
+    historyFor: async (k, n) => {
+      e.requests.push({ k, n });
+      return market(data, e.day).histories.get(k);
+    },
+  });
+  e.enable = (observeOnly = false, options = {}) => e.runner.change(user, { enabled: true, confirm: true,
+    version: e.account.adminAuto?.version || '', rules, observeOnly, ...options });
+  e.pause = () => e.runner.change(user, { enabled: false });
+  return e;
+}
+
+test('盘中只观察到模拟成交使用同一模型，训练按日共享、防重、暂停后保留前瞻记录', async () => {
+  const e = scenario();
+  await assert.rejects(e.enable(false, { autoTune: true }), /自动调参/);
+  await assert.rejects(e.enable('true'), /观察/);
+  const started = await e.enable(true);
+  assert.equal(started.venue, 'paper');
+  assert.equal(started.rules.engine, 'adaptive');
+  assert.equal(started.autoTune, false);
+  const before = structuredClone(e.account);
+  await Promise.all([e.runner.tick(), e.runner.tick()]);
+  const status = e.runner.status(user);
+  const first = status.items[0];
+  assert.equal(first.planned, 'buy', JSON.stringify(first));
+  assert.equal(first.action, 'hold');
+  assert.match(first.reason, /拟买入/);
+  assert.ok(first.score < rules.buyScore && first.prediction.quality.passed);
+  assert.equal(status.model.passed, 1);
+  assert.equal(status.model.ready, 1);
+  assert.equal(status.model.evidence.pending, 1);
+  assert.equal(status.scans[0].signals, 1);
+  assert.deepEqual(e.quoteRequests, [[id, M.INDEX]]);
+  assert.deepEqual(e.requests, [M.INDEX, id].map(k => ({ k, n: M.HISTORY })));
+  for (const field of ['positions', 'orders', 'trades', 'cash', 'realized', 'capital']) {
+    assert.deepEqual(e.account[field], before[field]);
+  }
+  assert.equal(e.account.adminAuto.risk, undefined);
+  assert.equal(e.account.adminAuto.daily, undefined);
+  const prior = structuredClone(e.account.adminAuto.evidence);
+  e.quote = { [id]: { volume: 123450 } };
+  await e.runner.tick();
+  assert.notEqual(e.runner.status(user).items[0].prediction.expected, first.prediction.expected);
+  assert.deepEqual(e.account.adminAuto.evidence, prior);
+  await e.pause();
+  assert.equal(e.runner.status(user).model.evidence.pending, 1);
+  e.quote = null;
+  await e.enable();
+  await e.runner.tick();
+  assert.equal(e.requests.length, 2);
+  assert.equal(e.account.trades.length, 1);
+  assert.equal(e.account.orders.length, 1);
+  const t = e.account.trades[0];
+  assert.deepEqual(t.signal.prediction, first.prediction);
+  assert.equal(t.shares, first.shares);
+  assert.equal(t.signal.rules.engine, 'adaptive');
+  assert.equal(t.orderId, e.account.orders[0].id);
+  await e.runner.tick();
+  assert.equal(e.account.trades.length, 1);
+  assert.match(e.runner.status(user).items[0].reason, /当日已有成交/);
+  e.day = '2026-12-03';
+  await e.runner.tick();
+  assert.equal(e.runner.status(user).model.evidence.all.n, 0);
+  e.day = '2026-12-04';
+  await e.runner.tick();
+  const evidence = e.runner.status(user).model.evidence;
+  assert.equal(evidence.all.n, 1);
+  assert.equal(evidence.passed.n, 1);
+  assert.equal(evidence.from, day);
+  assert.equal(evidence.pending, 2);
+  assert.equal(e.requests.length, 6);
+  await e.runner.tick();
+  assert.deepEqual(e.runner.status(user).model.evidence, evidence);
+});
+
+test('训练完成后到取价之间的版本变化、主备变化及当日公司行动都能阻止下单', async () => {
+  for (const kind of ['paused', 'standby', 'corporate']) {
+    const e = scenario();
+    await e.enable();
+    e.beforeQuote = async () => {
+      if (kind === 'paused') await e.pause();
+      if (kind === 'standby') e.active = false;
+      if (kind === 'corporate') e.events = [{ id: 'e1', secid: id, exDate: day }];
+    };
+    await e.runner.tick();
+    assert.equal(e.account.trades.length, 0, kind);
+    assert.equal(e.account.adminAuto.evidence?.pending.length || 0, 0);
+  }
+});
+
+test('指数缺失、行情过期与模型未验证不会降级到规则买入，个股有效时保留止损', () => {
+  const { histories, quotes } = market(data, day);
+  const models = Training.train({ stocks: [{ secid: id, history: histories.get(id), limit: .1 }], day,
+    market: histories.get(M.INDEX), holidays: [], corporate: [] });
+  const run = (changes = {}) => Q.evaluate({ account: { ...L.normalizeAccount(null), orders: [],
+    adminAuto: { enabled: true, rules, version: 'test' } }, watch: [security], quotes, histories, models,
+    now: at(day), holidays: [], cfg, limitRatio: () => .1, ...changes });
+  assert.equal(run().trades[0].side, 'buy');
+  assert.equal(run({ models: null }).trades.length, 0);
+  const stale = new Map(quotes);
+  stale.set(M.INDEX, { ...quotes.get(M.INDEX), quoteAt: at(day) - 91000 });
+  assert.match(run({ quotes: stale }).rows[0].reason, /沪深 300.*过期/);
+  const noMarket = new Map([[id, quotes.get(id)]]);
+  assert.equal(run({ quotes: noMarket }).trades.length, 0);
+  const account = run({ models: null }).account;
+  account.positions[id] = { shares: 1000, cost: 16 };
+  const sale = run({ account, quotes: noMarket });
+  assert.equal(sale.trades[0].side, 'sell');
+  assert.match(sale.trades[0].note, /止损/);
+  account.positions[id].lockedShares = 1000;
+  account.positions[id].lockedDate = day;
+  assert.match(run({ account, quotes: noMarket }).rows[0].reason, /T\+1/);
+  assert.equal(run({ account, quotes: new Map() }).trades.length, 0);
+  assert.equal(run({ quotes: new Map([[id, quotes.get(M.INDEX)]]) }).trades.length, 0);
+  const highRisk = run({ account: { ...L.normalizeAccount(null), adminAuto: { enabled: true, rules,
+    risk: { nav: 1, injected: 0, peak: 1, equity: 1100000, haltedAt: at(day) - 1 } } } });
+  assert.equal(highRisk.trades.length, 0);
+  assert.match(highRisk.rows[0].reason, /回撤/);
+});
+
+test('同日留存不挑最好时点，除权、停牌、过期缺价均单列，不把缺口算成命中或未命中', () => {
+  const row = { secid: id, quoteAt: at(day), prediction: { version: M.VERSION, ready: true,
+    day, up: .8, base: .5, expected: 1, quality: { passed: true } } };
+  const save = (prior, date, overrides = {}) => Evidence.advance(prior, { day: date, rows: [],
+    histories: overrides.histories ?? market(data, date).histories, holidays: [], corporate: [], ...overrides });
+  const pending = save(null, day, { rows: [row] });
+  const second = save(pending, day, { rows: [{ ...row, prediction: { ...row.prediction, up: 0 } }] });
+  assert.deepEqual(second, pending);
+  const next = '2026-12-04';
+  const corp = save(pending, next, { corporate: [{ secid: id, exDate: '2026-12-03' }] });
+  assert.equal(Evidence.summary(corp).excluded, 1);
+  assert.equal(Evidence.summary(corp).all.n, 0);
+  const histories = market(data, next).histories;
+  histories.get(id).candles = histories.get(id).candles.filter(b => b.d !== '2026-12-02');
+  assert.equal(Evidence.summary(save(pending, next, { histories })).excluded, 1);
+  assert.equal(Evidence.summary(save(pending, next, { histories: new Map() })).pending, 1);
+  assert.equal(Evidence.summary(save(pending, '2027-01-04', { histories: new Map() })).excluded, 1);
+  assert.equal(Evidence.summary({ ...pending, version: 'old' }), null);
+});
+
+for (const mode of ['json', 'sqlite']) test('自适应启停、管理员隔离和交易通道限制 · ' + mode, async t => {
+  const app = await startApp({ mode, env: { ALLOW_REGISTER: '1' } });
+  t.after(() => app.stop());
+  const admin = await bootstrapAdmin(app);
+  const path = '/api/admin/paper/quant';
+  const backtest = path + '/backtest';
+  const other = app.client();
+  const actor = await other.post('/api/auth/register', { username: 'another', password: 'testing123' });
+  await admin.post('/api/portfolio', { watchlist: [security] });
+  const command = { enabled: true, rules, confirm: true, observeOnly: true, version: '' };
+  assert.equal((await other.post(path, command)).status, 403);
+  for (const patch of [{ venue: 'live' }, { account: 'x' }, { ratings: [] }, { autoTune: true },
+    { observeOnly: 'true' }, { rules: { ...rules, broker: 'live' } }]) {
+    assert.equal((await admin.post(path, { ...command, ...patch })).status, 400);
+  }
+  const request = { days: 10, rules, interval: '5m', optimize: false };
+  for (const patch of [{ days: 250 }, { rules: Q.DEFAULTS }, { optimize: true }, { interval: '1m' },
+    { forecasts: [] }, { rules: { ...rules, riskBps: -1 } }]) {
+    assert.equal((await admin.post(backtest, { ...request, ...patch })).status, 400);
+  }
+  const enabled = await admin.post(path, command);
+  assert.equal(enabled.status, 200, enabled.text);
+  assert.equal(enabled.body.venue, 'paper');
+  assert.equal(enabled.body.observeOnly, true);
+  assert.deepEqual((await admin.get(path)).body.rules, rules);
+  assert.equal((await admin.post('/api/admin/users/role', { id: actor.body.user.id, role: 'admin' })).status, 200);
+  const peer = (await other.get(path)).body;
+  assert.equal(peer.enabled, false);
+  assert.equal(peer.items.length, 0);
+  assert.equal(peer.model.evidence, null);
+  assert.equal((await admin.post(path, { enabled: false })).body.enabled, false);
+  const saved = (await admin.get(path)).body;
+  assert.deepEqual(saved.versions.at(-1).rules, rules);
+  assert.equal(saved.observeOnly, true);
+  assert.equal((await admin.post(path, command)).status, 409);
+});
