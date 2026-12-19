@@ -219,6 +219,8 @@ function analyze(label) {
   return {inputs,rows,summary,continuous,stability};
 }
 
+export { inputFor, simulate, compare, panel, pooled, validate, describe, rollingStats };
+
 async function results() {
   // 同时最多两个研究线程。分组后按固定顺序组装，输出与线程调度无关。
   const batches=[['diagnostic','additional'],['development','large']];
