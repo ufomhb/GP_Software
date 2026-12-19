@@ -13,6 +13,7 @@ const Execution = require('./paper-quant-execution');
 const Model = require('../../lib/quant/stock-model');
 const Multi = require('../../lib/quant/stock-multi');
 const Breadth = require('../../lib/quant/stock-breadth');
+const Trend = require('../../lib/quant/stock-trend');
 const Panel = require('./stock-breadth-panel');
 const Suspensions = require('./stock-suspensions');
 const { observe } = require('./paper-risk');
@@ -73,8 +74,9 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
   const intraday = interval === '5m';
   const feed = intraday ? Minute.marketSeries(minutes, calendar, indexMap) : null;
   const enhanced = Strategy.enhanced(rules);
+  const trend = Strategy.trend(rules);
   const studies = enhanced ? Panel.replay({ stocks:raw, index:indexBars, from:calendar[0], events,
-    snapshots, intraday, isStock:Q.isStock }) : null;
+    snapshots, intraday, trend, isStock:Q.isStock }) : null;
   const omitted = [], series = [];
   let gaps = 0, expected = 0, observed = 0;
   for (const stock of raw) {
@@ -110,6 +112,7 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
         // 次日停牌只让成交和标签缺失，保留停牌前已经作出的有效预测。
         return { bar, score: null, active: true, points,
           ...(signalReady && multi && !intraday ? { previousPrediction:study.signals.get(calendar[t]) } : {}),
+          ...(signalReady && trend && !intraday ? { originalPrediction:studies.get(secid).original.get(calendar[t]) } : {}),
           ...(signalReady && current ? { signalDay: calendar[t], prediction: current.signals.get(calendar[t]) } : {}) };
       }
       const last = bars[i];
@@ -132,6 +135,7 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
       } else if (study) {
         sample.prediction = current.signals.get(last.d) || Model.unavailable('模型历史不足');
         if (multi) sample.previousPrediction = study.signals.get(last.d);
+        if (trend) sample.originalPrediction = studies.get(secid).original.get(last.d);
         sample.referenceUp = Evidence.referenceUp(score, rules);
         // 成熟收益独立存放，只用于事后统计，不传给决策或撮合。
         sample.outcome = study.outcomes.get(last.d);
@@ -163,12 +167,13 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
   const reported = suspensions && new Map(stocks.map(s => [s.secid,
     new Set((s.bars || []).map(b => String(b.d).slice(0,10)))]));
   return { dates,series,indexMap,useIndex,omitted,gaps,cfg,principal,events,coverage,sizes,interval:feed?.stats,
-    multi,enhanced, ...(suspensions ? { suspensions, reported } : {}) };
+    multi,enhanced,trend, ...(suspensions ? { suspensions, reported } : {}) };
 }
 
 function simulate(data, rules, start, end, { hold = false, details = false, trace = null } = {}) {
   const { principal, cfg, dates, events, series } = data;
-  const previous = data.multi && rules.engine === (data.enhanced ? 'multi' : 'adaptive');
+  const previous = data.multi && rules.engine === (data.trend ? 'breadth' : data.enhanced ? 'multi' : 'adaptive');
+  const original = data.trend && rules.engine === 'multi';
   const execution = Diagnostics.executionTrace(cfg.fees);
   const audit = data.suspensions ? Suspensions.ledger(data,start,end) : null;
   let account = L.normalizeAccount(null, { globalInitial: principal });
@@ -210,7 +215,7 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
         if (!price || signal?.score == null || (hold && i !== start)) continue;
         // 登记除权改变报价基准，不把除权前收盘的意向直接用于除权日开盘。
         if (!intraday && !hold && sample.exDate && Strategy.multi(rules)) continue;
-        const prediction = previous ? signal.previousPrediction : signal.prediction;
+        const prediction = original ? signal.originalPrediction : previous ? signal.previousPrediction : signal.prediction;
         const change = held ? ((intraday ? signal.price : sample.prev) / pos.cost - 1) * 100 : null;
         const decision = hold
           ? { side: 'buy', rank: sample.score, reason: '期初等额买入', budgetPct: 100 / Math.max(1, data.sizes[start]) }
@@ -404,6 +409,7 @@ function assessment(data) {
       if (p.quality.passed) qualified++;
       if (sample.outcome) {
         const row = { up: p.up, base: p.base, expected: p.expected, ret: sample.outcome.ret,
+          ...(data.trend ? { rising:p.trend.rising, originalUp:sample.originalPrediction?.up } : {}),
           previousUp:sample.previousPrediction?.ready ? sample.previousPrediction.up : null,
           passed: p.quality.passed, referenceUp: sample.referenceUp };
         resolved.push(row);
@@ -415,12 +421,27 @@ function assessment(data) {
   }
   const days = [...byDay.keys()].sort().map(d => ({ comparison: Evidence.compare(byDay.get(d)),
     ...(data.multi ? { panel:Evidence.panel(byDay.get(d)) } : {}) }));
-  return { version: data.enhanced ? Breadth.VERSION : data.multi ? Multi.VERSION : Model.VERSION,
+  return { version: data.trend ? Trend.VERSION : data.enhanced ? Breadth.VERSION : data.multi ? Multi.VERSION : Model.VERSION,
+    ...(data.trend ? { regimes:trendEvidence(byDay) } : {}),
     target: Model.LABEL, ready, qualified, unavailable, pending, excluded,
     ...(data.multi ? { panel:Evidence.rates(Evidence.panel(resolved)),
       panelIntervals:Evidence.panelIntervals(days.map(d => d.panel)) } : {}),
     comparison: Evidence.compare(resolved), uncertainty: Evidence.uncertainty(days),
     all: Model.metrics(resolved), passed: Model.metrics(resolved.filter(r => r.passed)), preview };
+}
+
+// 以信号日状态划分行情，不用下一日收益选择样本。四方共同判断与仅模型可用分别统计。
+function trendEvidence(byDay) {
+  function measure(rising) {
+    const days = [...byDay.keys()].sort().map(d => byDay.get(d).filter(r =>
+      (rising == null || rising === r.rising) && Number.isFinite(r.originalUp) && Number.isFinite(r.previousUp)));
+    const samples = days.flat();
+    const current = Evidence.rates(Evidence.panel(samples));
+    const multi = Evidence.rates(Evidence.panel(samples.map(r => ({ ...r, previousUp:r.originalUp }))));
+    return { ...current, original:multi.previous, commonOriginal:multi.commonPrevious,
+      intervals:Evidence.panelIntervals(days.map(Evidence.panel)) };
+  }
+  return { all:measure(null), rising:measure(true), other:measure(false) };
 }
 
 // 只在撮合全部结束后按实际买入日核对。比较原始开盘价，不将提前卖出后的涨跌算作账户利润。
@@ -460,6 +481,7 @@ function stressScenario(data, rules, extra, impact = false) {
   const scenario = { ...data, cfg: { ...cfg, trading, fees } };
   const run = settings => simulate(scenario, settings, 0, data.dates.length);
   return { extra, strategy: run(rules), control: run(ruleControl(rules)),
+    ...(data.trend ? { original:run({ ...rules,engine:'multi' }) } : {}),
     ...(data.multi ? { previous: run(Strategy.previousRules(rules)) } : {}) };
 }
 
@@ -503,6 +525,7 @@ function run(input) {
   const equal = simulate(data, rules, 0, n, { hold: true, details: true });
   const control = adaptive ? detailed('control',ruleControl(rules)) : null;
   const previous = data.multi ? detailed('previous',Strategy.previousRules(rules)) : null;
+  const original = data.trend ? detailed('original',{ ...rules, engine:'multi' }) : null;
   const indexOpen = useIndex ? indexMap.get(dates[0]).o : null;
   let indexRisk = null;
   const curve = strategy.curve.map((point, i) => {
@@ -513,27 +536,34 @@ function run(input) {
       indexRisk = observe(indexRisk, bar.c / indexOpen * 100, 0, 101, point.day);
     }
     return { ...point, equal: equal.curve[i].pct, index, members:data.sizes[i],
+      ...(original ? { original:original.curve[i].pct } : {}),
       ...(control ? { control: control.curve[i].pct } : {}), ...(previous ? { previous:previous.curve[i].pct } : {}) };
   });
   const fills = strategy.fills;
   const entries = previous && !data.interval ? { strategy:entryCheck(data, fills),
+    ...(original ? {original:entryCheck(data,original.fills)} : {}),
     previous:entryCheck(data, previous.fills), control:entryCheck(data, control.fills) } : null;
   delete strategy.curve; delete strategy.fills; delete equal.curve; delete equal.fills;
   if (control) { delete control.curve; delete control.fills; }
   if (previous) { delete previous.curve; delete previous.fills; }
+  if (original) { delete original.curve; delete original.fills; }
   const index = useIndex ? { pct: curve.at(-1).index, mdd: indexRisk.max } : null;
   const check = rolling(data, rules, !!input.optimize);
   if (data.enhanced) {
-    const prior = rolling(data, Strategy.previousRules(rules), false);
-    check.previous = { wins:prior.wins, completed:prior.completed, passed:prior.passed, meanExcess:prior.meanExcess,
-      issues:prior.issues, ...(prior.review ? {review:prior.review} : {}) };
-    check.windows.forEach((w,i) => {
-      const before = prior.windows[i];
-      w.previous = before.candidate;
-      w.previousPassed = before.passed;
-      if (before.review) w.previousReview = before.review;
-      w.previousIssues = before.issues;
-    });
+    function compareEarlier(key,settings) {
+      const prior = rolling(data,settings,false);
+      check[key] = { wins:prior.wins, completed:prior.completed, passed:prior.passed, meanExcess:prior.meanExcess,
+        issues:prior.issues, ...(prior.review ? {review:prior.review} : {}) };
+      check.windows.forEach((w,i) => {
+        const before = prior.windows[i];
+        w[key] = before.candidate;
+        w[key+'Passed'] = before.passed;
+        if (before.review) w[key+'Review'] = before.review;
+        w[key+'Issues'] = before.issues;
+      });
+    }
+    compareEarlier('previous',Strategy.previousRules(rules));
+    if (data.trend) compareEarlier('original',{ ...rules,engine:'multi' });
   }
   const tuning = input.optimize ? optimize(data, rules, check, strategy, equal) : null;
   delete check.last;
@@ -543,6 +573,7 @@ function run(input) {
     execution:{ slippageScale:!!slippageScale, volumeCap:!!volumeCap, volumeCapPct:volumeCap ? volumeCapPct : null },
     ...(data.interval ? { interval: data.interval } : {}),
     ...(previous ? { previous, excessPrevious:L.round4(strategy.pct - previous.pct), reduced:budgetCheck(data,rules) } : {}),
+    ...(original ? { original, excessOriginal:L.round4(strategy.pct - original.pct) } : {}),
     ...(entries ? { entries, attribution, priorFunnel:data.enhanced ? null : Diagnostics.priorFunnel(data,rules) } : {}),
     ...(control ? { control, excessControl: L.round4(strategy.pct - control.pct),
       model: assessment(data), ...stressTest(data, rules) } : {}),
