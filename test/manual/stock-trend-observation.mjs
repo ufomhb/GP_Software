@@ -34,7 +34,7 @@ for(const [i,day]of [...data.dates,'2026-12-21'].entries()){
       if(!point?.prediction?.ready)continue;
       assert.equal(point.prediction.day,day);
       assert.ok(point.prediction.through<day);
-      rows.push({secid:s.secid,quoteAt:Date.parse(day+'T'+time+':00+08:00'),score:point.score,
+      rows.push({secid:s.secid,quoteAt:Minute.timestamp(day,time),score:point.score,
         prediction:point.prediction,previousUp:point.previousPrediction?.up});
     }
     received+=rows.length;
