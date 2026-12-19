@@ -29,16 +29,34 @@ const retry=async fn=>{
   }
 };
 
+// 2015-03-27 的腾讯指数最低价等于最高价且高于开收盘。只替换这一条无效行，
+// 从中证指数读取同日 OHLC，与东方财富和搜狐日线交叉核对，不插值也不改动交易日。
+async function indexCorrection(){
+  const url='https://www.csindex.com.cn/csindex-home/perf/index-perf?indexCode=000300&startDate=20150326&endDate=20150330';
+  const r=await fetch(url,{signal:AbortSignal.timeout(15000),redirect:'error'});
+  if(!r.ok)throw Error('中证历史行情查询失败');
+  const x=(await r.json()).data.find(x=>x.tradeDate==='20150327'&&x.indexCode==='000300');
+  assert.deepEqual([x.open,x.close,x.high,x.low,x.tradingVol],[3957.54,3971.70,3993.03,3932.87,29875606400]);
+  return {d:'2015-03-27',o:x.open,c:x.close,h:x.high,l:x.low,v:x.tradingVol/100,a:null};
+}
+async function validatedSegment(id,symbol,from,to){
+  if(id!==M.INDEX||from>'2015-03-27'||to<'2015-03-27')return segment(symbol,from,to);
+  return [...await segment(symbol,from,'2015-03-26'),await indexCorrection(),...await segment(symbol,'2015-03-30',to)];
+}
+
 async function fetchPast(){
   const end=last(18),stocks=early.flatMap(list),queue=[M.INDEX,...stocks.map(s=>s.secid)];
   const map=new Map();
   async function next(){
     while(queue.length){
       const id=queue.shift(),symbol=(id.startsWith('1.')?'sh':'sz')+id.slice(2);
+      const tmp='stage-'+symbol;
+      if(existsSync(path(tmp))){map.set(id,read(tmp));continue;}
       const bars=[];
       for(const [from,to] of [['2013-05-01','2015-09-30'],['2015-10-01',end]]){
         await pause(650);
-        const part=await retry(()=>segment(symbol,from,to)).catch(e=>{
+        const part=await retry(()=>validatedSegment(id,symbol,from,to)).catch(e=>{
+          console.log('核验',id,from,to,e.message);
           if(id===M.INDEX||e.message!=='缺少未复权行情')throw e;
           console.log('无未复权日线',id,from,to);
           return [];
@@ -47,6 +65,7 @@ async function fetchPast(){
         bars.push(...part);
       }
       bars.forEach((b,i)=>{b.pct=i?100*(b.c/bars[i-1].c-1):null;});
+      write(tmp,bars);
       map.set(id,bars);
     }
   }
@@ -54,6 +73,19 @@ async function fetchPast(){
   const bars=map.get(M.INDEX);
   assert.ok(bars.length>=750+M.HISTORY&&bars.at(-751).d>'2014-03-27'&&bars.at(-1).d===end);
   return {market:{bars,source:'tencent'},stocks:stocks.map(x=>({...x,bars:map.get(x.secid),source:'tencent'}))};
+}
+
+// 原数据把后续补充公告日列为通知日期。保留原行，仅在历史复测副本使用当时已公告的实施日。
+function convertDistributions(rows,eligible,from,end){
+  const checked=rows.map(r=>{
+    if(r.SECURITY_CODE!=='601318'||r.EX_DIVIDEND_DATE!=='2015-09-09 00:00:00'
+      ||r.NOTICE_DATE!=='2015-09-09 00:00:00')return r;
+    // https://static.cninfo.com.cn/finalpage/2015-08-29/1201520565.PDF#page=1
+    assert.equal(r.EQUITY_RECORD_DATE,'2015-09-08 00:00:00');
+    assert.equal(r.PRETAX_BONUS_RMB,1.8);
+    return {...r,NOTICE_DATE:'2015-08-29 00:00:00'};
+  });
+  return A.convert(checked,eligible,from,end);
 }
 
 async function fetchSample(groups,k){
@@ -67,7 +99,7 @@ async function fetchSample(groups,k){
     const data=read(k+'-prices'),from=data.market.bars[0].d,end=last(groups[0]);
     const rows=[];
     for(const g of groups)rows.push(...await retry(()=>A.request(ids(g),from,end)));
-    const events=A.convert(rows,groups.flatMap(ids),from,end);
+    const events=convertDistributions(rows,groups.flatMap(ids),from,end);
     write(k+'-actions',{rows,events});
   }
 }
@@ -81,7 +113,7 @@ export function marketData(g){
   }
   if(g<15)return source(g);
   const k=g>=18?'past':'fresh',data=read(k+'-prices'),{rows,events}=read(k+'-actions');
-  assert.deepEqual(A.convert(rows,(g>=18?early:latest).flatMap(ids),data.market.bars[0].d,last(g)),events);
+  assert.deepEqual(convertDistributions(rows,(g>=18?early:latest).flatMap(ids),data.market.bars[0].d,last(g)),events);
   const original=new Map(list(g).map(x=>[x.secid,x]));
   // 采用报告披露的名称，避免用现在的更名结果决定过去的交易资格。
   data.stocks=data.stocks.map(s=>({...s,...original.get(s.secid)}));
