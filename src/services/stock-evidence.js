@@ -8,33 +8,44 @@ const A = require('./paper-automation');
 
 function advance(prior, { day, rows, histories, corporate, holidays }) {
   const state = prior?.version === Model.VERSION ? prior : {};
-  const settled = [...(state.settled || [])];
+  const settled = new Map((state.settled || []).map(batch => [batch.day, batch]));
   const pending = [];
   const off = new Set(holidays);
-  const index = completed(histories.get(Model.INDEX), day, off);
+  const cache = new Map();
+  const barsFor = id => {
+    if (!cache.has(id)) cache.set(id, completed(histories.get(id), day, off));
+    return cache.get(id);
+  };
   const previous = A.prevTradingDay(day, off);
   const today = [];
   for (const batch of state.pending || []) {
     if (batch.day === day) { today.push(...batch.items); continue; }
+    const index = barsFor(Model.INDEX);
     const i = index.findIndex(b => b.d === batch.day);
     const entry = index[i + 1]?.d, end = index[i + 2]?.d;
     const mature = index.at(-1)?.d === previous && i >= 0 && !!end;
     const expired = batch.day < A.dateAddDays(day, -21);
     if (!mature && !expired) { pending.push(batch); continue; }
-    const observed = [];
-    let warming = false;
+    const observed = [], waiting = [];
     if (mature) for (const record of batch.items) {
-      const bars = completed(histories.get(record.secid), day, off);
-      if (bars.at(-1)?.d !== previous) { warming = true; continue; }
+      const bars = barsFor(record.secid);
+      if (bars.at(-1)?.d !== previous) {
+        if (!expired) waiting.push(record);
+        continue;
+      }
       const a = bars.find(b => b.d === entry), b = bars.find(b => b.d === end);
       if (!Model.validBar(a) || !Model.validBar(b) || !(a.v > 0 && b.v > 0)
           || corporate.some(e => e.secid === record.secid && (e.exDate === entry || e.exDate === end))) continue;
       observed.push({ ...record, ret: 100 * (b.o / a.o - 1) });
     }
-    // 一轮可能只预热了部分持仓。缺报时先等后续取数，最终明确列作未核对。
-    if (warming && !expired) { pending.push(batch); continue; }
-    settled.push({ day: batch.day, end: mature ? end : null, excluded: batch.items.length - observed.length,
-      all: Model.metrics(observed), passed: Model.metrics(observed.filter(r => r.passed)) });
+    // 逐只核对，单只停牌、移出自选或还没预热不会拖住同日其他股票，也不重复计数。
+    if (waiting.length) pending.push({ day: batch.day, items: waiting });
+    if (waiting.length === batch.items.length) continue;
+    const old = settled.get(batch.day);
+    const merge = (prior, rows) => prior ? combine([prior, Model.metrics(rows)]) : Model.metrics(rows);
+    settled.set(batch.day, { day: batch.day, end: old?.end || (mature ? end : null),
+      excluded: (old?.excluded || 0) + batch.items.length - observed.length - waiting.length,
+      all: merge(old?.all, observed), passed: merge(old?.passed, observed.filter(r => r.passed)) });
   }
   const seen = new Set(today.map(r => r.secid));
   for (const { secid, prediction: p, quoteAt } of rows) {
@@ -43,7 +54,7 @@ function advance(prior, { day, rows, histories, corporate, holidays }) {
     today.push({ secid, at: quoteAt, up: p.up, base: p.base, expected: p.expected, passed: p.quality.passed });
   }
   if (today.length) pending.push({ day, items: today });
-  return { version: Model.VERSION, pending, settled: settled.sort((a, b) => a.day.localeCompare(b.day)).slice(-60) };
+  return { version: Model.VERSION, pending, settled: [...settled.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-60) };
 }
 
 function combine(list) {

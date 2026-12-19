@@ -24,7 +24,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     corporate.map(e => [e.secid, e.exDate])]);
   let warming = false;
   let running = false;
-  let historyDay = '';
+  let historyDay = '', historyPrevious = '';
 
   const watchOf = user => portfolio(user).watchlist || [];
   function currentAdmin(id) {
@@ -69,7 +69,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       enabled: state.enabled === true, username: user.username, version: state.version || '',
       rules: { ...Q.DEFAULTS, ...state.rules }, changedAt: state.changedAt || null,
       venue: 'paper', adaptiveDefaults: Strategy.DEFAULTS,
-      model: { version: Model.VERSION, target: Model.LABEL, train: Model.TRAIN, test: Model.TEST,
+      model: { version: Model.VERSION, target: Model.LABEL, train: Model.TRAIN, calibrate: Model.CALIBRATE, test: Model.TEST,
         ready: items.filter(i => i.prediction?.ready).length, passed: items.filter(i => i.prediction?.quality?.passed).length,
         evidence: Evidence.summary(state.evidence) },
       risk: state.risk || null, incomplete: !!last?.incomplete, autoTune: !!state.autoTune, tuneHistoryOnly:state.tuneHistoryOnly===true,
@@ -130,16 +130,20 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     reports.delete(user.id);
   }
 
-  async function warm(ids, day, holidays) {
+  async function warm(ids, day, holidays, adaptiveIds = new Set()) {
     if (warming) return;
     warming = true;
     try {
-      if (historyDay !== day) { histories.clear(); attempts.clear(); historyDay = day; }
+      const off = new Set(holidays);
+      const previous = A.prevTradingDay(day, off);
+      if (historyDay !== day || historyPrevious !== previous) {
+        histories.clear(); attempts.clear(); models.clear();
+        historyDay = day; historyPrevious = previous;
+      }
       for (const key of histories.keys()) if (!ids.has(key)) histories.delete(key);
       for (const key of attempts.keys()) if (!ids.has(key)) attempts.delete(key);
-      const previous = A.prevTradingDay(day, holidays);
-      const depth = ids.has(Model.INDEX) ? Model.HISTORY : 120;
-      const queue = [...ids].filter(id => (!histories.has(id) || histories.get(id).depth < depth)
+      const depthOf = id => id === Model.INDEX || adaptiveIds.has(id) ? Model.HISTORY : 120;
+      const queue = [...ids].filter(id => (!histories.has(id) || histories.get(id).depth < depthOf(id))
         && (!attempts.has(id) || clock() - attempts.get(id) >= 180000))
         .sort((a, b) => (attempts.get(a) || 0) - (attempts.get(b) || 0)).slice(0, 20);
       const load = async () => {
@@ -147,8 +151,10 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
           const id = queue.shift();
           attempts.set(id, clock());
           try {
+            const depth = depthOf(id);
             const history = await historyFor(id, depth);
-            if (history && !history.stale && history.candles?.some(b => String(b.d).slice(0, 10) === previous)) {
+            // 乱序或重复的日线进入冷却，避免同一批坏数据反复占满每日模型的预热名额。
+            if (Training.completed(history, day, off).at(-1)?.d === previous) {
               histories.set(id, { candles: history.candles, source: history.source, depth });
               models.delete(id);
               if (id === Model.INDEX) models.clear();
@@ -164,12 +170,13 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
   }
 
   async function prepareModels(ids, day, holidays) {
+    if (!ids.size) { models.clear(); modelKey = ''; return ''; }
     const corporate = corporateOf();
     const key = signature(day, holidays, corporate);
     if (modelKey !== key) { models.clear(); modelKey = key; }
     for (const id of models.keys()) if (!ids.has(id)) models.delete(id);
     const market = histories.get(Model.INDEX);
-    if (!market || historyDay !== day || !ids.size) return '';
+    if (!market || historyDay !== day) return '';
     const stocks = [];
     for (const secid of ids) {
       const history = histories.get(secid);
@@ -267,7 +274,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       }
       if (!jobs.length) return;
       // 行情慢时，优先让已有日线的标的正常扫描。其余标的下一轮继续。
-      const warmingUp = warm(adaptiveIds.size ? new Set([Model.INDEX, ...ids]) : ids, day, holidays);
+      const warmingUp = warm(adaptiveIds.size ? new Set([Model.INDEX, ...ids]) : ids, day, holidays, adaptiveIds);
       let timer;
       try {
         await Promise.race([warmingUp, new Promise(resolve => { timer = setTimeout(resolve, 5000); })]);

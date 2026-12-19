@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { copyFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { createQuantRunner } from '../src/services/paper-quant-runner.js';
 import Q from '../src/services/paper-quant.js';
 import L from '../src/services/paper-ledger.js';
@@ -163,6 +166,66 @@ test('同日留存不挑最好时点，除权、停牌、过期缺价均单列�
   assert.equal(Evidence.summary(save(pending, next, { histories: new Map() })).pending, 1);
   assert.equal(Evidence.summary(save(pending, '2027-01-04', { histories: new Map() })).excluded, 1);
   assert.equal(Evidence.summary({ ...pending, version: 'old' }), null);
+});
+
+test('经后端定时任务读取东财实时价和新浪日线，在临时 SQLite 中观察、成交一次、暂停并保持可追溯', async t => {
+  const now = at(day);
+  const ticks = {}, bySymbol = {};
+  for (const k of [id, M.INDEX]) {
+    const q = quote(data, k, day);
+    ticks[k] = { f13: 1, f12: q.code, f14: q.name, f2: q.price, f18: q.prevClose, f5: q.volume, f6: q.amount,
+      f15: q.high, f16: q.low, f17: q.open, f3: q.pct, f4: q.price - q.prevClose, f124: now / 1000 };
+    const bars = k === id ? data.stocks[0].bars : data.index;
+    bySymbol['sh' + q.code] = bars.filter(b => b.d <= day).map(b => ({ day: b.d,
+      open: b.o, close: b.c, high: b.h, low: b.l, volume: b.v * 100, amount: b.a }));
+  }
+  const app = await startApp({ mode: 'sqlite',
+    env: { NODE_OPTIONS: '--require=./test-exchange.cjs', GP_PAPER_HOURS_DISABLE: '0', GP_LOGS_LOCAL: '1',
+      GP_SWITCH_DISABLE: '1', GP_IMAC_DISABLE: '1', GP_NAS_DISABLE: '1', GP_PAPER_CLOCK: String(now), GP_ROLE_FILE: '' },
+    beforeStart({ work }) {
+      copyFileSync(new URL('./helpers/quant-exchange.cjs', import.meta.url), join(work, 'test-exchange.cjs'));
+      writeFileSync(join(work, 'market-fixture.json'), JSON.stringify({ now, ticks, bySymbol }));
+    },
+  });
+  t.after(() => app.stop());
+  const admin = await bootstrapAdmin(app);
+  const path = '/api/admin/paper/quant';
+  assert.equal((await admin.post('/api/portfolio', { watchlist: [security] })).status, 200);
+  const paper = async () => (await admin.get('/api/paper')).body;
+  const before = await paper();
+  const until = async accept => {
+    const end = Date.now() + 12000;
+    let last;
+    while (Date.now() < end) {
+      await pause(150);
+      last = (await admin.get(path)).body;
+      if (accept(last)) return last;
+    }
+    assert.fail(JSON.stringify([last?.session, last?.error, last?.items?.[0]?.reason, last?.model]));
+  };
+  const enable = async (version, observeOnly) => {
+    const res = await admin.post(path, { enabled: true, observeOnly, rules, confirm: true, version });
+    assert.equal(res.status, 200, res.text);
+  };
+  await enable('', true);
+  const observed = await until(d => d.items[0]?.planned === 'buy');
+  const p = observed.items[0].prediction;
+  assert.equal(p.marketAt, now);
+  assert.equal(p.marketSource, 'eastmoney');
+  assert.equal(observed.model.evidence.pending, 1);
+  assert.equal((await paper()).cash, before.cash);
+  const stopped = await admin.post(path, { enabled: false });
+  await enable(stopped.body.version, false);
+  const filled = await until(d => d.count === 1 && d.items[0]?.reason?.includes('当日已有成交'));
+  assert.deepEqual(filled.trades[0].signal.prediction, p);
+  assert.equal(filled.model.evidence.pending, 1);
+  assert.equal((await admin.post(path, { enabled: false })).body.enabled, false);
+  const after = await paper();
+  assert.equal(after.trades.length, 1);
+  assert.equal(after.orders.length, 1);
+  assert.equal(after.positions.length, 1);
+  assert.equal(after.trades[0].orderId, after.orders[0].id);
+  assert.ok(after.cash < before.cash);
 });
 
 for (const mode of ['json', 'sqlite']) test('自适应启停、管理员隔离和交易通道限制 · ' + mode, async t => {

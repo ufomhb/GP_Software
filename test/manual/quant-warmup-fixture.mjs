@@ -35,10 +35,11 @@ export function warmupFixture(){
           const q=accountOf(currentAdmin(user.id)).adminAuto;
           return q.enabled && q.observeOnly && q.version===generation;
         };
-        void warm(ids,L.shanghaiDateKey(clock()),holidaysOf(),live).catch(()=>console.log('WARM_ABORT'));
+        void warm(ids,L.shanghaiDateKey(clock()),holidaysOf(),new Set(),live).catch(()=>console.log('WARM_ABORT'));
       }
       return status(user);`);
-    replaceOnce('async function warm(ids, day, holidays) {','async function warm(ids, day, holidays, live=null) {');
+    replaceOnce('async function warm(ids, day, holidays, adaptiveIds = new Set()) {',
+      'async function warm(ids, day, holidays, adaptiveIds = new Set(), live=null) {');
     replaceOnce('.slice(0, 20);',`.slice(0,live?200:20);
       const began=clock();let active=0,peak=0,requested=0;`);
     replaceOnce('          const id = queue.shift();',`          if(live&&!live())return;
