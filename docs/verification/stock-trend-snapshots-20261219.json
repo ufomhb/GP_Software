@@ -1,0 +1,118 @@
+{
+  "hash": "SHA-256 of uncompressed bytes",
+  "replay": [
+    {
+      "file": "stock-actions-by-period-20261219.json.gz",
+      "bytes": 347785,
+      "sha256": "96b8fea8dc5aa766372f4aaacb2b3fb195fe47a309a75a75a5715aa519337fd3"
+    },
+    {
+      "file": "stock-multi-20261219.json.gz",
+      "bytes": 31915060,
+      "sha256": "fc9a350937e94640b7a492a7f604a60ac2308e94c5e6e2e7d996bcc10ed02aed"
+    },
+    {
+      "file": "stock-rolling-early-20261219.json.gz",
+      "bytes": 7950285,
+      "sha256": "219e18f48e2d9f9eb03ecc98a38753631cc76cd47622ca8c4779b6d0d83f80d1"
+    },
+    {
+      "file": "stock-rolling-pool-20261219.json.gz",
+      "bytes": 12675306,
+      "sha256": "47d7ec7cced8d21ef85d1a18a22446e31225d9555a52eafaaa1a9ba2c5952d83"
+    },
+    {
+      "file": "stock-rolling-second-20261219.json.gz",
+      "bytes": 12631614,
+      "sha256": "45cf81d955db02b84e3cd4456bead4c35197698108fed91cc9f0513ff447743c"
+    },
+    {
+      "file": "stock-vintage-20261219.json.gz",
+      "bytes": 5436451,
+      "sha256": "26d6e8d1b8df516a601af22f2e4e8b62ca8ab975a2ddb706dc49fb8b71c09289"
+    },
+    {
+      "file": "stock-trend-calendar-20261219.json.gz",
+      "bytes": 16289,
+      "sha256": "a1b58595a216198c3bd31de51765486fc33bcd32290c08fccc94c457548b9d5e"
+    },
+    {
+      "file": "stock-trend-halts-20261219.json.gz",
+      "bytes": 35880,
+      "sha256": "886d96d221e369d627066840561852fa7af62c405d001f5eb4dc15becfba41be"
+    },
+    {
+      "file": "stock-trend-fresh-prices-20261219.json.gz",
+      "bytes": 12562926,
+      "sha256": "5f9836e50e8e7511a234b071271d8fe96a95d67844f9d2a8e732d2225a748359"
+    },
+    {
+      "file": "stock-trend-fresh-actions-20261219.json.gz",
+      "bytes": 252080,
+      "sha256": "0dfa383fa43b661170354f48d2765963607b6e1f422d04a0c672a13c4ccdedc5"
+    },
+    {
+      "file": "stock-trend-fresh-halts-20261219.json.gz",
+      "bytes": 6698,
+      "sha256": "dfc5179fd71686c318d905c1abdb12172a74ed662a2a20b77416cc508e24875b"
+    },
+    {
+      "file": "stock-trend-past-prices-20261219.json.gz",
+      "bytes": 8268847,
+      "sha256": "2a3cae150a46a3fcab9d1482ff8d402cb4125bcb3c8cba6b2403057e1cf59a25"
+    },
+    {
+      "file": "stock-trend-past-actions-20261219.json.gz",
+      "bytes": 182962,
+      "sha256": "b487f227cb276df296db8dbbc0526253b2a1a9b06db68ad20dbe7c8a92527c0e"
+    },
+    {
+      "file": "stock-trend-past-halts-20261219.json.gz",
+      "bytes": 18197,
+      "sha256": "aa6c82cfc50dcc5ba04684ed69edaef246b9e18f46d53895e7754bd283a0cc78"
+    },
+    {
+      "file": "stock-trend-extension-prices-20261219.json.gz",
+      "bytes": 13546285,
+      "sha256": "331560212d90811ae6f81572d1d525dca623af49c83cc29c453ef391ada99313"
+    },
+    {
+      "file": "stock-trend-extension-events-20-20261219.json.gz",
+      "bytes": 48239,
+      "sha256": "6ac1cf7d9207c13d12dc27603dadb43cec609c26df3042aa17ca645e1826dfd3"
+    },
+    {
+      "file": "stock-trend-extension-events-21-20261219.json.gz",
+      "bytes": 48374,
+      "sha256": "b3beb807055c36de9a07ec061455c74efe9282dcf48912400d02fe743cabbd5d"
+    },
+    {
+      "file": "stock-trend-extension-events-22-20261219.json.gz",
+      "bytes": 53132,
+      "sha256": "5df1be0e1745f36dbf6c22fb06beff7ad8769e0df598fd3507fbd5899510a811"
+    }
+  ],
+  "supplementary": [
+    {
+      "file": "stock-trend-exchange-20261219.json.gz",
+      "bytes": 37705,
+      "sha256": "f2c57615abe2af4f54d17b2adb109b6fc32b2c0458f62f8409e2621d1b309ea6"
+    }
+  ],
+  "comparisons": {
+    "eastmoney": {
+      "matchedStocks": 51,
+      "days": 50247,
+      "missing": 0,
+      "price": 0,
+      "unit": 1
+    },
+    "tencent": {
+      "matchedStocks": 93,
+      "days": 91779,
+      "missing": 0,
+      "price": 0,
+      "unit": 1
+    }
+  }
+}

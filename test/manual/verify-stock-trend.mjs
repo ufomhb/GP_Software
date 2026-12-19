@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
 import {digest} from './stock-comparison-data.mjs';
 import {dest,verifyArchive} from './stock-trend-archive.mjs';
+import {verifySnapshots} from './stock-trend-snapshots.mjs';
 const args=process.argv.slice(2);
 assert.ok(args.every(k=>['--resume','--archive','--record'].includes(k)));
 if(!args.includes('--archive')){
+  verifySnapshots();
   const resume=args.includes('--resume');
   const {groups,build}=await import('./stock-trend-replay.mjs');
   const {auditAll}=await import('./stock-trend-audit.mjs');
