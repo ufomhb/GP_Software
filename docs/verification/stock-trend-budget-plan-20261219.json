@@ -1,0 +1,56 @@
+{
+  "recordedAt": "2026-12-19T14:38:40.520Z",
+  "plan": "0982b83ff606bf02f2a0c949ebda83e46732fc1ef94dafb98871f9dd01fb5e67",
+  "settings": {
+    "split": {
+      "maxBuys": 5,
+      "budgetPct": 3,
+      "riskBps": 6,
+      "exposurePct": 100
+    },
+    "capped": {
+      "maxBuys": 5,
+      "budgetPct": 4,
+      "riskBps": 8,
+      "exposurePct": 80
+    },
+    "fast": {
+      "maxBuys": 5,
+      "budgetPct": 5,
+      "riskBps": 10,
+      "exposurePct": 100
+    }
+  },
+  "keys": [
+    "split",
+    "capped",
+    "fast"
+  ],
+  "groups": [
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    10,
+    11,
+    9,
+    1,
+    2,
+    0
+  ],
+  "purpose": "检验每日买入 3 笔上限对急涨捕捉的影响。五笔等日预算、五笔较小单笔和五笔原单笔。优先比较原三笔与同档增强版。仅作额外研究，不按结果换默认参数。",
+  "caution": "已查看部分每日五笔原预算结果。三档均属于追加研究。补测 G20–22 尚未查看。"
+}

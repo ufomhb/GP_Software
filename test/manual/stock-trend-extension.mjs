@@ -7,9 +7,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as pause} from 'node:timers/promises';
 import {digest,members} from './stock-comparison-data.mjs';
-import M from '../../lib/quant/stock-model.js';
 import {verify} from './stock-trend-plan.mjs';
-import {readCache} from './verify-stock-comparison.mjs';
 import A from '../../src/services/stock-actions.js';
 import H from '../../src/services/stock-suspensions.js';
 import X from '../../src/services/stock-halt-sources.js';
@@ -50,45 +48,10 @@ async function retry(fn){
   for(let attempt=0;;attempt++)try{return await fn();}
   catch(e){if(attempt>=3)throw e;await pause([5000,30000,90000][attempt]);}
 }
-// 原日线服务未能完整返回全部名单。补测统一使用东方财富日线与成交额，不拼接个股价格。
-async function daily(secid){
-  const p=new URLSearchParams({secid,fields1:'f1,f2,f3,f4,f5,f6',fields2:'f51,f52,f53,f54,f55,f56,f57',
-    klt:'101',fqt:'0',beg:ranges[0][0].replaceAll('-',''),end:end.replaceAll('-','')});
-  const reply=await fetch('https://push2his.eastmoney.com/api/qt/stock/kline/get?'+p,
-    {signal:AbortSignal.timeout(15000),redirect:'error'});
-  if(!reply.ok)throw Error('日线服务返回 '+reply.status+' '+secid);
-  const {data}=await reply.json();
-  assert.equal(data?.code,secid.slice(2));
-  assert.equal(data.market,1);
-  const bars=data.klines.map(line=>{
-    const [d,...fields]=line.split(','),[o,c,h,l,v,a]=fields.map(Number);
-    assert.equal(fields.length,6);
-    return {d,o,c,h,l,v,a};
-  });
-  assert.ok(bars.length>0&&bars.every((b,i)=>b.d>=ranges[0][0]&&b.d<=end&&(!i||b.d>bars[i-1].d)
-    &&M.validBar(b)&&Number.isFinite(b.v)&&b.v>=0&&Number.isFinite(b.a)&&b.a>=0),secid);
-  bars.forEach((b,i)=>{b.pct=i?100*(b.c/bars[i-1].c-1):null;});
-  return bars;
-}
-async function prices(){
-  const market=readCache().past.market;
-  assert.equal(market.bars.at(-750).d,from);
-  assert.equal(market.bars.at(-1).d,end);
-  const all=ids.flatMap(names);
-  for(const [i,{secid}]of all.entries()){
-    const key='east-'+secid.slice(2);
-    if(existsSync(path(key)))continue;
-    await pause(2250);
-    write(key,await retry(()=>daily(secid)));
-    if(i%10===9)console.log('已核实',i+1,'只');
-  }
-  const stocks=all.map(s=>({...s,bars:read('east-'+s.secid.slice(2)),source:'eastmoney'}));
-  write('prices',{stocks,market});
-}
 const gaps=(data,selected,records)=>X.candidates({calendar:data.market.bars.slice(-750).map(b=>b.d),
   stocks:data.stocks.filter(s=>selected.includes(s.secid)),records});
 async function collect(){
-  if(!existsSync(path('prices')))await prices();
+  if(!existsSync(path('prices')))throw Error('请先按方案用 stock-trend-prices.mjs 归档同源行情');
   const data=read('prices');
   for(const g of ids){
     const selected=names(g).map(s=>s.secid),key='events-'+g;
@@ -109,6 +72,9 @@ async function collect(){
 export function extend(g){
   assert.ok(ids.includes(g));
   const data=read('prices'),selected=names(g).map(s=>s.secid);
+  assert.equal(data.market.bars.at(-750).d,from);
+  assert.equal(data.market.bars.at(-1).d,end);
+  assert.ok(data.stocks.every(s=>s.source==='sohu'));
   assert.deepEqual(data.stocks.map(({secid,name})=>[secid,name]),ids.flatMap(names).map(s=>[s.secid,s.name]));
   const {actions,halts,exchange}=read('events-'+g);
   const records=H.convert(halts,selected,from,end);

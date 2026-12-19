@@ -1,6 +1,10 @@
 // 结果只对同股票、同日、同初始资金的四个引擎横向比较。各样本来源单列，不混作独立检验。
 import assert from 'node:assert/strict';
 import {plan,arms,pack,studies} from './stock-trend-input.mjs';
+import {schedule,budgetSummary,budgetData} from './stock-trend-budget.mjs';
+import {sensitivities,trials} from './stock-trend-tests.mjs';
+import {volumeCheck} from './stock-trend-volume.mjs';
+import {minutes} from './stock-trend-minute.mjs';
 import {cached} from './stock-trend-replay.mjs';
 import {checked} from './stock-trend-audit.mjs';
 import {extensionPlan} from './stock-trend-extension.mjs';
@@ -120,6 +124,7 @@ export function summarize(raw){
   const price=cases=>Object.fromEntries(cases.map(([key,fn])=>[key,view(rows.map(fn))]));
   const compare=fn=>rows.filter(fn).map(year);
   const summary={
+    sensitivity:sensitivities(raw),budget:budgetSummary(raw),
     annual:section(years),windows:section(windows),continuous:view(continuous.map(year)),stability:section(stability),
     clean:view(compare(r=>arms.every(k=>r.annual[k].review.complete))),
     costs:totals(rows),longCosts:totals(continuous),episodes:episodes(rows),windowEpisodes:episodes(windows.map(annual=>({annual}))),
@@ -144,9 +149,10 @@ export function collect(log=()=>{}){
     const raw=groups.map(group);
     cohorts[name]={groups,summary:summarize(raw)};
     for(const {meta,periods,continuous} of raw){
-      data[meta.g]={meta,rows:periods.map(p=>p.row),continuous,stability:periods.map(p=>p.stability)};
+      data[meta.g]={meta,trials:trials(meta.g,meta.replay),budget:budgetData(meta.g,meta.replay,meta.ledger),rows:periods.map(p=>p.row),continuous,stability:periods.map(p=>p.stability)};
     }
     log(name,cohorts[name].summary);
   }
-  return {version:plan.version,plan:digest(plan),extension:digest(extensionPlan()),exchange:digest(readExchange()),calendar:digest(readCalendar().meta),cohorts,data};
+  return {version:plan.version,plan:digest(plan),extension:digest(extensionPlan()),budget:digest(schedule),
+    exchange:digest(readExchange()),calendar:digest(readCalendar().meta),cohorts,data,minute:minutes(),volume:volumeCheck()};
 }
