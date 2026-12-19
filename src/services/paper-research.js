@@ -37,6 +37,14 @@ const latest = (now, holidays) => {
   return A.isTradingDay(day, holidays) && now >= Date.parse(day + 'T15:30:00+08:00') ? day : A.prevTradingDay(day, holidays);
 };
 
+// 只用于这一次回测。保留较高的现有基础滑点，不触碰模拟账户的交易配置。
+function withImpact(cfg) {
+  const slippageBps = Math.max(5, Number(cfg.fees.slippageBps) || 0);
+  if (slippageBps > 200) throw error(400, '现有基础滑点超过成交冲击模型的 200 基点上限');
+  return { fees:{ ...cfg.fees, slippageBps },
+    trading:{ ...cfg.trading, slippageScale:true, volumeCap:true, volumeCapPct:1 } };
+}
+
 function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, config, holidaysOf, corporateOf,
   limitRatio, writable, historyFor, intradayFor, loadReport, saveReport, industries, timeline = () => [], clock = Date.now,
   calculate = compute, supplement = Actions.supplement }) {
@@ -82,7 +90,7 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     if (!saved) throw error(404,'回测报告已轮换');
     const history=all.filter(r=>r.report && r.runId).map(r=>({at:r.at,id:r.runId,days:r.report.days,pct:r.report.strategy?.pct,
       engine:r.report.rules?.engine || 'rules',intraday:!!r.report.interval,mode:r.report.coverage?.mode || 'current',
-      ...(r.report.actions ? {publicActions:true} : {})}));
+      ...(r.report.actions ? {publicActions:true} : {}), ...(r.report.withImpact ? {withImpact:true} : {})}));
     const account = accountOf(u);
     const principal = L.round2(account.initial + account.capital.injected);
     const end = saved.report?.asOf || latest(clock(), holidaysOf());
@@ -157,13 +165,15 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
       const labels=rules.industryPct<100 && industries ? await industries(stocks.map(s=>s.secid),new Map()) : new Map();
       check();
       job.phase = 'computing';
-      const report = await calculate({ days, end, principal, rules, cfg, events:supplementResult?.events || events, optimize, holidays, snapshots:plan?.events,
+      const report = await calculate({ days, end, principal, rules, cfg:context.withImpact ? withImpact(cfg) : cfg,
+        events:supplementResult?.events || events, optimize, holidays, snapshots:plan?.events,
         interval, index: fetched.get(Model.INDEX)?.bars, minutes: fetched.get(Model.INDEX)?.minutes,
         stocks: stocks.map(stock => ({ ...stock, industry:labels.get(stock.secid),
           boardLimit: limitRatio({ code: stock.secid.slice(2), name: '' }),
           ...(fetched.get(stock.secid) || { error: '日线请求失败或已过期' }) })),
       });
       if (supplementResult) report.actions = supplementResult.detail;
+      if (context.withImpact) report.withImpact = true;
       if (asOf) {
         if (report.strategy.to !== end) throw error(400, '指定截止日缺少有效行情，未采用其他日期替代');
         report.asOf = end;
@@ -214,10 +224,13 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     if (!body || (body.interval !== undefined && !intraday)
       || (intraday ? body.days !== 10 || !Strategy.adaptive(body.rules) : ![60, 120, 250].includes(body.days))
       || typeof body.optimize !== 'boolean' || (body.mode !== undefined && !['history','current'].includes(body.mode))
-      || Object.keys(body).some(k => !['days', 'rules', 'optimize','mode','interval','asOf','publicActions'].includes(k))) throw error(400, '请选择回测周期和模式');
+      || Object.keys(body).some(k => !['days', 'rules', 'optimize','mode','interval','asOf','publicActions','withImpact'].includes(k))) throw error(400, '请选择回测周期和模式');
     const rules = Q.settings(body.rules);
     if (body.publicActions !== undefined && (scheduled || !Strategy.multi(rules) || typeof body.publicActions !== 'boolean')) {
       throw error(400,'只有手动多周期回测可以选择补充公开分红送转');
+    }
+    if (body.withImpact !== undefined && (scheduled || !Strategy.multi(rules) || typeof body.withImpact !== 'boolean')) {
+      throw error(400,'只有手动多周期回测可以叠加滑点与成交冲击');
     }
     if (Strategy.adaptive(rules) && body.optimize) throw error(400, '量化模型每日重估，不参与规则参数搜索');
     const current = watch(u);
@@ -238,9 +251,10 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     const version = account.adminAuto?.version || '';
     const principal = L.round2(account.initial + account.capital.injected);
     const { fees, trading } = config();
+    if (body.withImpact) withImpact({ fees, trading });
     const context = { stocks, plan, holidays, version, rules, principal, cfg: { fees, trading }, events: corporateOf(), days: body.days, asOf,
       signature: JSON.stringify(current), end, interval: body.interval, optimize: body.optimize, scheduled,
-      publicActions:body.publicActions === true };
+      publicActions:body.publicActions === true, withImpact:body.withImpact === true };
     const job = { phase: 'queued', done: 0, total: (stocks.length + 1) * (intraday ? 2 : 1), at: clock(), scheduled, intraday };
     jobs.set(id, job);
     // 同时只允许一个计算任务，每位管理员最多排一个。用户刷新或关闭页面不会重复启动。

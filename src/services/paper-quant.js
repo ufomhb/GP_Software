@@ -6,6 +6,7 @@ const A = require('./paper-automation');
 const Risk = require('./paper-risk');
 const Model = require('../../lib/quant/stock-model');
 const Strategy = require('./stock-strategy');
+const Panel = require('./stock-breadth-panel');
 const Execution = require('./paper-quant-execution');
 const { signalOf } = Strategy;
 const { exposureIssue } = Execution;
@@ -120,6 +121,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
   let risk = corporatePending ? null : mark(account, state.risk);
   const principal = account.initial + (account.capital?.injected || 0);
   const adaptive = Strategy.adaptive(rules);
+  const enhanced = Strategy.enhanced(rules);
   const market = adaptive ? quotes.get(Model.INDEX) : null;
   const marketIssue = adaptive ? quoteIssue(market, now, holidays, Model.INDEX) : '';
   const traded = new Set(today.traded);
@@ -139,19 +141,28 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     row.reason = isStock(secid) ? quoteIssue(q, now, holidays, secid) : '仅支持沪深普通 A 股';
     if (row.reason) continue;
     row.price = q.price;
-    const pos = account.positions[secid];
-    const held = pos?.shares > 0;
     const history = histories.get(secid);
     row.score = scoreOf(q, history, day, previous);
     if (adaptive && row.score != null) {
       const context = models?.get(secid);
       const args = { quote:q, market, marketIssue, day, previous, source:history.source };
       row.prediction = Strategy.live({ ...args, context: Strategy.multi(rules) ? context?.multi : context });
-      if (Strategy.multi(rules) && row.prediction.ready) {
+      if (enhanced) {
+        Panel.stage(row, row.prediction, context?.multi, null, q, market, day, history.source);
+      } else if (Strategy.multi(rules) && row.prediction.ready) {
         const previousModel = Strategy.live({ ...args, context });
         if (previousModel.ready) row.previousUp = previousModel.up;
       }
     }
+  }
+  // 先收齐同一批信号。持仓、当日是否已成交和是否挂单均不参与广度计算。
+  if (enhanced) Panel.live(rows.filter(r => isStock(r.secid)), models, day, previous);
+  for (const row of rows) {
+    if (row.reason) continue;
+    const { secid } = row;
+    const q = quotes.get(secid), history = histories.get(secid);
+    const pos = account.positions[secid];
+    const held = pos?.shares > 0;
     if (activeConflict(account, secid)) row.reason = '已有挂单、条件单或交易计划';
     else if (traded.has(secid)) row.reason = '当日已有成交，不重复操作';
     else if (pendingEvents.has(secid)) {
@@ -190,7 +201,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     if (adaptive) Object.assign(signal, { prediction: row.prediction, costPct: plan.costPct, budgetPct: row.budgetPct });
     if (row.cap != null) signal.cap = row.cap;
     const fill = Execution.submit(account, plan.order, { quote: q, at: now, fees: cfg.fees, signal,
-      note: Strategy.multi(rules) ? '多周期量化 · ' + row.reason
+      note: enhanced ? '多周期量化增强版 · ' + row.reason : Strategy.multi(rules) ? '多周期量化 · ' + row.reason
         : adaptive ? '自适应量化 · ' + row.reason : '自选量化 · ' + row.reason + ' · ' + row.score + ' 分',
       clientOrderId: 'quant-' + day + '-' + id,
     });

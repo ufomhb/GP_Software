@@ -11,6 +11,15 @@ const adaptive = rules => enhanced(rules) || Classic.adaptive(rules);
 const version = rules => enhanced(rules) ? Breadth.VERSION : Classic.version(rules);
 const previousRules = rules => ({ ...rules, engine:enhanced(rules) ? 'multi' : 'adaptive' });
 
+// 增强版在回撤用掉限额的 20% 后开始线性缩仓。用掉一半时仅剩四成预算，
+// 继续回撤时收紧速度高于旧版。全户停买和手工仓位上限始终优先。
+function allocation(rules, risk) {
+  if (!enhanced(rules)) return Classic.allocation(rules, risk);
+  const used = Math.max(0, Number(risk?.current) || 0) / rules.drawdownPct;
+  const factor = Math.max(.1, 1 - 2 * Math.max(0, used - .2));
+  return { factor, cap:Math.min(rules.exposurePct, 100 * factor), defensive:used >= .5 };
+}
+
 function regime(p) {
   const b = p.breadth, m = p.market;
   if (!b || !m || typeof m.active !== 'boolean' || typeof m.stress !== 'boolean'
@@ -39,7 +48,7 @@ function decide(args) {
   if (p.version !== Breadth.VERSION || !c || !mode || !(p.volPct > 0)
       || ![p.up,p.volPct,c.price,c.rank,c.tilt,c.ma20,c.room,c.r5,c.r20,c.r60].every(Number.isFinite)
       || p.up < 0 || p.up > 1 || !(p.samples >= M.MIN_TRAIN)) return block('增强版多周期数据不完整');
-  const { factor, cap, defensive } = Classic.allocation(rules, risk);
+  const { factor, cap, defensive } = allocation(rules, risk);
   const weak = defensive && c.ma20 < 0;
   if (held) {
     const reason = weak ? '回撤已达上限一半，退出弱势持仓'
@@ -61,11 +70,11 @@ function decide(args) {
   // 广度不足或信号分歧时，同时收紧单股预算和组合上限。技术分只用于谨慎档内排序。
   const scale = mode.full ? 1 : .25;
   const tilt = p.quality.passed ? c.tilt : 0;
-  const rank = mode.full ? c.rank + tilt : score + 5 * tilt;
+  const rank = mode.full ? c.rank : score + 5 * tilt;
   const budgetPct = scale * factor * Math.min(rules.budgetPct, rules.riskBps / p.volPct);
   return { side:'buy', rank, budgetPct, cap:Math.min(cap, 100 * factor * scale),
     reason:mode.full ? '指数与自选股走势确认，按波动预算开仓'
       : '趋势或自选股广度待确认，按四分之一预算试仓' };
 }
 
-module.exports = { ...Classic, enhanced, multi, adaptive, version, previousRules, regime, decide };
+module.exports = { ...Classic, enhanced, multi, adaptive, version, previousRules, regime, allocation, decide };

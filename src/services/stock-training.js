@@ -5,6 +5,7 @@
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const Model = require('../../lib/quant/stock-model');
 const Multi = require('../../lib/quant/stock-multi');
+const Breadth = require('../../lib/quant/stock-breadth');
 const A = require('./paper-automation');
 
 function completed(history, day, holidays) {
@@ -25,14 +26,18 @@ function train({ stocks, market, day, holidays, corporate }) {
   const previous = A.prevTradingDay(day, off);
   const models = new Map();
   if (index.at(-1)?.d !== previous) return models;
-  for (const { secid, history, limit, multi } of stocks) {
+  for (const { secid, history, limit, multi, enhanced } of stocks) {
     const bars = completed(history, day, off);
     if (bars.at(-1)?.d !== previous) continue;
     const events = corporate.filter(e => e.secid === secid && e.exDate <= day);
     const exDates = events.map(e => e.exDate);
     const input = { bars, index, exDates, limit, live:true };
     const context = Model.walk(input);
-    if (multi) context.multi = Multi.walk({ ...input,events });
+    if (multi || enhanced) context.multi = Multi.walk({ ...input,events });
+    if (enhanced) {
+      const { inputs, outcomes } = Breadth.history({ ...input,events });
+      context.breadth = { inputs, outcomes, days:index.slice(-Breadth.WARMUP).map(b => b.d) };
+    }
     models.set(secid, context);
   }
   return models;

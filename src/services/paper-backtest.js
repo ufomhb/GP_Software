@@ -160,6 +160,7 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
 function simulate(data, rules, start, end, { hold = false, details = false, trace = null } = {}) {
   const { principal, cfg, dates, events, series } = data;
   const previous = data.multi && rules.engine === (data.enhanced ? 'multi' : 'adaptive');
+  const execution = Diagnostics.executionTrace(cfg.fees);
   let account = L.normalizeAccount(null, { globalInitial: principal });
   let risk = null, fees = 0, turnover = 0, bought = 0, sold = 0, wins = 0, blocked = 0;
   const curve = [], fills = [], marks = new Map();
@@ -175,7 +176,7 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
     const at = Date.parse(day + 'T09:30:00+08:00');
     if (!risk && Strategy.multi(rules)) risk = observe(null, principal, 0, rules.drawdownPct, at);
     const actions = events.filter(e => e.exDate === day && byId.has(e.secid));
-    if (actions.length) A.applyCorporateActions({ account, events: actions, todayKey: day, at });
+    if (actions.length) execution.distribute(A.applyCorporateActions({ account, events:actions, todayKey:day, at }).applied);
     let buys = 0, loss = 0, stop = false;
     const traded = new Set();
     const intraday = !!data.interval && !hold;
@@ -193,7 +194,7 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
         const point = sample.points?.[frame];
         const price = frame < 0 ? sample.bar?.o : point?.price;
         if (price > 0) prices.set(secid, { price, industry: stock.industry });
-        else if (held) incomplete = true;
+        else if (held) { incomplete = true; execution.missing(secid, day); }
         if (intraday && (!Minute.tradable(frame) || traded.has(secid))) continue;
         const signal = intraday ? sample.points[frame - 1] : sample;
         if (!price || signal?.score == null || (hold && i !== start)) continue;
@@ -231,6 +232,7 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
         account = fill.account;
         traded.add(secid);
         const t = fill.trade;
+        const friction = execution.fill(plan.order, q.price);
         fees += t.fee;
         turnover += t.amount;
         if (held) {
@@ -241,7 +243,7 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
         } else { bought++; buys++; }
         mark();
         if (details) fills.push({ day, signalDay: sample.signalDay, secid, name, side, price, shares, reason,
-          score: signal.score, fee: t.fee, realized: t.realized,
+          score: signal.score, fee: t.fee, realized: t.realized, ...friction,
           ...(intraday ? { signalTime: Minute.times[frame - 1], fillTime: Minute.times[frame] } : {}),
           ...(cap != null ? { cap:L.round4(cap) } : {}),
           ...(!hold && Strategy.adaptive(rules) ? { prediction,
@@ -251,7 +253,7 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
     for (const s of series) {
       const bar = s.samples[i].bar;
       if (bar) marks.set(s.secid, { price: bar.c });
-      else if (account.positions[s.secid]?.shares > 0) missing = true;
+      else if (account.positions[s.secid]?.shares > 0) { missing = true; execution.missing(s.secid, day); }
     }
     if (missing) missingDays++;
     // 移出自选后仍有持仓时可能缺少 K 线，沿用最近可得价用于展示，不能当作完整估值通过调参。
@@ -271,7 +273,7 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
   }
   return { from: dates[start], to: dates[end - 1], equity: risk.equity, profit: L.round2(risk.equity - principal),
     pct: L.round4((risk.equity / principal - 1) * 100), mdd: risk.max, haltedAt: risk.haltedAt,
-    buys: bought, sells: sold, missingDays, winPct: sold ? L.round2(wins / sold * 100) : null,
+    buys: bought, sells: sold, missingDays, ...execution.result(), winPct: sold ? L.round2(wins / sold * 100) : null,
     fees: L.round2(fees), turnoverPct: L.round2(turnover / principal * 100), blocked,
     ...(details ? { curve, fills, investedDays, averageExposurePct: L.round4(100 * exposureSum / (end - start)),
       blockedBy: Array.from(blockedBy, ([reason, count]) => ({ reason, count }))
@@ -335,7 +337,8 @@ function rolling(data, rules, search) {
       && !candidate.missingDays && !reference.missingDays;
     const passed = adequate && !candidate.haltedAt && excess > 0 && (!(search || adaptive) || candidate.mdd <= baseline.mdd);
     windows.push({from,to,days:end-start,trainFrom:data.dates[0],trainTo:data.dates[start-1],
-      selected:selected.selected,baseline,candidate,hold,index,excess,adequate,passed});
+      selected:selected.selected,baseline,candidate,hold,index,excess,adequate,passed,
+      issues:Diagnostics.validationIssues(end-start,candidate,reference,search || adaptive)});
     last = {...selected,validation:baseline,tested:candidate};
   }
   const completed = windows.filter(w=>w.adequate).length;
@@ -346,7 +349,13 @@ function rolling(data, rules, search) {
   const support = windows.filter(w=>w.passed && same(w.selected,last.selected)).length;
   const stable = !search || (windows.at(-1).passed && support >= 2);
   const passed = completed === 3 && wins >= 2 && meanExcess > 0 && stable && !windows.some(w=>w.candidate.haltedAt);
-  return { windows,completed,wins,meanExcess,passed,search,support,adaptive,
+  const issues = [];
+  if (completed < 3) issues.push('仅 ' + completed + '/3 个窗口成交和估值资料充分');
+  if (wins < 2) issues.push('胜出不足两个窗口');
+  if (meanExcess <= 0) issues.push('平均超额收益未转正');
+  if (!stable) issues.push('末段与早期候选未稳定胜出');
+  if (windows.some(w=>w.candidate.haltedAt)) issues.push('出现回撤停买');
+  return { windows,completed,wins,meanExcess,passed,search,support,adaptive,issues,
     reason:passed?'':completed<3?'部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整'
       : !stable?'最终候选未在末段和至少一个早期窗口同时胜出':'窗口改善不稳定或出现风险停买',
     ...(search ? {last,grid:grid.length} : {}) };
@@ -500,9 +509,22 @@ function run(input) {
   if (previous) { delete previous.curve; delete previous.fills; }
   const index = useIndex ? { pct: curve.at(-1).index, mdd: indexRisk.max } : null;
   const check = rolling(data, rules, !!input.optimize);
+  if (data.enhanced) {
+    const prior = rolling(data, Strategy.previousRules(rules), false);
+    check.previous = { wins:prior.wins, completed:prior.completed, passed:prior.passed, meanExcess:prior.meanExcess,
+      issues:prior.issues };
+    check.windows.forEach((w,i) => {
+      const before = prior.windows[i];
+      w.previous = before.candidate;
+      w.previousPassed = before.passed;
+      w.previousIssues = before.issues;
+    });
+  }
   const tuning = input.optimize ? optimize(data, rules, check, strategy, equal) : null;
   delete check.last;
-  return { rules, days: n, principal: input.principal, fees: input.cfg.fees, strategy, equal, index,
+  const { slippageScale, volumeCap, volumeCapPct } = data.cfg.trading;
+  return { rules, days: n, principal: input.principal, fees: data.cfg.fees, strategy, equal, index,
+    execution:{ slippageScale:!!slippageScale, volumeCap:!!volumeCap, volumeCapPct:volumeCap ? volumeCapPct : null },
     ...(data.interval ? { interval: data.interval } : {}),
     ...(previous ? { previous, excessPrevious:L.round4(strategy.pct - previous.pct), reduced:budgetCheck(data,rules) } : {}),
     ...(entries ? { entries, attribution, priorFunnel:data.enhanced ? null : Diagnostics.priorFunnel(data,rules) } : {}),
@@ -514,4 +536,4 @@ function run(input) {
     sources: data.series.map(({secid,source})=>({secid,source:source || ''})), tuning };
 }
 
-module.exports = { run, prepare, simulate, assessment, entryCheck, candidates };
+module.exports = { run, prepare, simulate, assessment, entryCheck, candidates, rolling };
