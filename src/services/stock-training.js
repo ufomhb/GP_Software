@@ -6,6 +6,7 @@ const { Worker, isMainThread, parentPort, workerData } = require('node:worker_th
 const Model = require('../../lib/quant/stock-model');
 const Multi = require('../../lib/quant/stock-multi');
 const Breadth = require('../../lib/quant/stock-breadth');
+const Trend = require('../../lib/quant/stock-trend');
 const A = require('./paper-automation');
 
 function completed(history, day, holidays) {
@@ -37,6 +38,8 @@ function train({ stocks, market, day, holidays, corporate }) {
     if (enhanced) {
       const { inputs, outcomes } = Breadth.history({ ...input,events });
       context.breadth = { inputs, outcomes, days:index.slice(-Breadth.WARMUP).map(b => b.d) };
+      const changed = Trend.history({inputs,outcomes},bars,index);
+      context.breadth.trend = { inputs:changed.inputs, outcomes };
     }
     models.set(secid, context);
   }

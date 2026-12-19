@@ -25,7 +25,7 @@ const RANGES = {
 function settings(input) {
   const invalid = msg => Object.assign(new Error(msg), { status: 400 });
   if (!input || typeof input !== 'object' || Array.isArray(input)
-      || (input.engine !== undefined && !['rules', 'adaptive', 'multi', 'breadth'].includes(input.engine))) {
+      || (input.engine !== undefined && !['rules', 'adaptive', 'multi', 'breadth', 'trend'].includes(input.engine))) {
     throw invalid('请选择技术评分、自适应量化或多周期量化');
   }
   const cfg = {};
@@ -122,6 +122,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
   const principal = account.initial + (account.capital?.injected || 0);
   const adaptive = Strategy.adaptive(rules);
   const enhanced = Strategy.enhanced(rules);
+  const trend = Strategy.trend(rules);
   const market = adaptive ? quotes.get(Model.INDEX) : null;
   const marketIssue = adaptive ? quoteIssue(market, now, holidays, Model.INDEX) : '';
   const traded = new Set(today.traded);
@@ -148,7 +149,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
       const args = { quote:q, market, marketIssue, day, previous, source:history.source };
       row.prediction = Strategy.live({ ...args, context: Strategy.multi(rules) ? context?.multi : context });
       if (enhanced) {
-        Panel.stage(row, row.prediction, context?.multi, null, q, market, day, history.source);
+        Panel.stage(row, row.prediction, context?.multi, null, q, market, day, history.source, trend);
       } else if (Strategy.multi(rules) && row.prediction.ready) {
         const previousModel = Strategy.live({ ...args, context });
         if (previousModel.ready) row.previousUp = previousModel.up;
@@ -156,7 +157,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     }
   }
   // 先收齐同一批信号。持仓、当日是否已成交和是否挂单均不参与广度计算。
-  if (enhanced) Panel.live(rows.filter(r => isStock(r.secid)), models, day, previous);
+  if (enhanced) Panel.live(rows.filter(r => isStock(r.secid)), models, day, previous, trend);
   for (const row of rows) {
     if (row.reason) continue;
     const { secid } = row;
@@ -201,7 +202,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     if (adaptive) Object.assign(signal, { prediction: row.prediction, costPct: plan.costPct, budgetPct: row.budgetPct });
     if (row.cap != null) signal.cap = row.cap;
     const fill = Execution.submit(account, plan.order, { quote: q, at: now, fees: cfg.fees, signal,
-      note: enhanced ? '多周期量化增强版 · ' + row.reason : Strategy.multi(rules) ? '多周期量化 · ' + row.reason
+      note: trend ? '多周期量化趋势版 · ' + row.reason : enhanced ? '多周期量化增强版 · ' + row.reason : Strategy.multi(rules) ? '多周期量化 · ' + row.reason
         : adaptive ? '自适应量化 · ' + row.reason : '自选量化 · ' + row.reason + ' · ' + row.score + ' 分',
       clientOrderId: 'quant-' + day + '-' + id,
     });

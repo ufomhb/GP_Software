@@ -9,6 +9,7 @@ const H = require('./watch-history');
 const Model = require('../../lib/quant/stock-model');
 const Strategy = require('./stock-strategy');
 const Actions = require('./stock-actions');
+const Suspensions = require('./stock-suspensions');
 
 if (!isMainThread && workerData?.paperResearch) {
   try { parentPort.postMessage({ result: require('./paper-backtest').run(workerData.input) }); }
@@ -47,7 +48,7 @@ function withImpact(cfg) {
 
 function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, config, holidaysOf, corporateOf,
   limitRatio, writable, historyFor, intradayFor, loadReport, saveReport, industries, timeline = () => [], clock = Date.now,
-  calculate = compute, supplement = Actions.supplement }) {
+  calculate = compute, supplement = Actions.supplement, verifyHalts = Suspensions.supplement }) {
   const jobs = new Map();
   let queue = Promise.resolve();
   function admin(id) {
@@ -90,7 +91,8 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     if (!saved) throw error(404,'回测报告已轮换');
     const history=all.filter(r=>r.report && r.runId).map(r=>({at:r.at,id:r.runId,days:r.report.days,pct:r.report.strategy?.pct,
       engine:r.report.rules?.engine || 'rules',intraday:!!r.report.interval,mode:r.report.coverage?.mode || 'current',
-      ...(r.report.actions ? {publicActions:true} : {}), ...(r.report.withImpact ? {withImpact:true} : {})}));
+      ...(r.report.actions ? {publicActions:true} : {}), ...(r.report.withImpact ? {withImpact:true} : {}),
+      ...(r.report.suspensions ? {publicSuspensions:true} : {})}));
     const account = accountOf(u);
     const principal = L.round2(account.initial + account.capital.injected);
     const end = saved.report?.asOf || latest(clock(), holidaysOf());
@@ -162,12 +164,23 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
         check();
         delete job.loadingActions;
       }
+      let suspensions;
+      if (context.publicSuspensions) {
+        const market = fetched.get(Model.INDEX)?.bars;
+        const from = market?.at(-days)?.d?.slice(0,10);
+        if (!from) throw error(400,'缺少沪深 300 交易日，无法核对停复牌');
+        job.loadingSuspensions = true;
+        suspensions = await verifyHalts({ids:stocks.map(s=>s.secid),from,to:end,check});
+        check();
+        delete job.loadingSuspensions;
+      }
       const labels=rules.industryPct<100 && industries ? await industries(stocks.map(s=>s.secid),new Map()) : new Map();
       check();
       job.phase = 'computing';
       const report = await calculate({ days, end, principal, rules, cfg:context.withImpact ? withImpact(cfg) : cfg,
         events:supplementResult?.events || events, optimize, holidays, snapshots:plan?.events,
         interval, index: fetched.get(Model.INDEX)?.bars, minutes: fetched.get(Model.INDEX)?.minutes,
+        ...(suspensions ? {suspensions} : {}),
         stocks: stocks.map(stock => ({ ...stock, industry:labels.get(stock.secid),
           boardLimit: limitRatio({ code: stock.secid.slice(2), name: '' }),
           ...(fetched.get(stock.secid) || { error: '日线请求失败或已过期' }) })),
@@ -224,13 +237,16 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     if (!body || (body.interval !== undefined && !intraday)
       || (intraday ? body.days !== 10 || !Strategy.adaptive(body.rules) : ![60, 120, 250].includes(body.days))
       || typeof body.optimize !== 'boolean' || (body.mode !== undefined && !['history','current'].includes(body.mode))
-      || Object.keys(body).some(k => !['days', 'rules', 'optimize','mode','interval','asOf','publicActions','withImpact'].includes(k))) throw error(400, '请选择回测周期和模式');
+      || Object.keys(body).some(k => !['days', 'rules', 'optimize','mode','interval','asOf','publicActions','withImpact','publicSuspensions'].includes(k))) throw error(400, '请选择回测周期和模式');
     const rules = Q.settings(body.rules);
     if (body.publicActions !== undefined && (scheduled || !Strategy.multi(rules) || typeof body.publicActions !== 'boolean')) {
       throw error(400,'只有手动多周期回测可以选择补充公开分红送转');
     }
     if (body.withImpact !== undefined && (scheduled || !Strategy.multi(rules) || typeof body.withImpact !== 'boolean')) {
       throw error(400,'只有手动多周期回测可以叠加滑点与成交冲击');
+    }
+    if (body.publicSuspensions !== undefined && (scheduled || intraday || !Strategy.multi(rules) || typeof body.publicSuspensions !== 'boolean')) {
+      throw error(400,'只有手动多周期日线回测可以核对公开停复牌');
     }
     if (Strategy.adaptive(rules) && body.optimize) throw error(400, '量化模型每日重估，不参与规则参数搜索');
     const current = watch(u);
@@ -254,7 +270,8 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
     if (body.withImpact) withImpact({ fees, trading });
     const context = { stocks, plan, holidays, version, rules, principal, cfg: { fees, trading }, events: corporateOf(), days: body.days, asOf,
       signature: JSON.stringify(current), end, interval: body.interval, optimize: body.optimize, scheduled,
-      publicActions:body.publicActions === true, withImpact:body.withImpact === true };
+      publicActions:body.publicActions === true, withImpact:body.withImpact === true,
+      publicSuspensions:body.publicSuspensions === true };
     const job = { phase: 'queued', done: 0, total: (stocks.length + 1) * (intraday ? 2 : 1), at: clock(), scheduled, intraday };
     jobs.set(id, job);
     // 同时只允许一个计算任务，每位管理员最多排一个。用户刷新或关闭页面不会重复启动。

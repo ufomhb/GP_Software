@@ -101,6 +101,9 @@ function ledger(data, start, end) {
     ranges.get(r.secid).push(r);
   }
   const pending = new Map();
+  function trade(secid,day) {
+    if (ranges.get(secid)?.some(r => r.start <= day && day <= r.last)) conflicts.add(secid);
+  }
   function mark(i, positions, securities, prices, equity, peak) {
     let value = 0;
     const day = dates[i];
@@ -147,7 +150,7 @@ function ledger(data, start, end) {
       verified, unverified:details.length-verified, conflicts:[...conflicts], details,
       maxWeight:L.round4(exposure), haircut:HAIRCUT, stressMdd:Math.max(mdd,L.round4(stress)) };
   }
-  return { mark, result };
+  return { mark, trade, result };
 }
 
 function compare(candidate, baseline, days, limit) {
@@ -177,7 +180,7 @@ function summary(windows, limit) {
     result.confirmedWins += Number(w.review.confirmed);
     result.wins += Number(w.review.passed);
   }
-  const enough = result.completed === 3 && windows.reduce((s,w) => s+w.excess,0) > 0
+  const enough = result.completed === 3 && L.round4(windows.reduce((s,w) => s+w.excess,0) / 3) > 0
     && !windows.some(w => w.candidate.haltedAt || w.candidate.review?.stressMdd >= limit);
   result.passed = enough && result.wins >= 2;
   result.all = enough && result.wins === 3;

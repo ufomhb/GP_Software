@@ -22,6 +22,14 @@ const files = [
   'src/services/stock-actions.js','src/services/stock-evidence.js','test/manual/stock-rolling-pool.mjs',
 ];
 
+// v2.47 保留了增强版的全部决策代码。两处与新引擎共享的回放入口以原文归档，
+// 延续校验 v2.46 发布时的源文件，旧档案的逐笔重放仍然通过当前生产入口执行。
+const releaseFiles = {
+  'src/services/stock-strategy.js':'src/services/stock-strategy-breadth.js',
+  'src/services/stock-breadth-panel.js':'test/manual/baseline-v246/stock-breadth-panel.js.txt',
+  'src/services/paper-backtest.js':'test/manual/baseline-v246/paper-backtest.js.txt',
+};
+
 export function specification() {
   const rules = Q.settings({...prior.rules,engine:'breadth'});
   const lookup = Object.fromEntries(groups.map(g=>[g,list(g)]));
@@ -38,7 +46,7 @@ export function specification() {
     diagnostic:'已检视的第 3、4、5 组，复核原九组与成本口径',
     additional:'与前次研究不同的股票，相同历史期间。缺失不补位。',
     ids:lookup, orderHash:digest(ids), previousHash:digest(prior),
-    files:Object.fromEntries(files.map(file=>[file,digest(readFileSync(new URL(file,root),'utf8').replace(/\r\n/g,'\n'))])),
+    files:Object.fromEntries(files.map(file=>[file,digest(readFileSync(new URL(releaseFiles[file] || file,root),'utf8').replace(/\r\n/g,'\n'))])),
   };
 }
 

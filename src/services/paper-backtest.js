@@ -14,6 +14,7 @@ const Model = require('../../lib/quant/stock-model');
 const Multi = require('../../lib/quant/stock-multi');
 const Breadth = require('../../lib/quant/stock-breadth');
 const Panel = require('./stock-breadth-panel');
+const Suspensions = require('./stock-suspensions');
 const { observe } = require('./paper-risk');
 const { stockAdvice } = require('../../lib/engine');
 
@@ -30,10 +31,14 @@ function barsOf(rows, end, strict) {
   return [...byDay.values()].filter(Boolean).sort((a, b) => a.d.localeCompare(b.d));
 }
 
-function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, rules, events = [], snapshots = null, holidays = [], rawEventPrices = false }) {
+function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, rules, events = [], snapshots = null,
+  holidays = [], rawEventPrices = false, suspensions = null }) {
   const off = new Set(holidays);
   const adaptive = Strategy.adaptive(rules);
   const multi = Strategy.multi(rules);
+  if (suspensions && (!multi || interval || !Array.isArray(suspensions.records))) {
+    throw new Error('停复牌复核仅适用于多周期日线回测');
+  }
   const daysOf = rows => barsOf(rows, end, adaptive).filter(bar => A.isTradingDay(bar.d, off));
   const indexBars = daysOf(index);
   const raw = stocks.map(s => ({ ...s, bars: daysOf(s.bars) }));
@@ -154,13 +159,18 @@ function prepare({ stocks, index, minutes, interval, end, days, cfg, principal, 
   const sizes = membership ? membership.map(m=>m.byId.size) : dates.map(()=>series.length + omitted.length);
   if (intraday && enhanced) Panel.minutes(series, sizes, Minute.times, rules, Evidence.referenceUp);
   if (feed && !feed.stats.available) throw new Error('未取得与沪深 300 同时点的个股 5 分钟线，无法回放');
-  return {dates,series,indexMap,useIndex,omitted,gaps,cfg,principal,events,coverage,sizes,interval:feed?.stats,multi,enhanced};
+  // 保留原始日线日期，避免把错误、重复或零成交量的报价认作整天无行情。
+  const reported = suspensions && new Map(stocks.map(s => [s.secid,
+    new Set((s.bars || []).map(b => String(b.d).slice(0,10)))]));
+  return { dates,series,indexMap,useIndex,omitted,gaps,cfg,principal,events,coverage,sizes,interval:feed?.stats,
+    multi,enhanced, ...(suspensions ? { suspensions, reported } : {}) };
 }
 
 function simulate(data, rules, start, end, { hold = false, details = false, trace = null } = {}) {
   const { principal, cfg, dates, events, series } = data;
   const previous = data.multi && rules.engine === (data.enhanced ? 'multi' : 'adaptive');
   const execution = Diagnostics.executionTrace(cfg.fees);
+  const audit = data.suspensions ? Suspensions.ledger(data,start,end) : null;
   let account = L.normalizeAccount(null, { globalInitial: principal });
   let risk = null, fees = 0, turnover = 0, bought = 0, sold = 0, wins = 0, blocked = 0;
   const curve = [], fills = [], marks = new Map();
@@ -230,6 +240,7 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
         const fill = Execution.submit(account, plan.order, { quote: q, at: time, fees: cfg.fees });
         if (fill.error) { reject(fill.error.message); continue; }
         account = fill.account;
+        audit?.trade(secid,day);
         traded.add(secid);
         const t = fill.trade;
         const friction = execution.fill(plan.order, q.price);
@@ -269,12 +280,14 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
     if (marketValue > 0) investedDays++;
     if (equity > 0) exposureSum += marketValue / equity;
     risk = observe(risk, equity, 0, hold ? 101 : rules.drawdownPct, Date.parse(day + 'T15:00:00+08:00'));
+    audit?.mark(i, account.positions, byId, marks, equity, risk.peak);
     if (details) curve.push({ day, equity, pct: L.round4((equity / principal - 1) * 100), drawdown: risk.current, estimated:missing });
   }
   return { from: dates[start], to: dates[end - 1], equity: risk.equity, profit: L.round2(risk.equity - principal),
     pct: L.round4((risk.equity / principal - 1) * 100), mdd: risk.max, haltedAt: risk.haltedAt,
     buys: bought, sells: sold, missingDays, ...execution.result(), winPct: sold ? L.round2(wins / sold * 100) : null,
     fees: L.round2(fees), turnoverPct: L.round2(turnover / principal * 100), blocked,
+    ...(audit ? {review:audit.result(byId,risk.max,missingDays)} : {}),
     ...(details ? { curve, fills, investedDays, averageExposurePct: L.round4(100 * exposureSum / (end - start)),
       blockedBy: Array.from(blockedBy, ([reason, count]) => ({ reason, count }))
       .sort((a, b) => b.count - a.count) } : {}) };
@@ -356,6 +369,7 @@ function rolling(data, rules, search) {
   if (!stable) issues.push('末段与早期候选未稳定胜出');
   if (windows.some(w=>w.candidate.haltedAt)) issues.push('出现回撤停买');
   return { windows,completed,wins,meanExcess,passed,search,support,adaptive,issues,
+    ...(data.suspensions && adaptive && !search ? { review:Suspensions.summary(windows,rules.drawdownPct) } : {}),
     reason:passed?'':completed<3?'部分窗口不足 10 日、卖出少于 2 笔或持仓估值不完整'
       : !stable?'最终候选未在末段和至少一个早期窗口同时胜出':'窗口改善不稳定或出现风险停买',
     ...(search ? {last,grid:grid.length} : {}) };
@@ -512,11 +526,12 @@ function run(input) {
   if (data.enhanced) {
     const prior = rolling(data, Strategy.previousRules(rules), false);
     check.previous = { wins:prior.wins, completed:prior.completed, passed:prior.passed, meanExcess:prior.meanExcess,
-      issues:prior.issues };
+      issues:prior.issues, ...(prior.review ? {review:prior.review} : {}) };
     check.windows.forEach((w,i) => {
       const before = prior.windows[i];
       w.previous = before.candidate;
       w.previousPassed = before.passed;
+      if (before.review) w.previousReview = before.review;
       w.previousIssues = before.issues;
     });
   }
@@ -524,6 +539,7 @@ function run(input) {
   delete check.last;
   const { slippageScale, volumeCap, volumeCapPct } = data.cfg.trading;
   return { rules, days: n, principal: input.principal, fees: data.cfg.fees, strategy, equal, index,
+    ...(data.suspensions ? {suspensions:data.suspensions} : {}),
     execution:{ slippageScale:!!slippageScale, volumeCap:!!volumeCap, volumeCapPct:volumeCap ? volumeCapPct : null },
     ...(data.interval ? { interval: data.interval } : {}),
     ...(previous ? { previous, excessPrevious:L.round4(strategy.pct - previous.pct), reduced:budgetCheck(data,rules) } : {}),
