@@ -167,7 +167,9 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
       let suspensions;
       if (context.publicSuspensions) {
         const market = fetched.get(Model.INDEX)?.bars;
-        const from = market?.at(-days)?.d?.slice(0,10);
+          // 与日线回放相同的截止日。原始数据可能含盘中当日、重复日期或节假日。
+          const from = market?.map(b=>String(b?.d).slice(0,10))
+            .filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d<=end).sort().at(0);
         if (!from) throw error(400,'缺少沪深 300 交易日，无法核对停复牌');
         job.loadingSuspensions = true;
         suspensions = await verifyHalts({ids:stocks.map(s=>s.secid),from,to:end,check});

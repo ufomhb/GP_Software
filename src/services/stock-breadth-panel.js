@@ -56,7 +56,7 @@ function stage(point, previous, context, check, quote, market, day, source, tren
   const index = previous?.ready ? intradayBar(market,day) : null;
   point.input = previous?.ready ? B.single(previous,context,bar,index) : null;
   if (trend) {
-    point.change = Trend.snapshot(context,bar,index);
+    point.trendChange = Trend.snapshot(context,bar,index);
     point.trendCheck = context?.trendCheck;
   }
 }
@@ -67,12 +67,12 @@ function combine(points,size,trend) {
   for (const p of points) {
     const multi = p.previousPrediction;
     const prior = B.forecast(multi,p.input,group,p.check);
-    p.prediction = Trend.forecast(multi,p.input,group,p.trendCheck,p.change,prior);
+    p.prediction = Trend.forecast(multi,p.input,group,p.trendCheck,p.trendChange,prior);
     p.originalPrediction = multi;
     p.previousPrediction = prior;
     delete p.check;
     delete p.input;
-    delete p.change;
+    delete p.trendChange;
     delete p.trendCheck;
   }
 }
