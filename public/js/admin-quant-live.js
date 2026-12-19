@@ -2,7 +2,8 @@
 
 // 只读监控。行情、信号、拟操作、成交和估值来自同一轮服务端决策。
 window.mountQuantLive = function (ui) {
-  const { $, esc } = ui;
+  const $ = ui.$;
+  const esc = ui.esc;
   const panel = $('#sec-quantLive');
   const chart = $('#qlChart');
   const search = $('#qlSearch'), filter = $('#qlFilter');
@@ -273,7 +274,7 @@ window.mountQuantLive = function (ui) {
     const decimals = Math.min(5, Math.max(0, -Math.floor(Math.log10(step))) + (step / scale === 2.5 ? 1 : 0));
     const tick = n => step >= 1000 && Math.abs(n) >= 10000 ? digits(n / 10000, 2) + '万'
       : digits(Math.abs(n) < step / 1000 ? 0 : n, decimals) + (reference ? '%' : '');
-    const left = Math.max(tick(upper).length, tick(lower).length) * 7 + 14, right = width - 11;
+    const left = Math.max(tick(upper).length, tick(lower).length) * 7 + 22, right = width - 16;
     const minutes = (p, i) => {
       if (history) return i;
       const minute = (Math.floor(p.at / 60000) + 480) % 1440;
@@ -287,7 +288,7 @@ window.mountQuantLive = function (ui) {
     let axes = '', strokes = '', pins = '';
     for (let j = 0; j <= intervals; j++) {
       const v = upper - j * step, line = y(v);
-      axes += `<path class="${Math.abs(v) < step / 1000 ? 'ql-zero' : 'ql-gridline'}" d="M${left} ${line}H${right}"/><text x="${left - 14}" y="${line + 4}" text-anchor="end">${tick(v)}</text>`;
+      axes += `<path class="${Math.abs(v) < step / 1000 ? 'ql-zero' : 'ql-gridline'}" d="M${left} ${line}H${right}"/><text x="${left - 20}" y="${line + 4}" text-anchor="end">${tick(v)}</text>`;
     }
     let prevX = -Infinity;
     const spacing = Math.max(56, (right - left) / 6);

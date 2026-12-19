@@ -19,7 +19,22 @@
 #qlMode { font-size: 20px; letter-spacing: .02em; }
 #qlSession, #qlCount, #qlSync, .ql-foot, #qlValue span, #qlValue time { color: var(--ql-sub); font-size: 12px; line-height: 1.65; }
 #qlSession { margin-top: 5px; }
-#qlSync { min-width: 76px; text-align: right; }
+#qlSync { min-width: 82px; text-align: left; background: none; border: 0; padding: 4px 0; cursor: pointer; }
+#qlSync::before { content: '↻'; font-size: 15px; margin-right: 5px; }
+#qlSync:hover { color: var(--accent); }
+#qlFocus { color: var(--ql-line); border-color: #276489; background: #11324a; }
+#adminApp.ql-focused { display: block; }
+.ql-focused :is(.admin-side, .admin-top, .admin-tabs) { display: none; }
+.ql-focused .ql-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 12px 0;
+  margin-bottom: 10px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.ql-focused .admin-main { padding-top: 0; }
 #qlStatus { display: inline-flex; align-items: center; gap: 7px; color: var(--text-2); font-size: 12px; }
 #qlStatus::before { content: ''; width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
 #sec-quantLive[data-live=on] #qlStatus { color: var(--ql-fall); }
@@ -91,7 +106,7 @@
 .ql-stroke { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
 .ql-zero { stroke: #a0bad55e; stroke-dasharray: 4 4; }
 .ql-hair { stroke: #c2e9ff; stroke-dasharray: 3 3; }
-.ql-dot, .ql-pin circle { fill: currentColor; stroke: var(--panel); stroke-width: 1.5; }
+.ql-dot, .ql-pin circle, .ql-pin rect { fill: currentColor; stroke: var(--panel); stroke-width: 1.5; }
 .ql-halo { fill: currentColor; opacity: .22; }
 #sec-quantLive[data-live=on] .ql-halo { animation: qlGlow 2.2s ease-in-out infinite; }
 #qlChart .ql-pin text { fill: #06101e; font-weight: 700; }
@@ -189,6 +204,7 @@ summary.ql-columns::after {
 .ql-columns small { display: block; font-size: 11.5px; line-height: 1.5; margin-top: 3px; color: var(--ql-sub); }
 .ql-columns > :nth-child(2) .ql-up + small { color: var(--ql-rise); }
 .ql-columns > :nth-child(2) .ql-down + small { color: var(--ql-fall); }
+.ql-price-change { animation: qlPrice 1.4s ease-out; }
 .ql-columns .ql-strength small, .ql-columns .ql-secondary small:first-child { display: none; }
 .ql-strength i { display: block; height: 4px; border-radius: 3px; }
 .ql-strength > i { margin-top: 8px; max-width: 70px; background: var(--line-strong); }
@@ -215,6 +231,7 @@ summary.ql-columns::after {
 @keyframes qlReveal { from { clip-path: inset(-5px 100% -5px 0); } to { clip-path: inset(-5px); } }
 @keyframes qlPulse { from { box-shadow: 0 0 0 0 #3cdda575; } 70%, to { box-shadow: 0 0 0 7px #3cdda500; } }
 @keyframes qlGlow { 50% { opacity: .55; } }
+@keyframes qlPrice { from { text-shadow: 0 0 11px currentColor; } }
 @media (max-width: 1140px) {
   #qlMetrics > div { padding: 12px; }
   .ql-columns { gap: 8px; padding-inline: 6px 26px; }
@@ -241,7 +258,9 @@ summary.ql-columns::after {
 @media (max-width: 560px) {
   .admin-tabs[aria-label="模拟交易"] .admin-tab { flex: 1 0 auto; padding-inline: 6px; }
   .ql-head { display: grid; grid-template-columns: minmax(0, 1fr); padding-bottom: 10px; gap: 4px; }
-  .ql-head > .ql-line { justify-content: space-between; }
+  .ql-head > .ql-line { justify-content: space-between; gap: 4px; }
+  .ql-head .admin-btn { padding-inline: 8px; }
+  .ql-focused .ql-head { padding: 6px 0; }
   #qlSync { text-align: left; }
   #qlMode { font-size: 17px; }
   #qlMetrics > div { padding: 10px 9px; }

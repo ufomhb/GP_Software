@@ -348,6 +348,11 @@ test('DOM：量化盯盘独立只读，曲线缺价断开，键盘查点，刷�
     assert.equal(ui.window.location.hash, '#quantLive');
     assert.equal(get('#qlStatus').textContent, '模拟运行中');
     assert.equal(get('#qlMode').textContent, '技术评分');
+    get('#qlFocus').click();
+    assert.equal(get('#qlFocus').getAttribute('aria-pressed'), 'true');
+    assert.ok(get('#adminApp').classList.contains('ql-focused'));
+    ui.d.dispatchEvent(new ui.window.KeyboardEvent('keydown',{key:'Escape'}));
+    assert.equal(get('#qlFocus').getAttribute('aria-pressed'), 'false');
     assert.match(get('#qlValue').textContent, /\+65\.00 元/);
     assert.equal(get('#qlChart').querySelectorAll('.ql-stroke').length, 2);
     assert.equal(get('#qlChart .ql-pin text').textContent, '买');
@@ -387,6 +392,7 @@ test('DOM：量化盯盘独立只读，曲线缺价断开，键盘查点，刷�
     get('#sec-quantLive [data-goto-sec=quant]').click();
     assert.deepEqual(ui.activeSection(),['sec-quant']);
     assert.equal(get('#qlRows').textContent,'');
+    assert.equal(get('#qlChart').getAttribute('aria-valuetext'),null);
     assert.equal(ui.window.location.hash,'');
     assert.deepEqual(ui.errors,[]);
   } finally { ui.window.close(); }
