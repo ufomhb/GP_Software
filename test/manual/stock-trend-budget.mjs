@@ -88,7 +88,8 @@ function compute(g){
   });
   const result={base:proof.base,ledger:digest(proof),rows};
   mkdirSync(new URL('.',path(g)),{recursive:true});
-  if(existsSync(path(g)))assert.deepEqual(budgetData(g,result.base,result.ledger),rows);
+  // JSON 将舍入后的 -0 保存成 0。与原始输出使用同一序列化口径，其余字段逐项严格比对。
+  if(existsSync(path(g)))assert.deepEqual(budgetData(g,result.base,result.ledger),JSON.parse(JSON.stringify(rows)));
   else writeFileSync(path(g),JSON.stringify(result),{flag:'wx'});
   console.log('预算 G'+g,keys.map(k=>mean(rows.slice(0,3),v=>v[k].all.trend.pct)));
 }

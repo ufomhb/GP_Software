@@ -33,7 +33,7 @@ function compact(x,records){
 export function reportData(){
   const result=verifyArchive(),scopes={};
   for(const [key,[name,description]]of Object.entries(cohorts)){
-    const {groups,summary}=result.cohorts[key],rows=[];
+    const {groups,summary}=structuredClone(result.cohorts[key]),rows=[];
     for(const g of groups){
       const source=result.data[g],m=source.meta;
       const records=[...m.records,...m.sse,...m.sz];
