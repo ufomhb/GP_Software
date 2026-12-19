@@ -8,7 +8,7 @@ import M from '../../lib/quant/stock-model.js';
 const end = '2023-11-15';
 const ranges = [['2019-06-01','2021-11-30'], ['2021-12-01',end]];
 
-async function segment(symbol, from, to) {
+export async function segment(symbol, from, to) {
   const query = [symbol,'day',from,to,640,''].join(',');
   const url = 'https://proxy.finance.qq.com/ifzqgtimg/appstock/app/fqkline/get?param=' + encodeURIComponent(query);
   const res = await fetch(url, { signal:AbortSignal.timeout(15000) });
