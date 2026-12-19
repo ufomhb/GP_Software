@@ -275,7 +275,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       // 展示记录损坏不能阻断已完成的模拟成交，也不应将断档前的曲线当作本轮结果。
       let monitor = null;
       try {
-        monitor = Monitor.advance(account, next, report, result.trades, quotes, corporate);
+        monitor = Monitor.advance(account, next, report, result.trades, quotes, corporate, holidays);
       } catch (err) {
         report.error = [report.error, '本轮盯盘曲线未记录'].filter(Boolean).join('。');
         console.error('量化盯盘记录异常', err.message);

@@ -3,6 +3,7 @@
 // 只消费已经结束的一轮扫描。随 adminAuto 一起落盘，读取盯盘页不取行情、不重跑决策。
 const L = require('./paper-ledger');
 const Q = require('./paper-quant');
+const A = require('./paper-automation');
 
 const sameMinute = (a, b) => Math.floor(a / 60000) === Math.floor(b / 60000);
 
@@ -34,7 +35,7 @@ function mark(previous, before, after, rows, trades, pending) {
   return { marks, missing, rebased: (previous?.rebased || 0) + rebased, total: L.round2((previous?.total || 0) + delta) };
 }
 
-function advance(before, after, report, trades, quotes, corporate) {
+function advance(before, after, report, trades, quotes, corporate, holidays) {
   const { at, version, rows } = report;
   const state = before.adminAuto;
   const observation = !!state.observeOnly;
@@ -49,8 +50,18 @@ function advance(before, after, report, trades, quotes, corporate) {
   }
   const priced = rows.filter(r => Number.isFinite(r.changePct));
   const meanPct = priced.length ? L.round4(priced.reduce((sum, r) => sum + r.changePct, 0) / priced.length) : null;
-  const pending = new Set(report.incomplete ? corporate.filter(e => e.exDate <= day &&
-    !before.corporate?.[e.id + ':' + e.secid]).map(e => e.secid) : []);
+  const pending = new Set();
+  if (report.incomplete && !observation) {
+    // 全户可能仅因别的股票缺价而估值不全。登记日以后才建的仓位不受旧分派影响。
+    for (const e of corporate) {
+      if (e.exDate > day || before.corporate?.[e.id + ':' + e.secid] || !before.positions[e.secid]?.shares) continue;
+      if (e.exDate < day) {
+        const held = A.sharesHeldAt(before, e.secid, e.recordDate || A.prevTradingDay(e.exDate, holidays));
+        if (!held.truncated && !held.shares) continue;
+      }
+      pending.add(e.secid);
+    }
+  }
   const measured = observation ? null : mark(previous, before, after, rows, trades, pending);
   const point = {
     at, meanPct, quoted: priced.length,

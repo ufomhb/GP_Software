@@ -147,6 +147,19 @@
 }
 .ql-event p { color: var(--text); margin: 3px 0 2px; font-size: 12px; }
 .ql-event time, .ql-event small { color: var(--ql-sub); font-size: 12px; }
+.ql-locate {
+  border: none;
+  padding: 4px 0;
+  margin-block: -4px;
+  border-radius: 4px;
+  background: none;
+  color: var(--ql-line);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ql-locate span { margin-left: 3px; }
+.ql-locate:hover time { color: inherit; }
+.ql-locate:hover span { text-decoration: underline; }
 #qlFeedNote { border-top: 1px solid var(--line); }
 .ql-empty {
   min-height: 100px;
@@ -257,6 +270,7 @@ summary.ql-columns::after {
 }
 @media (max-width: 860px) {
   #sec-quantLive :is(button, input, select) { min-height: 42px; }
+  .ql-locate { margin-block: -8px; }
   .ql-tools :is(input, select) { font-size: 16px; }
   .ql-detail .quant-prediction summary { min-height: 42px; }
 }

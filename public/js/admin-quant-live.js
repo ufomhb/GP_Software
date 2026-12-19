@@ -117,15 +117,19 @@ window.mountQuantLive = function (ui) {
     const scans = mode === 'scans';
     const list = d[mode], box = $('#qlFeed');
     const first = previous?.[mode]?.[0];
+    const points = d.curve?.points || [];
+    const canInspect = points.some(p => finite(d.observeOnly ? p.meanPct : p.pnl));
+    const minutes = new Set(canInspect ? points.map(p => Math.floor(p.at / 60000)) : []);
     for (const b of $('#qlFeedMode').children) b.setAttribute('aria-pressed', b.dataset.feed === mode);
     $('#qlFeedMode [data-feed="operations"]').textContent = d.observeOnly ? '拟操作' : '模拟成交';
+    const day = d.curve?.day && d.curve.day !== d.today.day ? d.curve.day + ' ' : '本日';
     $('#qlFeedNote').textContent = scans ? '本次策略最近 30 轮扫描，按时间倒序。'
-      : d.observeOnly ? '本日最近 60 条拟操作，方向和数量不变时只记一次。'
+      : d.observeOnly ? day + '最近 60 条拟操作，方向和数量不变时只记一次。'
       : '本次策略最近 60 笔模拟成交，价格和费用以账本为准。';
     const before = box.scrollTop;
     box.innerHTML = list.map(x => {
       const at = scans ? x.at : x.ts;
-      const fresh = first && at > (first.ts || first.at);
+      const fresh = previous && (!first || at > (first.ts || first.at));
       const label = stamp(at).slice(0, 10) === d.today.day ? time(at) : stamp(at).slice(5);
       let title, detail, note, kind;
       if (scans) {
@@ -141,8 +145,13 @@ window.mountQuantLive = function (ui) {
         if (finite(x.realized)) detail += ` · 已实现 ${signed(x.realized)}`;
         note = x.note;
       }
+      const stampHtml = `<time>${esc(label)}</time>`;
+      const locate = minutes.has(Math.floor(at / 60000))
+        ? `<button type="button" class="ql-locate" data-at="${at}" title="在曲线上查看这一分钟"
+            aria-label="定位到 ${esc(label)} 的${d.observeOnly ? '自选走势' : '策略盘中'}曲线">${stampHtml} <span>定位</span></button>`
+        : stampHtml;
       return `<div class="ql-event ${fresh ? 'ql-new' : ''}" data-kind="${kind}">
-        <div class="ql-line ql-spread"><b>${esc(title)}</b><time>${esc(label)}</time></div>
+        <div class="ql-line ql-spread"><b>${esc(title)}</b>${locate}</div>
         <p>${esc(detail)}</p><small>${esc(note)}</small></div>`;
     }).join('') || empty(scans ? '启动后，盘中扫描记录会显示在这里。' : d.observeOnly ? '本轮尚无拟操作。' : '本次策略还没有模拟成交。');
     box.scrollTop = before;
@@ -177,6 +186,7 @@ window.mountQuantLive = function (ui) {
     breadth.innerHTML = `<i aria-hidden="true"><i style="flex:${up}"></i><i style="flex:${quoted.length - up - down}"></i><i style="flex:${down}"></i></i>
       <span class="ql-up">涨 ${up}</span> 平 ${quoted.length - up - down} <span class="ql-down">跌 ${down}</span>`;
     const focus = document.activeElement?.closest('.ql-row')?.dataset.id;
+    const nested = document.activeElement?.closest('.quant-prediction');
     const column = adaptive ? '上涨概率' : '技术分';
     const second = multi ? '十日情景' : adaptive ? '一日预期' : '持仓浮盈亏';
     const head = `<div class="ql-columns" aria-hidden="true"><span>股票 / 代码</span><span>扫描价 / 涨跌</span>
@@ -221,7 +231,7 @@ window.mountQuantLive = function (ui) {
     for (const item of box.querySelectorAll('.ql-row')) {
       const details = item.querySelector('.quant-prediction');
       if (details && evidence.has(item.dataset.id)) details.open = true;
-      if (item.dataset.id === focus) item.querySelector('summary').focus({ preventScroll: true });
+      if (item.dataset.id === focus) (nested && details ? details : item).querySelector('summary').focus({ preventScroll: true });
     }
   }
 
@@ -319,7 +329,7 @@ window.mountQuantLive = function (ui) {
       if (!history && !reference && (p.buys || p.sells)) {
         const both = p.buys && p.sells;
         const text = both ? '买卖' : p.buys ? '买' : '卖';
-        pins += `<g transform="translate(${x} ${y(v)})" class="ql-pin ${both ? '' : p.buys ? 'ql-up' : 'ql-down'}">
+        pins += `<g transform="translate(${x} ${y(v)})" data-point="${i}" class="ql-pin ${both ? '' : p.buys ? 'ql-up' : 'ql-down'}">
           ${both ? '<rect x="-15" y="-10" width="30" height="20" rx="8"/>' : '<circle r="10"/>'}<text y="3.6" text-anchor="middle">${text}</text></g>`;
       } else if (i === points.length - 1) {
         pins += `<circle class="ql-halo" cx="${x}" cy="${y(v)}" r="8"/><circle class="ql-dot" cx="${x}" cy="${y(v)}" r="4"/>`;
@@ -335,13 +345,13 @@ window.mountQuantLive = function (ui) {
     chart.setAttribute('aria-valuemin', 1);
     chart.setAttribute('aria-valuemax', points.length);
     chart.setAttribute('aria-label', '使用左右方向键查看曲线各点');
-    plot = { points, xs, value, format, label, history, reference, top, bottom };
+    plot = { points, xs, y, value, format, label, history, reference, top, bottom };
     inspect(inspected);
   }
 
   function inspect(index) {
     if (!plot) return;
-    const { points, xs, value, format, label, history, reference, top, bottom } = plot;
+    const { points, xs, y, value, format, label, history, reference, top, bottom } = plot;
     inspected = index == null ? null : Math.max(0, Math.min(points.length - 1, index));
     const i = inspected ?? points.length - 1;
     const p = points[i], x = xs[i];
@@ -358,11 +368,20 @@ window.mountQuantLive = function (ui) {
       x => Math.floor(x.ts / 60000) === Math.floor(p.at / 60000));
     tip.innerHTML = `<b>${esc(text)}</b><small>${esc(detail)}</small>` + operations.slice(0, 3)
       .map(x => `<small>${x.side === 'buy' ? '买入' : '卖出'} ${esc(x.name || code(x))} · ${digits(x.shares, 0)} 股</small>`).join('');
-    tip.style.left = Math.max(0, Math.min(chart.clientWidth - tip.offsetWidth, x > chart.clientWidth / 2 ? x - tip.offsetWidth - 9 : x + 9)) + 'px';
+    const w = chart.clientWidth, tw = tip.offsetWidth;
+    const left = Math.max(0, Math.min(w - tw, x > w / 2 ? x - tw - 16 : x + 16));
+    tip.style.left = left + 'px';
+    // 小屏上提示框放不下时改到点的另一侧，避免遮住选中的买卖标记。
+    const covers = left - 15 < x && x < left + tw + 15;
+    tip.style.top = covers && finite(value(p)) && y(value(p)) < (top + bottom) / 2
+      ? Math.max(0, chart.clientHeight - tip.offsetHeight - 2) + 'px' : '7px';
   }
 
   function pointAt(e) {
     if (!plot) return;
+    // 全天曲线相邻点可能仅隔一两个像素，点到买卖标记时优先命中该笔所在分钟。
+    const pin = e.target.closest('.ql-pin');
+    if (pin) return inspect(Number(pin.dataset.point));
     const x = e.clientX - chart.getBoundingClientRect().left;
     inspect(plot.xs.reduce((best, v, i) => Math.abs(v - x) < Math.abs(plot.xs[best] - x) ? i : best, 0));
   }
@@ -480,6 +499,24 @@ window.mountQuantLive = function (ui) {
     feed = key;
     $('#qlFeed').scrollTop = 0;
     renderFeed();
+  });
+  $('#qlFeed').addEventListener('click', e => {
+    const link = e.target.closest('.ql-locate');
+    if (!link || !current?.curve) return;
+    const minute = Math.floor(Number(link.dataset.at) / 60000);
+    const index = current.curve.points.findIndex(p => Math.floor(p.at / 60000) === minute);
+    if (index < 0) return;
+    const target = current.observeOnly ? 'meanPct' : 'pnl';
+    if (series !== target) {
+      series = target;
+      inspected = null;
+      drawChart();
+    }
+    if (!plot) return;
+    chart.focus({ preventScroll: true });
+    inspect(index);
+    const bounds = chart.getBoundingClientRect();
+    if (bounds.top < 165 || bounds.bottom > window.innerHeight) chart.scrollIntoView?.({ block: 'center' });
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) suspend();

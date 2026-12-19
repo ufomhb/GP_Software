@@ -125,14 +125,18 @@ function environment() {
   const env = { now, active: true, user: { ...user }, watch, account: makeAccount(), saves: 0, calls: 0 };
   env.runner = createQuantRunner({
     users: () => [env.user], isAdmin: u => u.role === 'admin', portfolio: () => ({ watchlist: env.watch }),
-    accountOf: () => structuredClone(env.account), save: (u, a) => { env.account = a; env.saves++; },
+    accountOf: () => structuredClone(env.account), save: (u, a) => {
+      if (env.failSave) throw new Error('fixture write failure');
+      env.account = a;
+      env.saves++;
+    },
     lock: fn => Promise.resolve().then(fn), quotesFor: async ids => {
       env.calls++;
       if (env.onQuote) await env.onQuote();
       return ids.map(s => quote(s, env.quote));
     },
-    historyFor: async () => history(), config: () => cfg, holidaysOf: () => [], corporateOf: () => [],
-    ...common, writable: () => env.active, clock: () => env.now,
+    historyFor: async () => history(), config: () => cfg, holidaysOf: () => [], corporateOf: () => env.corporate || [],
+    ...common, slippage: () => env.bps || 0, writable: () => env.active, clock: () => env.now,
   });
   return env;
 }
@@ -208,6 +212,66 @@ test('盯盘将原持仓市价变动和自动卖出已实现盈亏分开，历�
   assert.equal(board.history.at(-1).cumulative, L.round2(123+625-fee));
   assert.equal(board.operations[0].side, 'sell');
   assert.match(board.operations[0].note, /止盈/);
+});
+
+test('盯盘按实际滑点计价，分红未核对的持仓断线，登记日后才买入的持仓不被误判', async () => {
+  const e = environment();
+  e.bps = 10;
+  await e.runner.tick();
+  const first = e.runner.live(user);
+  const trade = first.operations[0];
+  assert.equal(trade.price, 10.01);
+  assert.equal(first.curve.points[0].pnl, L.round2(-.01 * trade.shares - trade.fee));
+  e.corporate = [
+    { id:'old', secid:id, exDate:'2026-12-16', recordDate:'2026-12-15' },
+    { id:'other', secid:id2, exDate:day },
+  ];
+  e.account.positions[id2] = {shares:100,cost:10};
+  e.now += 60000;
+  e.quote = {price:10.1,high:10.1,quoteAt:e.now};
+  await e.runner.tick();
+  const second = e.runner.live(user);
+  assert.equal(second.incomplete, true);
+  assert.equal(second.curve.missing, 0);
+  assert.equal(second.curve.points.at(-1).pnl, L.round2(.09 * trade.shares - trade.fee));
+  e.corporate.push({ id:'now', secid:id, exDate:day });
+  e.now += 60000;
+  e.quote = {price:9.8,quoteAt:e.now};
+  await e.runner.tick();
+  assert.equal(e.runner.live(user).curve.points.at(-1).pnl, null);
+  e.account.corporate = {['now:' + id]: { day }};
+  e.now += 60000;
+  e.quote.quoteAt = e.now;
+  await e.runner.tick();
+  assert.equal(e.runner.live(user).curve.points.at(-1).pnl, second.curve.points.at(-1).pnl);
+});
+
+test('盯盘保留最近成功提交的快照，曲线写入异常不影响模拟成交', async t => {
+  const log = t.mock.method(console, 'error', () => {});
+  const e = environment();
+  await e.runner.tick();
+  const first = e.runner.live(user);
+  e.failSave = true;
+  e.now += 60000;
+  e.quote = {price:10.1,high:10.1,quoteAt:e.now};
+  await e.runner.tick();
+  const failed = e.runner.live(user);
+  assert.match(failed.error, /扫描异常/);
+  assert.equal(failed.lastAt, first.lastAt);
+  assert.deepEqual(failed.curve, first.curve);
+  assert.deepEqual(failed.items, first.items);
+  e.failSave = false;
+  await e.runner.tick();
+  const recovered = e.runner.live(user);
+  assert.equal(recovered.error, '');
+  assert.equal(recovered.curve.points.length, 2);
+  const other = environment();
+  other.account.adminAuto.monitor = {day, version:'v', observation:false, points:null};
+  await other.runner.tick();
+  assert.equal(other.account.trades.length, 1);
+  assert.equal(other.runner.live(user).curve, null);
+  assert.match(other.runner.live(user).error, /曲线未记录/);
+  assert.equal(log.mock.callCount(), 2);
 });
 
 test('并发扫描只提交一次，报价途中暂停、降权、重置、换主机、移除自选、跨休市均失效', async () => {

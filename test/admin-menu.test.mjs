@@ -371,8 +371,17 @@ test('DOM：量化盯盘独立只读，曲线缺价断开，键盘查点，刷�
     get('[data-series=meanPct]').click();
     assert.match(get('#qlValue').textContent, /\+0\.40%/);
     assert.match(get('#qlFeed').textContent, /买入.*乙[\s\S]*100 股.*费用 5\.00/);
+    get('#qlFeed .ql-locate time').click();
+    assert.equal(ui.d.activeElement,get('#qlChart'));
+    assert.equal(get('[data-series=pnl]').getAttribute('aria-pressed'),'true');
+    assert.match(get('.ql-tooltip').textContent, /10:01:00.*买入 乙/);
     get('[data-feed=scans]').click();
     assert.match(get('#qlFeed').textContent, /扫描完成.*10:04:00/);
+    get('#qlFeed .ql-locate').click();
+    assert.match(get('.ql-tooltip').textContent, /10:04:00.*65\.00 元/);
+    get('.ql-pin text').dispatchEvent(new ui.window.MouseEvent('pointermove',{bubbles:true,clientX:590}));
+    assert.match(get('.ql-tooltip').textContent, /10:01:00.*买入 乙/);
+    get('[data-series=meanPct]').click();
     assert.match(get('#qlRows').textContent, /买入受限.*余额不足/);
     assert.equal(get('#qlRows img,#qlRows script,#qlRows svg'),null);
     get('#qlSearch').value='600002';
@@ -428,6 +437,10 @@ test('DOM：盯盘展示已保存的量化模式与观察信号，区分休市�
     assert.match(get('#qlValue').textContent, /有效报价/);
     assert.match(get('#qlFeed').textContent,/拟卖出.*观察甲/);
     assert.doesNotMatch(get('#qlFeed').textContent,/费用|已实现|已卖出/);
+    get('[data-series=history]').click();
+    get('#qlFeed .ql-locate').click();
+    assert.equal(get('[data-series=meanPct]').getAttribute('aria-pressed'),'true');
+    assert.match(get('.ql-tooltip').textContent, /10:04:00.*有效 2 只/);
     assert.match(get('#qlRows').textContent,/一日预期.*\+0\.31%/s);
     for (const [engine,label] of [['multi','多周期量化'],['breadth','多周期量化 · 增强版'],['trend','多周期量化 · 趋势版']]) {
       data.rules.engine=data.version=engine;
