@@ -41,7 +41,7 @@ export function cutoffQuote({id,day,time,previous,bars,interval=15}) {
   return {secid:id,code:id.slice(2),name:id,price,open:slice[0].o,prevClose:previous.c,
     high:Math.max(...slice.map(b=>b.h)),low:Math.min(...slice.map(b=>b.l)),
     pct:(price/previous.c-1)*100,volume:slice.reduce((s,b)=>s+b.v,0),
-    quoteAt:Date.parse(day+'T'+time+':00+08:00'),quoteSource:'history-15m'};
+    quoteAt:Date.parse(day+'T'+time+':00+08:00'),quoteSource:'history-'+interval+'m'};
 }
 
 export function replayDay({day,previous,periods=['14:45','14:30'],interval=15,reports,daily,intraday,corporate,holidays,

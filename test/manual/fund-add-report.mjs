@@ -165,7 +165,20 @@ export function replayStudy(folder) {
   for(const focused of [false,true]) {
     const model=fit(half,from,focused);
     assert.ok(model.known<from);
-    const rolling=datesOf(actions).flatMap(d=>predict(actions.filter(r=>r.day===d),fit(half,d,focused),focused));
+    // 对实际越过门槛的样本做一次去周期特征的对照。只用于解释，不重新选择参数或按个股披露。
+    const triggered=[];
+    const rolling=datesOf(actions).flatMap(d=>{
+      const daily=fit(half,d,focused);
+      const entries=predict(actions.filter(r=>r.day===d),daily,focused);
+      for (const r of entries) if (r.pred?.risk) {
+        const x=r.basket.x.slice();
+        x[7]=null;
+        const omitted=S.predictBasket(daily,{...r.basket,x},d,r.code);
+        triggered.push({right:r.right,engines:S.ENGINES.map(k=>r.f.engines[k]?.side||0),
+          consensus:r.f.side,market:r.pred.base[2],withoutCycle:omitted.full[2],full:r.pred.full[2]});
+      }
+      return entries;
+    });
     // 旧午后记录约 14:35 保存，只允许用此前的 14:30 柱。
     const saved=attach(half,actual);
     const checked=datesOf(saved).flatMap(d=>predict(saved.filter(r=>r.day===d),fit(half,d,focused),focused));
@@ -173,7 +186,7 @@ export function replayStudy(folder) {
       earlier:assess(predict(within(half,from,to),model,focused)),
       holdout:assess(predict(initial,model,focused)),later:assess(predict(same.filter(r=>r.day>to),model,focused)),
       historicalAdds:paired(rolling),afternoonProxy:paired(checked),
-      historicalSensitivity:sensitivity(rolling,r=>r.pred?.risk?-1:0)};
+      historicalSensitivity:sensitivity(rolling,r=>r.pred?.risk?-1:0),triggered};
   }
   // 历史种子与这两项探索分开：训练和重建同一时刻，不用正式样本开始后的标签。
   const sameTime=same.filter(r=>r.known<before && select(r));

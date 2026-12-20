@@ -1678,7 +1678,8 @@
         "min": 0,
         "max": 0,
         "noImprovement": 32
-      }
+      },
+      "triggered": []
     },
     "pullbacks": {
       "days": 111,
@@ -2356,7 +2357,23 @@
         "min": 0,
         "max": 0.011614401858304313,
         "noImprovement": 1
-      }
+      },
+      "triggered": [
+        {
+          "right": false,
+          "engines": [
+            0,
+            0,
+            0,
+            -1,
+            -1
+          ],
+          "consensus": 0,
+          "market": 0.5324285894061069,
+          "withoutCycle": 0.5234255189861596,
+          "full": 0.5573871226157971
+        }
+      ]
     }
   },
   "seed": {
