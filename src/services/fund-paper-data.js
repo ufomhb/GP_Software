@@ -7,8 +7,9 @@ const Training = require('./stock-training');
 const Model = require('../../lib/quant/stock-model');
 const { stockSignals } = require('./fund-stock-signals');
 const { MIN_COVERED, MIN_TOTAL_WEIGHT } = require('./fund-estimate');
+const { ENGINES, basketFeatures } = require('./fund-add-signal');
+const { prevTradingDay } = require('./paper-automation');
 
-const ENGINES = ['rules', 'adaptive', 'multi', 'breadth', 'trend'];
 const MAX_STOCKS = 80;
 
 // 同一只股票的多周期、增强和趋势来自同一模型族。它们最多提供一个方向。
@@ -159,7 +160,18 @@ function createFundPaperData({ profileFor, routeFor, isQdii, historyFor, quotesF
     const now = clock();
     if (shanghaiDateKey(now) !== day || !Q.session(now, holidays).open || now - start >= timeout) return null;
     const signals = signalsFor({ ids, quotes, histories, models, now, holidays, corporate });
-    return { at:now, funds:plans.map(p => aggregate(p, signals)) };
+    const market=quotes.get(Model.INDEX);
+    const last=histories.get(Model.INDEX)?.candles?.findLast(b=>b.d<day);
+    const validMarket=!Q.quoteIssue(market,now,holidays,Model.INDEX)
+      && last?.d===prevTradingDay(day,holidays) && Math.abs(last.c-market.prevClose)<=.011;
+    return { at:now, funds:plans.map(plan => {
+      const fund=aggregate(plan,signals);
+      if (validMarket) {
+        const basket=basketFeatures({plan,signals,quotes,market,fund});
+        if (basket) fund.basket=basket;
+      }
+      return fund;
+    }) };
   }
 
   // 晚启动或上游超时不拖住推送。报价只在本次决策时获取，跨日绝不沿用。

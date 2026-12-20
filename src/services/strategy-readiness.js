@@ -33,4 +33,4 @@ function eveningCheckDue({ today, clock, checkedAt, records = [], holidays }) {
       i.evalDate === today && Number.isFinite(i.evalPct))));
 }
 
-module.exports = { readiness, eveningCheckDue };
+module.exports = { MIN_DAYS, readiness, eveningCheckDue };

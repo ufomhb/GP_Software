@@ -5,6 +5,8 @@ const { createHash } = require('node:crypto');
 const A = require('./paper-automation');
 const { matchedModel } = require('./strategy-quant');
 const { historyOfAdds, isDip } = require('./fund-add-history');
+const Trial = require('./fund-add-trial');
+const Signal = require('./fund-add-signal');
 const VERSION = 'fund-stock-1';
 const MODES = ['auto', 'shadow', 'off'];
 const modeOf = mode => MODES.includes(mode) ? mode : 'auto';
@@ -69,9 +71,8 @@ function addEvidence(recent) {
     dayGain, passed:!reason, reason:reason || '加仓分段与按日等权对照均改善' };
 }
 
-function reviewContext({ store, key, asOf, judge, rows = [], holidays = [] }) {
+function pairedDays({ store, key, asOf, judge, cutoff = clock(asOf,'00:00') }) {
   const matched = [];
-  const mode = modeOf(store.paperMode);
   const seen = new Set();
   for (const record of store.records) {
     const p = record.paperReview;
@@ -79,29 +80,38 @@ function reviewContext({ store, key, asOf, judge, rows = [], holidays = [] }) {
         || p?.version !== VERSION || p.key !== key || !p.timely || p.mismatch || !Array.isArray(p.candidates)
         || !onTime(record.date,record.slotTime,record.sentAt) || record.date >= asOf
         || !record.eval || seen.has(record.date) || !Number.isInteger(p.eligible) || p.eligible < 1) continue;
-    const labels = new Map((record.eval.forecasts || []).filter(f => f.paper).map(f => [f.code, f]));
-    const directions = new Map((p.funds || []).map(f => [f.code,f.side]));
+    const labels = new Map(), duplicates = new Set();
+    for (const f of record.eval.forecasts || []) {
+      if (!f.paper || !Number.isFinite(f.evalPct) || f.evalPct<=-100
+        || f.evalDate!==p.next || !(f.evalDate>record.date && f.evalDate<asOf)
+        || !Number.isFinite(f.verifiedAt) || f.verifiedAt<clock(f.evalDate,'15:00')
+        || f.verifiedAt>=Math.min(cutoff,clock(asOf,'00:00'))) continue;
+      if (labels.has(f.code)) duplicates.add(f.code);
+      labels.set(f.code,f);
+    }
+    for (const code of duplicates) labels.delete(code);
+    const directions = new Map((p.funds || []).map(f => [f.code,f]));
     const items = [];
     const used = new Set();
     for (const candidate of p.candidates) {
       if (used.has(candidate.code)) continue;
       used.add(candidate.code);
       const f = labels.get(candidate.code);
-      if (!['add','cut'].includes(candidate.action) || !Number.isFinite(f?.evalPct)
-        || f.evalDate !== p.next || !(f.evalDate > record.date && f.evalDate < asOf)
-        || !Number.isFinite(f.verifiedAt) || f.verifiedAt < clock(f.evalDate,'15:00')
-        || f.verifiedAt >= clock(asOf,'00:00')) continue;
+      if (!['add','cut'].includes(candidate.action) || !f) continue;
       const { verdict } = judge(candidate.action, f.evalPct, record.bands);
       if (verdict === 'right' || verdict === 'wrong') {
-        const side = directions.get(candidate.code);
-        items.push({ action:candidate.action, right:verdict === 'right', covered:Math.abs(side) === 1,
+        const { side, engines } = directions.get(candidate.code) || {};
+        items.push({ code:candidate.code, engines, action:candidate.action, right:verdict === 'right', covered:Math.abs(side) === 1,
           conflict:candidate.conflict === true && side === (candidate.action === 'add' ? -1 : 1) });
       }
     }
     seen.add(record.date);
-    matched.push({ date:record.date, eligible:p.eligible, items });
+    matched.push({ date:record.date, eligible:p.eligible, items, record, p, labels });
   }
-  const recent = matched.sort((a,b) => a.date.localeCompare(b.date)).slice(-90);
+  return matched.sort((a,b) => a.date.localeCompare(b.date));
+}
+
+function overall(recent) {
   const { base, filtered, conflicts, improved } = compare(recent);
   const decided = recent.filter(d => d.items.length);
   const days = decided.length;
@@ -115,12 +125,32 @@ function reviewContext({ store, key, asOf, judge, rows = [], holidays = [] }) {
     : !improved || filtered.hitRate - base.hitRate < .03 - 1e-9 ? '命中提升未达 3 个百分点或覆盖调整后无增益'
     : ![decided.slice(0,split),decided.slice(split)].every(part => compare(part).improved)
       ? '前后两段未同时改善' : '';
+  return {days,coveredDays,base,filtered,conflicts,passed:!reason,reason:reason || '前后两段均改善'};
+}
+
+function trainingRows(args) {
+  const {store,holidays=[]}=args;
+  const paired=pairedDays(args).slice(-store.quant.days);
+  return Trial.observations(paired,store.rules,holidays).map(({day,code,known,ret,basket})=>({day,code,known,ret,basket}));
+}
+
+function reviewContext({ store, key, asOf, judge, rows = [], holidays = [], slotTime, seed }) {
+  const paired=pairedDays({store,key,asOf,judge});
+  const mode=modeOf(store.paperMode);
+  const recent=paired.slice(-90);
   const add = addEvidence(recent);
   const codes = new Set(rows.filter(r => r.held).map(r => String(r.code)));
   const { history, previous } = historyOfAdds({records:store.records,codes,asOf,holidays,judge});
-  const stats = { mode, days, coveredDays, base, filtered, conflicts, passed:!reason,
-    reason:reason || '前后两段均改善', add, history };
-  return {stats,previous};
+  const stats={mode,...overall(recent),add,history};
+  let choice={source:'off'};
+  try {
+    const samples=Trial.observations(paired.slice(-(store.quant?.days || 120)),store.rules,holidays);
+    choice=Trial.modelOf({store,key,asOf,rows,slotTime,seed});
+    const formal=usesModel(store.rules) && !!matchedModel(store.quant,rows);
+    stats.trial=Trial.study({samples,days:recent,choice,bands:store.bands,addEvidence,overall,formal,
+      original:stats.passed && add.passed});
+  } catch { choice={source:'off'}; }
+  return {stats,previous,choice};
 }
 
 function evidence(input) {
@@ -136,19 +166,20 @@ function explain(signal) {
   return (signal.proxy ? '目标 ETF ' : '') + '重仓股' + (signal.side ? '' : '未形成共识，') + details.join('、');
 }
 
-function review({ port, classified, data, store, slotTime, judge, now = Date.now(), holidays = [] }) {
+function review({ port, classified, data, store, slotTime, judge, now = Date.now(), holidays = [],seed }) {
   if (store.paperMode === 'off') return classified;
   const { today, rows } = port;
   const held = rows.filter(r => r.held);
   const key = contextKey(rows, store, slotTime);
-  const {stats,previous} = reviewContext({ store, key, asOf:today, judge, rows, holidays });
+  const {stats,previous,choice} = reviewContext({ store, key, asOf:today, judge, rows, holidays, slotTime,seed });
   const timely = onTime(today,slotTime,now) && A.isTradingDay(today,holidays);
   const fresh = data && Number.isFinite(data.at) && data.at <= now && now - data.at <= 30000
     && onTime(today,slotTime,data.at);
   const qualified = new Set(held.filter(r => !r.pctStale && !r.estimateFrozen && r.pctDate === today
     && r.price > 0 && Number.isFinite(r.decisionPct) && r.decisionPct > -100
     && ['official','estimate','holdings','etf','market'].includes(r.decisionKind)).map(r => r.code));
-  const funds = timely && fresh ? data.funds.filter(f => qualified.has(f.code)) : [];
+  const funds = Trial.annotate(timely && fresh ? data.funds.filter(f => qualified.has(f.code)) : [],
+    choice,today,store.rules);
   const signals = new Map(funds.map(f => [f.code, f]));
   const covered = funds.filter(f => f.side).length;
   const model = matchedModel(store.quant, rows);
@@ -162,6 +193,7 @@ function review({ port, classified, data, store, slotTime, judge, now = Date.now
     : !covered ? '有效覆盖或方向共识不足'
     : stats.mode === 'shadow' ? '仅对照' : stats.reason;
   const candidates = [], observe = [...classified.observe];
+  let protectedAdds=0;
   const filter = item => {
     if (item.rule === 'concentration') return [item];
     const signal = signals.get(item.code);
@@ -171,16 +203,20 @@ function review({ port, classified, data, store, slotTime, judge, now = Date.now
     candidates.push({ code:item.code, action:item.action, conflict, ...(dip ? { rule:item.rule, repeat } : {}) });
     const text = explain(signal);
     const canFilter = enabled && (item.action !== 'add' || stats.add.passed);
+    const protect=conflict && canFilter && item.action==='add' && choice.source==='live'
+      && stats.trial?.passed && signal.forecast?.risk===false;
+    if (protect) protectedAdds++;
     const history = stats.history.afternoon;
     const note = !dip ? '' : (repeat ? '。连续两个交易日触发回调加仓，留意延续下跌风险' : '')
       + (history.decided ? '。当前持仓同类午后记录命中 ' + history.right + '/' + history.decided
         + '（' + history.days + ' 天）' : '');
-    if (conflict && canFilter) {
+    if (conflict && canFilter && !protect) {
       observe.push({ ...item, rule:'paper-conflict', targetShares:item.shares, delta:0, ratioPct:0,
         reason:'原' + (item.action === 'add' ? '加仓' : '减仓') + '信号与' + text + '相反，本次观察' + note });
       return [];
     }
-    const detail = text ? '。' + text + (conflict ? '，与原建议相反，仅记录' : '') : '';
+    const detail = text ? '。' + text + (protect ? '，经验证的回调模型未确认下跌风险，保留原加仓'
+      : conflict ? '，与原建议相反，仅记录' : '') : '';
     return detail || note ? [{ ...item, reason:item.reason + detail + note }] : [item];
   };
   // 原有每日上限、量化否决和风控都已执行。移入观察后不从候补名单递补。
@@ -194,7 +230,8 @@ function review({ port, classified, data, store, slotTime, judge, now = Date.now
     + classified.hold.length + classified.observe.length) - risk;
   const paperReview = { version:VERSION, key, timely, mismatch, mode:stats.mode, reason, held:held.length, covered,
     eligible, used:observe.length - classified.observe.length, at:fresh ? data.at : null,
-    next:A.nextWorkday(A.dateAddDays(today,1),holidays), candidates, funds, stats };
+    next:A.nextWorkday(A.dateAddDays(today,1),holidays), candidates, funds, stats,
+    ...(choice.source!=='off' ? {trial:{version:Signal.VERSION,source:choice.source,protectedAdds}} : {}) };
   return { ...classified, add, cut, hold, observe, paperReview };
 }
 
@@ -213,4 +250,4 @@ function reportLine(p) {
     + focus + '。披露重仓股方向仅供参考。';
 }
 
-module.exports = { MODES, modeOf, contextKey, evidence, addEvidence, review, reportLine };
+module.exports = { MODES, modeOf, contextKey, evidence, addEvidence, review, reportLine, trainingRows };

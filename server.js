@@ -7537,6 +7537,8 @@ const strategyLog = createStrategyLog({
   },
   collectPortfolio: pushService.collectPortfolio,
   currentHoldings: primaryFundHoldings,
+  // 可选的本机分时研究参数，只有名单及研究口径相符时才做对照，不获实盘资格。
+  basketSeed: dataStore.readJsonFile(path.join(__dirname,'data','fund-add-trial.json'),null),
   strategySlot: () => loadPushConfig().slots.find(s => s.key === 'strategy')?.time,
   holidaysOf: loadPaperHolidays,
   classifyPortfolio: pushService.classifyPortfolio,

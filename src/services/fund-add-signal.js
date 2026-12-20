@@ -4,6 +4,9 @@
 const { MIN_COVERED, MIN_TOTAL_WEIGHT } = require('./fund-estimate');
 const { trainSoftmax, predictOne } = require('../../lib/quant/model');
 const { bearish } = require('./fund-pretraining');
+const { createHash } = require('node:crypto');
+const { QUANT_GATES } = require('./strategy-quant');
+const { MIN_DAYS } = require('./strategy-readiness');
 
 const VERSION = 'fund-basket-1';
 const ENGINES = ['rules','adaptive','multi','breadth','trend'];
@@ -13,6 +16,13 @@ const validSide = side => side === 1 || side === -1;
 const covered = (n,w,total) => n >= MIN_COVERED && w + 1e-9 >= MIN_TOTAL_WEIGHT && w*2 + 1e-9 >= total;
 const pct = q => Number.isFinite(q?.price) && q.price>0 && Number.isFinite(q.prevClose) && q.prevClose>0
   ? 100*(q.price/q.prevClose - 1) : null;
+const isDay = d => typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+
+// 离线样本只按名单、推送时间和研究定义匹配。真实成绩仍受完整决策口径约束。
+function scope(rows,slot,rules,bands) {
+  const codes=rows.filter(r=>r.held).map(r=>String(r.code)).sort();
+  return createHash('sha256').update(JSON.stringify([VERSION,codes,slot,rules.addDip,bands.addBand,bands.cutBand])).digest('hex');
+}
 
 // 行情基线与加入五策略后的模型使用完全相同的基金和时刻。单只股票只贡献一次市值权重。
 function basketFeatures({plan,signals,quotes,market,fund}) {
@@ -50,38 +60,69 @@ function basketFeatures({plan,signals,quotes,market,fund}) {
 
 function validInput(basket) {
   const x=basket?.x;
-  return basket?.version===VERSION && Array.isArray(x) && x.length===9
+  return basket?.version===VERSION && Number.isInteger(basket.count) && basket.count>=MIN_COVERED && basket.count<=10
+    && Number.isFinite(basket.weight) && basket.weight>=MIN_TOTAL_WEIGHT && basket.weight<=100.1
+    && Array.isArray(x) && x.length===9
     && x.slice(0,BASIC).every(Number.isFinite) && x[1]>=0 && x[1]<=1 && x[2]>=0 && x[4]>=0 && x[4]<=1
     && x.slice(BASIC,8).every(v=>v===null || (Number.isFinite(v) && Math.abs(v)<=1))
     && (validSide(x[8]) || x[8]===0);
 }
 
+function isPullback(basket,addDip) {
+  return validInput(basket) && Number.isFinite(addDip) && addDip>0 && basket.x[0]<=-addDip;
+}
+
 function fitBasket(rows, before, bands) {
-  const sample=rows.filter(r=>r.day<r.known && r.known<before && Number.isFinite(r.ret)
+  if (!isDay(before) || ![bands?.addBand,bands?.cutBand].every(v=>Number.isFinite(v) && v>0)) return null;
+  const sample=rows.filter(r=>isDay(r.day) && isDay(r.known) && r.day<r.known && r.known<before && Number.isFinite(r.ret)
     && validInput(r.basket)).sort((a,b)=>a.day.localeCompare(b.day) || a.code.localeCompare(b.code));
   const dates=sample.map(r=>r.day);
   if (new Set(sample.map(r=>r.day+'/'+r.code)).size!==sample.length) return null;
   const y=sample.map(r=>r.ret>=bands.addBand ? 0 : r.ret<=-bands.cutBand ? 2 : 1);
   const counts=[0,1,2].map(i=>y.filter(v=>v===i).length);
-  if (new Set(dates).size<32 || sample.length<60 || Math.min(...counts)<10) return null;
+  if (new Set(dates).size<MIN_DAYS || sample.length<QUANT_GATES.minSamples
+    || Math.min(...counts)<QUANT_GATES.minPerClass) return null;
   const opts={k:3,l2:.12,maxIter:160,dates,labelDates:sample.map(r=>r.known)};
   const X=sample.map(r=>r.basket.x);
   const full=trainSoftmax({X,y,opts});
   const base=trainSoftmax({X:X.map(x=>x.slice(0,BASIC)),y,opts});
   if (!base || !full) return null;
-  return {version:VERSION,full,base,prior:counts.map(c=>c/sample.length),days:new Set(dates).size,
+  const byCode=new Map();
+  for (const [i,{code}] of sample.entries()) {
+    if (!byCode.has(code)) byCode.set(code,[0,0,0]);
+    byCode.get(code)[y[i]]++;
+  }
+  const individual=Object.fromEntries([...byCode].map(([code,n])=>[code,n.map(c=>c/(n[0]+n[1]+n[2]))]));
+  return {version:VERSION,full,base,individual,prior:counts.map(c=>c/sample.length),days:new Set(dates).size,
     known:sample.map(r=>r.known).sort().at(-1),through:dates.at(-1)};
 }
 
-function predictBasket(model,basket,day) {
-  if (!validInput(basket) || model?.version!==VERSION || !(model.known<day)) return null;
-  const full=predictOne(model.full,basket.x);
-  const base=predictOne(model.base,basket.x.slice(0,BASIC));
-  const valid=p=>Array.isArray(p) && p.length===3 && p.every(v=>Number.isFinite(v) && v>=0 && v<=1)
+const valid=p=>Array.isArray(p) && p.length===3 && p.every(v=>Number.isFinite(v) && v>=0 && v<=1)
     && Math.abs(p[0]+p[1]+p[2]-1)<1e-6;
-  if (![full,base,model.prior].every(valid)) return null;
-  return {version:VERSION,through:model.through,known:model.known,full,base,prior:model.prior,
-    risk:bearish(full)};
+
+function validModel(m,day) {
+  const vec=(x,n)=>Array.isArray(x) && x.length===n && x.every(Number.isFinite);
+  const ok=(f,n)=>f?.k===3 && vec(f.mean,n) && vec(f.std,n) && f.std.every(v=>v>0)
+    && vec(f.b,3) && Array.isArray(f.W) && f.W.length===3 && f.W.every(w=>vec(w,n));
+  return m?.version===VERSION && isDay(m.through) && isDay(m.known) && isDay(day)
+    && m.through<m.known && m.known<day && m.days>=MIN_DAYS
+    && m.full?.samples>=QUANT_GATES.minSamples && m.full.samples===m.base?.samples
+    && valid(m.prior) && ok(m.full,9) && ok(m.base,BASIC);
 }
 
-module.exports = {VERSION,ENGINES,basketFeatures,validInput,fitBasket,predictBasket};
+function validPrediction(p,day) {
+  return p?.version===VERSION && isDay(p.through) && isDay(p.known) && isDay(day)
+    && p.through<p.known && p.known<day && [p.full,p.base,p.prior,p.individual].every(valid)
+    && p.risk===bearish(p.full);
+}
+
+function predictBasket(model,basket,day,code) {
+  if (!validInput(basket) || !validModel(model,day)) return null;
+  const full=predictOne(model.full,basket.x);
+  const base=predictOne(model.base,basket.x.slice(0,BASIC));
+  const p={version:VERSION,through:model.through,known:model.known,full,base,prior:model.prior,
+    individual:model.individual?.[code] ?? model.prior,risk:bearish(full)};
+  return validPrediction(p,day) ? p : null;
+}
+
+module.exports = {VERSION,ENGINES,scope,basketFeatures,validInput,isPullback,fitBasket,predictBasket,validModel,validPrediction};

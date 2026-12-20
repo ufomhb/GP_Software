@@ -37,6 +37,10 @@ function pretrainInWorker(input) {
   return runWorker({ fundPretraining:input });
 }
 
+function basketInWorker(rows,before,bands) {
+  return runWorker({fundBasket:{rows,before,bands}});
+}
+
 function runWorker(payload) {
   return new Promise((resolve,reject)=>{
     const worker=new Worker(__filename,{workerData:payload});
@@ -92,6 +96,7 @@ function clampQuantConfig(raw) {
     compare: !incompatible && src.compare && src.compare.method === 'walk-forward' ? src.compare : null,
     readiness: !incompatible && src.readiness?.checkedAt ? src.readiness : null,
     pretrain: !incompatible && src.pretrain?.trainedAt ? src.pretrain : null,
+    basket: !incompatible && src.basket?.model ? src.basket : null,
     sample: !incompatible && src.sample && typeof src.sample === 'object' ? src.sample : null,
     metrics: !incompatible && src.metrics && typeof src.metrics === 'object' ? src.metrics : null,
     factors: !incompatible && Array.isArray(src.factors) ? src.factors : [],
@@ -555,6 +560,7 @@ module.exports = {
   trainQuant,
   trainInWorker,
   pretrainInWorker,
+  basketInWorker,
   predictForHistory,
   predictLive,
   holdingKey,
@@ -570,5 +576,10 @@ if (!isMainThread && workerData?.strategyTraining) {
 }
 if (!isMainThread && workerData?.fundPretraining) {
   try { parentPort.postMessage({result:require('./fund-pretraining').trainPretraining(workerData.fundPretraining)}); }
+  catch (err) { parentPort.postMessage({error:err.message}); }
+}
+if (!isMainThread && workerData?.fundBasket) {
+  const {rows,before,bands}=workerData.fundBasket;
+  try { parentPort.postMessage({result:require('./fund-add-signal').fitBasket(rows,before,bands)}); }
   catch (err) { parentPort.postMessage({error:err.message}); }
 }

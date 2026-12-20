@@ -33,7 +33,8 @@
 const { buildFactors } = require('../../lib/quant/factors');
 const quantService = require('./strategy-quant');
 const Paper = require('./fund-paper-review');
-const { prevTradingDay } = require('./paper-automation');
+const Trial = require('./fund-add-trial');
+const { prevTradingDay, dateAddDays } = require('./paper-automation');
 const { createQdiiService } = require('./strategy-qdii');
 const { profileOf: qdiiProfile } = require('../../lib/quant/qdii');
 const { closingEstimates, historicalEstimates, verifiedHistory, openDecisionBars, markDisclosures, disclosureEvidence } = require('./strategy-estimates');
@@ -265,7 +266,7 @@ function createStrategyLog(deps) {
   function invalidateComparison(store, reason) {
     if (!store.quant?.trainedAt && !store.quant?.model && !store.quant?.readiness && !store.quant?.pretrain) return;
     store.quant = { ...store.quant, usable:false, model:null, trainedAt:0, metrics:null,
-      factors:[], sample:null, live:null, compare:null, readiness:null, pretrain:null, reason };
+      factors:[], sample:null, live:null, compare:null, readiness:null, pretrain:null, basket:null, reason };
   }
 
   function saveMeta(store, paperMode) {
@@ -297,12 +298,13 @@ function createStrategyLog(deps) {
     const rows = deps.currentHoldings?.() || [];
     const slotTime = deps.strategySlot?.() || '14:30';
     const key = Paper.contextKey(rows,store,slotTime);
-    return Paper.evidence({ store, key, asOf:dateKeyOf(), judge, rows, holidays:deps.holidaysOf?.() || [] });
+    return Paper.evidence({ store, key, asOf:dateKeyOf(), judge, rows, slotTime,seed:deps.basketSeed,
+      holidays:deps.holidaysOf?.() || [] });
   }
 
   function reviewPush(input) {
     const store = readStore();
-    return Paper.review({ ...input, store:{ ...store, rules:input.rules }, judge,
+    return Paper.review({ ...input, store:{ ...store, rules:input.rules }, judge,seed:deps.basketSeed,
       holidays:deps.holidaysOf?.() || [], now:deps.paperClock?.() ?? Date.now() });
   }
 
@@ -425,7 +427,10 @@ function createStrategyLog(deps) {
     // 跨日补入未经核实的涨跌，或把观察信号计入实际动作的命中率。
     const paperReview = source === 'push' && cls.paperReview;
     if (paperReview?.timely && !paperReview.mismatch) {
-      for (const item of paperReview.candidates) forecasts.push({ code:item.code, paper:true });
+      // 原建议与回调学习共用一次严格的次日核对。仅参加学习的持有/观察不进入加仓成绩。
+      const codes=new Set(paperReview.candidates.map(item=>item.code));
+      for (const f of paperReview.funds || []) if (f.basket) codes.add(f.code);
+      for (const code of codes) forecasts.push({code,paper:true});
     }
     // v2.33.0：这一天的决策是否真的建立在 15:00 冻结估值上（没有估值条目时为 null）。
     // 14:35 自动记录如果拿到的是盘中实时估值，这里就是 false —— 统计时应单独看。
@@ -1298,6 +1303,20 @@ function createStrategyLog(deps) {
    * 训练量化模型：历史重放 → walk-forward 样本外评估 → 全样本重训 → 与规则基线对比 → 落库。
    * 取数异常保留旧模型。完成验证但未达标时停用量化，避免沿用已失效的信号。
    */
+  async function trainBasket(store,windowDays) {
+    if (!store.quant.enabled || !store.quant.autoTrain || store.paperMode==='off' || !deps.currentHoldings) return null;
+    const rows=deps.currentHoldings(), slotTime=deps.strategySlot?.() || '14:30';
+    const key=Paper.contextKey(rows,store,slotTime);
+    const today=dateKeyOf(), cutoff=Date.now();
+    // 晚间新公布的标签从明天起使用。盘中手工训练也不改变今天的已知信息边界。
+    const asOf=shanghaiClockMinutes()>=15*60+30 ? dateAddDays(today,1) : today;
+    const sample=Paper.trainingRows({store:{...store,quant:{...store.quant,days:windowDays}},key,
+      asOf,cutoff,judge,holidays:deps.holidaysOf?.() || []});
+    if (!Trial.readiness(sample,store.bands).ready) return null;
+    const model=await quantService.basketInWorker(sample,asOf,store.bands);
+    return model ? {key,asOf,days:windowDays,model} : null;
+  }
+
   async function trainQuantNow({ days = null, refresh = true, automatic = false, checkOnly = false } = {}) {
     if (quantTrainState.inFlight) {
       return { ok: false, reason: 'training', message: '正在训练，请稍候（约 20~60 秒）' };
@@ -1331,12 +1350,13 @@ function createStrategyLog(deps) {
       };
       let pretrain = await Pretraining.prepareCandidate({ history, key, rules:store.rules, bands:store.bands,
         strategySeries, getKline, previous:store.quant.pretrain, refresh:verifyNow });
+      const basket=await trainBasket(store,windowDays).catch(()=>null);
       if (!verifyNow) {
         const latest = readStore();
         const reason = unchanged(latest);
         if (reason) return {ok:false,reason};
         // 只更新检查状态。上一次正式训练、已生效的模型和周训时间均不改变。
-        latest.quant = { ...latest.quant, readiness:checked, pretrain };
+        latest.quant = { ...latest.quant, readiness:checked, pretrain, basket };
         saveMeta(latest);
         return {ok:true,checked:true,trained:false,ready:checked.ready};
       }
@@ -1414,7 +1434,7 @@ function createStrategyLog(deps) {
       latest.quant = quantService.clampQuantConfig({
         ...prev,
         days: windowDays,
-        readiness:checked, pretrain,
+        readiness:checked, pretrain, basket,
         trainedAt: result.trainedAt,
         usable: ok,
         reason: result.reason || '',
