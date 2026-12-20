@@ -29,12 +29,13 @@ export function planAt(code, reports, day) {
   return {code,stocks,total,proxy:code===r.source?'':r.source,published:r.published,period:r.period};
 }
 
-// 15 分钟滚动成交量转换成手后传入，价和量都必须完整。避免高低价、收盘价或成交量偷看收盘。
-export function cutoffQuote({id,day,time,previous,bars}) {
-  const n=times.indexOf(time)+1;
+// 分时成交量转换成手后传入，价和量都必须完整。避免高低价、收盘价或成交量偷看收盘。
+export function cutoffQuote({id,day,time,previous,bars,interval=15}) {
+  const schedule=interval===15 ? times : interval===30 ? times.filter((_,i)=>i%2) : [];
+  const n=schedule.indexOf(time)+1;
   if (!n || !barOK(previous) || !(previous.d<day)) return null;
   const slice=bars.filter(b=>b.d===day && b.t<=time);
-  if (slice.length!==n || !slice.every((b,i)=>b.t===times[i] && barOK(b))) return null;
+  if (slice.length!==n || !slice.every((b,i)=>b.t===schedule[i] && barOK(b))) return null;
   const price = slice.at(-1).c;
   return {secid:id,code:id.slice(2),name:id,price,open:slice[0].o,prevClose:previous.c,
     high:Math.max(...slice.map(b=>b.h)),low:Math.min(...slice.map(b=>b.l)),
@@ -42,7 +43,7 @@ export function cutoffQuote({id,day,time,previous,bars}) {
     quoteAt:Date.parse(day+'T'+time+':00+08:00'),quoteSource:'history-15m'};
 }
 
-export function replayDay({day,previous,periods=['14:45','14:30'],reports,daily,intraday,corporate,holidays,source='sohu'}) {
+export function replayDay({day,previous,periods=['14:45','14:30'],interval=15,reports,daily,intraday,corporate,holidays}) {
   assert(date(day) && date(previous) && previous === A.prevTradingDay(day,holidays));
   assert(A.isTradingDay(day,holidays));
   const plans = Object.entries(reports).map(([code,r])=>planAt(code,r,day)).filter(Boolean);
@@ -52,7 +53,7 @@ export function replayDay({day,previous,periods=['14:45','14:30'],reports,daily,
   for (const id of [M.INDEX,...ids]) {
     const candles=(daily.get(id)||[]).filter(b=>b.d<day).slice(-M.HISTORY);
     if (candles.at(-1)?.d!==previous || !candles.every((b,i)=>barOK(b)&&(!i||candles[i-1].d<b.d)))continue;
-    histories.set(id,{candles,source});
+    histories.set(id,{candles,source:'sohu'});
   }
   const since=histories.get(M.INDEX)?.candles[0].d;
   assert(since && since<previous);
@@ -66,7 +67,7 @@ export function replayDay({day,previous,periods=['14:45','14:30'],reports,daily,
     const quotes = new Map();
     for(const [id,h] of histories){
       if(ex.has(id))continue;
-      const q=cutoffQuote({id,day,time,previous:h.candles.at(-1),bars:intraday.get(id)||[]});
+      const q=cutoffQuote({id,day,time,previous:h.candles.at(-1),bars:intraday.get(id)||[],interval});
       if(q)quotes.set(id,q);
     }
     const signals=scoreSnapshot({ids,quotes,histories,models,day,previous});
