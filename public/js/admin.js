@@ -2425,7 +2425,7 @@ function renderStrategyPaperReview(review) {
         <tbody>${row('原建议', review.base)}${row('筛选后（试算）', review.filtered)}</tbody>
       </table>` : '';
   $('#stPaperReviewSummary').innerHTML = `<div class="st-model-result${active ? ' active' : ''}"><b>${status}</b>
-    ${review.reason ? `<div class="st-quant-reason">${esc(review.reason)}</div>` : ''}</div>${comparison}`;
+    ${review.reason && mode !== 'off' ? `<div class="st-quant-reason">${esc(review.reason)}</div>` : ''}</div>${comparison}`;
 }
 
 async function stPaperSave() {

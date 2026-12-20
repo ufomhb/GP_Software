@@ -1262,7 +1262,7 @@ async function handleAdmin(req, res, url) {
 
   if (p === '/api/admin/strategy/config' && req.method === 'POST') {
     const body = req.body || {};
-    const res = strategyLog.saveConfig({ rules: body.rules, bands: body.bands });
+    const res = strategyLog.saveConfig({ rules: body.rules, bands: body.bands, paperMode:body.paperMode });
     recordLoginEvent(req, {
       user: actor,
       ok: true,

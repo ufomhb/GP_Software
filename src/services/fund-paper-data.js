@@ -2,7 +2,6 @@
 
 // 只读取披露的前十大重仓和公共行情。预热器没有模拟账户、交易或推送凭据。
 const Q = require('./paper-quant');
-const A = require('./paper-automation');
 const { shanghaiDateKey } = require('./paper-ledger');
 const Training = require('./stock-training');
 const Model = require('../../lib/quant/stock-model');
@@ -27,9 +26,9 @@ function aggregate(plan, signals) {
       signed += stock.weight * side;
     }
     // 同向权重至少占有效权重的 65%，有效部分还须覆盖披露权重的一半。
-    if (count < MIN_COVERED || weight < MIN_TOTAL_WEIGHT || weight * 2 < total) continue;
+    if (count < MIN_COVERED || weight + 1e-9 < MIN_TOTAL_WEIGHT || weight * 2 + 1e-9 < total) continue;
     engines[name] = { count, weight:Math.round(weight * 100) / 100,
-      side:Math.abs(signed) >= .3 * weight ? Math.sign(signed) : 0 };
+      side:Math.abs(signed) + 1e-9 >= .3 * weight ? Math.sign(signed) : 0 };
   }
   const directions = keys => keys.map(k => engines[k]?.side).filter(Boolean);
   const cycles = directions(['multi', 'breadth', 'trend']);
@@ -80,7 +79,7 @@ function createFundPaperData({ profileFor, routeFor, isQdii, historyFor, quotesF
       seen.add(secid);
       stocks.push({ secid, weight:s.weight });
     }
-    if (stocks.length < MIN_COVERED || total < MIN_TOTAL_WEIGHT || total > 100.1) return null;
+    if (stocks.length < MIN_COVERED || total + 1e-9 < MIN_TOTAL_WEIGHT || total > 100.1) return null;
     return { code, proxy, total, stocks:stocks.sort((a,b) => b.weight - a.weight) };
   }
 

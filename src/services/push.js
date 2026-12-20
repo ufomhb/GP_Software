@@ -11,6 +11,7 @@
  * - webhook 出站地址必须过 assertSafeOutboundUrl（https + 非内网）。
  */
 const { assertSafeOutboundUrl } = require('../lib/net-safety');
+const { reportLine } = require('./fund-paper-review');
 
 /**
  * 策略规则参数（2026-11-17）：原先写死在 classifyPortfolio 的数字提出来，做成可调参数。
@@ -93,6 +94,7 @@ function createPushService(deps) {
     market, // { getFundWatch, shanghaiToday }
     getStrategyRules, // 可选：() => 策略规则参数（由后台页面调的参数持久化而来）
     preparePushRecord, // 在报告生成时固定数据与参数，发送成功后才写入
+    warmPaper, collectPaper, reviewPush,
     enrichRows, // 可选：v2.23.0 量化预测（给持仓行挂 quant），失败即忽略
   } = deps;
   const { getFundWatch, shanghaiToday, getOverview, getKline } = market || {};
@@ -845,7 +847,12 @@ function buildStrategyReport(port, pulse, opts = {}) {
   const outlook = buildOutlook(pulse);
   const market = buildMarketContext(pulse);
   const rules = currentStrategyRules();
-  const classified = classifyPortfolio(port, rules, market);
+  let classified = classifyPortfolio(port, rules, market);
+  if (reviewPush) {
+    try {
+      classified = reviewPush({ port, classified, slotTime, rules, data:opts.paper });
+    } catch { /* 可选的重仓股复核异常时仍按原规则推送 */ }
+  }
   const { add, cut, hold, observe, pending: pendingList } = classified;
   opts.capture?.(port, { slotTime, market, rules, classified });
 
@@ -882,6 +889,7 @@ function buildStrategyReport(port, pulse, opts = {}) {
     ...(estimated ? [`盘中估值 ${estimated - frozen} 只，收盘冻结 ${frozen} 只。公布净值仅展示，不作加减仓信号。`] : []),
     ...(totals.incomplete ? ['部分持仓缺价，金额仅统计有报价部分，暂停集中度判断。'] : []),
     `分组：🔴 加仓 ${add.length} 只 ｜ 🟢 减仓 ${cut.length} 只 ｜ ⚪ 不变 ${hold.length} 只`,
+    ...(classified.paperReview ? [reportLine(classified.paperReview)] : []),
     market.available
       ? `市场氛围：${market.verdict}（${market.score > 0 ? '+' : ''}${market.score}）｜ ${market.summary}${market.ext ? ` ｜ 外围 ${market.ext}` : ''}`
       : '市场氛围：数据暂不可用，本次只按基金评级 + 当日估值判断',
@@ -909,7 +917,7 @@ function buildStrategyReport(port, pulse, opts = {}) {
     ...outlook.lines,
     '',
     '> 份额为建议值，需你自己在「基金 → 自选基金 → 仓」里手动更新；本工具不会自动改动持仓。',
-    '> 数据口径：今日净值 > 场内实时 > 盘中穿透估算（重仓股当日涨跌 × 股票仓位）；估算与最终净值可能有偏差，仅供参考。',
+    '> 加减仓依据当时的估值或场内行情。披露重仓可能已变化，估值与最终净值可能有偏差，仅供参考。',
   ];
   return {
     title: `${today.slice(5)} 策略·加${add.length}减${cut.length}不变${hold.length}·明日${outlook.verdict}${pendingList.length ? `·${pendingList.length}未更新` : ''}`,
@@ -1006,8 +1014,11 @@ function buildValuationReport(port, opts = {}) {
 async function buildReportForSlot(slotKey, opts = {}) {
   const port = await collectPortfolio();
   if (slotKey === 'valuation') return buildValuationReport(port, opts);
-  const pulse = await collectMarketPulse();
-  return buildStrategyReport(port, pulse, opts);
+  const [pulse, paper] = await Promise.all([
+    collectMarketPulse(),
+    collectPaper ? Promise.resolve().then(() => collectPaper(port)).catch(() => null) : null,
+  ]);
+  return buildStrategyReport(port, pulse, { ...opts, paper });
 }
 
 // 出站地址校验（webhook 防 SSRF）见 src/lib/net-safety.js。
@@ -1244,6 +1255,12 @@ async function runPushTick() {
   try {
     const cfg = loadPushConfig();
     const clock = pushClock();
+    // 提前预热历史，不提前采集盘中方向。预热独立于发送锁，不能拖延到点的推送。
+    if (warmPaper && cfg.enabled && cfg.lastSent?.strategy !== clock.day && clock.weekday > 0 && clock.weekday < 6
+        && cfg.slots.some(s => s.key === 'strategy' && s.enabled && slotMinutes(s) > clock.minutes
+          && slotMinutes(s) <= clock.minutes + 10)) {
+      Promise.resolve().then(() => warmPaper(clock.day)).catch(() => {});
+    }
     const due = dueSlots(cfg, clock);
     for (const slot of due) {
       await handleDueSlot(cfg, slot, clock);

@@ -369,8 +369,9 @@ export function renderStrategyPerformance(data) {
   if (review) {
     const status = review.mode === 'off' ? '已关闭' : review.mode === 'shadow' ? '仅对照'
       : review.passed === true ? '已达标，可过滤方向冲突的建议' : '尚未达标，保留原建议';
+    const result = x => `${rate(x.hitRate)}（${nf(x.decided, 0)} 条）`;
     const comparison = review.base && review.filtered && Number(review.days) > 0
-      ? ` · 同批 ${nf(review.days, 0)} 个推送日，原建议命中率 ${rate(review.base.hitRate)}，筛选试算 ${rate(review.filtered.hitRate)}`
+      ? ` · 同批 ${nf(review.days, 0)} 个推送日，原建议命中率 ${result(review.base)}，筛选试算 ${result(review.filtered)}`
       : '';
     reviewSummary = `<p class="muted small mt12">系统重仓股复核 · ${status}${comparison}</p>`;
   }

@@ -7513,6 +7513,9 @@ const pushService = createPushService({
   getStrategyRules: () => (strategyLogRef ? strategyLogRef.getRules() : null),
   // v2.24.0：量化实时预测（给持仓行挂 quant）。函数声明会被提升，这里先引用，运行时才调用。
   enrichRows: quantEnrichRows,
+  warmPaper: day => prepareFundPaper(day),
+  collectPaper: port => prepareFundPaper(port.today, port),
+  reviewPush: input => strategyLogRef.reviewPush(input),
   preparePushRecord: (port, options) => strategyLogRef.preparePushRecord(port, options),
 });
 const { loadPushConfig, pushChannelLabel, runPushTick, handlePushApi } = pushService;
@@ -7533,15 +7536,9 @@ const strategyLog = createStrategyLog({
     saveMeta: dataStore.saveStrategyMeta,
   },
   collectPortfolio: pushService.collectPortfolio,
-  currentHoldings: () => {
-    const primary=loadUsers().users.find(u=>u.primary);
-    if (!primary) return [];
-    const portfolio = loadPortfolio(primary);
-    const names = new Map((portfolio.funds || []).map(f => [String(f.code), f.name]));
-    return Object.entries(portfolio.holdings || {}).filter(([, h]) => Number(h?.shares) > 0)
-      .map(([code, h]) => ({ code, name: names.get(code) || '', held: true, shares: h.shares, cost: h.cost,
-        type: isEtfLike(code, '') ? 'etf' : 'open' }));
-  },
+  currentHoldings: primaryFundHoldings,
+  strategySlot: () => loadPushConfig().slots.find(s => s.key === 'strategy')?.time,
+  holidaysOf: loadPaperHolidays,
   classifyPortfolio: pushService.classifyPortfolio,
   normalizeStrategyRules: pushService.normalizeStrategyRules,
   defaultRules: pushService.DEFAULT_STRATEGY_RULES,
@@ -7575,6 +7572,31 @@ const strategyLog = createStrategyLog({
   fundSecid,
 });
 strategyLogRef = strategyLog;
+
+function primaryFundHoldings() {
+  const primary = loadUsers().users.find(u => u.primary);
+  if (!primary) return [];
+  const portfolio = loadPortfolio(primary);
+  const names = new Map((portfolio.funds || []).map(f => [String(f.code), f.name]));
+  return Object.entries(portfolio.holdings || {}).filter(([, h]) => Number(h?.shares) > 0)
+    .map(([code, h]) => ({ code, name:names.get(code) || '', held:true, shares:h.shares, cost:h.cost,
+      type:isEtfLike(code, '') ? 'etf' : 'open' }));
+}
+
+// 与基金概率模型分别控制。只共享模拟盘的行情、交易日历与只读模型代码。
+const fundPaperData = require('./src/services/fund-paper-data').createFundPaperData({
+  profileFor:fetchFundHoldingsProfile, routeFor:fundEstimateRoute, isQdii:isQdiiFund,
+  historyFor:(id, days) => getKline(id, 101, days), quotesFor:ids => paperQuotes(ids),
+  holidaysOf:loadPaperHolidays, corporateOf:loadCorporateEvents, limitRatio:paperLimitRatio,
+});
+
+function prepareFundPaper(day, port) {
+  const meta = dataStore.loadStrategyMeta();
+  if (meta.paperMode === 'off') return null;
+  const delayed = (meta.qdii?.items || []).map(r => r.code);
+  return port ? fundPaperData.collect(port.heldRows, day, delayed)
+    : fundPaperData.warm(primaryFundHoldings(), day, delayed);
+}
 
 /* ---------------------------------------------------------
    量化实时预测（v2.24.0）

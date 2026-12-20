@@ -32,6 +32,8 @@
  */
 const { buildFactors } = require('../../lib/quant/factors');
 const quantService = require('./strategy-quant');
+const Paper = require('./fund-paper-review');
+const { prevTradingDay } = require('./paper-automation');
 const { createQdiiService } = require('./strategy-qdii');
 const { profileOf: qdiiProfile } = require('../../lib/quant/qdii');
 const { closingEstimates, historicalEstimates, verifiedHistory, openDecisionBars, markDisclosures } = require('./strategy-estimates');
@@ -245,6 +247,7 @@ function createStrategyLog(deps) {
     store.autoTune = clampAutoTune(meta.autoTune);
     // v2.23.0：量化增强状态（模型 / 因子 / 样本外指标）。旧记录没有该字段 → 默认关闭。
     store.quant = quantService.clampQuantConfig(meta.quant);
+    store.paperMode = Paper.modeOf(meta.paperMode);
     // v2.9.0：最近一次历史回测的元信息（区间/条数/跳过），只用于页面展示
     store.backfill = meta.backfill && typeof meta.backfill === 'object' ? meta.backfill : null;
     store.records = records
@@ -262,11 +265,14 @@ function createStrategyLog(deps) {
       factors:[], sample:null, live:null, compare:null, reason };
   }
 
-  function saveMeta(store) {
+  function saveMeta(store, paperMode) {
     // QDII 独立留存。此前异步启动的普通训练/调参不能覆盖刚刚写入的核对账本。
-    const archive = strategyStore.loadMeta()?.qdii;
+    const latest = strategyStore.loadMeta();
+    const archive = latest?.qdii;
+    const mode = paperMode ?? latest?.paperMode;
     strategyStore.saveMeta({
       ...(archive ? { qdii:archive } : {}),
+      ...(mode ? { paperMode:mode } : {}),
       rules: store.rules,
       bands: store.bands,
       tunes: (store.tunes || []).slice(-MAX_TUNES),
@@ -282,6 +288,19 @@ function createStrategyLog(deps) {
 
   function getRules() {
     return readStore().rules;
+  }
+
+  function paperState(store) {
+    const rows = deps.currentHoldings?.() || [];
+    const slotTime = deps.strategySlot?.() || '14:30';
+    const key = Paper.contextKey(rows,store,slotTime);
+    return Paper.evidence({ store, key, asOf:dateKeyOf(), judge });
+  }
+
+  function reviewPush(input) {
+    const store = readStore();
+    return Paper.review({ ...input, store:{ ...store, rules:input.rules }, judge,
+      holidays:deps.holidaysOf?.() || [], now:deps.paperClock?.() ?? Date.now() });
   }
 
   /* ---------------- 判定 ---------------- */
@@ -398,6 +417,12 @@ function createStrategyLog(deps) {
     const captured = closingEstimates(port, date || dateKeyOf(), Date.now());
     const forecasts = (port.heldRows || port.rows || []).filter(r=>r.held && r.quant)
       .map(r=>({code:String(r.code),quant:mapQuant(r.quant)})).filter(f=>f.quant);
+    // 被复核转为观察的原始方向仍需独立核对。与基金概率分开，防止缺价时
+    // 跨日补入未经核实的涨跌，或把观察信号计入实际动作的命中率。
+    const paperReview = source === 'push' && cls.paperReview;
+    if (paperReview?.timely) {
+      for (const item of paperReview.candidates) forecasts.push({ code:item.code, paper:true });
+    }
     // v2.33.0：这一天的决策是否真的建立在 15:00 冻结估值上（没有估值条目时为 null）。
     // 14:35 自动记录如果拿到的是盘中实时估值，这里就是 false —— 统计时应单独看。
     const estimateItems = recordItems.filter((it) => Object.prototype.hasOwnProperty.call(it, 'estimateFrozen'));
@@ -431,6 +456,7 @@ function createStrategyLog(deps) {
       eligible: (port.heldRows || port.rows || []).filter(r => r.held && !r.pctStale && r.price > 0
         && (r.decisionKind ?? r.pctKind) !== 'stale' && (r.decisionPct === undefined ? r.pct : r.decisionPct) != null).length,
       ...(forecasts.length ? { forecasts } : {}),
+      ...(paperReview ? { paperReview } : {}),
       ...(captured.length ? { closingEstimates: captured } : {}),
       // v2.33.0：true=全部基于 15:00 冻结估值；false=有盘中实时估值参与；null=没有估值类条目
       decisionFrozen,
@@ -493,7 +519,7 @@ function createStrategyLog(deps) {
       date: port.today, slotTime, source: 'push', market, rules, classified,
       bands: readStore().bands, late: shanghaiClockMinutes() > 15 * 60,
     });
-    return () => persistRecord({ ...record, sentAt: Date.now() });
+    return () => persistRecord({ ...record, sentAt: deps.paperClock?.() ?? Date.now() });
   }
 
   /* ---------------- 次日评价 ---------------- */
@@ -559,7 +585,8 @@ function createStrategyLog(deps) {
         // 优先用历史净值序列（与当前是否持有无关）
         const series = navSeries && navSeries.get(code);
         if (Array.isArray(series) && series.length) {
-          const hit = series.find((p) => p.d > String(record.date) && p.d <= windowEnd && p.d <= today && Number.isFinite(p.pct));
+          const hit = series.find((p) => p.d > String(record.date) && p.d <= windowEnd && p.d <= today && Number.isFinite(p.pct)
+            && (!item.paper || (p.verified && p.d === record.paperReview?.next)));
           if (hit) { navDate = hit.d; navPct = hit.pct; usable = true; }
         }
         if (!usable) {
@@ -568,6 +595,14 @@ function createStrategyLog(deps) {
           usable = Boolean(row) && row.pctKind === 'nav' && navDate > String(record.date)
             && navDate <= windowEnd && navDate <= today && row.pct != null && row.pct !== '' && Number.isFinite(Number(row.pct));
           navPct = usable ? Number(row.pct) : null;
+        }
+        if (!item.action && item.paper) {
+          const verifiedAt = deps.paperClock?.() ?? Date.now();
+          usable = usable && navDate === record.paperReview?.next && verifiedAt >= Date.parse(navDate + 'T15:00:00+08:00');
+          if (usable) filled = true;
+          forecasts.push({ ...item, evalPct:usable ? Number(navPct) : null, evalDate:usable ? navDate : '',
+            verifiedAt:usable ? verifiedAt : null });
+          continue;
         }
         if (!item.action && item.quant) {
           if (usable) filled = true;
@@ -646,6 +681,7 @@ function createStrategyLog(deps) {
     try {
       const res = await strategySeries(list, 60);
       const map = new Map();
+      const holidays = deps.holidaysOf?.();
       for (const it of (res && res.items) || []) {
         const arr = (it.points || [])
           .map((p) => ({ d: String(p.d || '').slice(0, 10), c: Number(p.c), pct: reportedReturn(p) }))
@@ -655,7 +691,10 @@ function createStrategyLog(deps) {
         for (let i = 1; i < arr.length; i += 1) {
           const prev = arr[i - 1];
           const cur = arr[i];
-          if (prev.c > 0) withPct.push({ d: cur.d, pct: cur.pct ?? round4(((cur.c - prev.c) / prev.c) * 100) });
+          // 场外只用已披露的单日涨跌，避免把分红拆分误判为下跌。场内由
+          // getFundPnlSeries(strategy:true) 提供已收盘行情，不能跨缺价日计算。
+          if (prev.c > 0) withPct.push({ d: cur.d, pct: cur.pct ?? round4(((cur.c - prev.c) / prev.c) * 100),
+            verified:cur.pct != null || (it.type === 'etf' && prevTradingDay(cur.d, holidays) === prev.d) });
         }
         if (withPct.length) map.set(String(it.code), withPct);
       }
@@ -1929,6 +1968,7 @@ function createStrategyLog(deps) {
     return {
       ok: true,
       scope: '主账号持仓（系统级口径）',
+      paperReview:paperState(store),
       updatedAt: Date.now(),
       all: pick(all),
       live: { ...pick(live), byAction: liveActions, lastEvaluated: live.lastEvaluated },
@@ -1965,6 +2005,7 @@ function createStrategyLog(deps) {
         date: r.date,
         slotTime: r.slotTime,
         sentAt: r.sentAt || null,
+        ...(r.paperReview ? { paperReview:r.paperReview } : {}),
         source: r.source,
         backfill: r.source === 'backfill' || Boolean(r.backfill),
         late: Boolean(r.late),
@@ -2005,6 +2046,7 @@ function createStrategyLog(deps) {
       stats,
       statsLive,
       statsPushed: buildStats(store, { source: 'push' }),
+      paperReview:paperState(store),
       statsBackfill,
       // v2.23.0：量化增强状态（模型指标 / 因子 IC / 对比 / 训练记录）
       quant: quantState(store),
@@ -2017,8 +2059,12 @@ function createStrategyLog(deps) {
     };
   }
 
-  function saveConfig({ rules, bands } = {}) {
+  function saveConfig({ rules, bands, paperMode } = {}) {
+    if (paperMode !== undefined && !Paper.MODES.includes(paperMode)) {
+      throw Object.assign(new Error('无效的模拟盘复核模式'), {status:400});
+    }
     const store = readStore();
+    if (paperMode !== undefined) store.paperMode = paperMode;
     const priorBands = store.bands;
     const priorRules = store.rules;
     // 与现有值合并：前端只提交弹窗里的字段，不能把没提交的（趋势确认 / 每日上限 /
@@ -2032,8 +2078,8 @@ function createStrategyLog(deps) {
     } else if (JSON.stringify(priorRules) !== JSON.stringify(store.rules)) {
       invalidateComparison(store, '策略参数已改变，请重新训练后再使用量化');
     }
-    saveMeta(store);
-    return { ok: true, rules: store.rules, bands: store.bands, quant: quantState(store) };
+    saveMeta(store, paperMode);
+    return { ok: true, rules: store.rules, bands: store.bands, quant: quantState(store), paperReview:paperState(store) };
   }
 
   /**
@@ -2153,6 +2199,7 @@ function createStrategyLog(deps) {
 
   return {
     getRules,
+    reviewPush,
     preparePushRecord,
     snapshot,
     performance,
