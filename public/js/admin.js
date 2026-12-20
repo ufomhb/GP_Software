@@ -2402,6 +2402,36 @@ function stPaperReviewLine(review) {
   return [coverage, used, review.reason].filter(Boolean).join(' · ');
 }
 
+function stPaperComparison(group, label) {
+  if (!group.base || !group.filtered || !n(group.days)) return '';
+  const row = (name, sample) => `<tr>
+    <td data-label="对照组">${name}</td>
+    <td data-label="命中 / 可判定">${n(sample.right)} / ${n(sample.decided)}</td>
+    <td data-label="方向命中率">${stPctText2(sample.hitRate)}</td>
+    <td data-label="方向覆盖率">${stPctText2(sample.coverageRate)}</td>
+  </tr>`;
+  return `<table class="admin-table st-windows" aria-label="${esc(label)}">
+    <thead><tr><th>对照组</th><th>命中 / 可判定</th><th>方向命中率</th><th>方向覆盖率</th></tr></thead>
+    <tbody>${row('原建议', group.base)}${row('筛选后（试算）', group.filtered)}</tbody>
+  </table>`;
+}
+
+function stPaperAddHistory(history) {
+  if (!history?.all) return '';
+  const row = (name, sample) => !sample ? '' : `<tr>
+    <td data-label="实盘记录">${name}</td>
+    <td data-label="可判定日">${n(sample.days)} 天</td>
+    <td data-label="命中 / 可判定">${n(sample.right)} / ${n(sample.decided)}</td>
+    <td data-label="命中率">${n(sample.decided) < ST_MIN_SAMPLES ? '样本不足' : stPctText2(sample.hitRate)}</td>
+  </tr>`;
+  return `<h3 class="st-window-title">当前持仓 · 回调加仓历史</h3>
+    <table class="admin-table st-windows" aria-label="当前持仓基金的回调加仓实盘记录">
+      <thead><tr><th>实盘记录</th><th>可判定日</th><th>命中 / 可判定</th><th>命中率</th></tr></thead>
+      <tbody>${row('全部时段', history.all)}${row('其中午后记录', history.afternoon)}${row('其中连续两天加仓', history.repeat)}</tbody>
+    </table>
+    <p class="admin-note">取最近 90 个已评价的实盘记录日。午后记录限 14:30 至 14:57 前保存且未经重记的建议，连续加仓按同一只基金相邻两个交易日统计。旧记录可能与发送内容有差异，仅供评估风险，不计入推送对照。</p>`;
+}
+
 function renderStrategyPaperReview(review) {
   const card = $('#stPaperReviewCard');
   if (!card) return;
@@ -2410,22 +2440,21 @@ function renderStrategyPaperReview(review) {
   const mode = ['off', 'shadow'].includes(review.mode) ? review.mode : 'auto';
   $('#stPaperMode').value = mode;
   const active = mode === 'auto' && review.passed === true;
+  const add = review.add;
   const status = mode === 'off' ? '复核已关闭' : mode === 'shadow' ? '仅作对照，保留原建议'
-    : active ? '推送对照已达标，可将方向冲突的建议转为观察' : '推送对照尚未达标，保留原建议';
+    : !active ? '推送对照尚未达标，保留原建议'
+      : add ? '总体对照已达标，方向冲突的减仓建议可转为观察' : '推送对照已达标，可将方向冲突的建议转为观察';
   $('#stPaperReviewMeta').textContent = `可判定的推送日 ${n(review.days)} 天 · 有共识 ${n(review.coveredDays)} 天 · 方向冲突 ${n(review.conflicts)} 条`;
-  const row = (label, sample) => `<tr>
-    <td data-label="对照组">${label}</td>
-    <td data-label="命中 / 可判定">${n(sample.right)} / ${n(sample.decided)}</td>
-    <td data-label="方向命中率">${stPctText2(sample.hitRate)}</td>
-    <td data-label="方向覆盖率">${stPctText2(sample.coverageRate)}</td>
-  </tr>`;
-  const comparison = review.base && review.filtered && n(review.days) > 0
-    ? `<table class="admin-table st-windows" aria-label="同批定时推送的次日方向对照">
-        <thead><tr><th>对照组</th><th>命中 / 可判定</th><th>方向命中率</th><th>方向覆盖率</th></tr></thead>
-        <tbody>${row('原建议', review.base)}${row('筛选后（试算）', review.filtered)}</tbody>
-      </table>` : '';
+  const addActive = active && add?.passed === true;
+  const addStatus = addActive ? '方向冲突的加仓建议可转为观察'
+    : !n(add?.days) ? '样本不足，保留原建议' : add.passed ? '单项达标，当前保留原建议' : '尚未达标，保留原建议';
+  const addSummary = !add ? '' : `<h3 class="st-window-title">加仓独立对照 · ${addStatus}</h3>
+    <p class="admin-note">可判定 ${n(add.days)} 天 · 冲突 ${n(add.conflicts)} 条 · 试算拦下错误加仓 ${n(add.avoided)} 条 · 误拦正确加仓 ${n(add.missed)} 条</p>
+    ${add.reason && mode !== 'off' ? `<div class="st-quant-reason">${esc(add.reason)}</div>` : ''}
+    ${stPaperComparison(add, '同批定时推送的次日加仓对照')}`;
   $('#stPaperReviewSummary').innerHTML = `<div class="st-model-result${active ? ' active' : ''}"><b>${status}</b>
-    ${review.reason && mode !== 'off' ? `<div class="st-quant-reason">${esc(review.reason)}</div>` : ''}</div>${comparison}`;
+    ${review.reason && mode !== 'off' ? `<div class="st-quant-reason">${esc(review.reason)}</div>` : ''}</div>
+    ${stPaperComparison(review, '同批定时推送的次日方向对照')}${addSummary}${stPaperAddHistory(review.history)}`;
 }
 
 async function stPaperSave() {
@@ -2678,7 +2707,8 @@ function stEstimateCoverage(quality) {
   if (!quality?.openFunds) return '';
   const estimated = quality.reconstructed ? ' · 事后推算 ' + n(quality.reconstructed) + ' 条' : '';
   return ' · 场外当日留存 ' + n(quality.observed) + ' 条' + estimated
-    + ' · 因留存不足排除 ' + n(quality.excludedDays) + ' 天 · 可验证 ' + n(quality.usableDays) + ' 天'
+    + ' · 因留存不足排除 ' + n(quality.excludedDays) + ' 天'
+    + (quality.actionDays != null ? ' · 训练候选 ' : ' · 可验证 ') + n(quality.usableDays) + ' 天'
     + (quality.unknownNavDate ? ' · ' + n(quality.unknownNavDate) + ' 条旧估值缺少当时的净值披露日期' : '');
 }
 
@@ -2896,20 +2926,25 @@ function renderQuantSummary(cfg) {
 
 function quantCoverageNote(cfg) {
   const s=cfg.sample, c=s?.coverage;
-  if (!Array.isArray(c?.funds) || !c.funds.length) return '';
-  const q=s.quality || {}, lowest=c.funds[0];
-  const rows=c.funds.map(f=>`<div class="admin-kv st-long">
+  const q=s?.quality || {}, funds=Array.isArray(c?.funds) ? c.funds : [];
+  const separated = q.actionDays != null;
+  if (!funds.length && !separated) return '';
+  const rows=funds.map(f=>`<div class="admin-kv st-long">
     <span>${esc(f.code)} · 最近留存 ${esc(f.last || '暂无')}</span>
     <b>留存 ${n(f.observed)} 天 · 可配对 ${n(f.paired)} 条${f.unknownNavDate?' · 无披露日期 '+n(f.unknownNavDate)+' 条':''}</b>
   </div>`).join('');
+  const scope = separated
+    ? `<p>${n(q.separateQdii) ? `已单列 ${n(q.separateQdii)} 只 QDII，缺估值时不影响其他基金训练。` : ''}全组合加减仓对照最多可用 ${n(q.actionDays)} 天。
+        ${n(q.boundedNavDate) ? `有 ${n(q.boundedNavDate)} 条旧估值按实盘留存的净值日期限制可用数据。` : ''}</p>`
+    : q.excludedDays ? `<p>留存最少的场外基金为 <b>${esc(funds[0].code)}</b>，共 ${n(funds[0].observed)} 天。缺少当日估值的日期不参与训练和调参。</p>` : '';
   return `<div class="quant-coverage">
-    <h3 class="st-window-title">样本检查 · 全组合可验证 ${n(q.usableDays)} / ${n(q.totalDays)} 天</h3>
-    <p>组合训练样本 ${n(s.rows)} 条，上涨 ${n(s.counts?.up)}、震荡 ${n(s.counts?.flat)}、下跌 ${n(s.counts?.down)}。
+    <h3 class="st-window-title">样本检查 · ${separated ? '训练候选' : '全组合可验证'} ${n(q.usableDays)} / ${n(q.totalDays)} 天</h3>
+    ${scope}
+    <p>训练样本 ${n(s.rows)} 条，上涨 ${n(s.counts?.up)}、震荡 ${n(s.counts?.flat)}、下跌 ${n(s.counts?.down)}。
       训练至少需要 ${n(cfg.gate?.minSamples)} 条，每类至少 ${n(cfg.gate?.minPerClass)} 条。</p>
-    ${q.excludedDays ? `<p>留存最少的场外基金为 <b>${esc(lowest.code)}</b>，共 ${n(lowest.observed)} 天。缺少当日估值的日期不参与训练和调参。</p>`:''}
-    <details id="stEstimateCoverage"><summary>逐只看估值留存 · ${n(c.funds.length)} 只场外基金</summary>
+    ${!rows ? '' : `<details id="stEstimateCoverage"><summary>逐只看估值留存 · ${n(funds.length)} 只场外基金</summary>
     <p>逐只对照后续净值，共 ${n(c.days)} 个日期、${n(c.paired)} 条配对。上涨 ${n(c.counts?.up)}、震荡 ${n(c.counts?.flat)}、下跌 ${n(c.counts?.down)}。这里只检查资料是否齐全，配对数不能当成预测次数。</p>
-    <div class="admin-kv-list">${rows}</div></details>
+    <div class="admin-kv-list">${rows}</div></details>`}
   </div>`;
 }
 

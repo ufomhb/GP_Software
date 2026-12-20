@@ -36,7 +36,8 @@ const Paper = require('./fund-paper-review');
 const { prevTradingDay } = require('./paper-automation');
 const { createQdiiService } = require('./strategy-qdii');
 const { profileOf: qdiiProfile } = require('../../lib/quant/qdii');
-const { closingEstimates, historicalEstimates, verifiedHistory, openDecisionBars, markDisclosures } = require('./strategy-estimates');
+const { closingEstimates, historicalEstimates, verifiedHistory, openDecisionBars, markDisclosures, disclosureEvidence } = require('./strategy-estimates');
+const { compareQuantAdds } = require('./fund-add-history');
 
 const DEFAULT_BANDS = {
   addBand: 0.3,   // 加仓：次日涨 ≥ 0.3% 算对，跌 ≤ -0.3% 算错
@@ -294,7 +295,7 @@ function createStrategyLog(deps) {
     const rows = deps.currentHoldings?.() || [];
     const slotTime = deps.strategySlot?.() || '14:30';
     const key = Paper.contextKey(rows,store,slotTime);
-    return Paper.evidence({ store, key, asOf:dateKeyOf(), judge });
+    return Paper.evidence({ store, key, asOf:dateKeyOf(), judge, rows, holidays:deps.holidaysOf?.() || [] });
   }
 
   function reviewPush(input) {
@@ -857,7 +858,14 @@ function createStrategyLog(deps) {
      ------------------------------------------------- */
   let historyCache = null; // { at, key, history }
 
-  async function buildHistory({ days = 130, refresh = false, validationOnly = false } = {}) {
+  function delayedCodes(rows, meta = strategyStore.loadMeta()) {
+    const archived = new Set((meta?.qdii?.items || []).map(p => String(p.code)));
+    return (rows || []).filter(r => r.held !== false && (archived.has(String(r.code)) || qdiiProfile(r)))
+      .map(r => String(r.code)).sort();
+  }
+
+  async function buildHistory({ days = 130, refresh = false, validationOnly = false, quantOnly = false } = {}) {
+    if (quantOnly) validationOnly = true;
     const windowDays = Math.max(30, Math.min(180, Math.trunc(Number(days) || 130)));
     const bad = (m) => Object.assign(new Error(m), { status: 400 });
     if (typeof getFundPnlSeries !== 'function') {
@@ -869,16 +877,27 @@ function createStrategyLog(deps) {
     const held = (port && (port.heldRows || (port.rows || []).filter((r) => r.held))) || [];
     if (!held.length) throw bad('还没有录入持仓：先在「自选基金」表格点「仓」填份额，再回测');
 
-    const codes = held.map((r) => String(r.code)).filter(Boolean);
-    const cacheKey = JSON.stringify([windowDays, dateKeyOf(), validationOnly, held.map((r) => [r.code, r.shares, r.cost, r.type])]);
+    // 基金概率模型按披露节奏分开取样。组合指纹、回放、参数体检仍覆盖完整持仓。
+    const delayed = new Set(delayedCodes(held));
+    const separate = quantOnly ? [...delayed] : [];
+    const universe = held.map((r) => String(r.code)).filter(Boolean);
+    const codes = universe.filter(c => !separate.includes(c));
+    if (!codes.length) throw bad('当前持仓均为 QDII，请使用独立的 QDII 预测与验证');
+    const cacheKey = JSON.stringify([windowDays, dateKeyOf(), validationOnly, quantOnly, [...delayed],
+      held.map((r) => [r.code, r.shares, r.cost, r.type])]);
     if (!refresh && historyCache && historyCache.key === cacheKey && Date.now() - historyCache.at < 10 * 60 * 1000) {
       return historyCache.history;
     }
 
     const rawDays = windowDays + 80;
     const seriesRes = await strategySeries(codes, Math.min(500, rawDays));
-    const items = (seriesRes && seriesRes.items) || [];
+    const items = (seriesRes?.items || []).filter(it => codes.includes(String(it.code)));
     if (!items.length) throw bad('净值历史取不到，稍后再试');
+    // 仅为同组合动作验证保留 QDII 市值。独立调用失败不能拖垮普通基金取样。
+    if (separate.length) {
+      const weights = await strategySeries(separate, Math.min(500, rawDays)).catch(() => null);
+      items.push(...(weights?.items || []).filter(it => separate.includes(String(it.code))));
+    }
 
     // 每只基金：日期 → { nav, pct }（pct 相对前一交易日）
     const navByCode = new Map();
@@ -894,7 +913,7 @@ function createStrategyLog(deps) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !(c > 0)) continue;
         if (d > today) continue;
         m.set(d, { nav: c, pct: reportedReturn(p) });
-        calendarSet.add(d);
+        if (!separate.includes(code)) calendarSet.add(d);
       }
       const ds = [...m.keys()].sort();
       for (let i = 1; i < ds.length; i += 1) {
@@ -925,23 +944,42 @@ function createStrategyLog(deps) {
       if (byCode || byType) etfSet.add(code);
     }
     const funds = held.filter(r => !etfSet.has(String(r.code))).map(r => ({ code: String(r.code), name: r.name || '' }));
-    const delayed = new Set((strategyStore.loadMeta()?.qdii?.items || []).map(p => p.code));
-    for (const fund of funds) if (qdiiProfile(fund)) delayed.add(fund.code);
+    const records = funds.length ? readStore().records : [];
     const { values: estMap, quality, excludedDates, estimatedDates } = await historicalEstimates({
-      funds, dates: plan, records: funds.length ? readStore().records : [], frozen: frozenEstimateOn,
+      funds: funds.filter(f => !separate.includes(f.code)), dates: plan, records, frozen: frozenEstimateOn,
       reconstruct: validationOnly ? null : estimateFundHistPctBatch,
     });
+    const delayedMap = separate.length ? (await historicalEstimates({
+      funds: funds.filter(f => separate.includes(f.code)), dates: plan, records, frozen: frozenEstimateOn,
+    })).values : new Map();
+    const allEstimates = new Map([...estMap, ...delayedMap]);
+    const evidence = quantOnly ? disclosureEvidence(records, allEstimates) : null;
+    const actionDates = new Set();
+    if (quantOnly) {
+      quality.separateQdii = separate.length;
+      quality.boundedNavDate = 0;
+    }
     const openPoints = new Map();
     quality.unknownNavDate = 0;
-    for (const [code, observations] of estMap) {
+    for (const [code, observations] of allEstimates) {
       const series = navByCode.get(code) || new Map();
-      markDisclosures(series, observations, today);
-      quality.unknownNavDate += [...observations.values()].filter(v => v.observed && !v.navDate).length;
+      if (evidence) evidence.mark(code, series, today);
+      else markDisclosures(series, observations, today);
       const dates = datesByCode.get(code) || [];
       openPoints.set(code, dates.map(d => ({ d, c: series.get(d).nav, pct: series.get(d).pct })));
+      if (delayedMap.has(code)) continue;
+      quality.unknownNavDate += [...observations.values()].filter(v => v.observed && !v.navDate).length;
       for (const d of plan) {
-        const through = observations.get(d)?.navDate;
+        const obs = observations.get(d);
+        const through = obs?.navDate;
         if (through && through < d && !series.has(through)) excludedDates.add(d);
+        if (evidence && obs && !through) {
+          const bound = evidence.at(code, d).through;
+          if (bound && series.has(bound)) {
+            obs.through = bound;
+            quality.boundedNavDate++;
+          }
+        }
       }
     }
     quality.excludedDays = excludedDates.size;
@@ -1077,8 +1115,13 @@ function createStrategyLog(deps) {
             } catch { advice = null; }
           }
         } else {
-          const est = estMap.get(code)?.get(date);
-          barsForFactors = openDecisionBars(openPoints.get(code) || [], date, est?.pct, est?.navDate);
+          const est = allEstimates.get(code)?.get(date);
+          const proof = delayedMap.has(code) ? evidence.at(code, date) : null;
+          const through = est?.navDate || est?.through || proof?.through;
+          // 无法确认当时披露到哪天，只跳过这一行，不让未知净值进入因子。
+          // 缺估值的 QDII 只在实盘明确为待更新时按已知净值计入组合权重。
+          if (quantOnly && (!through || (!est && !proof?.pending))) { skipped++; continue; }
+          barsForFactors = openDecisionBars(openPoints.get(code) || [], date, est?.pct, through);
           const decisionBar = barsForFactors.at(-1);
           const prev = decisionBar?.est ? barsForFactors.at(-2) : decisionBar;
           if (!prev) { skipped += 1; continue; }
@@ -1125,6 +1168,7 @@ function createStrategyLog(deps) {
           advice,
         });
       }
+      if (quantOnly && rows.length === held.length) actionDates.add(date);
       if (!rows.length) { rowsByDate.set(date, []); factorsByDate.set(date, factorMap); continue; }
       const marketValue = rows.reduce((s, x) => s + x.marketValue, 0);
       let costValue = 0;
@@ -1156,6 +1200,7 @@ function createStrategyLog(deps) {
       marketOf(date);
     }
 
+    if (quantOnly) quality.actionDays = actionDates.size;
     const history = {
       holdingKey:quantService.holdingKey(held),
       days: windowDays,
@@ -1173,6 +1218,7 @@ function createStrategyLog(deps) {
       skipped,
       estimateKinds, quality, excludedDates, estimatedDates,
       ...(validationOnly ? {openObservations:estMap,asOf:today} : {}),
+      ...(quantOnly ? {universe, separate, actionDates} : {}),
       // v2.23.0：逐日因子快照，量化数据集从这里构造（日期 → 代码 → 因子）
       factorsByDate,
       at: Date.now(),
@@ -1236,6 +1282,7 @@ function createStrategyLog(deps) {
       quant: { hitRate: rate(b), coverageRate: b.coverageRate, decided: b.decided, total: b.total, objective: objB },
       hitRateDelta: rate(a) !== null && rate(b) !== null ? round4(rate(b) - rate(a)) : null,
       objectiveDelta: objA !== null && objB !== null ? round4(objB - objA) : null,
+      add: compareQuantAdds(baselineRecords, records),
     };
   }
 
@@ -1251,7 +1298,7 @@ function createStrategyLog(deps) {
     try {
       const store = readStore();
       const windowDays = Math.max(60, Math.min(180, Math.trunc(Number(days) || store.quant.days || 120)));
-      const history = verifiedHistory(await buildHistory({ days: windowDays, refresh: refresh !== false, validationOnly: true }));
+      const history = verifiedHistory(await buildHistory({ days: windowDays, refresh: refresh !== false, quantOnly: true }));
       if (history.missing.length) return { ok: false, reason: '有 ' + history.missing.length + ' 只持仓缺少历史数据，已暂停训练，请稍后重试' };
       const result = await quantService.trainInWorker({ history, bands: store.bands, config:{ days:windowDays } });
 
@@ -1267,7 +1314,7 @@ function createStrategyLog(deps) {
       const model = result.model;
       if (model && result.validation?.length) {
         const preds = quantService.predictForHistory({ validation: result.validation });
-        const dates = history.dates.filter((d) => preds.has(d));
+        const dates = history.dates.filter((d) => preds.has(d) && history.actionDates.has(d));
         // 两侧保留完全相同的组合和日期，缺预测的标的按规则处理，保持权重与每日上限一致。
         const sample = { ...history, dates };
         const baseline = replay(sample, store.rules, store.bands);
@@ -1276,13 +1323,15 @@ function createStrategyLog(deps) {
           const range = r => r.date >= from && r.date <= to;
           return {from, to, ...quantCompareOf(withQuant.records.filter(range), baseline.records.filter(range))};
         });
-        compare = { ...quantCompareOf(withQuant.records, baseline.records), windows,
+        if (dates.length) compare = { ...quantCompareOf(withQuant.records, baseline.records), windows,
           method: 'walk-forward', from: dates[0], to: dates.at(-1), days: dates.length };
       }
 
       const latest = readStore();
       const prev = latest.quant;
-      if (history.holdingKey && deps.currentHoldings && quantService.holdingKey(deps.currentHoldings()) !== history.holdingKey) {
+      const current = deps.currentHoldings?.();
+      if (current && (quantService.holdingKey(current) !== history.holdingKey
+        || JSON.stringify(delayedCodes(current)) !== JSON.stringify(history.separate))) {
         return { ok:false, reason:'训练期间持仓已变化，请使用最新持仓重新训练' };
       }
       if (JSON.stringify([latest.bands,latest.rules,prev.days]) !== JSON.stringify([store.bands,store.rules,store.quant.days])) {
@@ -1295,6 +1344,10 @@ function createStrategyLog(deps) {
           ? '同日加减仓对照样本不足（两组均需至少 10 条可判定建议）'
           : '量化增强后的方向命中率与覆盖率综合表现低于规则基线';
         result.reason = [result.reason, reason].filter(Boolean).join('。');
+      }
+      if (compare && !compare.add.passed) {
+        result.usable = false;
+        result.reason = [result.reason, compare.add.reason].filter(Boolean).join('。');
       }
       if (!compare && result.usable) {
         result.usable = false;
@@ -1310,7 +1363,8 @@ function createStrategyLog(deps) {
         sample: result.sample,
         metrics: result.metrics,
         factors: result.factors,
-        model: ok ? {...model,trainedAt:result.trainedAt,universe:[...history.codes].sort(),holdingKey:history.holdingKey} : null,
+        model: ok ? {...model,trainedAt:result.trainedAt,universe:[...history.universe].sort(),
+          delayed:history.separate,holdingKey:history.holdingKey} : null,
         live:null,
         compare,
         history: [
@@ -1363,7 +1417,9 @@ function createStrategyLog(deps) {
     const store = storeLike || readStore();
     const snap = quantService.snapshotOf(store.quant);
     if (snap.usable && store.quant.model?.holdingKey && deps.currentHoldings) {
-      if (quantService.holdingKey(deps.currentHoldings()) !== store.quant.model.holdingKey) {
+      const current = deps.currentHoldings();
+      if (quantService.holdingKey(current) !== store.quant.model.holdingKey
+        || (store.quant.model.delayed && JSON.stringify(delayedCodes(current)) !== JSON.stringify(store.quant.model.delayed))) {
         snap.usable = false;
         snap.reason = '持仓代码、份额或成本已变化，当前按规则分析，请用新组合重新训练';
       }
@@ -1387,9 +1443,9 @@ function createStrategyLog(deps) {
     const q = quantService.clampQuantConfig(meta?.quant);
     const model = quantService.matchedModel(q, rows);
     if (!model) return null;
-    const delayed = new Set((meta?.qdii?.items || []).map(p => p.code));
-    for (const row of rows || []) if (row?.held && qdiiProfile(row)) delayed.add(String(row.code));
-    return delayed.size ? {...model, delayed:[...delayed]} : model;
+    const delayed = rows ? delayedCodes(rows, meta) : model.delayed || (meta?.qdii?.items || []).map(p => String(p.code));
+    if (model.delayed && JSON.stringify(model.delayed) !== JSON.stringify(delayed)) return null;
+    return delayed.length ? {...model, delayed} : model;
   }
 
   async function backfillNow({ days = 130, force = false } = {}) {

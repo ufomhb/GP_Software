@@ -4,6 +4,7 @@
 const { createHash } = require('node:crypto');
 const A = require('./paper-automation');
 const { matchedModel } = require('./strategy-quant');
+const { historyOfAdds, isDip } = require('./fund-add-history');
 const VERSION = 'fund-stock-1';
 const MODES = ['auto', 'shadow', 'off'];
 const modeOf = mode => MODES.includes(mode) ? mode : 'auto';
@@ -22,7 +23,7 @@ function contextKey(rows, store, slotTime) {
   const { rules, bands, quant } = store;
   const model = usesModel(rules) && matchedModel(quant, rows);
   return createHash('sha256').update(JSON.stringify([VERSION,codes,slotTime,rules,
-    bands.addBand,bands.cutBand,model ? [model.version,quant.days] : null])).digest('hex');
+    bands.addBand,bands.cutBand,model ? [model.version,quant.days,...(model.delayed || []).slice().sort()] : null])).digest('hex');
 }
 
 function metrics(days, filtered) {
@@ -40,7 +41,34 @@ function compare(days) {
     improved:filtered.decided > 0 && filtered.hitRate > base.hitRate && score(filtered) > score(base) };
 }
 
-function evidence({ store, key, asOf, judge }) {
+// 总体有效不能代表加仓有效。按原加仓方向独立重算，保留分母和转观察后的次日标签。
+// 每日等权时，同一天多只基金只占一个交易日，另用保留率限制整批过滤。
+function addEvidence(recent) {
+  const rows = recent.map(d => ({...d,items:d.items.filter(i => i.action === 'add')}));
+  const {base,filtered,conflicts,improved} = compare(rows);
+  const sample = rows.filter(d => d.items.length);
+  const days = sample.length;
+  const conflictDays = sample.filter(d => d.items.some(i => i.conflict)).length;
+  const coveredDays = sample.filter(d => d.items.some(i => i.covered)).length;
+  const missed = base.right - filtered.right;
+  const dailyRate = filter => {
+    const rates = sample.map(d => metrics([d],filter).hitRate).filter(Number.isFinite);
+    return rates.length ? rates.reduce((s,r) => s+r,0) / rates.length : null;
+  };
+  const dayGain = filtered.decided ? dailyRate(true) - dailyRate(false) : null;
+  const split = Math.floor(days / 2);
+  const reason = days < 10 || base.decided < 15 ? '加仓需至少 10 个可判定日、15 条结果'
+    : coveredDays < 5 || conflictDays < 3 || conflicts < 4 ? '加仓需 5 天有共识，至少 3 天合计 4 条分歧'
+    : filtered.decided < .7 * base.decided ? '可判定加仓保留不足七成'
+    : !improved || filtered.hitRate - base.hitRate < .03 - 1e-9 || !(dayGain > 1e-9)
+      ? '加仓需提高至少 3 个百分点，按日等权和覆盖调整后也要改善'
+    : ![sample.slice(0,split),sample.slice(split)].every(part => compare(part).improved)
+      ? '加仓前后两段未同时改善' : '';
+  return { base, filtered, days, coveredDays, conflicts, conflictDays, missed, avoided:conflicts-missed,
+    dayGain, passed:!reason, reason:reason || '加仓分段与按日等权对照均改善' };
+}
+
+function reviewContext({ store, key, asOf, judge, rows = [], holidays = [] }) {
   const matched = [];
   const mode = modeOf(store.paperMode);
   const seen = new Set();
@@ -53,7 +81,10 @@ function evidence({ store, key, asOf, judge }) {
     const labels = new Map((record.eval.forecasts || []).filter(f => f.paper).map(f => [f.code, f]));
     const directions = new Map((p.funds || []).map(f => [f.code,f.side]));
     const items = [];
+    const used = new Set();
     for (const candidate of p.candidates) {
+      if (used.has(candidate.code)) continue;
+      used.add(candidate.code);
       const f = labels.get(candidate.code);
       if (!['add','cut'].includes(candidate.action) || !Number.isFinite(f?.evalPct)
         || f.evalDate !== p.next || !(f.evalDate > record.date && f.evalDate < asOf)
@@ -62,7 +93,7 @@ function evidence({ store, key, asOf, judge }) {
       const { verdict } = judge(candidate.action, f.evalPct, record.bands);
       if (verdict === 'right' || verdict === 'wrong') {
         const side = directions.get(candidate.code);
-        items.push({ right:verdict === 'right', covered:Math.abs(side) === 1,
+        items.push({ action:candidate.action, right:verdict === 'right', covered:Math.abs(side) === 1,
           conflict:candidate.conflict === true && side === (candidate.action === 'add' ? -1 : 1) });
       }
     }
@@ -83,7 +114,16 @@ function evidence({ store, key, asOf, judge }) {
     : !improved || filtered.hitRate - base.hitRate < .03 - 1e-9 ? '命中提升未达 3 个百分点或覆盖调整后无增益'
     : ![decided.slice(0,split),decided.slice(split)].every(part => compare(part).improved)
       ? '前后两段未同时改善' : '';
-  return { mode, days, coveredDays, base, filtered, conflicts, passed:!reason, reason:reason || '前后两段均改善' };
+  const add = addEvidence(recent);
+  const codes = new Set(rows.filter(r => r.held).map(r => String(r.code)));
+  const { history, previous } = historyOfAdds({records:store.records,codes,asOf,holidays,judge});
+  const stats = { mode, days, coveredDays, base, filtered, conflicts, passed:!reason,
+    reason:reason || '前后两段均改善', add, history };
+  return {stats,previous};
+}
+
+function evidence(input) {
+  return reviewContext(input).stats;
 }
 
 const engineLabels = { rules:'技术', adaptive:'自适应', multi:'多周期', breadth:'增强', trend:'趋势' };
@@ -100,7 +140,7 @@ function review({ port, classified, data, store, slotTime, judge, now = Date.now
   const { today, rows } = port;
   const held = rows.filter(r => r.held);
   const key = contextKey(rows, store, slotTime);
-  const stats = evidence({ store, key, asOf:today, judge });
+  const {stats,previous} = reviewContext({ store, key, asOf:today, judge, rows, holidays });
   const timely = onTime(today,slotTime,now) && A.isTradingDay(today,holidays);
   const fresh = data && Number.isFinite(data.at) && data.at <= now && now - data.at <= 30000
     && onTime(today,slotTime,data.at);
@@ -112,7 +152,7 @@ function review({ port, classified, data, store, slotTime, judge, now = Date.now
   const covered = funds.filter(f => f.side).length;
   const model = matchedModel(store.quant, rows);
   const mismatch = usesModel(store.rules) && [...classified.add,...classified.cut].some(i =>
-    i.rule !== 'concentration' && (model ? i.quant?.model !== model.version
+    i.rule !== 'concentration' && !model?.delayed?.includes(String(i.code)) && (model ? i.quant?.model !== model.version
       || (model.trainedAt && i.quant?.trainedAt !== model.trainedAt) : !!i.quant));
   const enabled = stats.mode === 'auto' && stats.passed && timely && !!covered && !mismatch;
   const reason = !timely ? '不在下午准点推送窗口'
@@ -125,14 +165,22 @@ function review({ port, classified, data, store, slotTime, judge, now = Date.now
     if (item.rule === 'concentration') return [item];
     const signal = signals.get(item.code);
     const conflict = signal?.side === (item.action === 'add' ? -1 : 1);
-    candidates.push({ code:item.code, action:item.action, conflict });
+    const dip = isDip(item);
+    const repeat = dip && previous.has(String(item.code));
+    candidates.push({ code:item.code, action:item.action, conflict, ...(dip ? { rule:item.rule, repeat } : {}) });
     const text = explain(signal);
-    if (conflict && enabled) {
+    const canFilter = enabled && (item.action !== 'add' || stats.add.passed);
+    const history = stats.history.afternoon;
+    const note = !dip ? '' : (repeat ? '。连续两个交易日触发回调加仓，留意延续下跌风险' : '')
+      + (history.decided ? '。当前持仓同类午后记录命中 ' + history.right + '/' + history.decided
+        + '（' + history.days + ' 天）' : '');
+    if (conflict && canFilter) {
       observe.push({ ...item, rule:'paper-conflict', targetShares:item.shares, delta:0, ratioPct:0,
-        reason:'原' + (item.action === 'add' ? '加仓' : '减仓') + '信号与' + text + '相反，本次观察' });
+        reason:'原' + (item.action === 'add' ? '加仓' : '减仓') + '信号与' + text + '相反，本次观察' + note });
       return [];
     }
-    return text ? [{ ...item, reason:item.reason + '。' + text + (conflict ? '，与原建议相反，仅记录' : '') }] : [item];
+    const detail = text ? '。' + text + (conflict ? '，与原建议相反，仅记录' : '') : '';
+    return detail || note ? [{ ...item, reason:item.reason + detail + note }] : [item];
   };
   // 原有每日上限、量化否决和风控都已执行。移入观察后不从候补名单递补。
   const add = classified.add.flatMap(filter), cut = classified.cut.flatMap(filter);
@@ -154,9 +202,14 @@ function reportLine(p) {
   const { base, filtered, days } = p.stats;
   const comparison = base.decided ? '。同批实推 ' + days + ' 天，原方向命中 ' + base.right + '/' + base.decided
     + '，筛选试算 ' + filtered.right + '/' + filtered.decided : '';
-  const status = p.used ? p.used + ' 条转观察' : p.mode === 'auto' && p.stats.passed && p.covered && !p.mismatch ? '无需过滤' : '保留原建议';
+  const add = p.stats.add;
+  const focus = !add || !p.candidates?.some(i => i.action === 'add') ? ''
+    : '。加仓' + (p.stats.passed && add.passed && p.mode === 'auto' ? '对照达标' : '仅对照')
+      + (add.base.decided ? '，原命中 ' + add.base.right + '/' + add.base.decided
+        + '，筛选试算 ' + add.filtered.right + '/' + add.filtered.decided : '，暂无可判定配对');
+  const status = p.used ? p.used + ' 条转观察' : '保留原建议';
   return '模拟盘复核 ' + p.covered + '/' + p.held + ' 只形成共识，' + status + '（' + p.reason + '）' + comparison
-    + '。披露重仓股方向仅供参考。';
+    + focus + '。披露重仓股方向仅供参考。';
 }
 
 module.exports = { MODES, modeOf, contextKey, evidence, review, reportLine };

@@ -108,8 +108,43 @@ test('无覆盖的推送不能凑够共识日，基金量化失效时不借用�
   assert.equal(contextKey(rows,{...s,quant:{...quant,model:{version:'unit',universe:[]}}},slotTime),key);
 });
 
-test('仅达标且准时才转观察，集中度强制减仓与每日上限优先，不能增加仓位或反向', () => {
+// 8 个分歧中，6 个是加仓、2 个是减仓。过滤后仍保留 14/20 条加仓。
+function addQualified() {
   const s = paired();
+  for (const i of [1,11]) {
+    const r = s.records[i];
+    const p = r.paperReview;
+    p.candidates[0].conflict = false;
+    p.candidates[1].conflict = true;
+    p.funds = [signal('010001',1),signal('010002',1)];
+    r.eval.forecasts[0].evalPct = 1;
+    r.eval.forecasts[1].evalPct = 1;
+  }
+  return s;
+}
+
+test('总体达标不能掩盖加仓过度过滤、错拦或分段失效', () => {
+  const run = store => review({...input,store});
+  const failed = run(paired());
+  assert.equal(failed.paperReview.stats.passed,true);
+  assert.equal(failed.paperReview.stats.add.passed,false);
+  assert.equal(failed.add.length,1);
+  assert.match(failed.paperReview.stats.add.reason,/七成/);
+  const qualified=addQualified();
+  const add = run(qualified).paperReview.stats.add;
+  assert.equal(add.passed,true);
+  assert.equal(add.avoided,6);
+  assert.equal(add.missed,0);
+  assert.equal(add.dayGain > 0,true);
+  for (const r of qualified.records.slice(10)) r.eval.forecasts[0].evalPct=1;
+  const weaker = run(qualified);
+  assert.equal(weaker.paperReview.stats.add.missed,3);
+  assert.equal(weaker.paperReview.stats.add.passed,false);
+  assert.equal(weaker.add.length,1);
+});
+
+test('仅达标且准时才转观察，集中度强制减仓与每日上限优先，不能增加仓位或反向', () => {
+  const s = addQualified();
   const run = opts => review({...input,store:s,...opts});
   const filtered = run();
   assert.equal(filtered.add.length,0);
@@ -205,7 +240,7 @@ test('预热与预览不落账，发送失败重试，成功只存一次，晚�
 });
 
 test('转观察的基金清仓后仍独立验证，只看正式次日涨跌，排除后续日期、分红推算和未来数据',async t=>{
-  const {service,log,state}=setup(t,paired());
+  const {service,log,state}=setup(t,addQualified());
   t.mock.timers.setTime(at(day));
   await service.runPushTick();
   const rec=state.records.get(day);

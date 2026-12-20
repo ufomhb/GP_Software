@@ -367,13 +367,18 @@ export function renderStrategyPerformance(data) {
   const review = data.paperReview;
   let reviewSummary = '';
   if (review) {
+    const add = review.add;
     const status = review.mode === 'off' ? '已关闭' : review.mode === 'shadow' ? '仅对照'
-      : review.passed === true ? '已达标，可过滤方向冲突的建议' : '尚未达标，保留原建议';
+      : review.passed !== true ? '尚未达标，保留原建议'
+        : add && add.passed !== true ? '总体达标，仅减仓可过滤方向冲突的建议' : '已达标，可过滤方向冲突的建议';
     const result = x => `${rate(x.hitRate)}（${nf(x.decided, 0)} 条）`;
     const comparison = review.base && review.filtered && Number(review.days) > 0
       ? ` · 同批 ${nf(review.days, 0)} 个推送日，原建议命中率 ${result(review.base)}，筛选试算 ${result(review.filtered)}`
       : '';
-    reviewSummary = `<p class="muted small mt12">系统重仓股复核 · ${status}${comparison}</p>`;
+    const addComparison = !add ? '' : add.base && add.filtered && Number(add.days) > 0
+      ? `<br>加仓对照 · ${nf(add.days, 0)} 个可判定日，原建议命中率 ${result(add.base)}，筛选试算 ${result(add.filtered)}，试算拦错 ${nf(add.avoided, 0)} 条、误拦 ${nf(add.missed, 0)} 条`
+      : '<br>加仓对照 · 样本不足';
+    reviewSummary = `<p class="muted small mt12">系统重仓股复核 · ${status}${comparison}${addComparison}</p>`;
   }
   if (meta) {
     const latest = live.predictive ? live.lastEvaluated : data.lastEvaluated;

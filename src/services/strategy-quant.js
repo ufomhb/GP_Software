@@ -27,7 +27,8 @@ const { Worker, isMainThread, parentPort, workerData } = require('node:worker_th
 
 // 计算不阻塞行情、撮合和后台查询。只传获准的因子和标签，不传登录信息或账户配置。
 function trainInWorker({ history, bands, config }) {
-  const {days,dates,codes,factorsByDate,navByCode}=history;
+  const {days,dates,codes,factorsByDate}=history;
+  const navByCode = new Map([...history.navByCode].filter(([code]) => codes.includes(code)));
   return new Promise((resolve,reject)=>{
     const worker=new Worker(__filename,{workerData:{strategyTraining:{
       history:{days,dates,codes,factorsByDate,navByCode},bands,config:{days:config.days}
@@ -388,7 +389,7 @@ async function predictLive({ rows = [], barsOf, marketBars = null, model, asOf =
     while (next < rows.length) {
       const index = next++;
       const row = rows[index];
-      if (!row?.held || !row.code || row.pctStale || row.decisionKind === 'stale'
+      if (!row?.held || !row.code || model.delayed?.includes(String(row.code)) || row.pctStale || row.decisionKind === 'stale'
         || row.decisionPct == null || row.decisionPct === '' || !Number.isFinite(Number(row.decisionPct))
         || (asOf && row.pctDate && row.pctDate !== asOf)) continue;
       try {

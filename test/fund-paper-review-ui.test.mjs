@@ -11,7 +11,18 @@ const review = {
   filtered: { right: 18, decided: 30, hitRate: 0.6, coverageRate: 0.3 },
 };
 
-test('持仓策略复核展示同批推送对照，切换模式只保存复核设置', async t => {
+const add = {
+  passed: false, days: 8, conflicts: 3, avoided: 2, missed: 1, reason: '<img src=x>加仓样本不足',
+  base: { right: 5, decided: 10, hitRate: 0.5, coverageRate: 0.1 },
+  filtered: { right: 4, decided: 7, hitRate: 4 / 7, coverageRate: 0.07 },
+};
+const history = {
+  all: { right: 1, decided: 6, days: 3, hitRate: 1 / 6 },
+  afternoon: { right: 0, decided: 5, days: 2, hitRate: 0 },
+  repeat: { right: 0, decided: 1, days: 1, hitRate: 0 },
+};
+
+async function reviewAdmin(t) {
   const read = path => readFileSync(new URL('../public/' + path, import.meta.url), 'utf8');
   const { window } = new JSDOM(read('admin.html'), { url: 'http://localhost/admin.html', runScripts: 'outside-only' });
   t.after(() => window.close());
@@ -34,6 +45,11 @@ test('持仓策略复核展示同批推送对照，切换模式只保存复核�
   }
   $('#adminNav [data-sec="strategy"]').click();
   await settle();
+  return { $, data, sent, refresh: async () => { $('#stRefresh').click(); await settle(); } };
+}
+
+test('持仓策略复核展示同批推送对照，切换模式只保存复核设置', async t => {
+  const { $, data, sent } = await reviewAdmin(t);
   assert.equal($('#stPaperReviewCard').hidden, false);
   assert.equal($('#stPaperMode').value, 'auto');
   assert.match($('#stPaperReviewMeta').textContent, /21 天.*冲突 6 条/);
@@ -60,6 +76,52 @@ test('持仓策略复核展示同批推送对照，切换模式只保存复核�
   assert.equal($('#stPaperReviewCard').hidden, true);
 });
 
+test('加仓与总体对照分别展示，历史仅作参考且两项达标后才能过滤加仓', async t => {
+  const { $, data, refresh } = await reviewAdmin(t);
+  const summary = $('#stPaperReviewSummary');
+  assert.doesNotMatch(summary.textContent, /加仓独立对照|回调加仓历史/);
+  data.paperReview = { ...review, add, history };
+  await refresh();
+  assert.match(summary.textContent, /总体对照已达标.*加仓独立对照 · 尚未达标，保留原建议/s);
+  assert.match(summary.textContent, /可判定 8 天.*冲突 3 条.*拦下错误加仓 2 条.*误拦正确加仓 1 条.*加仓样本不足/s);
+  assert.match(summary.querySelector('[aria-label="同批定时推送的次日加仓对照"]').textContent, /5 \/ 10.*4 \/ 7.*57\.1%.*7\.0%/s);
+  const records = summary.querySelector('[aria-label="当前持仓基金的回调加仓实盘记录"]');
+  assert.match(records.textContent, /全部时段.*3 天.*1 \/ 6.*16\.7%.*午后记录.*2 天.*0 \/ 5.*0\.0%.*连续两天加仓.*0 \/ 1.*样本不足/s);
+  assert.equal(summary.querySelector('img'), null);
+  for (const [mode, passed, canFilter] of [['auto', false, false], ['shadow', true, false], ['off', true, false], ['auto', true, true]]) {
+    data.paperReview = { ...review, mode, passed, add: { ...add, passed: true, reason: '已达标' } };
+    await refresh();
+    assert.equal(summary.textContent.includes('加仓建议可转为观察'), canFilter);
+    assert.doesNotMatch(summary.textContent, /回调加仓历史/);
+  }
+  data.paperReview = { ...review, add: { ...add, days: 0, reason: '' } };
+  await refresh();
+  assert.match(summary.textContent, /加仓独立对照 · 样本不足/);
+  assert.equal(summary.querySelector('[aria-label="同批定时推送的次日加仓对照"]'), null);
+});
+
+test('量化样本分清训练和全组合动作对照，兼容旧训练记录', async t => {
+  const { $, data, refresh } = await reviewAdmin(t);
+  const quality = { totalDays: 120, usableDays: 12, actionDays: 1, separateQdii: 1,
+    boundedNavDate: 59, openFunds: 7, excludedDays: 108 };
+  const coverage = { funds: [{ code: '<img src=x>', observed: 21, paired: 20 }] };
+  data.quant = { trainedAt: Date.now(), sample: { rows: 80, quality, coverage } };
+  await refresh();
+  const body = $('#stQuantBody');
+  assert.match(body.textContent, /训练候选 12 \/ 120 天.*单列 1 只 QDII.*全组合加减仓对照最多可用 1 天.*59 条旧估值.*训练样本 80 条/s);
+  assert.doesNotMatch(body.textContent, /全组合可验证/);
+  assert.equal(body.querySelector('img'), null);
+  data.quant.sample.quality = { totalDays: 120, usableDays: 1, excludedDays: 119 };
+  await refresh();
+  assert.match(body.textContent, /全组合可验证 1 \/ 120 天.*留存最少的场外基金/s);
+  assert.doesNotMatch(body.textContent, /单列|按实盘留存/);
+  assert.equal(body.querySelector('img'), null);
+  data.quant.sample = { quality: { ...quality, actionDays: 0 } };
+  await refresh();
+  assert.match(body.textContent, /全组合加减仓对照最多可用 0 天/);
+  assert.equal($('#stEstimateCoverage'), null);
+});
+
 test('系统策略表现只显示重仓股复核汇总，兼容没有复核字段的记录', t => {
   const { window } = new JSDOM('<div id="fundStrategyBody"></div>');
   const previous = globalThis.document;
@@ -74,6 +136,15 @@ test('系统策略表现只显示重仓股复核汇总，兼容没有复核字�
   const body = window.document.body;
   assert.match(body.textContent, /系统重仓股复核.*21 个推送日.*50\.0%.*试算 60\.0%/);
   assert.doesNotMatch(body.textContent, /内部原因|私有持仓/);
+  data.paperReview.add = { ...add, funds: [{ name: '私有基金' }] };
+  data.paperReview.history = { ...history, label: '内部历史' };
+  renderStrategyPerformance(data);
+  assert.match(body.textContent, /仅减仓可过滤.*加仓对照.*8 个可判定日.*57\.1%.*拦错 2 条、误拦 1 条/);
+  assert.doesNotMatch(body.textContent, /内部|私有|加仓样本不足|回调加仓历史/);
+  assert.equal(body.querySelector('img'), null);
+  data.paperReview.add.days = 0;
+  renderStrategyPerformance(data);
+  assert.match(body.textContent, /加仓对照 · 样本不足/);
   renderStrategyPerformance({ all: data.all });
   assert.doesNotMatch(body.textContent, /重仓股复核/);
 });

@@ -100,6 +100,60 @@ function verifiedHistory(history) {
   return { ...history, dates, factorsByDate, from: dates[0] || '', to: dates.at(-1) || '' };
 }
 
+// 旧冻结估值常常只保存涨跌幅。只从真实归档提取当时能看到的净值日期，
+// 不拿历史回放、事后新增的 T-1 净值、回评涨跌幅替换当天决策输入。
+// 收盘后创建的记录可证明次日起已披露，不能倒灌进当天的收盘样本。
+function disclosureEvidence(records, observations) {
+  const byCode = new Map();
+  const note = (code, navDate, at, pending = false) => {
+    if (!Number.isFinite(at) || at <= 0 || at > 8640000000000000 - 86400000
+      || !/^\d{4}-\d{2}-\d{2}$/.test(navDate)) return;
+    const day = new Date(at + 8 * 3600000).toISOString().slice(0, 10);
+    if (navDate > day) return;
+    const key = String(code);
+    if (!byCode.has(key)) byCode.set(key, []);
+    byCode.get(key).push({ at, day, navDate, pending });
+  };
+  for (const r of records) {
+    if (!r || r.backfill || r.source === 'backfill') continue;
+    const start = Date.parse(r.date + 'T00:00:00+08:00');
+    if (r.createdAt >= start && r.createdAt < start + 86400000) {
+      for (const i of [...(r.items || []), ...(r.observe || [])]) note(i.code, i.navDate, r.createdAt);
+      for (const i of r.pending || []) note(i.code, i.navDate, r.createdAt, true);
+    }
+    for (const i of r.eval?.items || []) {
+      if (i.evalDate > r.date && Number.isFinite(i.evalPct)) note(i.code, i.evalDate, r.eval.evaluatedAt);
+    }
+  }
+  for (const [code, days] of observations) for (const [date, item] of days) {
+    // 无采集时间的归档只可作为后续日期的证据。当前样本的原始 navDate 优先。
+    if (item.observed && item.navDate) note(code, item.navDate, Date.parse(date + 'T23:59:59+08:00'));
+  }
+  for (const entries of byCode.values()) entries.sort((a, b) => a.at - b.at);
+  return {
+    at(code, date) {
+      const cutoff = Date.parse(date + 'T15:00:00+08:00');
+      let through = '', pending = false;
+      for (const entry of byCode.get(code) || []) {
+        if (entry.at > cutoff) break;
+        if (entry.navDate >= date) continue;
+        if (entry.navDate > through) through = entry.navDate;
+        if (entry.day === date && entry.pending) pending = true;
+      }
+      return { through, pending };
+    },
+    // 滚动验证只使用训练截止日之前已披露的标签。最后尚无回评日志的净值在
+    // 本次采集日已经可查，只可放入当前拟合，不能提前放入任何历史训练折。
+    mark(code, series, today) {
+      const entries = byCode.get(code) || [];
+      for (const [date, row] of series) {
+        const known = entries.find(e => e.navDate >= date);
+        row.knownDate = known?.day || today;
+      }
+    },
+  };
+}
+
 // 估值当时最新披露的净值可能只到 T-2。之后补入的 T-1 不得进入当时的特征。
 // 三个入口（实时评分、实时量化、历史回放）共用相同的 80 根净值和决策估值。
 function openDecisionBars(points, date, pct, through) {
@@ -139,4 +193,4 @@ function markDisclosures(series, observations, today) {
   }
 }
 
-module.exports = { closingEstimates, historicalEstimates, verifiedHistory, openDecisionBars, markDisclosures };
+module.exports = { closingEstimates, historicalEstimates, verifiedHistory, openDecisionBars, markDisclosures, disclosureEvidence };

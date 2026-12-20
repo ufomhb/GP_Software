@@ -189,7 +189,7 @@ function quantDeps() {
     }),
     getFrozenEstimate: (code, date) => {
       const idx = cal.indexOf(date);
-      return idx > 0 && code === '110022' ? { pct: pctOf(idx - 1), kind: 'holdings' } : null;
+      return idx > 0 && code === '110022' ? { pct: pctOf(idx - 1), kind: 'holdings', navDate: cal[idx - 1] } : null;
     },
     estimateFundHistPctBatch: async ({ dates }) => new Map([
       ['110022', new Map((dates || []).map((d) => {
@@ -591,4 +591,114 @@ test('披露延迟的净值不会提前进入因子和训练段，次日评价�
   assert.deepEqual(openDecisionBars(changed.reverse(), day, 0, row.navDate), bars);
   assert.deepEqual(openDecisionBars(points.filter(p => p.d !== row.navDate), day, 0, row.navDate), []);
   assert.equal(openDecisionBars([{ d: row.navDate, c: 1, pct: 0.7 }], day, -1, row.navDate)[0].pct, 0.7);
+});
+
+const globalFund = () => heldRow({ code: '021277', name: '全球精选混合（QDII）' });
+const captured = (day, time = '14:45:00') => Date.parse(day + 'T' + time + '+08:00');
+
+test('QDII 缺估值不阻塞普通基金训练，组合回放和体检仍执行原有完整性检查', async () => {
+  const deps = quantDeps();
+  const { log, state } = makeHarness({ deps, today: deps.today });
+  const delayed = globalFund();
+  state.port = makePort([heldRow(), delayed]);
+  const d = deps.cal.at(-6), disclosed = deps.cal.at(-8), late = deps.cal.at(-5);
+  const pending = [{code: delayed.code, navDate: disclosed}];
+  state.records.set(d, {date:d, source:'push', createdAt:captured(d), pending});
+  state.records.set(late, {date:late, source:'auto', createdAt:captured(late,'20:00:00'), pending});
+  const full = await log.buildHistory({ days:60, validationOnly:true });
+  assert.equal(full.quality.usableDays, 0);
+  assert.deepEqual(full.codes, ['110022', '021277']);
+  const group = await log.buildHistory({ days:60, quantOnly:true });
+  assert.equal(group.quality.usableDays, 60);
+  assert.equal(group.quality.separateQdii, 1);
+  assert.deepEqual(group.codes, ['110022']);
+  assert.deepEqual(group.universe, full.codes);
+  assert.equal(group.holdingKey, full.holdingKey);
+  assert.deepEqual([...group.actionDates], [d]);
+  assert.equal(group.factorsByDate.get(d).has(delayed.code), false);
+  const [local, stale] = group.rowsByDate.get(d);
+  assert.equal(stale.navDate, disclosed);
+  assert.equal(stale.decisionPct, null);
+  assert.equal(stale.price, group.navByCode.get(delayed.code).get(disclosed).nav);
+  assert.ok(local.weight > 0 && local.weight < 100);
+  assert.equal(group.rowsByDate.get(late)[0].weight, null);
+  assert.deepEqual(quantService.buildDataset(group).samples.map(s => s.code), Array(60).fill('110022'));
+  const result = await log.trainQuantNow({days:60,refresh:false});
+  assert.equal(result.sample.rows, 60);
+  assert.equal(result.sample.codes, 1);
+  assert.equal(result.sample.quality.actionDays, 1);
+  assert.equal(result.sample.coverage.funds.length, 1);
+  assert.equal(result.usable, false);
+  assert.equal(state.meta.quant.model, null);
+  await assert.rejects(log.tuneSearch({days:60}), /留存估值/);
+  assert.equal((await log.buildHistory({days:60})).quality.usableDays, 0);
+});
+
+test('QDII 独立行情故障或额外交易日均不改变普通基金日历和样本，独立账本不被覆盖', async () => {
+  const deps = quantDeps();
+  const delayed = globalFund();
+  let outage = true;
+  const { log, state } = makeHarness({ today:deps.today, deps:{
+    ...deps, getFundPnlSeries:async codes => {
+      if (codes.includes(delayed.code)) {
+        if (outage) throw new Error('QDII 暂不可用');
+        return {items:[{code:delayed.code,points:[{d:'2026-03-29',c:2}]}]};
+      }
+      return deps.getFundPnlSeries(codes);
+    }
+  }});
+  const archive = {items:[{code:delayed.code}], at:123};
+  state.meta.qdii = archive;
+  state.port = makePort([heldRow(), {...delayed,name:'简称无分类'}]);
+  const first = await log.buildHistory({days:60,quantOnly:true});
+  assert.deepEqual(first.missing, []);
+  assert.equal(first.quality.actionDays, 0);
+  assert.equal((await log.trainQuantNow({days:60})).sample.rows, 60);
+  assert.deepEqual(state.meta.qdii, archive);
+  outage = false;
+  const next = await log.buildHistory({days:60,quantOnly:true,refresh:true});
+  assert.deepEqual(next.dates, first.dates);
+  assert.deepEqual(quantService.buildDataset(next), quantService.buildDataset(first));
+  state.port = makePort([delayed]);
+  await assert.rejects(log.trainQuantNow(), /独立的 QDII/);
+});
+
+test('旧冻结估值仅用可核对的实盘净值上界，盘后重记和后来的回评不得倒灌', async () => {
+  const deps = quantDeps();
+  const { log, state } = makeHarness({today:deps.today, deps:{
+    ...deps, getFrozenEstimate:() => ({pct:1,kind:'holdings'}),
+  }});
+  state.port = makePort([heldRow()]);
+  const [early, first, next, later, last] = deps.cal.slice(-6);
+  const item = {code:'110022', navDate:early};
+  state.records.set(early,{source:'backfill', date:early,createdAt:captured(early),items:[{...item,navDate:deps.cal.at(-7)}]});
+  state.records.set(first,{source:'auto',date:first,createdAt:captured(first),items:[item],
+    eval:{items:[{code:'110022',evalDate:next,evalPct:1}],evaluatedAt:captured(later,'19:00:00')}});
+  state.records.set(next,{source:'auto',date:next,createdAt:captured(next,'19:00:00'),items:[{...item,navDate:first}]});
+  const history = await log.buildHistory({days:60,quantOnly:true});
+  assert.equal(history.quality.boundedNavDate, 4);
+  assert.equal(history.quality.unknownNavDate, 60);
+  assert.deepEqual([...history.actionDates], [first, next, later, last]);
+  assert.equal(history.rowsByDate.get(early).length, 0);
+  assert.equal(history.rowsByDate.get(first)[0].navDate, early);
+  assert.equal(history.rowsByDate.get(next)[0].navDate, early);
+  assert.equal(history.rowsByDate.get(later)[0].navDate, first);
+  assert.equal(history.rowsByDate.get(last)[0].navDate, next);
+  assert.equal(history.navByCode.get('110022').get(next).knownDate, later);
+  assert.equal(quantService.buildDataset(history).samples.length, 4);
+});
+
+test('普通基金模型绑定原组合且跳过所有独立 QDII，训练后重新识别分类即停用', async () => {
+  const rows = [heldRow(), globalFund()];
+  const { log, state } = makeHarness({ deps:{currentHoldings:()=>rows} });
+  const model = {version:quantService.snapshotOf(null).modelVersion, universe:['021277','110022'],
+    holdingKey:quantService.holdingKey(rows), delayed:['021277']};
+  state.meta.quant={enabled:true,usable:true,model};
+  assert.ok(log.getQuantModel(rows));
+  const calls = [];
+  await quantService.predictLive({rows, model, barsOf:code=>{ calls.push(code);return []; }});
+  assert.deepEqual(calls,['110022']);
+  state.meta.qdii={items:[{code:'110022'}]};
+  assert.equal(log.getQuantModel(rows),null);
+  assert.equal(log.quantState().usable,false);
 });
