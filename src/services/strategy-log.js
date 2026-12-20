@@ -1218,7 +1218,7 @@ function createStrategyLog(deps) {
       skipped,
       estimateKinds, quality, excludedDates, estimatedDates,
       ...(validationOnly ? {openObservations:estMap,asOf:today} : {}),
-      ...(quantOnly ? {universe, separate, actionDates} : {}),
+      ...(quantOnly ? {quantOnly:true, universe, separate, actionDates} : {}),
       // v2.23.0：逐日因子快照，量化数据集从这里构造（日期 → 代码 → 因子）
       factorsByDate,
       at: Date.now(),
@@ -1238,6 +1238,7 @@ function createStrategyLog(deps) {
     const records = [];
     let empty = 0;
     for (const date of (history && history.dates) || []) {
+      if (history.quantOnly && !history.actionDates.has(date)) { empty++; continue; }
       const baseRows = (history.rowsByDate && history.rowsByDate.get(date)) || [];
       if (!baseRows.length) { empty += 1; continue; }
       const byDate = quantPreds ? quantPreds.get(date) : null;
@@ -1568,6 +1569,9 @@ function createStrategyLog(deps) {
    */
   async function tuneSearch({ days = 130, refresh = false, history: supplied = null } = {}) {
     lastSearch = null;
+    if (supplied?.quantOnly) {
+      throw Object.assign(new Error('概率模型的分组样本不能代替全组合调参'), { status: 422 });
+    }
     const history = verifiedHistory(supplied || await buildHistory({ days, refresh, validationOnly: true }));
     if (history.dates.length < 4 && history.quality?.excludedDays) {
       throw Object.assign(new Error('缺少当日留存估值，已排除 ' + history.quality.excludedDays + ' 天，剩余日期不足以调参'), { status: 422 });
@@ -2152,11 +2156,30 @@ function createStrategyLog(deps) {
   }
 
   let lastAutoTrainAttempt = 0;
+  let checkedTrainingScope = false;
+  // 升级后仅给已开启自动训练、旧全组合训练未达标的混合持仓做一次非交易时段重检。
+  // 成功时 quality.separateQdii 随结果落库，重启不重复。不会改动推送、回评或调参时间。
+  async function recheckTrainingScope() {
+    if (checkedTrainingScope || !deps.currentHoldings) return null;
+    checkedTrainingScope = true;
+    const meta = strategyStore.loadMeta();
+    const q = quantService.clampQuantConfig(meta?.quant);
+    if (!q.enabled || !q.autoTrain || q.usable || !q.sample?.quality || q.sample.quality.separateQdii != null) return null;
+    const holdings = deps.currentHoldings();
+    const count = delayedCodes(holdings,meta).length;
+    if (!count || count === holdings.length || (deps.canWrite && !deps.canWrite())) return null;
+    lastAutoTrainAttempt = Date.now();
+    return trainQuantNow({ refresh:true });
+  }
+
   async function runTick() {
     const today = dateKeyOf();
-    if (!isWeekdayKey(today)) return { ok: true, skipped: 'weekend' };
-    const store = readStore();
+    const weekday = isWeekdayKey(today);
     const clock = shanghaiClockMinutes();
+    const recheck = !weekday || clock >= 15 * 60 + 30
+      ? await recheckTrainingScope().catch(() => null) : null;
+    if (!weekday) return recheck ? { ok:true, quantTrain:recheck } : { ok: true, skipped: 'weekend' };
+    const store = readStore();
     qdii.tick(store.quant);
     const existing = store.records.find((r) => r.date === today);
     const pendingEval = store.records.some(r => pendingEvaluation(r, today));
@@ -2185,7 +2208,7 @@ function createStrategyLog(deps) {
 
     // v2.23.0：量化自动重训 —— 只在收盘后（15:30~16:30）跑，避开 14:30 推送与 14:35 记录；
     // 7 天内训练过就跳过；失败静默保留旧模型。必须用户显式打开量化开关才会执行。
-    let quantTrain = null;
+    let quantTrain = recheck;
     if (store.quant && store.quant.enabled && store.quant.autoTrain
       && clock >= 15 * 60 + 30 && clock <= 16 * 60 + 30) {
       const lastAt = Number(store.quant.trainedAt) || 0;

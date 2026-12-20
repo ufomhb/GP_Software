@@ -596,6 +596,23 @@ test('披露延迟的净值不会提前进入因子和训练段，次日评价�
 const globalFund = () => heldRow({ code: '021277', name: '全球精选混合（QDII）' });
 const captured = (day, time = '14:45:00') => Date.parse(day + 'T' + time + '+08:00');
 
+test('旧全组合未启用时仅在非交易时段重验一次，遵守量化和自动训练开关', async()=>{
+  const rows = [heldRow(),globalFund()];
+  const deps = {...quantDeps(), currentHoldings:()=>rows};
+  for(const options of [{enabled:false},{autoTrain:false},{usable:true},{sample:{quality:{separateQdii:1}}},{}]){
+    const {log,state}=makeHarness({deps,today:'2026-12-20'});
+    state.meta.quant={enabled:true,autoTrain:true,usable:false,trainedAt:Date.now(),sample:{quality:{openFunds:2}},...options};
+    const result=await log.tick();
+    if(Object.keys(options).length) assert.equal(result.skipped,'weekend');
+    else {
+      assert.equal(result.quantTrain.ok,true);
+      assert.equal(state.meta.quant.sample.quality.separateQdii,1);
+      assert.equal(state.records.size,0);
+    }
+    assert.equal((await log.tick()).skipped,'weekend');
+  }
+});
+
 test('QDII 缺估值不阻塞普通基金训练，组合回放和体检仍执行原有完整性检查', async () => {
   const deps = quantDeps();
   const { log, state } = makeHarness({ deps, today: deps.today });
@@ -622,6 +639,9 @@ test('QDII 缺估值不阻塞普通基金训练，组合回放和体检仍执行
   assert.equal(stale.price, group.navByCode.get(delayed.code).get(disclosed).nav);
   assert.ok(local.weight > 0 && local.weight < 100);
   assert.equal(group.rowsByDate.get(late)[0].weight, null);
+  assert.deepEqual(log.replay(group).records.map(r => r.date), [d]);
+  await assert.rejects(log.tuneSearch({history:group}), /不能代替全组合调参/);
+  assert.equal((await log.runAutoTuneV2({history:group,force:true})).tuned, false);
   assert.deepEqual(quantService.buildDataset(group).samples.map(s => s.code), Array(60).fill('110022'));
   const result = await log.trainQuantNow({days:60,refresh:false});
   assert.equal(result.sample.rows, 60);

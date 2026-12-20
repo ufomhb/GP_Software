@@ -5,6 +5,7 @@ import { createStrategyLog } from '../src/services/strategy-log.js';
 import { contextKey, evidence, review } from '../src/services/fund-paper-review.js';
 import { holdingKey } from '../src/services/strategy-quant.js';
 import { nextWorkday, dateAddDays } from '../src/services/paper-automation.js';
+import { compareQuantAdds, historyOfAdds } from '../src/services/fund-add-history.js';
 
 const day = '2026-12-18';
 const at = (date, time='14:30') => Date.parse(date + 'T' + time + ':00+08:00');
@@ -27,6 +28,49 @@ const slotTime = '14:30';
 const key = contextKey(rows,store,slotTime);
 const classified = push.classifyPortfolio(port,rules);
 const input = {port, classified, data, store, slotTime, judge, now:at(day)};
+
+function dip(date, next, pct, time = '14:35', extras = {}) {
+  const item = {code:'010001',action:'add',rule:'score-strong-dip'};
+  return {date,source:'auto',createdAt:at(date,time),items:[item],bands,
+    eval:{evaluatedAt:at(next,'20:00'),items:[{...item,evalPct:pct,evalDate:next}]},...extras};
+}
+
+test('历史加仓只用当前持仓、真实记录和已披露的次日结果。连续加仓无需等待当晚回评',()=>{
+  const records=[
+    dip('2026-12-09','2026-12-10',1,'20:30',{source:'manual',late:true}),
+    dip('2026-12-10','2026-12-11',1,'14:35',{source:'backfill'}),
+    dip('2026-12-11','2026-12-14',-2),
+    dip('2026-12-14','2026-12-15',-1),
+    dip('2026-12-15','2026-12-17',1),
+    dip('2026-12-16','2026-12-17',1,'14:40',{revisedFrom:'unfrozen'}),
+    dip('2026-12-17',day,1),
+  ];
+  const codes = new Set(['010001']);
+  const result = historyOfAdds({records,codes,asOf:day,judge});
+  assert.deepEqual(result.history.all,{days:4,decided:4,right:2,hitRate:.5});
+  assert.deepEqual(result.history.afternoon,{days:2,decided:2,right:0,hitRate:0});
+  assert.equal(result.history.repeat.decided,1);
+  assert.equal(historyOfAdds({records,codes:new Set(['010002']),asOf:day,judge}).history.all.decided,0);
+  const checked = review({...input,store:{...store,records}});
+  assert.equal(checked.paperReview.candidates[0].repeat,true);
+  assert.equal(checked.paperReview.stats.add.base.decided,0);
+  assert.match(checked.add[0].reason,/连续两个交易日.*0\/2/);
+  assert.equal(checked.add[0].delta,classified.add[0].delta);
+  records.at(-1).eval = null;
+  assert.deepEqual(historyOfAdds({records,codes,asOf:day,judge}),result);
+  assert.equal(historyOfAdds({records,codes,asOf:day,judge,holidays:['2026-12-17']}).previous.size,0);
+});
+
+test('量化回放拒绝清空加仓和减少命中，保留未改变的建议及有改进的对照',()=>{
+  const group = (code,n) => Array.from({length:12},(_,i)=>({date:'d'+i,eval:{items:[
+    {action:'add',code,verdict:i<n?'right':'wrong'},
+    {action:'cut',code:'010002',verdict:'right'}]}}));
+  const original=group('010001',7);
+  assert.equal(compareQuantAdds(original,original).changed,false);
+  assert.equal(compareQuantAdds(original,[]).passed,false);
+  assert.equal(compareQuantAdds(original,group('010003',6)).passed,false);
+  assert.equal(compareQuantAdds(original,group('010003',9)).passed,true);
+});
 
 // 20 个实推日，每天两条原方向，其中每周两次分歧。仅用于验算，不是实测成绩。
 function paired() {
