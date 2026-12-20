@@ -85,3 +85,24 @@ test('历史回调与正式样本外加仓分开展示，只有验证通过且�
   assert.equal($('#stQuantProgress').hidden,true);
   assert.equal($('#stQuantPretraining'),null);
 });
+
+test('明确展示过滤从未触发、触发代价和预测区分不足，旧版不虚构概率',async t=>{
+  const { $, q, refresh }=await mount(t);
+  const d={right:52,decided:142,filteredRight:52,filteredDecided:142,days:46};
+  const text=()=>$('#stQuantPretrainResearch').textContent;
+  q.pretrain={ready:true,rows:2177,days:311,dip:d,holdout:{right:170,total:441,triggered:0}};
+  await refresh();
+  assert.doesNotMatch(text(),/过滤触发|中位数/);
+  d.risk={triggered:0,threshold:.55,min:.38587,max:.547249,median:.457,
+    meanRight:.4654,meanWrong:.4551,neutral:13};
+  await refresh();
+  assert.match(text(),/过滤触发 0 \/ 142 条.*55%.*0\.28 个百分点.*全部保留.*38\.59% 至 54\.72%.*13 条.*441 条.*45\.51%.*46\.54%/s);
+  Object.assign(d,{avoided:2,missed:1});
+  Object.assign(d.risk,{triggered:3,max:.61});
+  await refresh();
+  assert.match(text(),/触发 3 \/ 142.*拦下错误 2 条.*误拦正确 1 条/s);
+  d.decided=0;
+  await refresh();
+  assert.match(text(),/没有可判定/);
+  assert.doesNotMatch(text(),/中位数/);
+});

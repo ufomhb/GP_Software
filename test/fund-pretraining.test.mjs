@@ -51,6 +51,20 @@ test('独立预训练在首个实盘决策日前封口，按交易日留出并�
   assert.equal(dip.right,actual.filter(x=>x>0).length);
   assert.equal(dip.filteredDecided+dip.avoided+dip.missed,dip.decided);
   assert.equal(dip.filteredRight+dip.missed,dip.right);
+  assert.equal(dip.risk.threshold,.55);
+  assert.equal(dip.risk.triggered,dip.decided-dip.filteredDecided);
+  assert.ok(dip.risk.triggered<=h.triggered && h.triggered<=h.total);
+  assert.ok(dip.risk.min<=dip.risk.median && dip.risk.median<=dip.risk.max);
+  assert.equal(dip.risk.max>=.55,dip.risk.triggered>0);
+});
+
+test('回调留出在没有可判定波动时保留空值，不能显示为下跌概率零',()=>{
+  const {input}=fixture();
+  const {summary}=trainPretraining({...input,addDip:20});
+  assert.equal(summary.ready,true);
+  assert.equal(summary.dip.decided,0);
+  assert.deepEqual(summary.dip.risk,{threshold:.55,triggered:0,neutral:0,min:null,max:null,
+    median:null,meanRight:null,meanWrong:null});
 });
 
 test('隔离日和正式样本的价格变化不会污染预训练，延迟披露、无正式收益和缺交易日须剔除', () => {

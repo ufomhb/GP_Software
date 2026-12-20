@@ -18,17 +18,20 @@ function observations(paired, rules, holidays) {
   const samples=[];
   for (const day of paired) {
     const {record,p,labels,date}=day;
-    const actual = p.trial?.version===Signal.VERSION && p.at>0 && p.at<=record.sentAt
-      && p.at>=Date.parse(date+'T'+record.slotTime+':00+08:00')
+    const comparable = p.trial?.version===Signal.VERSION
       && A.isTradingDay(date,holidays) && p.next===nextOf(date,holidays);
-    day.phase = actual ? p.trial.source : '';
+    const actual = comparable && Number.isFinite(p.at) && p.at>0 && p.at<=record.sentAt
+      && p.at>=Date.parse(date+'T'+record.slotTime+':00+08:00')
+      && ['collect','research','live'].includes(p.trial.source);
+    day.phase = comparable ? p.trial.source : '';
     day.forecasts = new Map();
     if (!actual) continue;
-    const seen=new Set();
-    for (const f of p.funds || []) {
+    const funds=p.funds || [];
+    const codes=new Set(funds.map(f=>f.code));
+    if (codes.size!==funds.length) continue;
+    for (const f of funds) {
       const label=labels.get(f.code);
-      if (seen.has(f.code) || !label || !Signal.isPullback(f.basket,rules.addDip)) continue;
-      seen.add(f.code);
+      if (!label || !Signal.isPullback(f.basket,rules.addDip)) continue;
       const forecast=Signal.validPrediction(f.forecast,date) ? f.forecast : null;
       if (forecast) day.forecasts.set(f.code,forecast);
       samples.push({day:date,code:f.code,known:cnDay(label.verifiedAt),ret:label.evalPct,
@@ -114,6 +117,8 @@ function study({samples,days,choice,bands,addEvidence,overall,formal,original}) 
   const calibrationTest=calibration(samples,bands);
   const source=choice.source;
   const sample=days.filter(d=>d.phase===source);
+  const scores=sample.flatMap(d=>d.items.filter(i=>i.action==='add')
+    .map(i=>d.forecasts.get(i.code)?.full[2]).filter(Number.isFinite));
   const scored=sample.map(d=>({...d,items:d.items.map(i=>{
     const p=d.forecasts.get(i.code);
     return i.action!=='add' ? i : {...i,covered:!!p,conflict:p?.risk===true};
@@ -123,11 +128,11 @@ function study({samples,days,choice,bands,addEvidence,overall,formal,original}) 
   const risk=addEvidence(scored);
   const joint=sample.map(d=>({...d,items:d.items.map(i=>{
     const p=d.forecasts.get(i.code);
-    return i.action==='add' && p ? {...i,conflict:i.conflict && p.risk} : i;
+    return i.action==='add' && Signal.supportsAdd(p) ? {...i,conflict:false} : i;
   })}));
   const baseline=addEvidence(sample), selective=addEvidence(joint);
   const changed=sample.map(d=>d.items.filter(i=>i.action==='add' && i.conflict
-    && d.forecasts.get(i.code)?.risk===false));
+    && Signal.supportsAdd(d.forecasts.get(i.code))));
   const saved=changed.flat();
   const improve=(a,b,min=0)=>a.decided>0 && b.decided>0 && b.hitRate>a.hitRate
     && b.hitRate-a.hitRate>=min-1e-9 && b.hitRate*Math.sqrt(b.coverageRate)>a.hitRate*Math.sqrt(a.coverageRate);
@@ -146,6 +151,7 @@ function study({samples,days,choice,bands,addEvidence,overall,formal,original}) 
     : !risk.passed || !selective.passed || !overall(joint).passed ? '独立风险或联合加仓对照尚未达标'
     : !win ? '相对原五策略的加仓增益尚未达标' : '';
   return {source,training,calibration:calibrationTest,risk,selective,baseline,engines:engineStats(days),
+    predicted:scores.length,maxDown:scores.length?Math.max(...scores):null,
     passed:!reason,reason:reason || '原有验证和增量对照均通过',
     model:choice.model ? {days:choice.model.days,rows:choice.model.full.samples,through:choice.model.through} : null};
 }

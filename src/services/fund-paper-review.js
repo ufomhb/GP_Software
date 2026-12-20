@@ -204,7 +204,7 @@ function review({ port, classified, data, store, slotTime, judge, now = Date.now
     const text = explain(signal);
     const canFilter = enabled && (item.action !== 'add' || stats.add.passed);
     const protect=conflict && canFilter && item.action==='add' && choice.source==='live'
-      && stats.trial?.passed && signal.forecast?.risk===false;
+      && stats.trial?.passed && Signal.supportsAdd(signal.forecast);
     if (protect) protectedAdds++;
     const history = stats.history.afternoon;
     const note = !dip ? '' : (repeat ? '。连续两个交易日触发回调加仓，留意延续下跌风险' : '')
@@ -215,7 +215,7 @@ function review({ port, classified, data, store, slotTime, judge, now = Date.now
         reason:'原' + (item.action === 'add' ? '加仓' : '减仓') + '信号与' + text + '相反，本次观察' + note });
       return [];
     }
-    const detail = text ? '。' + text + (protect ? '，经验证的回调模型未确认下跌风险，保留原加仓'
+    const detail = text ? '。' + text + (protect ? '，经验证的回调模型预测上涨概率达到 55%，保留原加仓'
       : conflict ? '，与原建议相反，仅记录' : '') : '';
     return detail || note ? [{ ...item, reason:item.reason + detail + note }] : [item];
   };

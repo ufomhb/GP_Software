@@ -116,6 +116,11 @@ function validPrediction(p,day) {
     && p.risk===bearish(p.full);
 }
 
+// 单纯没有触发风险绝不是支持加仓的证据。只有明确看涨，才试算是否保留原建议。
+function supportsAdd(p) {
+  return valid(p?.full) && p.risk===false && p.full[0]>=.55;
+}
+
 function predictBasket(model,basket,day,code) {
   if (!validInput(basket) || !validModel(model,day)) return null;
   const full=predictOne(model.full,basket.x);
@@ -125,4 +130,4 @@ function predictBasket(model,basket,day,code) {
   return validPrediction(p,day) ? p : null;
 }
 
-module.exports = {VERSION,ENGINES,scope,basketFeatures,validInput,isPullback,fitBasket,predictBasket,validModel,validPrediction};
+module.exports = {VERSION,ENGINES,scope,basketFeatures,validInput,isPullback,fitBasket,predictBasket,validModel,validPrediction,supportsAdd};

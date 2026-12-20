@@ -36,6 +36,15 @@ test('预训练使用独立长窗口，封口、复用、故障降级和可见�
   assert.ok(a.model.knownBy < before);
   assert.equal(await prepareCandidate({...opts,previous:a}),a);
   assert.equal(calls,2);
+  const legacy=structuredClone(a);
+  delete legacy.summary.dip.risk;
+  const upgraded=await prepareCandidate({...opts,previous:legacy,refresh:false});
+  assert.deepEqual(upgraded.model,a.model);
+  assert.deepEqual(upgraded.summary.dip.risk,a.summary.dip.risk);
+  assert.equal(calls,3);
+  legacy.validation={passed:true};
+  assert.equal(await prepareCandidate({...opts,previous:legacy,refresh:false}),legacy);
+  assert.equal(calls,3);
   for(const p of points) if(p.d>=before) p.pct=8;
   const b=await prepareCandidate(opts);
   assert.deepEqual(a.model,b.model);

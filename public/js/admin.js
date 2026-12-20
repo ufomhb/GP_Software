@@ -2432,6 +2432,40 @@ function stPaperAddHistory(history) {
     <p class="admin-note">取最近 90 个已评价的实盘记录日。午后记录限 14:30 至 14:57 前保存且未经重记的建议，连续加仓按同一只基金相邻两个交易日统计。旧记录可能与发送内容有差异，仅供评估风险，不计入推送对照。</p>`;
 }
 
+function stAddTrial(trial, active, expanded) {
+  if (!trial) return '';
+  const labels = {rules:'技术评分',adaptive:'自适应',multi:'多周期',breadth:'增强',trend:'趋势'};
+  const rows = Object.entries(labels).map(([name,label])=>{
+    const e=trial.engines?.find(v=>v.name===name);
+    if (!e || !n(e.total)) return '';
+    return `<tr><td data-label="策略">${label}</td>
+      <td data-label="覆盖达标">${n(e.covered)} / ${n(e.total)}</td>
+      <td data-label="有方向">${n(e.directed)}</td><td data-label="看弱">${n(e.negative)}</td>
+      <td data-label="可避错">${n(e.avoided)}</td><td data-label="会误拦">${n(e.missed)}</td></tr>`;
+  }).join('');
+  const t=trial.training, c=trial.calibration, risk=trial.risk;
+  const enabled=active && trial.source==='live' && trial.passed;
+  const status=trial.source==='off'?'暂停概率对照' : enabled ? '已通过增量验证'
+    : trial.source==='research'?'历史分时模型仅作对照' : trial.source==='live'?'实推模型仅作对照':'积累实推样本';
+  const training=trial.source==='off' || !t ? '' : `<p>已核实当日回调 ${n(t.days)} 天、${n(t.rows)} 条，其中上涨 ${n(t.counts?.up)}、震荡 ${n(t.counts?.flat)}、下跌 ${n(t.counts?.down)}。实推模型训练至少需 32 天、60 条且每类不少于 10 条。</p>`;
+  const fit=trial.model?`<p>本次使用${trial.source==='research'?'历史重建':'实推留存'}的 ${n(trial.model.days)} 天、${n(trial.model.rows)} 条数据拟合，决策日截至 ${esc(trial.model.through || '--')}。</p>`:'';
+  const validation=!n(c?.rows)?'':`<p>实推模型样本外核对 ${n(c.days)} 天、${n(c.rows)} 条。三分类 Brier 误差越低越好，五策略 ${stNumText2(c.brier,4)}，只用行情 ${stNumText2(c.base,4)}，历史频率 ${stNumText2(c.prior,4)}。分段改善 ${n(c.improved)} / 4。</p>`;
+  const hits=x=>n(x?.decided)?`${n(x.right)}/${n(x.decided)}`:'--';
+  const comparison=!n(risk?.base?.decided)?'<p>暂无同批可判定的加仓。缺少预测时不计为触发。</p>'
+    : `<p>同批加仓 ${n(risk.base.decided)} 条，获得预测 ${n(trial.predicted)} 条，${n(trial.predicted)?'最高下跌概率 '+stPctText2(trial.maxDown,2)+'，':''}达到 55% 的有 ${n(risk.conflicts)} 条。单独试算可避错 ${n(risk.avoided)} 条、会误拦 ${n(risk.missed)} 条。</p>
+       <p>原加仓命中 ${hits(risk.base)}，只按概率筛选 ${hits(risk.filtered)}，原五策略共识筛选 ${hits(trial.baseline?.filtered)}，加上回调复核 ${hits(trial.selective?.filtered)}。</p>`;
+  return `<h3 class="st-window-title">五策略当日回调复核 · ${status}</h3>
+    <p class="admin-note">${esc(trial.reason || '')}</p>
+    <details id="stAddTrial" ${expanded?'open':''}><summary>查看五种策略的覆盖、触发和误拦</summary>
+      ${rows?`<table class="admin-table st-windows" aria-label="五策略同批加仓覆盖和误拦试算">
+        <thead><tr><th>策略</th><th>覆盖达标</th><th>有方向</th><th>看弱</th><th>可避错</th><th>会误拦</th></tr></thead>
+        <tbody>${rows}</tbody></table><p>仅统计可判定的准点实推加仓。各策略单独试算，可能重复指向同一条加仓。</p>`
+        :'<p>尚无可判定的实推加仓，五种策略暂时没有可对照的结果。</p>'}
+      ${fit}${training}${validation}${comparison}
+      <p class="admin-note">披露重仓股当日回落达到加仓阈值才进入学习。历史重建不计入实推成绩。联合复核需原基金模型、原五策略总体和加仓验证、实推概率及额外增益全部达标。届时仅当上涨概率达到 55% 时可保留原本会转观察的加仓，缺预测时沿用原判断。</p>
+    </details>`;
+}
+
 function renderStrategyPaperReview(review) {
   const card = $('#stPaperReviewCard');
   if (!card) return;
@@ -2454,7 +2488,8 @@ function renderStrategyPaperReview(review) {
     ${stPaperComparison(add, '同批定时推送的次日加仓对照')}`;
   $('#stPaperReviewSummary').innerHTML = `<div class="st-model-result${active ? ' active' : ''}"><b>${status}</b>
     ${review.reason && mode !== 'off' ? `<div class="st-quant-reason">${esc(review.reason)}</div>` : ''}</div>
-    ${stPaperComparison(review, '同批定时推送的次日方向对照')}${addSummary}${stPaperAddHistory(review.history)}`;
+    ${stPaperComparison(review, '同批定时推送的次日方向对照')}${addSummary}
+    ${stAddTrial(review.trial,addActive,$('#stAddTrial')?.open)}${stPaperAddHistory(review.history)}`;
 }
 
 async function stPaperSave() {
