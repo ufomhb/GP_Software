@@ -420,6 +420,19 @@ function holdingKey(rows) {
   return require('node:crypto').createHash('sha256').update(JSON.stringify(values)).digest('hex');
 }
 
+// 实时预测和模拟盘复核必须使用同一份基金基线，包括份额变化后的模型失效。
+function matchedModel(q, rows) {
+  if (!q?.enabled || !q.usable || !q.model) return null;
+  if (Array.isArray(rows)) {
+    if (q.model.holdingKey && holdingKey(rows) !== q.model.holdingKey) return null;
+    if (Array.isArray(q.model.universe)) {
+      const codes = rows.filter(r => r.held).map(r => String(r.code)).sort();
+      if (JSON.stringify(codes) !== JSON.stringify(q.model.universe)) return null;
+    }
+  }
+  return q.model;
+}
+
 /** 实盘校准（次日评价后调用）：把已评价记录里的量化概率与实际结果对账 */
 function liveCalibration(records, { bands = {}, trainedAt } = {}) {
   const probs = [],labels = [],down = [],downLabels = [],days=new Set();
@@ -507,6 +520,7 @@ module.exports = {
   predictForHistory,
   predictLive,
   holdingKey,
+  matchedModel,
   predictionOf,
   liveCalibration,
   snapshotOf,

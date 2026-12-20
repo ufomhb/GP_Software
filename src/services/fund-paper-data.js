@@ -103,7 +103,15 @@ function createFundPaperData({ profileFor, routeFor, isQdii, historyFor, quotesF
     }));
     const market = histories.get(Model.INDEX);
     if (!market || !stocks.length) return null;
-    const models = await compute({ stocks, market, day, holidays, corporate });
+    // 与模拟盘一样分批预热，慢主机上单批计算超时不丢掉其他批次。
+    const models = new Map();
+    for (let i = 0; i < stocks.length; i += 20) {
+      try {
+        const part = await compute({ stocks:stocks.slice(i,i+20), market, day, holidays, corporate });
+        for (const [id,context] of part) models.set(id,context);
+      } catch { /* 该批没有模型，保留其他批 */ }
+    }
+    if (!models.size) return null;
     return { plans, ids, histories, models, holidays, corporate };
   }
 
@@ -114,11 +122,23 @@ function createFundPaperData({ profileFor, routeFor, isQdii, historyFor, quotesF
       .map(r => ({ code:r.code, name:r.name || '' })).sort((a,b) => a.code.localeCompare(b.code));
     if (!funds.length) return null;
     const corporate = corporateOf();
-    const key = JSON.stringify([day, funds.map(f => f.code), holidays, corporate]);
+    const signature = JSON.stringify([day, holidays, corporate]);
+    const codes = new Set(funds.map(f => f.code));
+    const key = JSON.stringify([signature, ...codes]);
     if (cache?.key === key && now < cache.until) return cache.promise;
-    const entry = { key, until:now + 15 * 60000 };
+    // 实时简称可能补识别出 QDII。只复用仍在范围内的个股历史，重新计算广度。
+    if (cache?.signature === signature && now < cache.until && funds.every(f => cache.codes.has(f.code))) {
+      return cache.promise.then(data => {
+        if (!data) return null;
+        const plans = data.plans.filter(p => codes.has(p.code));
+        const active = new Set(plans.flatMap(p => p.stocks.map(s => s.secid)));
+        const ids = data.ids.filter(id => active.has(id));
+        return ids.length ? { ...data, plans, ids } : null;
+      });
+    }
+    const entry = { key, signature, codes, until:now + 15 * 60000 };
     entry.promise = prepare(funds, day, holidays, corporate).catch(() => null).then(result => {
-      if (!result || !result.models.size) entry.until = clock() + 60000;
+      if (!result) entry.until = clock() + 60000;
       return result;
     });
     cache = entry;

@@ -420,7 +420,7 @@ function createStrategyLog(deps) {
     // 被复核转为观察的原始方向仍需独立核对。与基金概率分开，防止缺价时
     // 跨日补入未经核实的涨跌，或把观察信号计入实际动作的命中率。
     const paperReview = source === 'push' && cls.paperReview;
-    if (paperReview?.timely) {
+    if (paperReview?.timely && !paperReview.mismatch) {
       for (const item of paperReview.candidates) forecasts.push({ code:item.code, paper:true });
     }
     // v2.33.0：这一天的决策是否真的建立在 15:00 冻结估值上（没有估值条目时为 null）。
@@ -1385,15 +1385,11 @@ function createStrategyLog(deps) {
     // 盘中每次预测只读配置，不加载数百条历史记录。名单改变后暂时退回规则。
     const meta = strategyStore.loadMeta();
     const q = quantService.clampQuantConfig(meta?.quant);
-    if (!q.enabled || !q.usable || !q.model) return null;
-    if (Array.isArray(rows) && q.model.holdingKey && quantService.holdingKey(rows)!==q.model.holdingKey) return null;
-    if (Array.isArray(rows) && Array.isArray(q.model.universe)) {
-      const codes = rows.filter(r => r.held).map(r => String(r.code)).sort();
-      if (JSON.stringify(codes) !== JSON.stringify(q.model.universe)) return null;
-    }
+    const model = quantService.matchedModel(q, rows);
+    if (!model) return null;
     const delayed = new Set((meta?.qdii?.items || []).map(p => p.code));
     for (const row of rows || []) if (row?.held && qdiiProfile(row)) delayed.add(String(row.code));
-    return delayed.size ? {...q.model, delayed:[...delayed]} : q.model;
+    return delayed.size ? {...model, delayed:[...delayed]} : model;
   }
 
   async function backfillNow({ days = 130, force = false } = {}) {

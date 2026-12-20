@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createPushService } from '../src/services/push.js';
 import { createStrategyLog } from '../src/services/strategy-log.js';
 import { contextKey, evidence, review } from '../src/services/fund-paper-review.js';
+import { holdingKey } from '../src/services/strategy-quant.js';
 import { nextWorkday, dateAddDays } from '../src/services/paper-automation.js';
 
 const day = '2026-12-18';
@@ -87,6 +88,24 @@ test('覆盖损失过大、分歧集中于前段或最近失效时，自动停�
     assert.equal(result.paperReview.stats.passed,false);
     assert.equal(result.add.length,1);
   }
+});
+
+test('无覆盖的推送不能凑够共识日，基金量化失效时不借用旧成绩', () => {
+  const s = paired();
+  for (const r of s.records) {
+    if (!r.paperReview.candidates[0].conflict) r.paperReview.funds=[];
+  }
+  const stats = evidence({store:s,key,asOf:day,judge});
+  assert.equal(stats.days,20);
+  assert.equal(stats.coveredDays,8);
+  assert.equal(stats.passed,false);
+  const quant = {enabled:true,usable:true,model:{version:'unit',holdingKey:holdingKey(rows)}};
+  const trained = {...s,quant};
+  assert.notEqual(contextKey(rows,trained,slotTime),key);
+  assert.equal(review({...input,store:trained}).paperReview.mismatch,true);
+  const changed=rows.map(r=>({...r,shares:r.shares+1}));
+  assert.equal(contextKey(changed,trained,slotTime),key);
+  assert.equal(contextKey(rows,{...s,quant:{...quant,model:{version:'unit',universe:[]}}},slotTime),key);
 });
 
 test('仅达标且准时才转观察，集中度强制减仓与每日上限优先，不能增加仓位或反向', () => {

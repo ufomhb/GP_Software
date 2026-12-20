@@ -2412,7 +2412,7 @@ function renderStrategyPaperReview(review) {
   const active = mode === 'auto' && review.passed === true;
   const status = mode === 'off' ? '复核已关闭' : mode === 'shadow' ? '仅作对照，保留原建议'
     : active ? '推送对照已达标，可将方向冲突的建议转为观察' : '推送对照尚未达标，保留原建议';
-  $('#stPaperReviewMeta').textContent = `可判定的推送日 ${n(review.days)} 天 · 方向冲突 ${n(review.conflicts)} 条`;
+  $('#stPaperReviewMeta').textContent = `可判定的推送日 ${n(review.days)} 天 · 有共识 ${n(review.coveredDays)} 天 · 方向冲突 ${n(review.conflicts)} 条`;
   const row = (label, sample) => `<tr>
     <td data-label="对照组">${label}</td>
     <td data-label="命中 / 可判定">${n(sample.right)} / ${n(sample.decided)}</td>

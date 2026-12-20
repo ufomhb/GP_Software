@@ -105,8 +105,19 @@ test('同日并发预热共用模型，报价每次重取，缓存到期、股�
   e.corporate = [{ secid: id, exDate: day }];
   await e.service.warm(rows, day);
   await e.service.warm([fund], day);
-  assert.equal(e.runs.length, 4);
+  assert.equal(e.runs.length, 3);
   assert.deepEqual(e.runs.at(-1).corporate, e.corporate);
+});
+
+test('报价时补识别出 QDII，剔除其独有股票，不反复训练或纳入广度',async () => {
+  const e = fixture();
+  e.profile = code => ({ stocks:positions([5,5,5,5], code === fund.code ? 600001 : 600101) });
+  const other = { ...fund, code:'010002' };
+  await e.service.warm([fund,other],day);
+  const result = await e.service.collect([fund,{...other,name:'海外 QDII'}],day);
+  assert.equal(e.runs.length,1);
+  assert.equal(result.funds.length,1);
+  assert.deepEqual(e.batches[0],[Model.INDEX, ...positions().map(s=>'1.'+s.code)]);
 });
 
 test('多只基金轮流纳入重仓股，80 只上限下每只基金均有覆盖，报价分批请求', async () => {
@@ -116,7 +127,8 @@ test('多只基金轮流纳入重仓股，80 只上限下每只基金均有覆�
   const { funds } = await e.service.collect(rows, day);
   assert.deepEqual(e.batches.map(b => b.length), [50, 31]);
   assert.equal(new Set(e.batches.flat()).size, 81);
-  assert.equal(e.runs[0].stocks.length, 80);
+  assert.deepEqual(e.runs.map(run => run.stocks.length),[20,20,20,20]);
+  assert.equal(new Set(e.runs.flatMap(run => run.stocks.map(s=>s.secid))).size,80);
   assert.deepEqual(funds.map(f => f.engines.rules.count), [9, 9, 9, 9, 9, 9, 9, 9, 8]);
 });
 
