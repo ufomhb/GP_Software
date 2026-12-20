@@ -3002,9 +3002,12 @@ function quantDipRisk(d, h) {
     ? `<p>次日下跌组的平均预测下跌概率为 ${stPctText2(r.meanWrong,2)}，上涨组为 ${stPctText2(r.meanRight,2)}。${r.meanWrong <= r.meanRight ? '这组预测未给实际下跌的样本更高的平均风险。' : ''}</p>` : '';
   const all = h && stNum(h.triggered) !== null
     ? `全部 ${n(h.total)} 条留出预测中有 ${n(h.triggered)} 条达到门槛。` : '';
+  const drops = n(d.decided)-n(d.right);
+  const drift = n(r.trainDecided)>0
+    ? `<p>可判定回调中，训练期次日下跌 ${n(r.trainDown)}/${n(r.trainDecided)}（${stPctText2(r.trainDown/r.trainDecided,2)}），留出期下跌 ${drops}/${n(d.decided)}（${stPctText2(drops/d.decided,2)}）。${stNum(r.downAuc)===null?'':'下跌风险区分度 AUC 为 '+stNumText2(r.downAuc,3)+'，0.5 为随机排序水平。'}</p>` : '';
   return `<p><b>回调过滤触发 ${count} / ${n(d.decided)} 条</b>，下跌概率门槛 ${threshold}。${effect}</p>
     <p>可判定回调的预测下跌概率为 ${stPctText2(r.min,2)} 至 ${stPctText2(r.max,2)}，中位数 ${stPctText2(r.median,2)}。另有 ${n(r.neutral)} 条次日波动未达到判定阈值。${all}</p>
-    ${means}`;
+    ${drift}${means}`;
 }
 
 function quantPretraining(cfg) {

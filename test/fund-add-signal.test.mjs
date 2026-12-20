@@ -37,7 +37,7 @@ test('五策略只在原覆盖和方向门槛达标后提供强度，周期投�
     {plan:{...plan,stocks:stocks.map(s=>({...s,weight:1})),total:10}}]){
     assert.equal(features(input),null);
   }
-  for (const bad of [{version:'old'},{x:[0,1]},{count:3},{weight:14.9},
+  for (const bad of [{version:'old'},{x:[0,1]},{count:3},{weight:14.9},{weight:24.99},{total:45},
     {x:[NaN,...b.x.slice(1)]},{x:[...b.x.slice(0,8),3]}])assert.equal(S.validInput({...b,...bad}),false);
 });
 
@@ -74,6 +74,7 @@ test('训练日数、标签披露时间和三类门槛独立检查，线程只�
   assert.equal(S.validPrediction({...p,base:[1,1,-1]},before),false);
   assert.equal(S.validPrediction({...p,full:[.1,.2,.3]},before),false);
   for(const bad of [{full:{}},{version:'other'},{days:31},{known:before},{prior:[1,1,1]},
+    {known:'2026-01-99'},{prior:[.5,0,.5]},
     {full:{...model.full,W:[[0],[0],[0]]}},{base:{...model.base,std:[1,1,1,1,0]}}]){
     assert.equal(S.predictBasket({...model,...bad},b,before,code),null);
   }
@@ -90,9 +91,9 @@ test('重建种子受名单、时点和回调参数约束，不能自报启用�
     {store:{quant,bands,rules:{addDip:1.3}}},{store:{quant,bands:{...bands,addBand:.4},rules}}]){
     assert.equal(select(null,opts).source,'collect');
   }
-  const real={model,key,days:120,asOf:day};
+  const real={model,key,days:120,asOf:day,origin:'push'};
   assert.equal(select({basket:real}).source,'live');
-  for(const patch of [{key:'other'},{days:60},{asOf:'2026-07-30'},{asOf:'2026-08-08'}]){
+  for(const patch of [{key:'other'},{days:60},{asOf:'2026-07-30'},{asOf:'2026-08-08'},{origin:'research'}]){
     assert.equal(select({basket:{...real,...patch}}).source,'research');
   }
   assert.equal(select({autoTrain:false,basket:real}).source,'research');

@@ -1311,7 +1311,7 @@ function createStrategyLog(deps) {
       asOf,cutoff,judge,holidays:deps.holidaysOf?.() || []});
     if (!Trial.readiness(sample,store.bands).ready) return null;
     const model=await quantService.basketInWorker(sample,asOf,store.bands);
-    return model ? {key,asOf,days:windowDays,model} : null;
+    return model ? {origin:'push',key,asOf,days:windowDays,model} : null;
   }
 
   /**

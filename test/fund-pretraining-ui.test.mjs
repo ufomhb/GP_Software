@@ -94,8 +94,9 @@ test('明确展示过滤从未触发、触发代价和预测区分不足，旧�
   await refresh();
   assert.doesNotMatch(text(),/过滤触发|中位数/);
   d.risk={triggered:0,threshold:.55,min:.38587,max:.547249,median:.457,
-    meanRight:.4654,meanWrong:.4551,neutral:13};
+    meanRight:.4654,meanWrong:.4551,neutral:13,trainDown:211,trainDecided:442,downAuc:.393162};
   await refresh();
+  assert.match(text(),/训练期次日下跌 211\/442.*47\.74%.*留出期下跌 90\/142.*63\.38%.*AUC 为 0\.393/s);
   assert.match(text(),/过滤触发 0 \/ 142 条.*55%.*0\.28 个百分点.*全部保留.*38\.59% 至 54\.72%.*13 条.*441 条.*45\.51%.*46\.54%/s);
   Object.assign(d,{avoided:2,missed:1});
   Object.assign(d.risk,{triggered:3,max:.61});

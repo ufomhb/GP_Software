@@ -16,7 +16,7 @@ const asOf='2026-12-18',slotTime='14:45';
 const at=(date,time=slotTime)=>Date.parse(date+'T'+time+':00+08:00');
 const next=d=>nextWorkday(dateAddDays(d,1));
 const version=S.VERSION,modelVersion=snapshotOf({}).modelVersion;
-const basket={version,weight:40,count:6,x:[-1.6,.6,1,-.8,.6,-.7,null,-.5,-1]};
+const basket={version,weight:40,total:50,count:6,x:[-1.6,.6,1,-.8,.6,-.7,null,-.5,-1]};
 const rows=codes.map(code=>({code,held:true,pctDate:asOf,decisionPct:-1.6,decisionKind:'holdings',
   shares:100,price:1,quant:{model:modelVersion,pUp:.6,pDown:.2}}));
 const signal=(code,side)=>({code,side,engines:{rules:{side},multi:{side}},basket:{...basket,x:[...basket.x.slice(0,8),side]}});
@@ -31,7 +31,7 @@ const weights=n=>({k:3,samples:120,mean:Array(n).fill(0),std:Array(n).fill(1),
 const model={version,full:weights(9),base:weights(5),prior:uniform,days:45,through:'2026-12-10',known:'2026-12-14'};
 const quant={enabled:true,autoTrain:true,days:120,usable:true,model:{version:modelVersion}};
 const key=P.contextKey(rows,{rules,bands,quant},slotTime);
-const real={model,key,asOf,days:120};
+const real={model,key,asOf,days:120,origin:'push'};
 const make=records=>({rules,bands,quant:{...quant,basket:real},records,paperMode:'auto'});
 const review=(store,opts={})=>P.review({store,port,classified,data,slotTime,judge,now:at(asOf),...opts});
 const evidence=store=>P.evidence({store,rows,slotTime,key,asOf,judge});
@@ -131,6 +131,23 @@ test('双重核对只保护原本会被误拦的加仓，所有原关卡和跨�
   assert.equal(cutResult.observe[0].rule,'paper-conflict');
   assert.equal(cutResult.paperReview.trial.protectedAdds,0);
   assert.deepEqual(review({...store,paperMode:'off'}),classified);
+});
+
+test('缩短拟合窗口不裁掉同批 90 日加仓验证，扩大窗口也不借用更早成绩',()=>{
+  for (const span of [60,120]) {
+    const history=paired(96), store=make(history);
+    store.quant.days=span;
+    store.quant.basket={...real,days:span};
+    const k=P.contextKey(rows,store,slotTime);
+    store.quant.basket.key=k;
+    for (const r of history) r.paperReview.key=k;
+    const stats=P.evidence({store,rows,key:k,asOf,slotTime,judge});
+    assert.equal(stats.add.days,90);
+    assert.equal(stats.trial.training.days,Math.min(span,96));
+    assert.equal(stats.trial.calibration.days,90);
+    assert.equal(stats.trial.risk.days,90);
+    assert.equal(stats.trial.risk.base.decided,180);
+  }
 });
 
 test('历史分时或尚未通过校准的概率不具有保护权限，缺报日期不能从加仓分母消失',()=>{

@@ -16,7 +16,8 @@ const validSide = side => side === 1 || side === -1;
 const covered = (n,w,total) => n >= MIN_COVERED && w + 1e-9 >= MIN_TOTAL_WEIGHT && w*2 + 1e-9 >= total;
 const pct = q => Number.isFinite(q?.price) && q.price>0 && Number.isFinite(q.prevClose) && q.prevClose>0
   ? 100*(q.price/q.prevClose - 1) : null;
-const isDay = d => typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+const isDay = d => typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d)
+  && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10)===d;
 
 // 离线样本只按名单、推送时间和研究定义匹配。真实成绩仍受完整决策口径约束。
 function scope(rows,slot,rules,bands) {
@@ -56,15 +57,17 @@ function basketFeatures({plan,signals,quotes,market,fund}) {
   const cycle=!cycles.length || split ? null : cycles.reduce((s,v)=>s+v,0)/cycles.length;
   const x=[...base,strength('rules'),strength('adaptive'),cycle,fund.side];
   // 是否达到回调门槛在未舍入的涨跌幅上判断，不能让显示用的四舍五入改变样本。
-  return {version:VERSION,x:x.map((v,i)=>v===null || !i ? v : round(v)),count,weight:round(weight)};
+  return {version:VERSION,x:x.map((v,i)=>v===null || !i ? v : round(v)),count,weight:round(weight),total:round(total)};
 }
 
 function validInput(basket) {
   const x=basket?.x;
   return basket?.version===VERSION && Number.isInteger(basket.count) && basket.count>=MIN_COVERED && basket.count<=10
-    && Number.isFinite(basket.weight) && basket.weight>=MIN_TOTAL_WEIGHT && basket.weight<=100.1
+    && Number.isFinite(basket.weight) && Number.isFinite(basket.total)
+    && basket.weight<=basket.total && basket.total<=100.1 && covered(basket.count,basket.weight,basket.total)
     && Array.isArray(x) && x.length===9
-    && x.slice(0,BASIC).every(Number.isFinite) && x[1]>=0 && x[1]<=1 && x[2]>=0 && x[4]>=0 && x[4]<=1
+    && x.slice(0,BASIC).every(Number.isFinite) && x[0]>-100 && x[3]>-100
+    && x[1]>=0 && x[1]<=1 && x[2]>=0 && x[4]>=0 && x[4]<=1
     && x.slice(BASIC,8).every(v=>v===null || (Number.isFinite(v) && Math.abs(v)<=1))
     && (validSide(x[8]) || x[8]===0);
 }
@@ -106,9 +109,11 @@ function validModel(m,day) {
   const ok=(f,n)=>f?.k===3 && vec(f.mean,n) && vec(f.std,n) && f.std.every(v=>v>0)
     && vec(f.b,3) && Array.isArray(f.W) && f.W.length===3 && f.W.every(w=>vec(w,n));
   return m?.version===VERSION && isDay(m.through) && isDay(m.known) && isDay(day)
-    && m.through<m.known && m.known<day && m.days>=MIN_DAYS
-    && m.full?.samples>=QUANT_GATES.minSamples && m.full.samples===m.base?.samples
-    && valid(m.prior) && ok(m.full,9) && ok(m.base,BASIC);
+    && m.through<m.known && m.known<day && Number.isInteger(m.days) && m.days>=MIN_DAYS
+    && Number.isInteger(m.full?.samples) && m.full.samples>=Math.max(m.days,QUANT_GATES.minSamples)
+    && m.full.samples===m.base?.samples && valid(m.prior)
+    && m.prior.every(p=>p*m.full.samples+1e-9>=QUANT_GATES.minPerClass)
+    && ok(m.full,9) && ok(m.base,BASIC);
 }
 
 function validPrediction(p,day) {

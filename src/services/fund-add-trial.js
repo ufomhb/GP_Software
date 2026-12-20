@@ -53,7 +53,7 @@ function modelOf({store,key,rows,slotTime,asOf,seed}) {
   const q=store.quant;
   if (!q?.enabled || store.paperMode==='off') return {source:'off'};
   const real=q.basket;
-  if (q.autoTrain && real?.key===key && real.days===q.days && Signal.validModel(real.model,asOf)
+  if (q.autoTrain && real?.origin==='push' && real.key===key && real.days===q.days && Signal.validModel(real.model,real.asOf)
     && real.asOf<=asOf && real.asOf>=A.dateAddDays(asOf,-7)) {
     return {source:'live',model:real.model};
   }
@@ -112,9 +112,9 @@ function calibration(samples,bands) {
   return {...counts,brier,base,prior,individual,up,down,passed,improved:windows.filter(Boolean).length};
 }
 
-function study({samples,days,choice,bands,addEvidence,overall,formal,original}) {
+function study({samples,validation=samples,days,choice,bands,addEvidence,overall,formal,original}) {
   const training=readiness(samples,bands);
-  const calibrationTest=calibration(samples,bands);
+  const calibrationTest=calibration(validation,bands);
   const source=choice.source;
   const sample=days.filter(d=>d.phase===source);
   const scores=sample.flatMap(d=>d.items.filter(i=>i.action==='add')

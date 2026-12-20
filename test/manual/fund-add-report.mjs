@@ -7,7 +7,7 @@ import { join,resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import S from '../../src/services/fund-add-signal.js';
 import { addEvidence } from '../../src/services/fund-paper-review.js';
-import { trainPretraining } from '../../src/services/fund-pretraining.js';
+import { trainPretraining,predictPretraining,bearish } from '../../src/services/fund-pretraining.js';
 import { auc,ece } from '../../lib/quant/model.js';
 
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
@@ -40,6 +40,35 @@ export function compare(rows,fn) {
   return {days,right:base.right,total:base.decided,covered:rows.filter(r=>!!fn(r)).length,coveredDays,
     triggered:avoided+missed,conflictDays,avoided,missed,filteredRight:filtered.right,kept:filtered.decided,
     hit:base.hitRate,filteredHit:filtered.hitRate,dayGain,passed,reason};
+}
+
+// 整日留一法。移除信号最集中的某一天后仍须保有可判定建议，才可计算增益。
+function sensitivity(rows,fn) {
+  const changes=datesOf(rows).map(day=>{
+    const kept=rows.filter(r=>r.day!==day),after=kept.filter(r=>fn(r)!==-1);
+    return after.length ? avg(after.map(r=>+r.right))-avg(kept.map(r=>+r.right)) : null;
+  }).filter(Number.isFinite);
+  return {days:changes.length,min:changes.length?Math.min(...changes):null,max:changes.length?Math.max(...changes):null,
+    noImprovement:changes.filter(x=>x<=0).length};
+}
+
+export function rollingNav(actions,nav,market,bands,addDip) {
+  const rows=[];
+  for (const date of datesOf(actions)) {
+    const bars=market.filter(b=>b.d<date).slice(-360);
+    assert.equal(bars.length,360);
+    const through=bars.at(-2).d;
+    const navByCode=new Map([...nav].map(([code,series])=>[code,new Map([...series].filter(([d])=>d<=through))]));
+    const {model}=trainPretraining({navByCode,marketBars:bars,before:date,bands,addDip});
+    assert.ok(model && model.knownBy<date);
+    for (const r of actions.filter(a=>a.day===date)) {
+      const p=predictPretraining({model,date,code:r.code,bars:[...navByCode.get(r.code).values()],marketBars:[...bars,{d:date}]});
+      rows.push({...r,p});
+    }
+  }
+  const side=r=>!r.p ? 0 : bearish(r.p) ? -1 : 1;
+  const down=rows.filter(r=>r.p).map(r=>r.p[2]);
+  return {...compare(rows,side),maxDown:down.length?Math.max(...down):null,sensitivity:sensitivity(rows,side)};
 }
 
 function metrics(rows,key) {
@@ -143,7 +172,8 @@ export function replayStudy(folder) {
     tests[focused?'pullbacks':'all']={days:model.days,rows:model.full.samples,known:model.known,
       earlier:assess(predict(within(half,from,to),model,focused)),
       holdout:assess(predict(initial,model,focused)),later:assess(predict(same.filter(r=>r.day>to),model,focused)),
-      historicalAdds:paired(rolling),afternoonProxy:paired(checked)};
+      historicalAdds:paired(rolling),afternoonProxy:paired(checked),
+      historicalSensitivity:sensitivity(rolling,r=>r.pred?.risk?-1:0)};
   }
   // 历史种子与这两项探索分开：训练和重建同一时刻，不用正式样本开始后的标签。
   const sameTime=same.filter(r=>r.known<before && select(r));
@@ -156,7 +186,11 @@ export function replayStudy(folder) {
   const replay={days:raw.length,all:raw.flatMap(r=>r.adds).length,current:raw.flatMap(r=>r.adds.filter(i=>i.held)).length,
     active:active.length,decided:actions.length,daysWithAdds:datesOf(actions).length,
     twoDaysEarlier:actions.filter(x=>x.dip).length,sameDay:actions.filter(select).length,
+    holdout:within(actions,from,to).length,holdoutDips:dips(within(actions,from,to)).length,
+    nav:rollingNav(actions,nav,read('price-1.000001'),bands,rules.addDip),
+    engines:Object.fromEntries(S.ENGINES.map(k=>[k,compare(actions,r=>r.f.engines[k]?.side)])),
     subset:compare(attach(subset,raw),r=>r.f.side)};
+  original.paper.sensitivity=sensitivity(dips(initial),r=>r.f.side);
   return {seed,report:{version:S.VERSION,from,to,laterEnd,slotTime,before,legacy,original,earlier,prior,after,
     noRebase,replay,tests,seed:{days:model.days,samples:model.full.samples,through:model.through,known:model.known,
       split,validation,subsequent},fingerprint:digest([half,same])}};

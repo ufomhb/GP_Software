@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { aggregate, createFundPaperData } from '../src/services/fund-paper-data.js';
 import Training from '../src/services/stock-training.js';
 import Model from '../lib/quant/stock-model.js';
+import Signal from '../src/services/fund-add-signal.js';
 import { sample, market, id, at } from './helpers/adaptive-stock.mjs';
 
 const day = '2026-12-01';
@@ -144,15 +145,42 @@ test('缺少一只报价或日线时，真实引擎不以其余三只替代门�
   });
   e.now = at(day);
   const scan = async () => (await e.service.collect([fund], day)).funds[0];
-  assert.deepEqual((await scan()).engines, {
+  const live=await scan();
+  assert.ok(Signal.validInput(live.basket));
+  assert.deepEqual(live.engines, {
     rules: { count: 4, weight: 20, side: -1 }, adaptive: { count: 4, weight: 20, side: 1 },
   });
   missing = true;
   assert.deepEqual((await scan()).engines, {});
+  assert.equal((await scan()).basket,undefined);
   missing = false;
   stale = true;
   e.now = at(day, '14:55');
   assert.deepEqual((await scan()).engines, {});
+});
+
+test('指数缺报、昨收冲突或报价过期时，依然保持原技术评分，禁止用旧分时为基金预测',async()=>{
+  const {histories,quotes}=market(sample(285),day);
+  const get=(map,k)=>map.get(k===Model.INDEX?k:id);
+  let state='ok';
+  const e=fixture({
+    compute:Training.train,signalsFor:undefined,
+    historyFor:k=>get(histories,k),
+    quotesFor:ids=>ids.filter(k=>k!==Model.INDEX || state!=='missing').map(secid=>{
+      const q={...get(quotes,secid),secid,code:secid.slice(2),quoteAt:e.now};
+      if(secid===Model.INDEX){
+        if(state==='stale')q.quoteAt-=90001;
+        if(state==='changed')q.prevClose+=.1;
+      }
+      return q;
+    }),
+  });
+  e.now=at(day);
+  for (state of ['ok','missing','changed','stale']) {
+    const row=(await e.service.collect([fund],day)).funds[0];
+    assert.equal(row.engines.rules.side,-1);
+    assert.equal(!!row.basket,state==='ok');
+  }
 });
 
 test('预热异常只短暂缓存，恢复后可用新信号', async () => {

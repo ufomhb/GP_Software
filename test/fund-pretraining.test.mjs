@@ -53,6 +53,8 @@ test('独立预训练在首个实盘决策日前封口，按交易日留出并�
   assert.equal(dip.filteredRight+dip.missed,dip.right);
   assert.equal(dip.risk.threshold,.55);
   assert.equal(dip.risk.triggered,dip.decided-dip.filteredDecided);
+  assert.ok(dip.risk.trainDecided>0 && dip.risk.trainDown<=dip.risk.trainDecided);
+  assert.ok(dip.risk.downAuc==null || (dip.risk.downAuc>=0 && dip.risk.downAuc<=1));
   assert.ok(dip.risk.triggered<=h.triggered && h.triggered<=h.total);
   assert.ok(dip.risk.min<=dip.risk.median && dip.risk.median<=dip.risk.max);
   assert.equal(dip.risk.max>=.55,dip.risk.triggered>0);
@@ -63,7 +65,7 @@ test('回调留出在没有可判定波动时保留空值，不能显示为下�
   const {summary}=trainPretraining({...input,addDip:20});
   assert.equal(summary.ready,true);
   assert.equal(summary.dip.decided,0);
-  assert.deepEqual(summary.dip.risk,{threshold:.55,triggered:0,neutral:0,min:null,max:null,
+  assert.deepEqual(summary.dip.risk,{threshold:.55,triggered:0,neutral:0,downAuc:null,trainDown:0,trainDecided:0,min:null,max:null,
     median:null,meanRight:null,meanWrong:null});
 });
 

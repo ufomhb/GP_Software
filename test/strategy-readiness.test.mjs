@@ -5,6 +5,8 @@ import { readiness, eveningCheckDue } from '../src/services/strategy-readiness.j
 import { createStrategyLog } from '../src/services/strategy-log.js';
 import { createPushService } from '../src/services/push.js';
 import { dateAddDays, prevTradingDay } from '../src/services/paper-automation.js';
+import Paper from '../src/services/fund-paper-review.js';
+import Signal from '../src/services/fund-add-signal.js';
 
 const require = createRequire(import.meta.url);
 const Q = require('../src/services/strategy-quant');
@@ -74,12 +76,13 @@ function setup(t, start=day, time='20:31') {
   const service=()=>createStrategyLog({
     strategyStore:{
       loadMeta:()=>structuredClone(state.meta),saveMeta:meta=>{state.meta=structuredClone(meta)},
-      loadRecords:()=>[report(state.today),{source:'push',date:state.today,items:[]}],
+      loadRecords:()=>[...structuredClone(state.extra || []),report(state.today),{source:'push',date:state.today,items:[]}],
       saveRecord:()=>assert.fail('定时检查不得重写实盘记录'),
     },
     canWrite:()=>state.writable,
     todayKey:()=>state.today,
     currentHoldings:()=>holdings,
+    strategySlot:()=>state.slot || '14:30',
     classifyPortfolio:push.classifyPortfolio,
     normalizeStrategyRules:push.normalizeStrategyRules,
     defaultRules:push.DEFAULT_STRATEGY_RULES,
@@ -99,6 +102,48 @@ function setup(t, start=day, time='20:31') {
   const setTime=(d,hm)=>{state.today=d;t.mock.timers.setTime(at(d,hm))};
   return {state,service,setTime};
 }
+
+test('晚间重训单独使用准点推送的当日回调特征，保留正式模型的时钟和验证资格',async t=>{
+  const {state,service,setTime}=setup(t);
+  state.slot='14:45';
+  const before=structuredClone(state.meta.quant);
+  const {rules,bands:thresholds}=service().snapshot({limit:1});
+  const rows=codes.map(code=>({code,held:true}));
+  const key=Paper.contextKey(rows,{rules,bands:thresholds,quant:before},state.slot);
+  state.extra=[];
+  let d=prevTradingDay(day);
+  for (let i=0;i<42;i++) {
+    const date=prevTradingDay(d);
+    const basket={version:Signal.VERSION,total:60,weight:50,count:8,x:[-rules.addDip-.5,.7,.5,-1,.3,null,null,null,0]};
+    const p={version:'fund-stock-1',timely:true,key,eligible:2,at:at(date,state.slot),next:d,
+      trial:{version:Signal.VERSION,source:'research'},candidates:[],
+      funds:codes.map(code=>({code,basket,side:0,engines:{}}))};
+    const forecasts=codes.map((code,j)=>({code,paper:true,evalDate:d,evalPct:[-1,0,1][(i+j)%3],verifiedAt:at(d,'20:00')}));
+    state.extra.push({date,slotTime:state.slot,sentAt:p.at+1500,source:'push',bands:thresholds,paperReview:p,items:[],
+      eval:{items:[],forecasts,evaluatedAt:at(d,'20:00')}});
+    d=date;
+  }
+  const result=await service().tick();
+  assert.equal(result.quantTrain.trained,false);
+  const q=state.meta.quant;
+  assert.equal(q.trainedAt,before.trainedAt);
+  assert.equal(q.usable,false);
+  assert.equal(q.readiness.days,31);
+  assert.equal(q.basket?.origin,'push');
+  assert.equal(q.basket?.key,key);
+  assert.equal(q.basket.model.full.samples,84);
+  assert.equal(q.basket.asOf,dateAddDays(day,1));
+  setTime(q.basket.asOf,'14:45');
+  const snap=service().snapshot({limit:1});
+  assert.equal(snap.paperReview.trial.source,'live');
+  assert.equal(snap.paperReview.trial.training.rows,84);
+  assert.equal(snap.paperReview.trial.calibration.rows,0);
+  assert.equal(snap.paperReview.trial.passed,false);
+  assert.equal(snap.paperReview.add.base.decided,0);
+  assert.equal(snap.quant.basket,undefined);
+  state.slot='14:30';
+  assert.equal(service().snapshot({limit:1}).paperReview.trial.source,'collect');
+});
 
 test('晚间只在首次样本就绪时提前验证，未通过不会逐日择时或重复训练',async t=>{
   const {state,service,setTime}=setup(t);

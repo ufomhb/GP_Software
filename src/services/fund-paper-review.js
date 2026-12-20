@@ -144,10 +144,14 @@ function reviewContext({ store, key, asOf, judge, rows = [], holidays = [], slot
   const stats={mode,...overall(recent),add,history};
   let choice={source:'off'};
   try {
-    const samples=Trial.observations(paired.slice(-(store.quant?.days || 120)),store.rules,holidays);
+    // 训练窗口可调，实推对照始终取同一批最近 90 个推送日。
+    const trainDays=store.quant?.days || 120;
+    const all=Trial.observations(paired.slice(-Math.max(90,trainDays)),store.rules,holidays);
+    const samples=all.filter(r=>r.day>=(paired.at(-trainDays)?.date || ''));
+    const validation=all.filter(r=>r.day>=recent[0]?.date);
     choice=Trial.modelOf({store,key,asOf,rows,slotTime,seed});
     const formal=usesModel(store.rules) && !!matchedModel(store.quant,rows);
-    stats.trial=Trial.study({samples,days:recent,choice,bands:store.bands,addEvidence,overall,formal,
+    stats.trial=Trial.study({samples,validation,days:recent,choice,bands:store.bands,addEvidence,overall,formal,
       original:stats.passed && add.passed});
   } catch { choice={source:'off'}; }
   return {stats,previous,choice};
