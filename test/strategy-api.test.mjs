@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { scryptSync } from 'node:crypto';
 import { startApp, makeUser } from './helpers/app.mjs';
 
-async function loginSuper(username, password) {
+async function loginSuper(username, password, mode = 'json') {
   const salt = 'c0ffee1234567890';
   const users = [makeUser({
     id: 'ustrategy01',
@@ -20,12 +20,34 @@ async function loginSuper(username, password) {
     primary: true,
     role: 'super',
   })];
-  const app = await startApp({ seed: { users } });
+  const app = await startApp({ mode, seed: { users } });
   const client = app.client();
   const res = await client.post('/api/auth/login', { username, password });
   assert.equal(res.status, 200, `super 登录失败：${res.status} ${res.text}`);
   return { app, client };
 }
+
+for (const mode of ['json','sqlite']) test('持仓复核独立保存、拒绝未知模式并保留旧模型设置 ' + mode, async t => {
+  const {app,client} = await loginSuper('reviewtest','reviewtest1',mode);
+  t.after(()=>app.stop());
+  const snapshot = async () => (await client.req('/api/admin/strategy')).body;
+  const before = await snapshot();
+  assert.equal(before.paperReview.mode,'auto');
+  assert.equal(before.paperReview.passed,false);
+  assert.equal(before.paperReview.base.hitRate,null);
+  const post = patch => client.post('/api/admin/strategy/config',patch);
+  assert.equal((await post({paperMode:'invalid'})).status,400);
+  for (const paperMode of ['shadow','off','auto']) {
+    const result = await post({paperMode});
+    assert.equal(result.status,200);
+    assert.equal(result.body.paperReview.mode,paperMode);
+    assert.deepEqual(result.body.rules,before.rules);
+    await post({rules:{...before.rules}});
+    const after = await snapshot();
+    assert.equal(after.paperReview.mode,paperMode);
+    assert.equal(after.quant.enabled,before.quant.enabled);
+  }
+});
 
 test('策略接口：未登录被拒绝', async (t) => {
   const app = await startApp();
