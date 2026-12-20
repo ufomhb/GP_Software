@@ -3,7 +3,7 @@
 // 只研究正式净值的历史规律，不还原当日估值、重仓或交易建议。预训练数据、
 // 留出结果和权重独立于实盘样本，不能据此放行。正式候选也必须另过原有检验。
 const { buildFactors } = require('../../lib/quant/factors');
-const { trainSoftmax, predictOne } = require('../../lib/quant/model');
+const { trainSoftmax, predictOne, auc } = require('../../lib/quant/model');
 
 const VERSION = 'nav-lag2-v1';
 const DOWN_THRESHOLD = 0.55;
@@ -88,7 +88,8 @@ function holdoutOf(rows, addBand) {
   if (!model || !test.length) return null;
   const prior = CLASSES.map((_,i) => train.filter(r => r.y === i).length / train.length);
   const loss = (p,y) => p.reduce((s,v,i) => s + (v - Number(i === y))**2,0);
-  const total = test.length, dipDays = new Set(), risks = [];
+  const total = test.length, dipDays = new Set(), risks = [], down = [];
+  const priorDips = train.filter(row => row.dip && Math.abs(row.ret)>=addBand);
   let right = 0, brier = 0, baselineBrier = 0, triggered = 0;
   let neutral = 0, hitRisk = 0, missRisk = 0;
   const dip = {right:0,decided:0,filteredRight:0,filteredDecided:0,avoided:0,missed:0};
@@ -105,6 +106,7 @@ function holdoutOf(rows, addBand) {
     if (Math.abs(row.ret) < addBand) { neutral++; continue; }
     const hit = row.ret >= addBand;
     risks.push(p[2]);
+    down.push(Number(!hit));
     if (hit) hitRisk += p[2]; else missRisk += p[2];
     dipDays.add(row.date);
     dip.decided++;
@@ -118,9 +120,11 @@ function holdoutOf(rows, addBand) {
     }
   }
   // 对照两端都用同一组可判定样本，保留未舍入概率。无样本的均值、极值不显示成 0。
+  const downAuc = auc(risks,down);
   risks.sort((a,b) => a-b);
   const mid = Math.floor(risks.length/2);
   const risk = {threshold:DOWN_THRESHOLD, triggered:dip.avoided + dip.missed, neutral,
+    downAuc, trainDown:priorDips.filter(row=>row.ret<=-addBand).length, trainDecided:priorDips.length,
     min:risks[0] ?? null, max:risks.at(-1) ?? null,
     median:risks.length ? (risks[mid] + risks[Math.floor((risks.length-1)/2)])/2 : null,
     meanRight:ratio(hitRisk,dip.right),meanWrong:ratio(missRisk,dip.decided-dip.right)};

@@ -44,6 +44,7 @@ data/industry-cache.json
 # 部署状态、模拟盘与数据源配置：都是「每台机器一份、随运行变化」的东西，
 # 入库既会把持仓写进 git 历史，也会让两端互相覆盖。
 data/strategy-log.json
+data/fund-add-trial.json
 data/fund-estimate-freeze.json
 data/daily-archive/
 data/deploy-state.json
