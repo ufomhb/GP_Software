@@ -363,6 +363,17 @@ export function renderStrategyPerformance(data) {
   const rate = (v) => (isNum(v) ? `${nf(v * 100, 1)}%` : '--');
   const q = data.quant || {};
   const cmp = q.compare || null;
+  // 这里只展示系统级对照数字，复核原因和基金明细留在管理端。
+  const review = data.paperReview;
+  let reviewSummary = '';
+  if (review) {
+    const status = review.mode === 'off' ? '已关闭' : review.mode === 'shadow' ? '仅对照'
+      : review.passed === true ? '已达标，可过滤方向冲突的建议' : '尚未达标，保留原建议';
+    const comparison = review.base && review.filtered && Number(review.days) > 0
+      ? ` · 同批 ${nf(review.days, 0)} 个推送日，原建议命中率 ${rate(review.base.hitRate)}，筛选试算 ${rate(review.filtered.hitRate)}`
+      : '';
+    reviewSummary = `<p class="muted small mt12">系统重仓股复核 · ${status}${comparison}</p>`;
+  }
   if (meta) {
     const latest = live.predictive ? live.lastEvaluated : data.lastEvaluated;
     meta.textContent = latest
@@ -370,7 +381,7 @@ export function renderStrategyPerformance(data) {
       : '还没有可评价的记录（积累 2 个交易日后开始出成绩）';
   }
   if (!a.items) {
-    box.innerHTML = '<div class="empty">还没有记录：后台「持仓策略」每天 14:35 自动记录，次日净值公布后自动评价。</div>';
+    box.innerHTML = '<div class="empty">还没有记录：后台「持仓策略」每天 14:35 自动记录，次日净值公布后自动评价。</div>' + reviewSummary;
     return;
   }
   const kpi = (label, value, sub) => `<div class="health-kpi"><span>${label}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
@@ -403,6 +414,7 @@ export function renderStrategyPerformance(data) {
              <li>命中率变化：<b class="${isNum(cmp.hitRateDelta) && cmp.hitRateDelta >= 0 ? 'up' : 'tone-down'}">${isNum(cmp.hitRateDelta) ? `${cmp.hitRateDelta >= 0 ? '+' : ''}${nf(cmp.hitRateDelta * 100, 1)} 个百分点` : '--'}</b></li>`
           : '<li class="muted small">量化还没训练或未达标；在后台「持仓策略 → 策略与回测」可以训练</li>'}
         </ul>
+        ${reviewSummary}
         <div class="health-col-title mt12">说明</div>
         <ul class="health-list"><li class="muted small">${esc(data.note || '')}</li></ul>
       </div>

@@ -453,6 +453,29 @@
           </article>
         </div>
 
+        <article class="admin-card" id="stPaperReviewCard" hidden>
+          <div class="admin-card-head">
+            <h2>模拟盘重仓股复核</h2>
+            <span class="muted small" id="stPaperReviewMeta"></span>
+          </div>
+          <div id="stPaperReviewSummary" aria-live="polite"></div>
+          <p class="admin-note" id="stPaperReviewNote">
+            仅复核主账号「主持仓」内各基金披露的 A 股重仓股。模拟盘的技术评分、自适应量化、多周期量化及其增强版和趋势版只提供方向参考，不能当作基金次日上涨概率。
+            系统用同一批定时推送记录对比原建议和筛选结果。达标后，仅当重仓股方向与原加减仓建议明显相反时，才可转为「观察」。集中度风控照常执行。
+          </p>
+          <div class="admin-actions">
+            <label class="admin-row"><span>复核模式</span>
+              <select id="stPaperMode" aria-describedby="stPaperReviewNote">
+                <option value="auto">达标后过滤（默认）</option>
+                <option value="shadow">仅对照，不改建议</option>
+                <option value="off">关闭复核</option>
+              </select>
+            </label>
+            <button type="button" class="admin-btn" id="stPaperSave">保存复核设置</button>
+            <span class="muted small">与下方基金量化模型分别设置</span>
+          </div>
+        </article>
+
         <article class="admin-card">
           <div class="admin-card-head"><h2>改进建议</h2><span class="muted small">只看实际记录，调整前请做参数体检</span></div>
           <ul id="stSuggestions" class="st-suggestions"><li class="admin-empty">加载中…</li></ul>

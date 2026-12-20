@@ -2395,6 +2395,59 @@ function stToggleMore() {
   btn.setAttribute('aria-expanded', expand ? 'true' : 'false');
 }
 
+function stPaperReviewLine(review) {
+  if (!review) return '';
+  const coverage = review.held != null ? `覆盖 ${n(review.covered)} / ${n(review.held)} 只基金` : '';
+  const used = review.used != null ? `转观察 ${n(review.used)} 条` : '';
+  return [coverage, used, review.reason].filter(Boolean).join(' · ');
+}
+
+function renderStrategyPaperReview(review) {
+  const card = $('#stPaperReviewCard');
+  if (!card) return;
+  card.hidden = !review;
+  if (!review) return;
+  const mode = ['off', 'shadow'].includes(review.mode) ? review.mode : 'auto';
+  $('#stPaperMode').value = mode;
+  const active = mode === 'auto' && review.passed === true;
+  const status = mode === 'off' ? '复核已关闭' : mode === 'shadow' ? '仅作对照，保留原建议'
+    : active ? '推送对照已达标，可将方向冲突的建议转为观察' : '推送对照尚未达标，保留原建议';
+  $('#stPaperReviewMeta').textContent = `可判定的推送日 ${n(review.days)} 天 · 方向冲突 ${n(review.conflicts)} 条`;
+  const row = (label, sample) => `<tr>
+    <td data-label="对照组">${label}</td>
+    <td data-label="命中 / 可判定">${n(sample.right)} / ${n(sample.decided)}</td>
+    <td data-label="方向命中率">${stPctText2(sample.hitRate)}</td>
+    <td data-label="方向覆盖率">${stPctText2(sample.coverageRate)}</td>
+  </tr>`;
+  const comparison = review.base && review.filtered && n(review.days) > 0
+    ? `<table class="admin-table st-windows" aria-label="同批定时推送的次日方向对照">
+        <thead><tr><th>对照组</th><th>命中 / 可判定</th><th>方向命中率</th><th>方向覆盖率</th></tr></thead>
+        <tbody>${row('原建议', review.base)}${row('筛选后（试算）', review.filtered)}</tbody>
+      </table>` : '';
+  $('#stPaperReviewSummary').innerHTML = `<div class="st-model-result${active ? ' active' : ''}"><b>${status}</b>
+    ${review.reason ? `<div class="st-quant-reason">${esc(review.reason)}</div>` : ''}</div>${comparison}`;
+}
+
+async function stPaperSave() {
+  const btn = $('#stPaperSave');
+  const select = $('#stPaperMode');
+  btn.disabled = select.disabled = true;
+  try {
+    const result = await apiPost('/api/admin/strategy/config', { paperMode: select.value });
+    if (result.ok === false) throw new Error(result.reason || '服务器未保存设置');
+    // 只更新复核卡片，保留用户在其它策略表单里尚未保存的修改。
+    const review = result.paperReview || (await api('/api/admin/strategy?limit=1')).paperReview;
+    if (!review) throw new Error('请刷新页面核对当前模式');
+    state.strategy.paperReview = review;
+    renderStrategyPaperReview(review);
+    toast('重仓股复核设置已保存', 'ok');
+  } catch (err) {
+    toast('无法确认复核设置，' + err.message, 'err');
+  } finally {
+    btn.disabled = select.disabled = false;
+  }
+}
+
 function renderStrategyToday(data) {
   const rec = data.todayRecord;
   const rows = [];
@@ -2404,6 +2457,8 @@ function renderStrategyToday(data) {
   if (rec) {
     const c = (rec.snapshot && rec.snapshot.counts) || {};
     rows.push(['建议分布', `<span class="st-tag add">加 ${n(c.add)}</span> <span class="st-tag cut">减 ${n(c.cut)}</span> <span class="st-tag hold">不变 ${n(c.hold)}</span>${c.observe ? ` <span class="st-tag skip">观察 ${n(c.observe)}</span>` : ''}${c.pending ? ` <span class="st-tag skip">未更新 ${n(c.pending)}</span>` : ''}`]);
+    const review = stPaperReviewLine(rec.paperReview);
+    if (review) rows.push(['重仓股复核', esc(review)]);
     const mv = rec.snapshot && rec.snapshot.marketValue;
     if (mv) rows.push(['当时市值', `${n(mv).toLocaleString('zh-CN')} 元 · 当日 ${rec.snapshot.portfolioPct === null ? '—' : `${Number(rec.snapshot.portfolioPct).toFixed(2)}%`}`]);
   }
@@ -2585,6 +2640,7 @@ function renderStrategyHistory(data) {
       </tr>`;
     }).join('');
 
+    const review = stPaperReviewLine(rec.paperReview);
     const tipAttr = stTipRegister(`hist:${rec.date}`, stHistoryTipHtml(rec));
     const observeRows = (rec.observe || []).map((it) => `<tr>
         <td>${esc(it.name)}<div class="t-sub muted">${esc(it.code)}</div></td>
@@ -2603,6 +2659,7 @@ function renderStrategyHistory(data) {
         <button type="button" class="admin-link" data-st-toggle="${esc(rec.date)}">明细</button>
       </header>
       <div class="st-day-body" data-st-body="${esc(rec.date)}" hidden>
+        ${review ? `<p class="admin-note"><b>重仓股复核</b> · ${esc(review)}</p>` : ''}
         <table class="admin-table st-table">
           <thead><tr><th>基金</th><th>建议</th><th>份额</th><th>决策日涨跌</th><th>次日净值</th><th>判定</th><th>说明</th></tr></thead>
           <tbody>${detail || '<tr><td colspan="7" class="muted">当天没有可给出动作的持仓</td></tr>'}</tbody>
@@ -3192,6 +3249,7 @@ function renderStrategy(data) {
   state.strategyTips = new Map(); // 每次重渲染都重建 tooltip 索引，避免旧 key 残留
   renderStrategyToday(data);
   renderStrategyStats(data);
+  renderStrategyPaperReview(data.paperReview);
   renderStrategySuggestions(data);
   renderStrategyParams(data);
   renderStrategyTune(data);
@@ -3353,6 +3411,7 @@ async function stTuneRollback() {
 
 function bindStrategy() {
   $('#stRefresh').addEventListener('click', () => loadStrategy());
+  $('#stPaperSave')?.addEventListener('click', stPaperSave);
   $('#stRecord').addEventListener('click', () => stRecord(false));
   $('#stReRecord').addEventListener('click', () => {
     if (window.confirm('用今天各持仓基金的 15:00 当日估值重新评估并覆盖今天的记录？不会使用已公布的真实净值。已经做过的次日评价不受影响。')) stRecord(true);
