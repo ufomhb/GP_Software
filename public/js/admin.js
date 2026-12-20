@@ -2953,6 +2953,25 @@ function quantReadiness(cfg) {
   </section>`;
 }
 
+function quantDipRisk(d, h) {
+  const r = d?.risk;
+  if (!r) return '';
+  if (!n(d.decided)) return '<p>留出段没有可判定的回调样本，无法评估触发情况。</p>';
+  const threshold = stPctText2(r.threshold, 0);
+  const count = n(r.triggered);
+  const gap = stNum(r.threshold) - stNum(r.max);
+  const effect = !count && gap > 0
+    ? `最高值离门槛还差 ${gap < 0.0001 ? '不到 0.01' : (gap * 100).toFixed(2)} 个百分点，全部保留。`
+    : `拦下错误 ${n(d.avoided)} 条，误拦正确 ${n(d.missed)} 条。`;
+  const means = stNum(r.meanWrong) !== null && stNum(r.meanRight) !== null
+    ? `<p>次日下跌组的平均预测下跌概率为 ${stPctText2(r.meanWrong,2)}，上涨组为 ${stPctText2(r.meanRight,2)}。${r.meanWrong <= r.meanRight ? '这组预测未给实际下跌的样本更高的平均风险。' : ''}</p>` : '';
+  const all = h && stNum(h.triggered) !== null
+    ? `全部 ${n(h.total)} 条留出预测中有 ${n(h.triggered)} 条达到门槛。` : '';
+  return `<p><b>回调过滤触发 ${count} / ${n(d.decided)} 条</b>，下跌概率门槛 ${threshold}。${effect}</p>
+    <p>可判定回调的预测下跌概率为 ${stPctText2(r.min,2)} 至 ${stPctText2(r.max,2)}，中位数 ${stPctText2(r.median,2)}。另有 ${n(r.neutral)} 条次日波动未达到判定阈值。${all}</p>
+    ${means}`;
+}
+
 function quantPretraining(cfg) {
   const p = cfg.pretrain;
   if (!p) return '';
@@ -2973,6 +2992,7 @@ function quantPretraining(cfg) {
     ${p.labelThrough && p.before ? `<p>次日结果截至 ${esc(p.labelThrough)}，与 ${esc(p.before)} 起的正式样本分开。</p>` : ''}
     ${h ? `<p>历史末段留出 ${n(h.days)} 天，涨平跌分类命中 ${hits(h.right,h.total)}。三分类 Brier 误差越低越好，频率基准 ${stNumText2(h.baselineBrier,4)}，模型 ${stNumText2(h.brier,4)}。</p>` : ''}
     ${d ? `<p>历史回调${dipBand} · ${n(d.days)} 天，原命中 ${hits(d.right,d.decided)}，筛选后 ${hits(d.filteredRight,d.filteredDecided)}。该组只用于研究，不计入正式加仓对照或实际推送成绩。</p>` : ''}
+    ${quantDipRisk(d,h)}
   </details>`;
   return `<section id="stQuantPretraining" class="quant-coverage" aria-labelledby="stQuantPretrainTitle">
     <h3 class="st-window-title" id="stQuantPretrainTitle">独立历史预训练 · ${status}${stamp}</h3>

@@ -2225,7 +2225,8 @@ function createStrategyLog(deps) {
     if (!q.enabled || !q.autoTrain || (deps.canWrite && !deps.canWrite())) return null;
     const weekly = weekday && clock >= 15 * 60 + 30 && clock <= 16 * 60 + 30
       && (!q.trainedAt || Date.now() - q.trainedAt > 7 * 86400000);
-    const upgrade = !q.readiness && (!weekday || clock >= 15 * 60 + 30);
+    const upgrade = (!q.readiness || Pretraining.needsDiagnostics(q.pretrain))
+      && (!weekday || clock >= 15 * 60 + 30);
     if (!weekly && !upgrade && (!weekday || !eveningCheckDue({
       today, clock, checkedAt:q.readiness?.checkedAt, records, holidays:deps.holidaysOf?.() || [],
     }))) return null;

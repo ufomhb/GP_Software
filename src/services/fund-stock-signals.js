@@ -20,20 +20,30 @@ function direction(p, engine, day) {
 
 // Map 中缺席表示无法核对报价或评分。0 表示该引擎未通过验证或没有方向。
 function stockSignals({ ids, quotes, histories, models, now, holidays = [], corporate = [] } = {}) {
-  const result = new Map();
   if (!Array.isArray(ids) || !(quotes instanceof Map) || !(histories instanceof Map)
-      || !Number.isFinite(now) || !Q.session(now, holidays).open) return result;
+      || !Number.isFinite(now) || !Q.session(now, holidays).open) return new Map();
   const day = shanghaiDateKey(now);
   const previous = prevTradingDay(day, holidays);
   const ex = new Set(corporate.filter(e => e?.exDate === day).map(e => e.secid));
+  const checked = new Map();
+  for (const id of new Set([Model.INDEX,...ids])) {
+    const quote = quotes.get(id);
+    if (!ex.has(id) && !Q.quoteIssue(quote,now,holidays,id)) checked.set(id,quote);
+  }
+  return scoreSnapshot({ ids, quotes:checked, histories, models, day, previous });
+}
+
+// 纯计算。实盘入口在上面完成时效、除权和报价核对。离线研究只传已截断的分时柱，
+// 无需伪造实时标记或绕过生产入口的校验，研究结果也没有写入推送记录的入口。
+function scoreSnapshot({ ids, quotes, histories, models, day, previous }) {
+  const result = new Map();
   const market = quotes.get(Model.INDEX);
-  const marketIssue = Q.quoteIssue(market, now, holidays, Model.INDEX);
   // 缺报和除权的股票仍计入广度分母，不能只对剩下的股票计算覆盖率。
   const rows = Array.from(new Set(ids.filter(Q.isStock)), secid => ({ secid }));
   for (const row of rows) {
     const { secid } = row;
     const quote = quotes.get(secid);
-    if (ex.has(secid) || Q.quoteIssue(quote, now, holidays, secid)) continue;
+    if (!quote) continue;
     try {
       const history = histories.get(secid);
       const score = Q.scoreOf(quote, history, day, previous);
@@ -42,7 +52,7 @@ function stockSignals({ ids, quotes, histories, models, now, holidays = [], corp
       const signals = { rules: up == null ? 0 : up ? 1 : -1, adaptive: 0, multi: 0, breadth: 0, trend: 0 };
       result.set(secid, signals);
       const context = models?.get(secid);
-      if (marketIssue || !context) continue;
+      if (!market || !context) continue;
       const args = { quote, market, day, previous, source: history.source };
       signals.adaptive = direction(Strategy.live({ ...args, context }), 'adaptive', day);
       const multi = Strategy.live({ ...args, context: context.multi });
@@ -66,4 +76,4 @@ function stockSignals({ ids, quotes, histories, models, now, holidays = [], corp
   return result;
 }
 
-module.exports = { stockSignals };
+module.exports = { stockSignals, scoreSnapshot };

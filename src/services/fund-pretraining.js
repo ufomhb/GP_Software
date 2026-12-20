@@ -6,6 +6,7 @@ const { buildFactors } = require('../../lib/quant/factors');
 const { trainSoftmax, predictOne } = require('../../lib/quant/model');
 
 const VERSION = 'nav-lag2-v1';
+const DOWN_THRESHOLD = 0.55;
 const FEATURES = ['ma20Dist','ret5','ret20','consec','dd20','eff10','atrPct','volShift',
   'downShare','shock','rel5','rel20','mktRet1','mktMa20Dist'];
 const CLASSES = ['up','flat','down'];
@@ -18,7 +19,7 @@ const validProb = p => Array.isArray(p) && p.length === 3
 
 // 预先固定，不在历史留出段或实盘窗口搜索最有利的阈值。
 function bearish(probs) {
-  return validProb(probs) && probs[2] >= 0.55;
+  return validProb(probs) && probs[2] >= DOWN_THRESHOLD;
 }
 
 function indexByDate(bars, before) {
@@ -87,8 +88,9 @@ function holdoutOf(rows, addBand) {
   if (!model || !test.length) return null;
   const prior = CLASSES.map((_,i) => train.filter(r => r.y === i).length / train.length);
   const loss = (p,y) => p.reduce((s,v,i) => s + (v - Number(i === y))**2,0);
-  const total = test.length, dipDays = new Set();
-  let right = 0, brier = 0, baselineBrier = 0;
+  const total = test.length, dipDays = new Set(), risks = [];
+  let right = 0, brier = 0, baselineBrier = 0, triggered = 0;
+  let neutral = 0, hitRisk = 0, missRisk = 0;
   const dip = {right:0,decided:0,filteredRight:0,filteredDecided:0,avoided:0,missed:0};
   for (const row of test) {
     const p = predictOne(model,row.x);
@@ -96,13 +98,18 @@ function holdoutOf(rows, addBand) {
     right += Number(p.indexOf(Math.max(...p)) === row.y);
     brier += loss(p,row.y);
     baselineBrier += loss(prior,row.y);
+    const block = bearish(p);
+    triggered += Number(block);
     // D-2 的回落只是研究情形，不等同于实盘发出的回调加仓。加仓两侧均按 addBand 评判。
-    if (!row.dip || Math.abs(row.ret) < addBand) continue;
+    if (!row.dip) continue;
+    if (Math.abs(row.ret) < addBand) { neutral++; continue; }
     const hit = row.ret >= addBand;
+    risks.push(p[2]);
+    if (hit) hitRisk += p[2]; else missRisk += p[2];
     dipDays.add(row.date);
     dip.decided++;
     dip.right += Number(hit);
-    if (bearish(p)) {
+    if (block) {
       if (hit) dip.missed++;
       else dip.avoided++;
     } else {
@@ -110,11 +117,18 @@ function holdoutOf(rows, addBand) {
       dip.filteredRight += Number(hit);
     }
   }
+  // 对照两端都用同一组可判定样本，保留未舍入概率。无样本的均值、极值不显示成 0。
+  risks.sort((a,b) => a-b);
+  const mid = Math.floor(risks.length/2);
+  const risk = {threshold:DOWN_THRESHOLD, triggered:dip.avoided + dip.missed, neutral,
+    min:risks[0] ?? null, max:risks.at(-1) ?? null,
+    median:risks.length ? (risks[mid] + risks[Math.floor((risks.length-1)/2)])/2 : null,
+    meanRight:ratio(hitRisk,dip.right),meanWrong:ratio(missRisk,dip.decided-dip.right)};
   return {
     holdout:{from:start,to:test.at(-1).date,days:new Set(test.map(r => r.date)).size,
       trainKnownBy:train.reduce((d,r) => d > r.knownBy ? d : r.knownBy,''),
-      right,total,accuracy:right/total,brier:brier/total,baselineBrier:baselineBrier/total},
-    dip:{...dip,days:dipDays.size,hitRate:ratio(dip.right,dip.decided)},
+      right,total,triggered,accuracy:right/total,brier:brier/total,baselineBrier:baselineBrier/total},
+    dip:{...dip,days:dipDays.size,hitRate:ratio(dip.right,dip.decided),risk},
   };
 }
 

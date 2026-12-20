@@ -7,6 +7,10 @@ const { compareQuantAdds } = require('./fund-add-history');
 const { addEvidence } = require('./fund-paper-review');
 
 const HISTORY = 360;
+// 旧版没有留出概率分布，无法由最终全量权重还原。已通过的复核只在下次正式重训时更新。
+function needsDiagnostics(p) {
+  return !!(p?.summary?.ready && !p.summary.dip?.risk && !p.validation?.passed && !p.transient);
+}
 function eligibilityKey({ history, rules, bands }) {
   return createHash('sha256').update(JSON.stringify([history.holdingKey, history.separate,
     history.days, rules, bands])).digest('hex');
@@ -17,7 +21,7 @@ async function prepareCandidate({ history, key, rules, bands, strategySeries, ge
   const before = history.dates[0] || history.asOf;
   const codes = history.codes.filter(c => !history.etfSet.includes(c));
   if (!codes.length) return null;
-  if (previous?.key === key && !previous.transient && previous.summary?.before <= before
+  if (previous?.key === key && !previous.transient && !needsDiagnostics(previous) && previous.summary?.before <= before
     && (!refresh || (previous.model && previous.summary.before === before))) return previous;
   const failure = () => ({ key, transient:true, trainedAt:Date.now(), model:null, summary:{ ready:false, before,
     reason:'预训练历史数据暂不完整，正式训练不受影响' } });
@@ -89,4 +93,4 @@ function validateAdds({ original, filtered, preds, summary, comparison, formalPa
     avoided:test.avoided,missed:test.missed};
 }
 
-module.exports = { eligibilityKey, prepareCandidate, reviewPredictions, validateAdds };
+module.exports = { eligibilityKey, prepareCandidate, reviewPredictions, validateAdds, needsDiagnostics };
