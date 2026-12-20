@@ -508,10 +508,11 @@
             <span class="muted small" id="stQuantMeta">未训练</span>
           </div>
           <div id="stQuantSummary" aria-live="polite" hidden></div>
+          <div id="stQuantProgress" aria-live="polite" hidden></div>
           <div class="st-quant-grid">
             <label class="st-quant-check"><input type="checkbox" id="stQuantEnabled"><span>验证通过后启用量化</span></label>
-            <label class="st-quant-check"><input type="checkbox" id="stQuantAutoTrain"><span>每周自动重训</span></label>
-            <label><span>训练窗口（交易日）</span><input type="number" id="stQuantDays" min="60" max="180" step="10"></label>
+            <label class="st-quant-check"><input type="checkbox" id="stQuantAutoTrain" aria-describedby="stQuantSchedule"><span>每日检查并自动重训</span></label>
+            <label><span>正式训练窗口（交易日）</span><input type="number" id="stQuantDays" min="60" max="180" step="10"></label>
             <label><span>量化权重 β（0=纯规则）</span><input type="number" id="ruleQuantWeight" min="0" max="1" step="0.05"></label>
             <label><span>加仓概率门槛</span><input type="number" id="ruleQuantAddProb" min="0.5" max="0.95" step="0.01"></label>
             <label><span>减仓概率门槛</span><input type="number" id="ruleQuantCutProb" min="0.5" max="0.95" step="0.01"></label>
@@ -527,7 +528,8 @@
             <button type="button" class="admin-btn primary" id="stQuantTrain">训练模型</button>
             <button type="button" class="admin-btn" id="stQuantSave">保存量化设置</button>
           </div>
-          <div id="stQuantBody" class="admin-table-wrap"><div class="admin-empty">还没有训练过：先点「训练模型」用近 120 个交易日的持仓历史训练并做样本外验证</div></div>
+          <p class="admin-note" id="stQuantSchedule">同时开启量化和自动重训后，系统在交易日收盘后检查正式样本。首次满足数量和日期要求时提前重训，并保留每周重训。只有通过样本外验证和持仓动作对照的模型才能参与判断。</p>
+          <div id="stQuantBody" class="admin-table-wrap"><div class="admin-empty">还没有训练过。点击「训练模型」可按所选窗口进行样本外验证。</div></div>
           <p class="admin-note" id="stQuantNote">
             规则生成调仓建议，模型估计下一次净值的<b>上涨、震荡和下跌概率</b>。在每个训练区间内确定权重，随后按时间验证。
             涨跌 AUC 均须达到 0.55，校准误差均不超过 12%，并覆盖至少 15 个验证日和 30 条预测。

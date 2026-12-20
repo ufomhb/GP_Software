@@ -2498,8 +2498,10 @@ function renderStrategyToday(data) {
     const observes = (rec && rec.observe) || [];
     const withQ = items.filter((it) => it && it.quant).length;
     const vetoed = observes.filter((it) => it && it.rule === 'quant-veto').length;
+    const reviewed = observes.filter(it => it?.rule === 'pretrain-risk').length;
     rows.push(['量化', `${stQuantStatusTag(q)}${q.usable ? ` · 模型 ${esc(q.modelVersion || '--')}` : ''}`
       + `${withQ ? ` · 带概率建议 ${withQ} 条` : ''}${vetoed ? ` · 量化否决 ${vetoed} 条` : ''}`
+      + (reviewed ? ` · 预训练复核转观察 ${reviewed} 条加仓` : '')
       + `<span class="muted small"> · ${esc(ST_QUANT_VETO_LABEL[q.vetoMode] || '进观察')}</span>`]);
   }
   // 「市场氛围」放最上面：先看大环境，再看当天动作
@@ -2924,6 +2926,70 @@ function renderQuantSummary(cfg) {
     ${reason ? '<div class="st-quant-reason">'+esc(reason)+'</div>' : ''}</div>${cards}`;
 }
 
+function quantReadiness(cfg) {
+  const check = cfg.readiness;
+  if (!check) return '';
+  const minClass = stNum(cfg.gate?.minPerClass) ?? 10;
+  const count = (name, value, threshold, unit) => {
+    const current = stNum(value);
+    const gap = current === null ? '待核对' : current >= threshold ? '已满足' : `还差 ${threshold - current} ${unit}`;
+    return `<div><span>${name}</span><b>${current ?? '--'} / ${threshold}</b><small>${gap}</small></div>`;
+  };
+  const checked = check.checkedAt ? fmtDateTime(check.checkedAt) : check.checkedDay;
+  const schedule = !cfg.enabled ? '量化已关闭，自动检查与重训暂停' : cfg.autoTrain === false ? '自动检查与重训已关闭' : '每日检查与每周重训已开启';
+  const status = !check.ready ? '尚缺样本' : check.attempted ? '已触发正式验证' : '样本已达标，待正式验证';
+  const counts = check.counts || {};
+  return `<section id="stQuantReadiness" class="quant-coverage" aria-labelledby="stQuantReadyTitle">
+    <h3 class="st-window-title" id="stQuantReadyTitle">正式样本 · ${status}</h3>
+    <p>${schedule}${checked ? ' · 最近检查 ' + esc(checked) : ''}</p>
+    <div class="st-validation-stats">
+      ${count('有效决策日', check.days, stNum(check.minDays) ?? 32, '天')}
+      ${count('震荡样本', counts.flat, minClass, '条')}
+      ${count('上涨样本', counts.up, minClass, '条')}
+      ${count('下跌样本', counts.down, minClass, '条')}
+    </div>
+    <p>共 ${stNum(check.rows) ?? '--'} 条，至少需 ${stNum(cfg.gate?.minSamples) ?? 60} 条。同日多只基金只算一个决策日。历史预训练不计入正式样本。</p>
+  </section>`;
+}
+
+function quantPretraining(cfg) {
+  const p = cfg.pretrain;
+  if (!p) return '';
+  const v = p.validation;
+  const active = p.ready && p.active && v?.passed && cfg.enabled && cfg.usable && cfg.weight > 0 && cfg.vetoMode !== 'off';
+  const status = active ? '可参与加仓复核' : !p.ready ? '尚未完成' : '仅作研究，未参与推送';
+  const stamp = p.trainedAt ? ' · ' + esc(fmtDateTime(p.trainedAt)) : '';
+  const hits = (right, decided) => n(decided) > 0 && stNum(right) !== null
+    ? `${n(right)}/${n(decided)}（${stPctText2(n(right)/n(decided))}）` : '暂无可判定结果';
+  const action = v?.base && v.filtered
+    ? `<p>原基金模型命中 ${hits(v.base.right,v.base.decided)}，加上预训练复核后 ${hits(v.filtered.right,v.filtered.decided)}。</p>
+       <p>拦下错误加仓 ${n(v.avoided)} 条，误拦正确加仓 ${n(v.missed)} 条。</p>` : '';
+  const h = p.holdout, d = p.dip;
+  const details = !p.rows ? '' : `<details id="stQuantPretrainResearch">
+    <summary>历史预训练 · ${n(p.days)} 个决策日，${n(p.rows)} 条样本</summary>
+    <p>${esc(p.from || '--')} 至 ${esc(p.to || '--')}，上涨 ${n(p.counts?.up)}、震荡 ${n(p.counts?.flat)}、下跌 ${n(p.counts?.down)}。使用决策日前两个交易日及更早的基金净值和指数行情。</p>
+    ${p.labelThrough && p.before ? `<p>次日结果截至 ${esc(p.labelThrough)}，与 ${esc(p.before)} 起的正式样本分开。</p>` : ''}
+    ${h ? `<p>历史末段留出 ${n(h.days)} 天，涨平跌分类命中 ${hits(h.right,h.total)}。三分类 Brier 误差越低越好，频率基准 ${stNumText2(h.baselineBrier,4)}，模型 ${stNumText2(h.brier,4)}。</p>` : ''}
+    ${d ? `<p>历史回调${n(p.addDip) > 0 ? `（前两个交易日中较早一天跌幅至少 ${n(p.addDip)}%）` : ''} · ${n(d.days)} 天，原命中 ${hits(d.right,d.decided)}，筛选后 ${hits(d.filteredRight,d.filteredDecided)}。该组只用于研究，不计入正式加仓对照或实际推送成绩。</p>` : ''}
+  </details>`;
+  return `<section id="stQuantPretraining" class="quant-coverage" aria-labelledby="stQuantPretrainTitle">
+    <h3 class="st-window-title" id="stQuantPretrainTitle">独立历史预训练 · ${status}${stamp}</h3>
+    ${p.reason ? `<p>${esc(p.reason)}</p>` : ''}
+    ${!p.ready && !v ? '' : `<p><b>正式样本外加仓对照</b> · ${!v ? '待验证' : v.passed ? '已通过' : '未通过'}${v?.reason ? ' · ' + esc(v.reason) : ''}</p>${action}`}
+    ${details}
+  </section>`;
+}
+
+function renderQuantProgress(cfg) {
+  const section = $('#stQuantProgress');
+  if (!section) return;
+  const expanded = $('#stQuantPretrainResearch')?.open;
+  section.hidden = !cfg.readiness && !cfg.pretrain;
+  section.innerHTML = quantReadiness(cfg) + quantPretraining(cfg);
+  const research = $('#stQuantPretrainResearch');
+  if (research) research.open = Boolean(expanded);
+}
+
 function quantCoverageNote(cfg) {
   const s=cfg.sample, c=s?.coverage;
   const q=s?.quality || {}, funds=Array.isArray(c?.funds) ? c.funds : [];
@@ -2938,7 +3004,7 @@ function quantCoverageNote(cfg) {
         ${n(q.boundedNavDate) ? `有 ${n(q.boundedNavDate)} 条旧估值按实盘留存的净值日期限制可用数据。` : ''}</p>`
     : q.excludedDays ? `<p>留存最少的场外基金为 <b>${esc(funds[0].code)}</b>，共 ${n(funds[0].observed)} 天。缺少当日估值的日期不参与训练和调参。</p>` : '';
   return `<div class="quant-coverage">
-    <h3 class="st-window-title">样本检查 · ${separated ? '训练候选' : '全组合可验证'} ${n(q.usableDays)} / ${n(q.totalDays)} 天</h3>
+    <h3 class="st-window-title">${cfg.readiness ? '上次训练' : '样本检查'} · ${separated ? '训练候选' : '全组合可验证'} ${n(q.usableDays)} / ${n(q.totalDays)} 天</h3>
     ${scope}
     <p>训练样本 ${n(s.rows)} 条，上涨 ${n(s.counts?.up)}、震荡 ${n(s.counts?.flat)}、下跌 ${n(s.counts?.down)}。
       训练至少需要 ${n(cfg.gate?.minSamples)} 条，每类至少 ${n(cfg.gate?.minPerClass)} 条。</p>
@@ -2970,6 +3036,7 @@ function renderStrategyQuant(q) {
   }
 
   renderQuantSummary(cfg);
+  renderQuantProgress(cfg);
   const body = $('#stQuantBody');
   if (!body) return;
   if (!cfg.trainedAt) {
@@ -3243,9 +3310,9 @@ async function stQuantSave() {
     const res = await apiPost('/api/admin/strategy/quant/config', { enabled, autoTrain, days }, 30000);
     const q = (res && res.quant) || {};
     if (enabled && !q.usable) {
-      toast('已保存，但模型还没达到可用门槛：暂时不会参与决策，先训练一次', 'warn', 9000);
+      toast('已保存。模型尚未达标，继续使用规则。' + (autoTrain ? '系统将自动检查正式样本。' : '可手动训练。'), 'warn', 9000);
     } else {
-      toast(`量化已${enabled ? '开启' : '关闭'}${autoTrain ? '，每周自动重训' : ''}${enabled ? `（β ${rules.quantWeight}）` : ''}`, 'ok', 6000);
+      toast(`量化已${enabled ? '开启' : '关闭'}${enabled && autoTrain ? '，每日检查样本并保留每周重训' : ''}${enabled ? `（β ${rules.quantWeight}）` : ''}`, 'ok', 6000);
     }
     await loadStrategy();
   } catch (err) {

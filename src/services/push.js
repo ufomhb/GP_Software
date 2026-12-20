@@ -836,7 +836,14 @@ function classifyPortfolio(port, rules = DEFAULT_STRATEGY_RULES, market = null) 
       reason: `信号成立，但已到每日调仓上限 ${cap} 只（本只排第 ${movable.indexOf(it) + 1}），顺延到下一交易日`,
     });
   }
-  const addFinal = add.filter((x) => keep.has(`${x.code}|${x.rule}`));
+  const addFinal = add.filter((x) => {
+    if (!keep.has(`${x.code}|${x.rule}`)) return false;
+    // 名额分配结束后再做独立风险复核。转观察后不递补，避免改变其他基金或风控。
+    if (!x.quant?.addRisk || !(x.quantWeight > 0) || vetoMode === 'off') return true;
+    observe.push({ ...x, rule:'pretrain-risk', targetShares:x.shares, delta:0, ratioPct:0,
+      reason:'历史模型提示回调延续风险，原加仓转观察' });
+    return false;
+  });
   const cutFinal = cut.filter((x) => keep.has(`${x.code}|${x.rule}`));
   return { add: addFinal, cut: cutFinal, hold, pending: pendingList, observe, rows, totals, marketAdj };
 }

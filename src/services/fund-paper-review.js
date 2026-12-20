@@ -23,7 +23,8 @@ function contextKey(rows, store, slotTime) {
   const { rules, bands, quant } = store;
   const model = usesModel(rules) && matchedModel(quant, rows);
   return createHash('sha256').update(JSON.stringify([VERSION,codes,slotTime,rules,
-    bands.addBand,bands.cutBand,model ? [model.version,quant.days,...(model.delayed || []).slice().sort()] : null])).digest('hex');
+    bands.addBand,bands.cutBand,model ? [model.version,quant.days,...(model.delayed || []).slice().sort(),
+      ...(model.addReview ? ['add-review',model.addReview.version] : [])] : null])).digest('hex');
 }
 
 function metrics(days, filtered) {
@@ -212,4 +213,4 @@ function reportLine(p) {
     + focus + '。披露重仓股方向仅供参考。';
 }
 
-module.exports = { MODES, modeOf, contextKey, evidence, review, reportLine };
+module.exports = { MODES, modeOf, contextKey, evidence, addEvidence, review, reportLine };

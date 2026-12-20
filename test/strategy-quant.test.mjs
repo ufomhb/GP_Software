@@ -599,7 +599,8 @@ const captured = (day, time = '14:45:00') => Date.parse(day + 'T' + time + '+08:
 test('旧全组合未启用时仅在非交易时段重验一次，遵守量化和自动训练开关', async()=>{
   const rows = [heldRow(),globalFund()];
   const deps = {...quantDeps(), currentHoldings:()=>rows};
-  for(const options of [{enabled:false},{autoTrain:false},{usable:true},{sample:{quality:{separateQdii:1}}},{}]){
+  const readiness = {checkedAt:captured('2026-12-20'),checkedDay:'2026-12-20'};
+  for(const options of [{enabled:false},{autoTrain:false},{usable:true,readiness},{sample:{quality:{separateQdii:1}},readiness},{}]){
     const {log,state}=makeHarness({deps,today:'2026-12-20'});
     state.meta.quant={enabled:true,autoTrain:true,usable:false,trainedAt:Date.now(),sample:{quality:{openFunds:2}},...options};
     const result=await log.tick();

@@ -38,6 +38,8 @@ const { createQdiiService } = require('./strategy-qdii');
 const { profileOf: qdiiProfile } = require('../../lib/quant/qdii');
 const { closingEstimates, historicalEstimates, verifiedHistory, openDecisionBars, markDisclosures, disclosureEvidence } = require('./strategy-estimates');
 const { compareQuantAdds } = require('./fund-add-history');
+const Pretraining = require('./fund-pretraining-review');
+const { readiness } = require('./strategy-readiness');
 
 const DEFAULT_BANDS = {
   addBand: 0.3,   // 加仓：次日涨 ≥ 0.3% 算对，跌 ≤ -0.3% 算错
@@ -261,9 +263,9 @@ function createStrategyLog(deps) {
 
   // 已验证的行动表现只对训练当时的规则和阈值成立。自动改参、手工修改和回滚共用检查。
   function invalidateComparison(store, reason) {
-    if (!store.quant?.trainedAt && !store.quant?.model) return;
+    if (!store.quant?.trainedAt && !store.quant?.model && !store.quant?.readiness && !store.quant?.pretrain) return;
     store.quant = { ...store.quant, usable:false, model:null, trainedAt:0, metrics:null,
-      factors:[], sample:null, live:null, compare:null, reason };
+      factors:[], sample:null, live:null, compare:null, readiness:null, pretrain:null, reason };
   }
 
   function saveMeta(store, paperMode) {
@@ -401,6 +403,7 @@ function createStrategyLog(deps) {
       score: round4(num(raw.score)),
       confidence: String(raw.confidence || ''),
       vetoed: raw.vetoed === true,
+      ...(raw.addRisk === true ? {addRisk:true} : {}),
       model: String(raw.model || ''),
       trainedAt: Number(raw.trainedAt) || 0,
     };
@@ -1218,7 +1221,11 @@ function createStrategyLog(deps) {
       skipped,
       estimateKinds, quality, excludedDates, estimatedDates,
       ...(validationOnly ? {openObservations:estMap,asOf:today} : {}),
-      ...(quantOnly ? {quantOnly:true, universe, separate, actionDates} : {}),
+      ...(quantOnly ? {quantOnly:true, universe, separate, actionDates,
+        // 额外加仓对照只用正式披露涨跌，不能使用净值差补算的 pct。
+        reviewBars:new Map(items.filter(it => codes.includes(String(it.code)) && !etfSet.has(String(it.code)))
+          .map(it => [String(it.code),(it.points || []).map(p => ({d:p.d, c:p.c, pct:reportedReturn(p)}))])),
+        reviewMarket:indexBars.get('sh') || []} : {}),
       // v2.23.0：逐日因子快照，量化数据集从这里构造（日期 → 代码 → 因子）
       factorsByDate,
       at: Date.now(),
@@ -1291,17 +1298,49 @@ function createStrategyLog(deps) {
    * 训练量化模型：历史重放 → walk-forward 样本外评估 → 全样本重训 → 与规则基线对比 → 落库。
    * 取数异常保留旧模型。完成验证但未达标时停用量化，避免沿用已失效的信号。
    */
-  async function trainQuantNow({ days = null, refresh = true } = {}) {
+  async function trainQuantNow({ days = null, refresh = true, automatic = false, checkOnly = false } = {}) {
     if (quantTrainState.inFlight) {
       return { ok: false, reason: 'training', message: '正在训练，请稍候（约 20~60 秒）' };
     }
     quantTrainState = { inFlight: true, startedAt: Date.now() };
     try {
       const store = readStore();
+      if (automatic && !(store.quant.enabled && store.quant.autoTrain)) return {ok:false,reason:'自动训练已关闭'};
       const windowDays = Math.max(60, Math.min(180, Math.trunc(Number(days) || store.quant.days || 120)));
       const history = verifiedHistory(await buildHistory({ days: windowDays, refresh: refresh !== false, quantOnly: true }));
       if (history.missing.length) return { ok: false, reason: '有 ' + history.missing.length + ' 只持仓缺少历史数据，已暂停训练，请稍后重试' };
+      const key = Pretraining.eligibilityKey({history,rules:store.rules,bands:store.bands});
+      const previous = store.quant.readiness;
+      const checked = { ...readiness(history,store.bands), checkedAt:Date.now(), checkedDay:dateKeyOf(),
+        eligibilityKey:key, attempted:previous?.eligibilityKey === key && !!previous.attempted };
+      const verifyNow = !checkOnly || (checked.ready && !checked.attempted && !store.quant.usable);
+      const unchanged = latest => {
+        const current = deps.currentHoldings?.();
+        if (current && (quantService.holdingKey(current) !== history.holdingKey
+          || JSON.stringify(delayedCodes(current)) !== JSON.stringify(history.separate))) {
+          return '训练期间持仓已变化，请使用最新持仓重新训练';
+        }
+        if (JSON.stringify([latest.bands,latest.rules,latest.quant.days]) !== JSON.stringify([store.bands,store.rules,store.quant.days])) {
+          return '训练期间策略参数或判定阈值发生变化，请重新训练';
+        }
+        if (automatic && !(latest.quant.enabled && latest.quant.autoTrain)) return '自动训练已关闭';
+        if (deps.canWrite && !deps.canWrite()) return '主机已切换，跳过写入';
+        return '';
+      };
+      let pretrain = await Pretraining.prepareCandidate({ history, key, rules:store.rules, bands:store.bands,
+        strategySeries, getKline, previous:store.quant.pretrain, refresh:verifyNow });
+      if (!verifyNow) {
+        const latest = readStore();
+        const reason = unchanged(latest);
+        if (reason) return {ok:false,reason};
+        // 只更新检查状态。上一次正式训练、已生效的模型和周训时间均不改变。
+        latest.quant = { ...latest.quant, readiness:checked, pretrain };
+        saveMeta(latest);
+        return {ok:true,checked:true,trained:false,ready:checked.ready};
+      }
       const result = await quantService.trainInWorker({ history, bands: store.bands, config:{ days:windowDays } });
+      if (checked.ready) checked.attempted = true;
+      if (pretrain) pretrain = { ...pretrain,validation:null };
 
       // 仅向管理员解释哪只场外基金影响完整日期，不把各自的估值配对当成训练样本。
       result.sample = { ...result.sample, quality: history.quality,
@@ -1311,7 +1350,7 @@ function createStrategyLog(deps) {
       }
 
       // 与「纯规则」同区间对比：命中率 / 覆盖率 / 目标函数（方向性命中率 × √覆盖率）
-      let compare = null;
+      let compare = null, addReview = null;
       const model = result.model;
       if (model && result.validation?.length) {
         const preds = quantService.predictForHistory({ validation: result.validation });
@@ -1320,24 +1359,39 @@ function createStrategyLog(deps) {
         const sample = { ...history, dates };
         const baseline = replay(sample, store.rules, store.bands);
         const withQuant = replay(sample, store.rules, store.bands, { quantPreds: preds });
-        const windows = result.metrics.windows.map(({from, to}) => {
-          const range = r => r.date >= from && r.date <= to;
-          return {from, to, ...quantCompareOf(withQuant.records.filter(range), baseline.records.filter(range))};
-        });
-        if (dates.length) compare = { ...quantCompareOf(withQuant.records, baseline.records), windows,
-          method: 'walk-forward', from: dates[0], to: dates.at(-1), days: dates.length };
+        const compareWithRules = records => {
+          const windows = result.metrics.windows.map(({from, to}) => {
+            const range = r => r.date >= from && r.date <= to;
+            return {from, to, ...quantCompareOf(records.filter(range), baseline.records.filter(range))};
+          });
+          return { ...quantCompareOf(records, baseline.records), windows,
+            method:'walk-forward', from:dates[0], to:dates.at(-1), days:dates.length };
+        };
+        if (dates.length) compare = compareWithRules(withQuant.records);
+        if (compare && pretrain?.model && pretrain.summary.ready) {
+          try {
+            const reviewed = Pretraining.reviewPredictions(sample,preds,pretrain.model);
+            const filtered = replay(sample,store.rules,store.bands,{quantPreds:reviewed}).records;
+            const comparison = compareWithRules(filtered);
+            // 不能靠复核挽救本来未达标的正式模型。额外启用还须通过独立的加仓对照。
+            const formalPassed = result.usable && compare.add.passed
+              && Number.isFinite(compare.objectiveDelta) && compare.objectiveDelta >= 0;
+            pretrain.validation = Pretraining.validateAdds({original:withQuant.records,filtered,
+              preds:reviewed,summary:pretrain.summary,comparison,formalPassed});
+            if (pretrain.validation.passed) {
+              addReview = pretrain.model;
+              compare = comparison;
+            }
+          } catch {
+            pretrain.validation = {passed:false,reason:'独立加仓对照不可用，保留原模型检查'};
+          }
+        }
       }
 
       const latest = readStore();
       const prev = latest.quant;
-      const current = deps.currentHoldings?.();
-      if (current && (quantService.holdingKey(current) !== history.holdingKey
-        || JSON.stringify(delayedCodes(current)) !== JSON.stringify(history.separate))) {
-        return { ok:false, reason:'训练期间持仓已变化，请使用最新持仓重新训练' };
-      }
-      if (JSON.stringify([latest.bands,latest.rules,prev.days]) !== JSON.stringify([store.bands,store.rules,store.quant.days])) {
-        return { ok:false, reason:'训练期间策略参数或判定阈值发生变化，请重新训练' };
-      }
+      const changed = unchanged(latest);
+      if (changed) return {ok:false,reason:changed};
       // 概率验证通过之后仍需证明对持仓动作有用，防止靠极少出手获得虚高命中率。
       if (compare && (!Number.isFinite(compare.objectiveDelta) || compare.objectiveDelta < 0)) {
         result.usable = false;
@@ -1358,13 +1412,14 @@ function createStrategyLog(deps) {
       latest.quant = quantService.clampQuantConfig({
         ...prev,
         days: windowDays,
+        readiness:checked, pretrain,
         trainedAt: result.trainedAt,
         usable: ok,
         reason: result.reason || '',
         sample: result.sample,
         metrics: result.metrics,
         factors: result.factors,
-        model: ok ? {...model,trainedAt:result.trainedAt,universe:[...history.universe].sort(),
+        model: ok ? {...model,...(addReview ? {addReview} : {}),trainedAt:result.trainedAt,universe:[...history.universe].sort(),
           delayed:history.separate,holdingKey:history.holdingKey} : null,
         live:null,
         compare,
@@ -1384,6 +1439,7 @@ function createStrategyLog(deps) {
       saveMeta(latest);
       return {
         ok: true,
+        trained:true,
         usable: ok,
         reason: result.reason || '',
         sample: result.sample,
@@ -2156,29 +2212,37 @@ function createStrategyLog(deps) {
   }
 
   let lastAutoTrainAttempt = 0;
-  let checkedTrainingScope = false;
-  // 升级后仅给已开启自动训练、旧全组合训练未达标的混合持仓做一次非交易时段重检。
-  // 成功时 quality.separateQdii 随结果落库，重启不重复。不会改动推送、回评或调参时间。
-  async function recheckTrainingScope() {
-    if (checkedTrainingScope || !deps.currentHoldings) return null;
-    checkedTrainingScope = true;
+  // 周训继续按原时段运行。另在新净值公布后检查样本，只有首次就绪才提前验证。
+  // 升级后的首次检查兼容旧的混合持仓重检。取数失败不标为已完成，15 分钟后重试。
+  async function autoTrainAfterNav(today, clock, records) {
+    const weekday = isWeekdayKey(today);
+    if (weekday && clock < 15 * 60 + 30 && (clock < 6 * 60 || clock >= 8 * 60 + 30)) return null;
+    if (quantTrainState.inFlight || Date.now() - lastAutoTrainAttempt < 15 * 60 * 1000) return null;
     const meta = strategyStore.loadMeta();
     const q = quantService.clampQuantConfig(meta?.quant);
-    if (!q.enabled || !q.autoTrain || q.usable || !q.sample?.quality || q.sample.quality.separateQdii != null) return null;
-    const holdings = deps.currentHoldings();
-    const count = delayedCodes(holdings,meta).length;
-    if (!count || count === holdings.length || (deps.canWrite && !deps.canWrite())) return null;
+    if (!q.enabled || !q.autoTrain || (deps.canWrite && !deps.canWrite())) return null;
+    const weekly = weekday && clock >= 15 * 60 + 30 && clock <= 16 * 60 + 30
+      && (!q.trainedAt || Date.now() - q.trainedAt > 7 * 86400000);
+    const upgrade = !q.readiness && (!weekday || clock >= 15 * 60 + 30);
+    if (!weekly && !upgrade && (!weekday || !require('./strategy-readiness').eveningCheckDue({
+      today, clock, checkedAt:q.readiness?.checkedAt, records, holidays:deps.holidaysOf?.() || [],
+    }))) return null;
+    const holdings = deps.currentHoldings?.();
+    const count = holdings ? delayedCodes(holdings,meta).length : 0;
+    if (holdings && count === holdings.length) return null;
+    const oldScope = !q.usable && count > 0 && q.sample?.quality && q.sample.quality.separateQdii == null;
     lastAutoTrainAttempt = Date.now();
-    return trainQuantNow({ refresh:true });
+    return trainQuantNow({ refresh:true, automatic:true, checkOnly:!weekly && !oldScope });
   }
 
   async function runTick() {
     const today = dateKeyOf();
     const weekday = isWeekdayKey(today);
     const clock = shanghaiClockMinutes();
-    const recheck = !weekday || clock >= 15 * 60 + 30
-      ? await recheckTrainingScope().catch(() => null) : null;
-    if (!weekday) return recheck ? { ok:true, quantTrain:recheck } : { ok: true, skipped: 'weekend' };
+    if (!weekday) {
+      const recheck = await autoTrainAfterNav(today, clock, []).catch(() => null);
+      return recheck ? { ok:true, quantTrain:recheck } : { ok:true, skipped:'weekend' };
+    }
     const store = readStore();
     qdii.tick(store.quant);
     const existing = store.records.find((r) => r.date === today);
@@ -2206,18 +2270,7 @@ function createStrategyLog(deps) {
 
     const tune = evaluatedRecords.length ? await runAutoTuneV2({}).catch(() => null) : null;
 
-    // v2.23.0：量化自动重训 —— 只在收盘后（15:30~16:30）跑，避开 14:30 推送与 14:35 记录；
-    // 7 天内训练过就跳过；失败静默保留旧模型。必须用户显式打开量化开关才会执行。
-    let quantTrain = recheck;
-    if (store.quant && store.quant.enabled && store.quant.autoTrain
-      && clock >= 15 * 60 + 30 && clock <= 16 * 60 + 30) {
-      const lastAt = Number(store.quant.trainedAt) || 0;
-      if ((!lastAt || Date.now() - lastAt > 7 * 24 * 3600 * 1000)
-        && Date.now() - lastAutoTrainAttempt >= 15 * 60 * 1000) {
-        lastAutoTrainAttempt = Date.now();
-        quantTrain = await trainQuantNow({ refresh: true }).catch(() => null);
-      }
-    }
+    const quantTrain = await autoTrainAfterNav(today, clock, store.records).catch(() => null);
     if (evaluatedRecords.length) refreshQuantLive();
 
     let recorded = false;

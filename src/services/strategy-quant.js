@@ -29,10 +29,17 @@ const { Worker, isMainThread, parentPort, workerData } = require('node:worker_th
 function trainInWorker({ history, bands, config }) {
   const {days,dates,codes,factorsByDate}=history;
   const navByCode = new Map([...history.navByCode].filter(([code]) => codes.includes(code)));
+  return runWorker({ strategyTraining:{ history:{days,dates,codes,factorsByDate,navByCode},bands,config:{days:config.days} } });
+}
+
+// 独立任务只接收已截断的日线，不得把预训练行并入正式数据集。
+function pretrainInWorker(input) {
+  return runWorker({ fundPretraining:input });
+}
+
+function runWorker(payload) {
   return new Promise((resolve,reject)=>{
-    const worker=new Worker(__filename,{workerData:{strategyTraining:{
-      history:{days,dates,codes,factorsByDate,navByCode},bands,config:{days:config.days}
-    }}});
+    const worker=new Worker(__filename,{workerData:payload});
     const timeout=setTimeout(()=>{
       worker.terminate();
       reject(new Error('模型训练超时，请缩短周期重试'));
@@ -83,6 +90,8 @@ function clampQuantConfig(raw) {
     usable: src.usable === true && !incompatible,
     reason: incompatible ? '旧模型未按新口径验证，请重新训练' : String(src.reason || ''),
     compare: !incompatible && src.compare && src.compare.method === 'walk-forward' ? src.compare : null,
+    readiness: !incompatible && src.readiness?.checkedAt ? src.readiness : null,
+    pretrain: !incompatible && src.pretrain?.trainedAt ? src.pretrain : null,
     sample: !incompatible && src.sample && typeof src.sample === 'object' ? src.sample : null,
     metrics: !incompatible && src.metrics && typeof src.metrics === 'object' ? src.metrics : null,
     factors: !incompatible && Array.isArray(src.factors) ? src.factors : [],
@@ -250,6 +259,7 @@ function trainQuant({ history, bands = {}, config = {} } = {}) {
       from: ds.dates[0] || '',
       to: ds.dates[ds.dates.length - 1] || '',
       rows: ds.samples.length,
+      decisionDays: ds.dates.length,
       codes: history && history.codes ? history.codes.length : 0,
       counts: ds.counts,
       skipped: ds.skipped,
@@ -406,6 +416,14 @@ async function predictLive({ rows = [], barsOf, marketBars = null, model, asOf =
           version: model.version || QUANT_MODEL_VERSION,
         });
         if (pred && model.trainedAt) pred.trainedAt = model.trainedAt;
+        // 仅在已通过正式加仓对照后附带独立的风险标记。主模型概率保持原值。
+        if (pred && model.addReview && asOf) {
+          try {
+            const { predictPretraining, bearish } = require('./fund-pretraining');
+            const p = predictPretraining({model:model.addReview, code, bars, marketBars, date:asOf});
+            if (p && bearish(p)) pred.addRisk = true;
+          } catch { /* 辅助复核异常时保留正式模型的原判断 */ }
+        }
         if (pred) out[index] = { ...row, quant: pred };
       } catch { /* 单只数据不完整时仅该标的使用原规则 */ }
     }
@@ -471,6 +489,8 @@ function liveCalibration(records, { bands = {}, trainedAt } = {}) {
 /** 对外快照：模型系数全给（透明可审计），但裁掉多余字段控制体积 */
 function snapshotOf(raw) {
   const cfg = clampQuantConfig(raw);
+  const readiness = cfg.readiness ? { ...cfg.readiness } : null;
+  if (readiness) delete readiness.eligibilityKey;
   const model = cfg.model
     ? {
       version: cfg.model.version || QUANT_MODEL_VERSION,
@@ -495,6 +515,10 @@ function snapshotOf(raw) {
     reason: cfg.reason,
     gate: { ...QUANT_GATES },
     sample: cfg.sample,
+    readiness,
+    pretrain: cfg.pretrain ? { ...cfg.pretrain.summary, trainedAt:cfg.pretrain.trainedAt,
+      validation:cfg.pretrain.validation || null,
+      active:!!(cfg.usable && cfg.model?.addReview && cfg.pretrain.validation?.passed) } : null,
     metrics: cfg.metrics,
     factors: cfg.factors,
     model,
@@ -518,6 +542,7 @@ module.exports = {
   buildDataset,
   trainQuant,
   trainInWorker,
+  pretrainInWorker,
   predictForHistory,
   predictLive,
   holdingKey,
@@ -529,5 +554,9 @@ module.exports = {
 
 if (!isMainThread && workerData?.strategyTraining) {
   try { parentPort.postMessage({result:trainQuant(workerData.strategyTraining)}); }
+  catch (err) { parentPort.postMessage({error:err.message}); }
+}
+if (!isMainThread && workerData?.fundPretraining) {
+  try { parentPort.postMessage({result:require('./fund-pretraining').trainPretraining(workerData.fundPretraining)}); }
   catch (err) { parentPort.postMessage({error:err.message}); }
 }
