@@ -23,9 +23,11 @@ function features(overrides={}) {
 test('五策略只在原覆盖和方向门槛达标后提供强度，周期投票不重复计权',()=>{
   const b=features();
   assert.ok(S.validInput(b));
-  assert.deepEqual(b.x,[-1.6,.8,.8,-1,.25,-.8,null,-1,-1]);
+  assert.ok(Math.abs(b.x[0]+1.6)<1e-8);
+  assert.deepEqual(b.x.slice(1),[.8,.8,-1,.25,-.8,null,-1,-1]);
   assert.deepEqual([b.count,b.weight],[10,50]);
-  assert.ok(S.isPullback(b,1.6));
+  assert.ok(S.isPullback({...b,x:[-1.6,...b.x.slice(1)]},1.6));
+  assert.ok(!S.isPullback({...b,x:[-1.5999999,...b.x.slice(1)]},1.6));
   assert.ok(!S.isPullback(b,1.600001));
   const signals=new Map(stocks.map(({secid})=>[secid,{rules:1,multi:-1,breadth:-1,trend:1}]));
   assert.deepEqual(features({signals}).x.slice(5),[1,null,null,0]);

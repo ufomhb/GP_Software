@@ -7,6 +7,7 @@ import M from '../../lib/quant/stock-model.js';
 import Training from '../../src/services/stock-training.js';
 import { scoreSnapshot } from '../../src/services/fund-stock-signals.js';
 import { aggregate } from '../../src/services/fund-paper-data.js';
+import { basketFeatures } from '../../src/services/fund-add-signal.js';
 import { MIN_COVERED, MIN_TOTAL_WEIGHT } from '../../src/services/fund-estimate.js';
 
 const times = ['09:45','10:00','10:15','10:30','10:45','11:00','11:15','11:30',
@@ -43,7 +44,8 @@ export function cutoffQuote({id,day,time,previous,bars,interval=15}) {
     quoteAt:Date.parse(day+'T'+time+':00+08:00'),quoteSource:'history-15m'};
 }
 
-export function replayDay({day,previous,periods=['14:45','14:30'],interval=15,reports,daily,intraday,corporate,holidays}) {
+export function replayDay({day,previous,periods=['14:45','14:30'],interval=15,reports,daily,intraday,corporate,holidays,
+  excludeOnly=false}) {
   assert(date(day) && date(previous) && previous === A.prevTradingDay(day,holidays));
   assert(A.isTradingDay(day,holidays));
   const plans = Object.entries(reports).map(([code,r])=>planAt(code,r,day)).filter(Boolean);
@@ -62,7 +64,7 @@ export function replayDay({day,previous,periods=['14:45','14:30'],interval=15,re
   const ex=new Set(events.filter(e=>e.exDate===day).map(e=>e.secid));
   const stocks=ids.filter(id=>histories.has(id)).map(secid=>({secid,history:histories.get(secid),
     limit:ratio(secid),multi:true,enhanced:true}));
-  const models=Training.train({stocks,market:histories.get(M.INDEX),day,holidays,corporate:events});
+  const models=Training.train({stocks,market:histories.get(M.INDEX),day,holidays,corporate:excludeOnly?[]:events});
   return periods.map(time=>{
     const quotes = new Map();
     for(const [id,h] of histories){
@@ -74,7 +76,9 @@ export function replayDay({day,previous,periods=['14:45','14:30'],interval=15,re
     const funds=plans.map(plan=>{
       const items=plan.stocks.map(s=>({secid:s.secid,weight:s.weight,
         pct:quotes.get(s.secid)?.pct,signals:signals.get(s.secid)}));
-      return {...aggregate(plan,signals),published:plan.published,period:plan.period,total:plan.total,items};
+      const fund=aggregate(plan,signals);
+      const basket=basketFeatures({plan,signals,quotes,market:quotes.get(M.INDEX),fund});
+      return {...fund,published:plan.published,period:plan.period,total:plan.total,items,basket};
     });
     return {day,time,stocks:ids.length,quotes:quotes.size-Number(quotes.has(M.INDEX)),market:quotes.has(M.INDEX),
       models:models.size,scored:signals.size,funds};

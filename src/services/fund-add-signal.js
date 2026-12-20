@@ -55,7 +55,8 @@ function basketFeatures({plan,signals,quotes,market,fund}) {
   const split=new Set(cycles.map(Math.sign)).size>1;
   const cycle=!cycles.length || split ? null : cycles.reduce((s,v)=>s+v,0)/cycles.length;
   const x=[...base,strength('rules'),strength('adaptive'),cycle,fund.side];
-  return {version:VERSION,x:x.map(v=>v===null?null:round(v)),count,weight:round(weight)};
+  // 是否达到回调门槛在未舍入的涨跌幅上判断，不能让显示用的四舍五入改变样本。
+  return {version:VERSION,x:x.map((v,i)=>v===null || !i ? v : round(v)),count,weight:round(weight)};
 }
 
 function validInput(basket) {

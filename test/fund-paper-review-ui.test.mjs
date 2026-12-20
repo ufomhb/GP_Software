@@ -100,6 +100,36 @@ test('加仓与总体对照分别展示，历史仅作参考且两项达标后�
   assert.equal(summary.querySelector('[aria-label="同批定时推送的次日加仓对照"]'), null);
 });
 
+test('五策略强度对照显示真实覆盖、触发代价及校准，区分历史模型与可生效的实推模型',async t=>{
+  const { $, data, refresh }=await reviewAdmin(t);
+  const trial={source:'research',reason:'历史模型<img src=x>只能对照',passed:true,
+    model:{days:75,rows:273,through:'2026-11-09<img src=x>',W:[[42]]},
+    training:{days:1,rows:2,counts:{up:1,flat:0,down:1}},engines:[]};
+  data.paperReview={...review,passed:true,mode:'auto',add:{...add,passed:true},trial};
+  await refresh();
+  const summary=()=>$('#stPaperReviewSummary').textContent;
+  assert.match(summary(),/历史分时模型仅作对照.*尚无可判定.*历史重建.*75 天、273 条.*当日回调 1 天、2 条.*暂无同批/s);
+  assert.doesNotMatch(summary(),/已通过增量验证|\[42\]/);
+  assert.equal($('#stPaperReviewSummary img'),null);
+  $('#stAddTrial').open=true;
+  const hit=(right,decided)=>({right,decided});
+  Object.assign(trial,{source:'live',predicted:12,maxDown:.547249,reason:'对照完成',
+    calibration:{days:48,rows:144,brier:.54,base:.59,prior:.61,improved:3},
+    risk:{base:hit(8,20),filtered:hit(8,20),conflicts:0,avoided:0,missed:0},
+    baseline:{filtered:hit(6,15)},selective:{filtered:hit(8,17)},
+    engines:['rules','adaptive','multi','breadth','trend'].map(name=>({name,total:20,covered:13,directed:10,
+      negative:4,avoided:3,missed:1}))});
+  await refresh();
+  assert.equal($('#stAddTrial').open,true);
+  const table=$('#stAddTrial table');
+  assert.equal(table.querySelectorAll('tbody tr').length,5);
+  assert.match(table.textContent,/技术评分.*13 \/ 20.*10.*4.*3.*1.*自适应.*多周期.*增强.*趋势/s);
+  assert.match(summary(),/已通过增量验证.*0\.5400.*0\.5900.*3 \/ 4.*获得预测 12 条.*54\.72%.*55% 的有 0 条.*6\/15.*8\/17/s);
+  data.paperReview.mode='shadow';
+  await refresh();
+  assert.doesNotMatch(summary(),/已通过增量验证/);
+});
+
 test('量化样本分清训练和全组合动作对照，兼容旧训练记录', async t => {
   const { $, data, refresh } = await reviewAdmin(t);
   const quality = { totalDays: 120, usableDays: 12, actionDays: 1, separateQdii: 1,

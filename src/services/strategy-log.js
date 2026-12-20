@@ -1299,10 +1299,7 @@ function createStrategyLog(deps) {
     };
   }
 
-  /**
-   * 训练量化模型：历史重放 → walk-forward 样本外评估 → 全样本重训 → 与规则基线对比 → 落库。
-   * 取数异常保留旧模型。完成验证但未达标时停用量化，避免沿用已失效的信号。
-   */
+  // 单独训练重仓股分时回调模型。工作线程只收到汇总特征与已确认的基金收益。
   async function trainBasket(store,windowDays) {
     if (!store.quant.enabled || !store.quant.autoTrain || store.paperMode==='off' || !deps.currentHoldings) return null;
     const rows=deps.currentHoldings(), slotTime=deps.strategySlot?.() || '14:30';
@@ -1317,6 +1314,10 @@ function createStrategyLog(deps) {
     return model ? {key,asOf,days:windowDays,model} : null;
   }
 
+  /**
+   * 训练量化模型：历史重放 → walk-forward 样本外评估 → 全样本重训 → 与规则基线对比 → 落库。
+   * 取数异常保留旧模型。完成验证但未达标时停用量化，避免沿用已失效的信号。
+   */
   async function trainQuantNow({ days = null, refresh = true, automatic = false, checkOnly = false } = {}) {
     if (quantTrainState.inFlight) {
       return { ok: false, reason: 'training', message: '正在训练，请稍候（约 20~60 秒）' };
