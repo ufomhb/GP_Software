@@ -17,9 +17,9 @@ async function prepareCandidate({ history, key, rules, bands, strategySeries, ge
   const before = history.dates[0] || history.asOf;
   const codes = history.codes.filter(c => !history.etfSet.includes(c));
   if (!codes.length) return null;
-  if (previous?.key === key && previous.summary?.before <= before
+  if (previous?.key === key && !previous.transient && previous.summary?.before <= before
     && (!refresh || (previous.model && previous.summary.before === before))) return previous;
-  const failure = () => ({ key, trainedAt:Date.now(), model:null, summary:{ ready:false, before,
+  const failure = () => ({ key, transient:true, trainedAt:Date.now(), model:null, summary:{ ready:false, before,
     reason:'预训练历史数据暂不完整，正式训练不受影响' } });
   try {
     const [series, index] = await Promise.all([

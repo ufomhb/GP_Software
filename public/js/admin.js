@@ -2914,7 +2914,8 @@ function renderQuantSummary(cfg) {
   const active = cfg.enabled && cfg.usable && !annotated;
   const title = active ? '量化可参与持仓判断' : annotated ? '仅标注概率，调仓由规则决定' : '当前使用持仓规则';
   const note = !cfg.enabled ? '量化开关已关闭' : cfg.weight === 0 ? '量化权重为零' : '';
-  const reason = [note, cfg.reason].filter(Boolean).join('。');
+  const last = cfg.reason && cfg.readiness?.checkedAt > cfg.trainedAt ? '上次训练 · ' + cfg.reason : cfg.reason;
+  const reason = [note, last].filter(Boolean).join('。');
   const metric = (label, value, comparison) => `<div><span>${esc(label)}</span><b>${esc(value)}</b><small>${esc(comparison)}</small></div>`;
   const cards = !m.predictions ? '' : `<div class="st-validation-stats">
     ${metric('样本外预测', n(m.predictions) + ' 条', n(m.days) + ' 天 · ' + n(m.folds) + ' 折')}
@@ -2965,17 +2966,19 @@ function quantPretraining(cfg) {
     ? `<p>原基金模型命中 ${hits(v.base.right,v.base.decided)}，加上预训练复核后 ${hits(v.filtered.right,v.filtered.decided)}。</p>
        <p>拦下错误加仓 ${n(v.avoided)} 条，误拦正确加仓 ${n(v.missed)} 条。</p>` : '';
   const h = p.holdout, d = p.dip;
+  const dipBand = n(p.addDip) > 0 ? `（决策日前第 2 个交易日跌幅至少 ${n(p.addDip)}%）` : '';
   const details = !p.rows ? '' : `<details id="stQuantPretrainResearch">
     <summary>历史预训练 · ${n(p.days)} 个决策日，${n(p.rows)} 条样本</summary>
-    <p>${esc(p.from || '--')} 至 ${esc(p.to || '--')}，上涨 ${n(p.counts?.up)}、震荡 ${n(p.counts?.flat)}、下跌 ${n(p.counts?.down)}。使用决策日前两个交易日及更早的基金净值和指数行情。</p>
+    <p>${esc(p.from || '--')} 至 ${esc(p.to || '--')}，上涨 ${n(p.counts?.up)}、震荡 ${n(p.counts?.flat)}、下跌 ${n(p.counts?.down)}。预测只使用截至决策日前第 2 个交易日的基金净值和指数行情。</p>
     ${p.labelThrough && p.before ? `<p>次日结果截至 ${esc(p.labelThrough)}，与 ${esc(p.before)} 起的正式样本分开。</p>` : ''}
     ${h ? `<p>历史末段留出 ${n(h.days)} 天，涨平跌分类命中 ${hits(h.right,h.total)}。三分类 Brier 误差越低越好，频率基准 ${stNumText2(h.baselineBrier,4)}，模型 ${stNumText2(h.brier,4)}。</p>` : ''}
-    ${d ? `<p>历史回调${n(p.addDip) > 0 ? `（前两个交易日中较早一天跌幅至少 ${n(p.addDip)}%）` : ''} · ${n(d.days)} 天，原命中 ${hits(d.right,d.decided)}，筛选后 ${hits(d.filteredRight,d.filteredDecided)}。该组只用于研究，不计入正式加仓对照或实际推送成绩。</p>` : ''}
+    ${d ? `<p>历史回调${dipBand} · ${n(d.days)} 天，原命中 ${hits(d.right,d.decided)}，筛选后 ${hits(d.filteredRight,d.filteredDecided)}。该组只用于研究，不计入正式加仓对照或实际推送成绩。</p>` : ''}
   </details>`;
   return `<section id="stQuantPretraining" class="quant-coverage" aria-labelledby="stQuantPretrainTitle">
     <h3 class="st-window-title" id="stQuantPretrainTitle">独立历史预训练 · ${status}${stamp}</h3>
     ${p.reason ? `<p>${esc(p.reason)}</p>` : ''}
     ${!p.ready && !v ? '' : `<p><b>正式样本外加仓对照</b> · ${!v ? '待验证' : v.passed ? '已通过' : '未通过'}${v?.reason ? ' · ' + esc(v.reason) : ''}</p>${action}`}
+    ${p.ready ? '<p>通过验证并启用复核后，历史模型预测次日下跌概率达到 55% 的加仓建议可转为观察。减仓建议不受这项复核影响。</p>' : ''}
     ${details}
   </section>`;
 }

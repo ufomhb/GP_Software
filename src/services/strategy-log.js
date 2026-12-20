@@ -39,7 +39,7 @@ const { profileOf: qdiiProfile } = require('../../lib/quant/qdii');
 const { closingEstimates, historicalEstimates, verifiedHistory, openDecisionBars, markDisclosures, disclosureEvidence } = require('./strategy-estimates');
 const { compareQuantAdds } = require('./fund-add-history');
 const Pretraining = require('./fund-pretraining-review');
-const { readiness } = require('./strategy-readiness');
+const { readiness, eveningCheckDue } = require('./strategy-readiness');
 
 const DEFAULT_BANDS = {
   addBand: 0.3,   // 加仓：次日涨 ≥ 0.3% 算对，跌 ≤ -0.3% 算错
@@ -1311,9 +1311,11 @@ function createStrategyLog(deps) {
       if (history.missing.length) return { ok: false, reason: '有 ' + history.missing.length + ' 只持仓缺少历史数据，已暂停训练，请稍后重试' };
       const key = Pretraining.eligibilityKey({history,rules:store.rules,bands:store.bands});
       const previous = store.quant.readiness;
+      const priorAttempt = previous ? previous.eligibilityKey === key && !!previous.attempted
+        : !!(store.quant.usable || store.quant.metrics?.predictions);
       const checked = { ...readiness(history,store.bands), checkedAt:Date.now(), checkedDay:dateKeyOf(),
-        eligibilityKey:key, attempted:previous?.eligibilityKey === key && !!previous.attempted };
-      const verifyNow = !checkOnly || (checked.ready && !checked.attempted && !store.quant.usable);
+        eligibilityKey:key, attempted:priorAttempt };
+      const verifyNow = !checkOnly || (checked.ready && !checked.attempted);
       const unchanged = latest => {
         const current = deps.currentHoldings?.();
         if (current && (quantService.holdingKey(current) !== history.holdingKey
@@ -2224,7 +2226,7 @@ function createStrategyLog(deps) {
     const weekly = weekday && clock >= 15 * 60 + 30 && clock <= 16 * 60 + 30
       && (!q.trainedAt || Date.now() - q.trainedAt > 7 * 86400000);
     const upgrade = !q.readiness && (!weekday || clock >= 15 * 60 + 30);
-    if (!weekly && !upgrade && (!weekday || !require('./strategy-readiness').eveningCheckDue({
+    if (!weekly && !upgrade && (!weekday || !eveningCheckDue({
       today, clock, checkedAt:q.readiness?.checkedAt, records, holidays:deps.holidaysOf?.() || [],
     }))) return null;
     const holdings = deps.currentHoldings?.();

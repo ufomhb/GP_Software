@@ -449,7 +449,19 @@ function matchedModel(q, rows) {
       if (JSON.stringify(codes) !== JSON.stringify(q.model.universe)) return null;
     }
   }
+  // 未通过正式增量验证的研究参数即使被保存在元数据，也不应出现在实时推断中。
+  if (q.model.addReview && !reviewApproved(q)) {
+    const {addReview,...base} = q.model;
+    return base;
+  }
   return q.model;
+}
+
+function reviewApproved(cfg) {
+  return !!(cfg.usable && cfg.model?.addReview && cfg.pretrain?.validation?.passed === true
+    && cfg.pretrain.summary?.ready && cfg.pretrain.key && cfg.readiness?.attempted
+    && cfg.pretrain.key === cfg.readiness.eligibilityKey
+    && cfg.model.addReview.version === cfg.pretrain.summary.version);
 }
 
 /** 实盘校准（次日评价后调用）：把已评价记录里的量化概率与实际结果对账 */
@@ -518,7 +530,7 @@ function snapshotOf(raw) {
     readiness,
     pretrain: cfg.pretrain ? { ...cfg.pretrain.summary, trainedAt:cfg.pretrain.trainedAt,
       validation:cfg.pretrain.validation || null,
-      active:!!(cfg.usable && cfg.model?.addReview && cfg.pretrain.validation?.passed) } : null,
+      active:reviewApproved(cfg) } : null,
     metrics: cfg.metrics,
     factors: cfg.factors,
     model,

@@ -162,3 +162,42 @@ test('周末升级首次核对，写入权限和开关优先；取数失败延�
   assert.equal((await service().tick()).skipped,'weekend');
   assert.equal(state.trainCount,0);
 });
+
+test('升级的预训练和检查不挪动原周训日期，盘中及推送时段不执行',async t=>{
+  const {state,service,setTime}=setup(t,'2026-12-20','11:00');
+  delete state.meta.quant.readiness;
+  const initialAt=at('2026-12-14','15:30');
+  state.meta.quant.trainedAt=initialAt;
+  const log=service();
+  await log.tick();
+  assert.equal(state.meta.quant.trainedAt,initialAt);
+  assert.equal(state.trainCount,0);
+  const requests=state.loads;
+  for(const time of ['08:31','14:45','15:29']){
+    setTime(day,time);
+    await log.tick();
+  }
+  assert.equal(state.loads,requests);
+  setTime(day,'15:31');
+  await log.tick();
+  assert.equal(state.trainCount,1);
+  assert.equal(state.meta.quant.trainedAt,at(day,'15:31'));
+  setTime(day,'20:31');
+  await log.tick();
+  assert.equal(state.meta.quant.readiness.checkedAt,at(day,'20:31'));
+  assert.equal(state.trainCount,1);
+});
+
+test('在检查期间切换写入主机或关闭自动训练，旧任务不能写回',async t=>{
+  const {state,service}=setup(t);
+  const baseline=structuredClone(state.meta.quant);
+  const check=service().tick();
+  state.writable=false;
+  await check;
+  assert.deepEqual(state.meta.quant,baseline);
+  state.writable=true;
+  const second=service().tick();
+  state.meta.quant.autoTrain=false;
+  await second;
+  assert.deepEqual(state.meta.quant,{...baseline,autoTrain:false});
+});

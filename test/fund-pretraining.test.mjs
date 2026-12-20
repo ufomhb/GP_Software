@@ -93,6 +93,8 @@ test('预测只读 D-2 及以前公开信息。盘中估值和后补净值不影
   assert.equal(run({marketBars:marketBars.slice(0,-1)}),null);
   assert.equal(run({marketBars:marketBars.slice(-12)}),null);
   assert.equal(run({model:{...model,version:'wrong'}}),null);
+  assert.equal(run({model:{...model,b:[NaN,0,1]}}),null);
+  assert.equal(run({marketBars:marketBars.filter(b=>b.d!==days[105])}),null);
   for(const update of [{est:true},{pct:null},{knownDate:date},{verified:false},{reported:false}]){
     const copy=structuredClone(visible);
     Object.assign(copy[111],update);
@@ -100,6 +102,16 @@ test('预测只读 D-2 及以前公开信息。盘中估值和后补净值不影
   }
   bars[111].pct=6;
   assert.notDeepEqual(run(),p);
+});
+
+test('指数缺交易日时不得跨过已知净值日修改标签或缩短披露隔离期',()=>{
+  const {input,days}=fixture();
+  input.marketBars=input.marketBars.filter(b=>b.d!==days[109]);
+  const {summary}=trainPretraining(input);
+  assert.equal(summary.to,days[105]);
+  assert.equal(summary.labelThrough,days[106]);
+  assert.equal(summary.knownBy,days[108]);
+  assert.equal(summary.rows,168);
 });
 
 test('资料不足、无三类标签、异常概率时不能作加仓风控，概率阈值固定', () => {
