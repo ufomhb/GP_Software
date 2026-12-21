@@ -994,7 +994,7 @@
         <article class="admin-card" id="quantScan">
           <div class="admin-card-head"><h2>自选扫描</h2>
             <div class="admin-filter"><select id="quantFilter" aria-label="筛选自选扫描">
-              <option value="all">全部自选</option><option value="held">当前持仓</option>
+              <option value="all">全部扫描标的</option><option value="held">当前持仓</option>
               <option value="filled">本轮成交</option><option value="planned">本轮拟成交</option>
               <option value="qualified">模型验证通过</option><option value="skip">本轮跳过</option>
             </select><a class="text-link" href="/#stockwatch">管理自选 ↗</a></div>
@@ -1031,13 +1031,14 @@
         <p id="qlNotice" class="ql-notice" role="status" hidden></p>
         <div id="qlBody" hidden>
           <div id="qlMetrics" aria-label="盘中概览"></div>
+          <div id="qlAccounting" aria-label="盈亏口径"></div>
           <div class="ql-grid">
             <article class="admin-card ql-plot">
               <div class="ql-line ql-spread">
                 <h3>量化收益曲线</h3>
                 <div class="ql-switch" id="qlSeries" role="group" aria-label="曲线口径">
                   <button type="button" data-series="pnl">策略盘中</button>
-                  <button type="button" data-series="meanPct">自选走势</button>
+                  <button type="button" data-series="meanPct">扫描股走势</button>
                   <button type="button" data-series="history">累计已实现</button>
                 </div>
               </div>
@@ -1066,7 +1067,10 @@
               <div class="ql-tools">
                 <input id="qlSearch" type="search" placeholder="搜索股票名称或代码" aria-label="搜索股票名称或代码">
                 <select id="qlFilter" aria-label="筛选实时判断">
-                  <option value="all">全部自选</option>
+                  <option value="all">全部扫描标的</option>
+                  <option value="watch">我的自选</option>
+                  <option value="selected">盘前入选</option>
+                  <option value="carry">落选在管</option>
                   <option value="held">持仓中</option>
                   <option value="action">本轮操作</option>
                   <option value="hold">持有 / 观望</option>
@@ -1074,6 +1078,7 @@
                 </select>
               </div>
             </div>
+            <div id="qlPool" hidden></div>
             <div id="qlAnalysis"></div>
             <div id="qlRows"></div>
           </article>

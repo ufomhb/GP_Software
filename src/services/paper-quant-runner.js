@@ -11,13 +11,14 @@ const Strategy = require('./stock-strategy');
 const Training = require('./stock-training');
 const Evidence = require('./stock-evidence');
 const TrendEvidence = require('./stock-trend-evidence');
+const Pool = require('./trend-pool');
 
 const fail = (status, msg) => Object.assign(new Error(msg), { status });
 
 // 一个进程共用历史日线。每分钟最多新取 20 只，最多 4 个并发；慢请求不占用模拟盘写锁。
 // 只缓存当日所需的历史部分。盘中报价每轮重新批取，不能用历史缓存触发交易。
 function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, quotesFor, historyFor,
-  config, holidaysOf, corporateOf, limitRatio, slippage, writable, industries, clock = Date.now }) {
+  config, holidaysOf, corporateOf, limitRatio, slippage, writable, industries, trendPool, clock = Date.now }) {
   const reports = new Map();
   const histories = new Map();
   const attempts = new Map();
@@ -30,6 +31,11 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
   let historyDay = '', historyPrevious = '';
 
   const watchOf = user => portfolio(user).watchlist || [];
+  function scopeOf(user,account,day,rules=account.adminAuto?.rules) {
+    const watch=watchOf(user);
+    return trendPool && Pool.applies(user,rules)
+      ? Pool.scope(watch,account,trendPool.info(user,day)) : {watch};
+  }
   function currentAdmin(id) {
     const user = users().find(u => u.id === id);
     if (!user || !isAdmin(user)) throw fail(403, '仅管理员可用');
@@ -43,7 +49,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const now = clock();
     const today = Q.daily(state, L.shanghaiDateKey(now));
     const session = Q.session(now, holidaysOf());
-    const watch = watchOf(user);
+    const {watch,pool}=scopeOf(user,account,today.day);
     // 暂停会生成新版本号，盯盘页可回看刚暂停的版本。重新启动后绝不套用旧版判断。
     const version = live && !state.enabled
       ? state.versions?.at(-1)?.version || state.lastScan?.version || '' : state.version || '';
@@ -51,14 +57,15 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const failure = live && recent?.version === version && recent.failed ? recent.error : '';
     const report = !failure && recent?.version === version ? recent : state.lastScan;
     const last = report && report.version === version ? report : null;
-    const rows = new Map(last?.rows.map(r => [r.secid, r]));
+    const freshScope = !pool || !last || L.shanghaiDateKey(last.at)===today.day;
+    const rows = new Map(freshScope ? last?.rows.map(r => [r.secid, r]) : []);
     const frozen = L.frozenOf(account, config().fees);
-    const items = watch.map(({ secid, name }) => {
+    const items = watch.map(({ secid, name, origin, selection }) => {
       const row = rows.get(secid);
       const pos = account.positions[secid];
       const shares = pos?.shares || 0;
       return { secid, name, action: 'skip', reason: Q.isStock(secid) ? '等待盘中扫描' : '仅支持沪深普通 A 股',
-        ...row, held: shares, cost: shares ? pos.cost : null,
+        ...row, ...(pool?{origin,selection}:{}), held: shares, cost: shares ? pos.cost : null,
         floating: shares && row?.price > 0 ? L.round2((row.price - pos.cost) * shares) : null };
     });
     const multi = Strategy.multi(state.rules);
@@ -69,6 +76,8 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       writable: writable(), session, items, eligible: items.filter(i => Q.isStock(i.secid)).length,
       lastAt: last?.at || null, error: failure || last?.error || '', scored: items.filter(i => Number.isFinite(i.score)).length,
       principal: L.round2(account.initial + account.capital.injected),
+      ...(trendPool && user.primary ? {trendUniverse:true} : {}),
+      ...(pool ? {pool:{...pool, warmed:watch.reduce((n,s)=>n+Number(historyDay===today.day&&!!models.get(s.secid)?.breadth),0)}} : {}),
       available: L.round2(Math.max(0, account.cash - frozen.cash)), today,
     };
     const modelStatus = {
@@ -76,7 +85,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       allocation: multi ? Strategy.allocation(state.rules, state.risk) : null,
     };
     if (live) {
-      return { ...shared, now, model: modelStatus, ...Monitor.view(account, version) };
+      return { ...shared, now, model: modelStatus, ...Monitor.view(account, version, holidaysOf()) };
     }
     const attribution = new Map();
     for (const t of account.trades) {
@@ -124,7 +133,8 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         if (body.tuneHistoryOnly!==undefined && typeof body.tuneHistoryOnly!=='boolean') throw fail(400,'请确认自动调参使用的自选范围');
         if (body.confirm !== true) throw fail(400, '请确认使用现有模拟盘及自选持仓');
         if (state.enabled || body.version !== (state.version || '')) throw fail(409, '策略状态已改变，请刷新后重试');
-        if (!watchOf(user).some(w => Q.isStock(w.secid))) throw fail(400, '请先添加支持的沪深自选股票');
+        if (!scopeOf(user,account,L.shanghaiDateKey(clock()),body.rules).watch.some(w => Q.isStock(w.secid))
+          && !(trendPool && Pool.applies(user,body.rules))) throw fail(400, '请先添加支持的沪深自选股票');
       }
       const rules = body.enabled ? Q.settings(body.rules) : state.rules || Q.DEFAULTS;
       if (body.enabled && Strategy.adaptive(rules) && body.autoTune) throw fail(400, '量化模型每日重估，不接受规则自动调参');
@@ -161,7 +171,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     reports.delete(user.id);
   }
 
-  async function warm(ids, day, holidays, adaptiveIds = new Set()) {
+  async function warm(ids, day, holidays, adaptiveIds = new Set(),early=false) {
     if (warming) return;
     warming = true;
     try {
@@ -178,12 +188,12 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         && (!attempts.has(id) || clock() - attempts.get(id) >= 180000))
         .sort((a, b) => (attempts.get(a) || 0) - (attempts.get(b) || 0)).slice(0, 20);
       const load = async () => {
-        while (queue.length && Q.session(clock(), holidays).open && writable()) {
+        while (queue.length && (early ? Pool.preopen(clock(),holidays) : Q.session(clock(), holidays).open) && writable()) {
           const id = queue.shift();
           attempts.set(id, clock());
           try {
             const depth = depthOf(id);
-            const history = await historyFor(id, depth);
+            const history = trendPool?.history?.(id,day) || await historyFor(id, depth);
             // 乱序或重复的日线进入冷却，避免同一批坏数据反复占满每日模型的预热名额。
             if (Training.completed(history, day, off).at(-1)?.d === previous) {
               histories.set(id, { candles: history.candles, source: history.source, depth });
@@ -252,7 +262,8 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       const corporate = corporateOf();
       const adaptive = Strategy.adaptive(account.adminAuto.rules);
       const contexts = adaptive && modelKey === signature(day, holidays, corporate) ? models : null;
-      const result = Q.evaluate({ account, watch: watchOf(current), quotes, histories, models: contexts,
+      const scope=scopeOf(current,account,day);
+      const result = Q.evaluate({ account, watch:scope.watch, quotes, histories, models: contexts,
         now, holidays, cfg: config(), corporate, limitRatio, slippage });
       const observation = account.adminAuto.observeOnly;
       // 观察模式仅展示这轮模拟决策，不提交假设持仓、风控或成交。
@@ -264,7 +275,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
           row.action='hold';
         }
       }
-      const report = { at:now, version, rows, incomplete:result.incomplete,
+      const report = { at:now, version, rows, incomplete:result.incomplete, equity:observation?null:result.equity,
         error: [missing && '部分行情请求失败，缺报标的未交易', result.marketIssue, adaptive && modelError].filter(Boolean).join('。') };
       const scans = [...(account.adminAuto.scans||[]), {at:now, version, observation:!!observation,
         count:rows.length, scored:rows.filter(r=>r.score!=null).length, signals:result.trades.length,
@@ -281,6 +292,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         console.error('量化盯盘记录异常', err.message);
       }
       next.adminAuto={...next.adminAuto,scans,lastScan:report,monitor};
+      if(scope.pool && !observation)next.adminAuto.poolOwned=Pool.recordFills(next,rows,result.trades);
       if (adaptive) {
         const field = Strategy.trend(account.adminAuto.rules) ? 'trendEvidence'
           : Strategy.enhanced(account.adminAuto.rules) ? 'breadthEvidence'
@@ -299,19 +311,27 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     if (running || !writable()) return;
     const now = clock();
     const holidays = holidaysOf();
-    if (!Q.session(now, holidays).open) return;
+    const early=!!trendPool && Pool.preopen(now,holidays);
+    if (!early && !Q.session(now, holidays).open) return;
     running = true;
     try {
       const day = L.shanghaiDateKey(now);
       const jobs = [];
       const ids = new Set();
+      const pendingIds = new Set();
       const adaptiveIds = new Set();
       const multiIds = new Set();
       const enhancedIds = new Set();
       for (const user of users().filter(isAdmin)) {
         const account = accountOf(user);
         if (account.adminAuto?.enabled !== true) continue;
-        const stocks = [...new Set(watchOf(user).map(w => w.secid).filter(Q.isStock))];
+        if(early && !Pool.applies(user,account.adminAuto.rules))continue;
+        const scope=scopeOf(user,account,day);
+        const stocks = [...new Set(scope.watch.map(w => w.secid).filter(Q.isStock))];
+        // 已落选的股票仍需要日线来核对早先的预测，但不把它们加回实时报价和交易范围。
+        if(scope.pool)for(const batch of account.adminAuto.trendEvidence?.pending||[]){
+          if(batch.day<day)for(const item of batch.items)if(Q.isStock(item.secid))pendingIds.add(item.secid);
+        }
         stocks.sort((a, b) => (account.positions[b]?.shares || 0) - (account.positions[a]?.shares || 0));
         stocks.forEach(id => ids.add(id));
         const held = Object.keys(account.positions).filter(id => account.positions[id].shares > 0);
@@ -323,13 +343,15 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
           stocks: [...new Set([...held, ...stocks, ...(adaptive ? [Model.INDEX] : [])])] });
       }
       if (!jobs.length) return;
+      for(const id of pendingIds)ids.add(id);
       // 行情慢时，优先让已有日线的标的正常扫描。其余标的下一轮继续。
-      const warmingUp = warm(adaptiveIds.size ? new Set([Model.INDEX, ...ids]) : ids, day, holidays, adaptiveIds);
+      const warmingUp = warm(adaptiveIds.size ? new Set([Model.INDEX, ...ids]) : ids, day, holidays, adaptiveIds,early);
       let timer;
       try {
         await Promise.race([warmingUp, new Promise(resolve => { timer = setTimeout(resolve, 5000); })]);
       } finally { clearTimeout(timer); }
       const modelError = await prepareModels(adaptiveIds, multiIds, enhancedIds, day, holidays);
+      if(early)return {detail:'盘前预热 '+models.size+'/'+adaptiveIds.size+' 只',error:modelError};
       let count=0, failures=0;
       for (const { user, version, stocks, needIndustry } of jobs) {
         try {

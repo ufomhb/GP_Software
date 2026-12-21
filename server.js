@@ -60,10 +60,11 @@ const paperSweep = require('./src/services/paper-sweep');
 const alertMetrics = require('./src/services/alert-latency');
 const alertLatency = alertMetrics.createLatency();
 const tasks = require('./src/services/task-monitor').createMonitor({
-  sweep:'模拟盘撮合', quant:'自选量化扫描', research:'每周调参调度', alerts:'云端预警',
+  sweep:'模拟盘撮合', quant:'量化扫描', trendPool:'趋势版盘前选股', research:'每周调参调度', alerts:'云端预警',
   push:'定时推送检查', equity:'历史权益回补', archive:'市场快照归档', strategy:'持仓策略评价',
 });
 const { createQuantRunner } = require('./src/services/paper-quant-runner');
+const TrendPool = require('./src/services/trend-pool');
 const { slippageBps } = require('./src/services/paper-quant-execution');
 const { createResearch } = require('./src/services/paper-research');
 const { auditEquity } = require('./src/services/paper-insights');
@@ -13169,7 +13170,15 @@ const paperQuantDeps = {
       && (side === 'dev' || side === 'unknown');
   },
 };
-const paperQuant = createQuantRunner(paperQuantDeps);
+const trendPool = TrendPool.createTrendPool({
+  ...paperQuantDeps,
+  owner: () => paperQuantDeps.users().find(u=>u.primary && isAdminUser(u)),
+  countOf: () => datacenter.sinaStockCount('hs_a'),
+  pageOf: page => datacenter.sinaMarketPage(page,100,'symbol',1,'hs_a'),
+  read: id => dataStore.loadUserExtra(id,TrendPool.KEY,null),
+  write: (id,record) => dataStore.saveUserExtra(id,TrendPool.KEY,record),
+});
+const paperQuant = createQuantRunner({ ...paperQuantDeps, trendPool });
 const paperResearch = createResearch({
   ...paperQuantDeps, timeline: loadWatchTimeline,
   intradayFor: id => getKline(id, 5, 600),
@@ -14232,6 +14241,7 @@ server.listen(PORT, HOST, () => {
     tasks.run('alerts',alertsTick,()=>scanSummary(alertStatus));
     tasks.run('archive',()=>dailyArchive.tick());
     tasks.run('sweep',paperSweepTick,()=>scanSummary(sweepStatus));
+    tasks.run('trendPool',()=>trendPool.tick(),report=>report);
     tasks.run('quant',()=>paperQuant.tick(),report=>report);
     tasks.run('research',()=>paperResearch.tick());
     // v2.33.0：盘中预热作战中心（30 秒节流），事件流不再依赖「有人开页面」

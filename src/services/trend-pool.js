@@ -1,0 +1,135 @@
+'use strict';
+
+// 每个交易日仅发布一次完整名单。未成功时保留自选及仍由本策略管理的旧仓，绝不借用昨日排名。
+const A=require('./paper-automation');
+const L=require('./paper-ledger');
+const Q=require('./paper-quant');
+const S=require('./trend-selection');
+
+const KEY='paper_trend_selection';
+const START=5*60+30, END=9*60+15, WARM=8*60+50;
+const minute=at=>Math.floor(A.shanghaiClock(at).secondsOfDay/60);
+const preopen=(at,holidays)=>minute(at)>=WARM && minute(at)<570 && A.isTradingDay(L.shanghaiDateKey(at),holidays);
+const eligible=user=>user?.primary===true;
+const applies=(user,rules)=>eligible(user)&&rules?.engine==='trend';
+const watchIds=watch=>new Set(watch.filter(r=>Q.isStock(r.secid)).map(r=>r.secid));
+
+function valid(snapshot,day,holidays,now) {
+  if(!snapshot||snapshot.day!==day||snapshot.previous!==A.prevTradingDay(day,holidays)
+    ||!A.isTradingDay(day,holidays)||!Number.isSafeInteger(snapshot.at)||snapshot.at>now
+    ||L.shanghaiDateKey(snapshot.at)!==day||minute(snapshot.at)<START||minute(snapshot.at)>=END
+    ||!(snapshot.market?.verified>=S.TARGET)||!Array.isArray(snapshot.market.external)||!snapshot.market.external.length
+    ||!Array.isArray(snapshot.ranked)||snapshot.ranked.length<S.TARGET||snapshot.ranked.length>S.TARGET+30)return false;
+  return new Set(snapshot.ranked.map(r=>r?.secid)).size===snapshot.ranked.length
+    && snapshot.ranked.every(r=>r&&Q.isStock(r.secid)&&typeof r.name==='string'&&r.name&&!/^(N|C)|ST|退/i.test(r.name)
+      && [r.price,r.pct,r.amountYi,r.score,r.r5,r.r20,r.r60,r.vol].every(Number.isFinite)&&r.price>=2&&r.amountYi>0&&r.vol>0);
+}
+
+function createTrendPool({owner,portfolio,accountOf,read,write,clock=Date.now,writable,holidaysOf,
+  countOf,pageOf,historyFor,collect=S.collect}) {
+  let running=false, cache, failure, lastAttempt=0, verified;
+  function state(user,day,holidays,at) {
+    if(cache?.user!==user.id || cache.day!==day){
+      const stored=read(user.id);
+      cache={user:user.id,day,record:stored?.day===day?stored:null};
+      if(verified?.day!==day||verified.user!==user.id)verified=null;
+    }
+    return valid(cache.record,day,holidays,at)?cache.record:null;
+  }
+  function history(id,day) {return verified?.day===day ? verified.rows.get(id) : null;}
+  function info(user,day= L.shanghaiDateKey(clock())) {
+    if(!eligible(user))return null;
+    const at=clock(),off=holidaysOf(),value=state(user,day,off,at);
+    const phase=value?'ready':!A.isTradingDay(day,off)?'closed':running?'running':minute(at)<START?'waiting'
+      :minute(at)>=END?'missed':failure?.day===day?'retry':'waiting';
+    return {day,phase,at:value?.at||null,previous:value?.previous||A.prevTradingDay(day,off),
+      target:S.TARGET,market:value?.market||null,ranked:value?.ranked||[],
+      message:!value&&failure?.day===day?failure.message:''};
+  }
+  async function tick() {
+    if(running||!writable())return;
+    const at=clock(),day=L.shanghaiDateKey(at),off=holidaysOf();
+    if(!A.isTradingDay(day,off)||minute(at)<START||minute(at)>=END)return;
+    const user=owner();
+    if(!eligible(user))return;
+    const previous=A.prevTradingDay(day,off);
+    if(state(user,day,off,at))return {detail:day+' 名单已备妥'};
+    if(lastAttempt&&at-lastAttempt<5*60000)return {detail:'等待下次重试'};
+    running=true;
+    lastAttempt=at;
+    function check() {
+      const now=clock();
+      if(!writable()||L.shanghaiDateKey(now)!==day||minute(now)<START||minute(now)>=END)throw new Error('主机或盘前时段已变化，放弃本轮');
+    }
+    try{
+      // 盘前的持仓只用于排除非自选手工仓，不发送给行情源。
+      const account=accountOf(user),excluded=watchIds(portfolio(user).watchlist||[]);
+      for(const [id,pos] of Object.entries(account.positions||{}))if(pos.shares>0)excluded.add(id);
+      const result=await collect({day,previous,holidays:off,excluded,countOf,pageOf,historyFor,check});
+      check();
+      const current=owner(),now=clock(),holidays=holidaysOf();
+      if(!eligible(current)||current.id!==user.id)throw new Error('主账号已变化');
+      const old=read(user.id);
+      if(valid(old,day,holidays,now)){cache={day,user:user.id,record:old};return {detail:'当日名单已存在'};}
+      const skip=watchIds(portfolio(current).watchlist||[]);
+      for(const [id,pos] of Object.entries(accountOf(current).positions||{}))if(pos.shares>0)skip.add(id);
+      const ranked=result.ranked.filter(r=>!skip.has(r.secid));
+      const snapshot={day,previous,at:now,market:result.market,ranked};
+      if(!valid(snapshot,day,holidays,now))throw new Error('候选不足或交易日历已变更');
+      // 独立保存当时可见的盘前名单，后续回测不可将现在的自选或排名倒灌至历史。
+      const archive=(Array.isArray(old?.archive)?old.archive:[]).filter(x=>x?.day<day).slice(-249);
+      archive.push({day,previous,at:now,ids:ranked.slice(0,S.TARGET).map(x=>x.secid)});
+      check();
+      write(user.id,{...snapshot,archive});
+      cache={day,user:user.id,record:snapshot};
+      verified={user:user.id,day,rows:result.verified};
+      failure=null;
+      return {detail:'已扫描 '+snapshot.market.scanned+' 只 · 盘前入选 '+S.TARGET+' 只'};
+    }catch(e){
+      failure={day,message:String(e.message||'数据不完整').slice(0,100)};
+      return {error:failure.message,detail:'未发布新名单，保留自选与在管仓位'};
+    }finally{running=false;}
+  }
+  return {tick,info,history};
+}
+
+// 仅跟踪趋势版从盘前名单建的仓位。以账本建仓轮次区分已清仓后的手动重买。
+function managed(account) {
+  const owned=account.adminAuto?.poolOwned||{};
+  return Object.fromEntries(Object.entries(owned).filter(([id,round])=>Q.isStock(id)&&account.positions?.[id]?.shares>0
+    && Number.isSafeInteger(round)&&round>0&&account.realized?.[id]?.rounds===round));
+}
+function recordFills(account,rows,trades) {
+  const owned=managed(account);
+  const pool=new Set(rows.filter(r=>r.origin==='selected').map(r=>r.secid));
+  for(const t of trades){
+    if(t.side==='buy' && pool.has(t.secid) && account.positions?.[t.secid]?.shares>0) {
+      const round=account.realized?.[t.secid]?.rounds;
+      if(Number.isSafeInteger(round)&&round>0)owned[t.secid]=round;
+    }
+  }
+  return owned;
+}
+
+function scope(watch,account,info) {
+  const byId=new Map();
+  for(const r of watch)if(!byId.has(r.secid))byId.set(r.secid,{secid:r.secid,name:r.name,origin:'watch'});
+  const own=managed(account),self=watchIds(watch).size;
+  const {ranked,...summary}=info;
+  const top=[];
+  for(const r of ranked){
+    if(top.length===S.TARGET)break;
+    if(byId.has(r.secid)||(account.positions?.[r.secid]?.shares>0&&!own[r.secid]))continue;
+    top.push({...r,rank:top.length+1});
+  }
+  for(const row of top)byId.set(row.secid,{secid:row.secid,name:row.name,origin:'selected',selection:row});
+  let carried=0;
+  for(const id of Object.keys(own)){
+    if(byId.has(id))continue;
+    byId.set(id,{secid:id,name:account.positions[id].name||id.slice(2),origin:'carry'});
+    carried++;
+  }
+  return {watch:[...byId.values()],pool:{...summary,selected:top.length,self,carried}};
+}
+
+module.exports={KEY,START,END,preopen,applies,valid,createTrendPool,scope,recordFills};

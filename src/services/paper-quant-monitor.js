@@ -7,7 +7,7 @@ const A = require('./paper-automation');
 
 const sameMinute = (a, b) => Math.floor(a / 60000) === Math.floor(b / 60000);
 
-// 只累计两个扫描时点间一直在管的自选仓位。首次接管以当时市价起算，外部变动重新定基。
+// 只累计两个扫描时点间一直在管的仓位。首次接管以当时市价起算，外部变动重新定基。
 // 先按成交前股数盯市，再计入本轮自动成交的价差和实际费用，卖出不会把历史浮盈再算一次。
 function mark(previous, before, after, rows, trades, pending) {
   const prior = new Map(previous?.marks?.map(p => [p.secid, p]));
@@ -65,6 +65,7 @@ function advance(before, after, report, trades, quotes, corporate, holidays) {
   const measured = observation ? null : mark(previous, before, after, rows, trades, pending);
   const point = {
     at, meanPct, quoted: priced.length,
+    ...(!observation && !report.incomplete && Number.isFinite(report.equity) ? {equity:report.equity} : {}),
     pnl: measured && !measured.missing ? measured.total : null,
     buys: observation ? 0 : trades.filter(t => t.side === 'buy').length,
     sells: observation ? 0 : trades.filter(t => t.side === 'sell').length,
@@ -107,7 +108,24 @@ function realizedCurve(state) {
   }).reverse();
 }
 
-function view(account, version) {
+// 期初取上一交易日收盘，扣掉上次收盘后的入金。没有可核实的起点时不展示猜测值。
+function equityChange(account,track,holidays) {
+  const last=track?.points?.at(-1);
+  if(!last || track.observation)return null;
+  const previous=A.prevTradingDay(track.day,holidays);
+  const opening=account.equity?.[previous], close=account.equity?.[track.day];
+  const closed=Number.isFinite(close);
+  const end=closed?close:last.equity;
+  if(!Number.isFinite(opening)||!Number.isFinite(end))return null;
+  const startAt=Date.parse(previous+'T15:00:00+08:00');
+  const endAt=closed?Date.parse(track.day+'T15:00:00+08:00'):last.at;
+  const events=account.capital?.events||[];
+  if(events.length>=50&&events.every(e=>e.at>startAt))return null;
+  const flow=L.round2(events.filter(e=>e.at>startAt&&e.at<=endAt).reduce((s,e)=>s+e.amount,0));
+  return {previous,opening,day:track.day,closed,end,flow,pnl:L.round2(end-opening-flow)};
+}
+
+function view(account, version, holidays=[]) {
   const state = account.adminAuto || {};
   const track = state.monitor?.version === version && state.monitor?.observation === !!state.observeOnly
     ? state.monitor : null;
@@ -119,6 +137,7 @@ function view(account, version) {
   return {
     operations,
     scans: (state.scans || []).filter(s => s.version === version).slice(-30).reverse(),
+    equityChange:equityChange(account,track,holidays),
     curve: track ? { day: track.day, since: track.since, principal: track.principal,
       missing: track.missing, rebased: track.rebased, points: track.points } : null,
     history: realizedCurve(state),

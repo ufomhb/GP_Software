@@ -132,12 +132,16 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
   const trades = [];
   const candidates = [];
   const seen = new Set();
-  for (const { secid, name } of watch) {
+  for (const { secid, name, origin, selection } of watch) {
     if (seen.has(secid)) continue;
     seen.add(secid);
     const q = quotes.get(secid);
     const row = { secid, name: q?.name || name, score: null, action: 'skip', price: null,
       quoteAt: q?.quoteAt || null, provider: q?.quoteSource || '', reason: '' };
+    if (trend && ['watch','selected','carry'].includes(origin)) {
+      row.origin=origin;
+      if(origin==='selected' && selection)row.selection=selection;
+    }
     rows.push(row);
     row.reason = isStock(secid) ? quoteIssue(q, now, holidays, secid) : '仅支持沪深普通 A 股';
     if (row.reason) continue;
@@ -168,7 +172,13 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     else if (traded.has(secid)) row.reason = '当日已有成交，不重复操作';
     else if (pendingEvents.has(secid)) {
       row.reason = '等待分红除权核对';
-    } else if (row.score == null) row.reason = history ? '日线不足、过期或昨收不符' : '日线加载中或暂缺';
+    } else if (row.score == null) {
+      row.reason = history ? '日线不足、过期或昨收不符' : '日线加载中或暂缺';
+      if (trend && held && pos.cost>0 && (q.price/pos.cost-1)*100<=-rules.stopLoss) {
+        row.protectionPending=true;
+        row.reason='报价已到止损线，等待日线与成本核对 · '+row.reason;
+      }
+    }
     if (row.reason) continue;
     const change = held && pos.cost > 0 ? (q.price / pos.cost - 1) * 100 : null;
     if (held && change == null) { row.reason = '持仓成本缺失'; continue; }
@@ -199,6 +209,8 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     if (plan.reason) { row.reason = plan.reason; continue; }
     const { shares } = plan.order;
     const signal = { stockScore: row.score, quoteAt: q.quoteAt, quoteSource: row.provider, version: state.version, rules };
+    if (row.origin) signal.origin=row.origin;
+    if (row.selection) signal.selection={day,rank:row.selection.rank,score:row.selection.score};
     if (adaptive) Object.assign(signal, { prediction: row.prediction, costPct: plan.costPct, budgetPct: row.budgetPct });
     if (row.cap != null) signal.cap = row.cap;
     const fill = Execution.submit(account, plan.order, { quote: q, at: now, fees: cfg.fees, signal,
@@ -239,7 +251,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     || risk.injected !== state.risk.injected || risk.haltedAt !== state.risk.haltedAt
     || risk.peak !== state.risk.peak || risk.max !== state.risk.max);
   if (riskChanged) account = { ...account, adminAuto: { ...account.adminAuto, risk } };
-  return { account, rows, trades, riskChanged: Boolean(riskChanged), incomplete: !risk,
+  return { account, rows, trades, riskChanged: Boolean(riskChanged), incomplete: !risk, equity:risk?.equity??null,
     marketIssue: marketIssue ? '沪深 300 ' + marketIssue + '，暂停模型交易' : '' };
 }
 
