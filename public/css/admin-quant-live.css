@@ -73,6 +73,16 @@
 #qlMetrics b .ql-up { color: var(--ql-rise); }
 #qlMetrics b .ql-down { color: var(--ql-fall); }
 #qlMetrics i { color: var(--text-2); font-size: .68em; font-style: normal; font-weight: 500; }
+#qlAccounting {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(246px,100%),1fr)); gap: 10px 20px;
+  margin: 0 2px 16px; color: var(--text-2); font-size: 13px; line-height: 1.6;
+}
+#qlAccounting b { white-space: nowrap; font: 600 14px/1.5 var(--num); }
+#qlAccounting small { display: block; font-size: 12px; color: var(--ql-sub); }
+#qlPool { padding: 11px 14px; border-left: 3px solid var(--ql-line); margin-top: 14px;
+  background: #53d5fe0c; font-size: 13px; line-height: 1.7; border-radius: 2px 8px 8px 2px; }
+#qlPool b { color: var(--ql-line); }
+#qlPool > div + div { color: var(--ql-sub); font-size: 12px; margin-top: 4px; }
 .ql-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1.82fr) minmax(305px, 1fr); }
 .ql-switch { display: inline-flex; align-items: center; padding: 3px; border-radius: 8px; background: #070f1d; }
 .ql-switch button {

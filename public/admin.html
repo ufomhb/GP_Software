@@ -769,7 +769,7 @@
         </aside>
         <article class="admin-card">
           <div class="admin-card-head">
-            <h2>自选股自动交易 <span id="quantState" class="quant-badge">读取中</span></h2>
+            <h2>模拟盘自动交易 <span id="quantState" class="quant-badge">读取中</span></h2>
             <div class="admin-filter">
               <button type="button" class="admin-btn" data-goto-sec="quantLive">量化盯盘 →</button>
               <button id="quantToggle" type="button" class="admin-btn primary" disabled>启动模拟交易</button>
@@ -827,6 +827,8 @@
             <p>回撤用掉限额的 20% 后，按回撤收紧预算。达到限额一半时只剩四成预算，并退出低于 20 日均线的股票。谨慎档在这个基础上按四分之一预算试仓。总仓位上限约束新增买入，实际回撤可能超过停买线。</p>
           </details>
           <details class="quant-notes" id="quantTrendNotes" hidden><summary>趋势版如何识别上涨与控制回撤</summary>
+            <p>主账号每个交易日 05:30 按上一交易日沪深北行情和美港指数筛选 100 只沪深普通 A 股，与自选合并去重，08:50 起预热。每轮统一计算市场广度，共用账户预算和风控。入选只代表参与扫描。入选股自动建仓后，次日落选仍管理到该轮持仓结束。</p>
+            <p>盘前数据不完整时会重试，09:15 前仍未成功则仅使用自选和仍在管理的持仓。下方回测继续使用所选自选名单，不将今天的入选股回填至历史。</p>
             <p>信号时沪深 300 高于 20 日均线，且高于 20 个交易日前的收盘价，才归入上升期。此时结合指数当日涨跌相对波动、距当日低点的幅度和个股近 5 日相对 60 日成交量修正看涨概率。核对目标是次日开盘至再下一个交易日开盘。</p>
             <p>沿用增强版的市场广度和波动预算。原本允许完整预算、但指数 20 日涨幅未转正时，单股只用四分之一预算。谨慎档按增强版概率和技术分筛选。上升期指数近 10 日至少 5 天上涨，且修正后看涨概率超过 50% 时，可按谨慎档试仓。</p>
             <p>谨慎档下指数低于 20 日均线超过一个日波动幅度，且短期支持不足时退出。盈利且五日动量为正时可暂缓一般市场信号退出。止损、止盈、防守退出和回撤停买优先，实际亏损可能超过停买线。</p>
@@ -878,7 +880,7 @@
           <details class="quant-notes"><summary>查看买卖条件和盈亏口径</summary>
             <p>全户回撤从策略首次完整估值开始，包含手动持仓，扣除追加资金影响。持仓缺价时暂停新买入。回撤触线后保留卖出规则，跨日仍停买，需暂停并明确重设基准才能恢复。手动交易和其他交易计划不受此开关限制。</p>
             <p>自动优化默认关闭。开启后每周最后一个交易日 15:30 后，以最近 250 个交易日择参，仅在独立验证通过、行情完整且没有触发停买时更新。不会调整仓位、止损和回撤限制。</p>
-            <p>交易时段每分钟扫描一次，关闭页面仍继续。先处理卖出，再按选定策略排序开仓，不加仓。技术评分按实时快照和历史日线计算，评分走弱时卖出。量化模型用评分线作对照。各策略都保留成本止损、止盈。移出自选即停止管理，不清仓。</p>
+            <p>交易时段每分钟扫描一次，关闭页面仍继续。先处理卖出，再按选定策略排序开仓，不加仓。技术评分按实时快照和历史日线计算，评分走弱时卖出。量化模型用评分线作对照。各策略都保留成本止损、止盈。移出自选不清仓，趋势版盘前入选后自动建的仓位仍受管理。</p>
             <p>跳过当日已成交、已有挂单或计划的股票，以及行情过期、数据不足、风险警示等标的。遵守 T+1、涨跌停、冻结和模拟盘费用规则。止损可能受交易限制影响，无法保证成交或收益。</p>
             <p>自动卖出盈亏按原模拟盘的持仓均价扣除费用计算，可能包含手动建仓。日内自动卖出净亏损触线后当日不再开仓。自选浮盈亏包含手动仓位，按最近扫描价估算，缺价时不汇总。重置模拟盘将清除策略和记录。</p>
           </details>
@@ -992,8 +994,8 @@
           </div>
         </article>
         <article class="admin-card" id="quantScan">
-          <div class="admin-card-head"><h2>自选扫描</h2>
-            <div class="admin-filter"><select id="quantFilter" aria-label="筛选自选扫描">
+          <div class="admin-card-head"><h2>股票扫描</h2>
+            <div class="admin-filter"><select id="quantFilter" aria-label="筛选股票扫描">
               <option value="all">全部扫描标的</option><option value="held">当前持仓</option>
               <option value="filled">本轮成交</option><option value="planned">本轮拟成交</option>
               <option value="qualified">模型验证通过</option><option value="skip">本轮跳过</option>

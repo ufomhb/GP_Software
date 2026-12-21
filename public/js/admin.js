@@ -3773,6 +3773,11 @@ function quantModelView() {
   if (!quantData) return;
   const d = quantData, m = d.model, adaptive = quantAdaptive();
   const multi = quantMulti(quantEngine()), enhanced = quantEngine() === 'breadth', trend = quantEngine() === 'trend';
+  const expanded = trend && d.trendUniverse;
+  $('#quantScope').textContent = d.username + ' 的模拟盘 · ' + (expanded
+    ? '盘前入选 100 只与自选沪深 A 股一起参与模拟交易。落选后仍跟踪入选时自动买入的仓位。'
+    : '仅管理本账号自选中的沪深 A 股，包含已有和手动买入的持仓。') + '不会触发跟单或实盘委托。';
+  $('#quantToggle').disabled=!d.writable||(!d.enabled&&!d.eligible&&!expanded);
   $('#quantEngines').disabled = d.enabled || !d.writable;
   $('#quantAdaptivePanel').hidden = !adaptive;
   $('#quantModelTitle').textContent = quantEngineName(quantEngine());
@@ -3843,7 +3848,8 @@ function quantRows() {
   const open = new Set($$('tr:has(details[open]) td:first-child small', box).map(e => e.textContent));
   const headers = ['股票', '扫描价', '技术分', '持股', '浮动盈亏', '本轮决策', ...(adaptive ? [quantMulti(quantData.rules.engine) ? '多周期分析' : '自适应分析'] : []), '报价时间'];
   box.innerHTML = quantTable(headers, items.map(i => [
-    esc(i.name || i.secid) + '<small>' + esc(i.secid) + '</small>', quantMoney(i.price), esc(i.score ?? '—'),
+    esc(i.name || i.secid) + '<small>' + esc(i.secid) + '</small>' +
+      (i.origin==='selected'?'<small>盘前 #'+esc(i.selection?.rank)+'</small>':i.origin==='carry'?'<small>落选在管</small>':''), quantMoney(i.price), esc(i.score ?? '—'),
     esc(i.held), quantPnl(i.floating), '<b>' + (i.quoteAt || quantData.lastAt ? labels[i.action] || '' : '') + '</b> ' + esc(i.reason),
     ...(adaptive ? [quantPrediction(i.prediction, i)] : []),
     esc(fmtClock(i.quoteAt)) + '<small>' + esc(i.provider) + '</small>',
@@ -3893,9 +3899,9 @@ function renderQuant(d) {
   $('#quantQuick').hidden = !d.enabled || !d.writable;
   $('#quantQuickState').textContent = $('#quantState').textContent
     + (['adaptive','multi','breadth','trend'].includes(d.rules.engine) ? ' · 已预测 ' + (d.model?.ready || 0) : ' · 已评分 ' + d.scored) + '/' + d.eligible;
-  $('#quantScope').textContent = d.username + ' 的模拟盘 · 仅管理本账号自选中的沪深 A 股，包含已有和手动买入的持仓。不会触发跟单或实盘委托。';
   $('#quantStatus').textContent = [d.session.label, d.session.next && '下次开盘 ' + d.session.next,
-    '自选 ' + d.items.length + ' 只，支持 ' + d.eligible + ' 只',
+    d.pool ? '自选 A 股 '+d.pool.self+' 只 · 盘前入选 '+d.pool.selected+' 只 · 落选在管 '+d.pool.carried+' 只'
+      : '自选 ' + d.items.length + ' 只，支持 ' + d.eligible + ' 只',
     d.lastAt ? '最近扫描 ' + fmtDateTime(d.lastAt) + ' · 已评分 ' + d.scored + ' 只' : '暂无扫描记录'].filter(Boolean).join('  /  ');
   $('#quantRisk').textContent = d.risk ? '全户回撤 ' + quantMoney(d.risk.current) + '% · 历史最大 ' + quantMoney(d.risk.max)
     + '% · 高点净值 ' + Number(d.risk.peak).toFixed(4) + ' · 起算 ' + fmtDateTime(d.risk.since) : '全户回撤将在启用后首次完整估值时起算。';
@@ -3931,8 +3937,8 @@ function renderQuant(d) {
   renderCards($('#quantCards'), [
     { label: '可用现金（元）', value: quantMoney(d.available), sub: '已扣冻结资金', tone: 'accent' },
     { label: '自动卖出累计盈亏', value: quantPnl(d.realized), sub: '共 ' + n(d.count) + ' 笔自动买卖' },
-    { label: '今日自动卖出盈亏', value: quantPnl(d.today.realized), sub: '买入 ' + n(d.today.buys) + ' 笔 · 卖出 ' + n(d.today.sells) + ' 笔' },
-    { label: '自选持仓浮盈亏', value: quantPnl(d.floating), sub: n(d.held) + ' 只持仓 · 含手动建仓' },
+    { label: '今日自动卖出已实现', value: quantPnl(d.today.realized), sub: '按原成本含跨日损益 · 买 ' + n(d.today.buys) + ' 笔 · 卖 ' + n(d.today.sells) + ' 笔' },
+    { label: '在管持仓浮盈亏', value: quantPnl(d.floating), sub: n(d.held) + ' 只持仓 · 含手动建仓' },
   ]);
   for (const field of $('#quantRules').elements) {
     if (reset) field.value = d.rules[field.name] ?? (field.name === 'drawdownPct' ? 10 : ['exposurePct','industryPct'].includes(field.name) ? 100 : '');
@@ -4014,7 +4020,7 @@ function bindQuant() {
       body.autoTune = !quantAdaptive() && !body.observeOnly && $('#quantAutoTune').checked;
       if (body.autoTune) body.tuneHistoryOnly = $('#quantHistoryOnly').checked;
       body.resetRisk = !body.observeOnly && !$('#quantRebase').hidden && $('#quantResetRisk').checked;
-      const method = quantEngineName(body.rules.engine);
+      const method = quantEngineName(body.rules.engine)+(quantData.trendUniverse && body.rules.engine==='trend'?'，含盘前入选的 100 只及自选股':'');
       if (!window.confirm(body.observeOnly ? '启动' + method + '观察？只记录信号，不会买卖或应用调参。' : '启动「' + quantData.username + '」的模拟盘自动交易（' + method + '）？\n会使用现有现金，也可能卖出自选中的已有持仓。以后新增的自选股也会参与。关闭页面后仍自动运行，可能产生亏损。'
         + (body.autoTune ? '\n将每周自动应用通过验证的参数。'+(body.tuneHistoryOnly?'历史自选不足时跳过。':'历史自选不足时使用当前名单。') : '') + (body.resetRisk ? '\n将重设回撤基准并解除回撤停买。' : ''))) return;
       body.confirm = true;
