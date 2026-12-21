@@ -57,6 +57,7 @@ window.mountQuantLive = function (ui) {
     $('#qlMode').textContent = d.version ? ui.quantEngineName(d.rules.engine) : '量化盯盘';
     const last = d.lastAt ? stamp(d.lastAt) : '';
     const old = last && last.slice(0, 10) !== d.today.day;
+    const missingCarry = d.items.filter(r=>r.origin==='carry'&&!(r.price>0));
     $('#qlSession').textContent = [
       d.username + ' 的模拟盘', d.session.label, d.enabled && '盘中每分钟扫描',
       last && (old || !trading ? '上次扫描 ' : '最近扫描 ') + (old ? last : time(d.lastAt)),
@@ -73,6 +74,8 @@ window.mountQuantLive = function (ui) {
       d.risk?.haltedAt && '全户回撤触线，暂停买入。',
       d.today.halted && '今日自动卖出已实现亏损触线，暂停买入。旧仓的跨日损益也计入此限额。',
       d.items.some(r=>r.protectionPending) && '有持仓报价已到止损线，日线或成本待核对，尚未执行。',
+      trading && last && !old && !stale && missingCarry.length>0 &&
+        '落选在管中有 '+missingCarry.length+' 只上轮无有效报价，仍会继续扫描（'+missingCarry.slice(0,5).map(code).join('、')+(missingCarry.length>5?' 等':'')+'）。',
       d.pool?.phase==='missed' && '今日盘前未发布名单，仅扫描自选和仍在管理的持仓。',
       d.pool?.phase==='ready' && d.pool.selected<d.pool.target && '名单变化后可补位股票不足，按实际去重后的数量扫描。',
     ].filter(Boolean);
@@ -88,10 +91,16 @@ window.mountQuantLive = function (ui) {
     if(!p){box.replaceChildren();return;}
     const phase={ready:'已完成',running:'进行中',retry:'待重试',closed:'休市',waiting:'等待数据',captured:'等待外围收盘',missed:'未发布'};
     const market=p.market;
+    const carried=d.items.filter(r=>r.origin==='carry');
+    const scanned=d.lastAt&&stamp(d.lastAt).slice(0,10)===p.day;
     const headline=[
       esc(p.day)+' · 盘前选股'+esc(phase[p.phase]||''),
+      '扫描范围 <b>'+digits(d.eligible,0)+'</b> 只',
       '新增 <b>'+digits(p.selected,0)+'</b> 只', '自选 A 股 <b>'+digits(p.self,0)+'</b> 只',
       p.carried && '落选在管 <b>'+digits(p.carried,0)+'</b> 只',
+      p.carried && (scanned
+        ? '落选仓上轮有效报价 <b>'+carried.filter(r=>r.price>0).length+'/'+digits(p.carried,0)+'</b> · 模型就绪 <b>'+carried.filter(r=>r.prediction?.ready).length+'/'+digits(p.carried,0)+'</b>'
+        : '落选仓继续跟踪至清仓，不占新增名额'),
       !d.session.open && p.phase==='ready' && !d.items.some(x=>x.price>0) && '已预热 '+digits(p.warmed,0)+' 只',
       p.selected>0 && d.items.some(x=>x.price>0) && '新增股模型就绪 '+digits(d.items.filter(x=>x.origin==='selected'&&x.prediction?.ready).length,0)+' 只',
     ].filter(Boolean);

@@ -249,6 +249,20 @@ test('DOM：趋势版 100 只加 25 只自选，盘中、涨跌和历史曲线�
     assert.match(get('#qlRows').textContent,/盘前 #1/);
     assert.match(get('#qlRows').textContent,/盘前排序分 78\.00/);
     filter('watch');assert.equal(get('#qlCount').textContent,'25 / 125 只');
+    data.pool.carried=5;data.eligible=130;
+    for(let i=0;i<5;i++)data.items.push({...data.items[0],origin:'carry',secid:'1.'+(601101+i),
+      held:100,cost:10,action:i?'hold':'skip',price:i?10:null,reason:i?'持有':'行情缺报',
+      prediction:{ready:i>1}});
+    get('#qlSync').click();await ui.tick();
+    assert.match(get('#qlPool').textContent,/扫描范围 130 只.*新增 100 只.*自选 A 股 25 只.*落选在管 5 只.*有效报价 4\/5.*模型就绪 3\/5/);
+    assert.match(get('#qlNotice').textContent,/1 只上轮无有效报价.*601101/);
+    filter('carry');
+    assert.equal(get('#qlCount').textContent,'5 / 130 只');
+    assert.match(get('#qlRows').textContent,/落选在管/);
+    data.items.at(-5).price=10;
+    get('#qlSync').click();await ui.tick();
+    assert.doesNotMatch(get('#qlNotice').textContent,/无有效报价/);
+    assert.match(get('#qlPool').textContent,/有效报价 5\/5/);
     get('[data-series=history]').click();same('+852.00 元');
     get('[data-series=meanPct]').click();same('+0.40%');
     get('[data-series=pnl]').click();same('-450.40 元');

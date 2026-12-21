@@ -110,7 +110,7 @@ function createTrendPool({owner,portfolio,accountOf,read,write,clock=Date.now,wr
       if(!writable()||L.shanghaiDateKey(now)!==day||minute(now)<START||minute(now)>=END)throw new Error('主机或盘前时段已变化，放弃本轮');
     }
     try{
-      // 盘前的持仓只用于排除非自选手工仓，不发送给行情源。
+      // 所有持仓均让出新增名额，仍在本轮的入选仓由 scope 单独合并。
       const account=accountOf(user),excluded=watchIds(portfolio(user).watchlist||[]);
       for(const [id,pos] of Object.entries(account.positions||{}))if(pos.shares>0)excluded.add(id);
       const result=await collect({day,previous,holidays:off,excluded,countOf,pageOf,historyFor,check,
@@ -144,19 +144,41 @@ function createTrendPool({owner,portfolio,accountOf,read,write,clock=Date.now,wr
   return {tick,info,history};
 }
 
-// 仅跟踪趋势版从盘前名单建的仓位。以账本建仓轮次区分已清仓后的手动重买。
+// 首轮未卖出时，重新载入账本会省去空的 realized 项。
+const roundOf=(account,id)=>account.realized?.[id]?.rounds??1;
+
+// 主标记能跨越流水截断。它丢失时只认本轮盘前入选的趋势版成交，
+// 不以曾经入选、持有或普通手工买入作为接管依据。
 function managed(account) {
-  const owned=account.adminAuto?.poolOwned||{};
-  // 账本重新加载会去掉首轮尚无卖出的空 realized 项，此时已持有的头寸仍是第一轮。
-  return Object.fromEntries(Object.entries(owned).filter(([id,round])=>Q.isStock(id)&&account.positions?.[id]?.shares>0
-    && Number.isSafeInteger(round)&&round>0&&(account.realized?.[id]?.rounds??1)===round));
+  const marked=account.adminAuto?.poolOwned||{},owned={},missing=new Set();
+  for(const [id,pos] of Object.entries(account.positions||{})){
+    if(!(pos?.shares>0)||!Q.isStock(id))continue;
+    const round=roundOf(account,id);
+    if(!Number.isSafeInteger(round)||round<1)continue;
+    if(marked[id]===round)owned[id]=round;
+    else missing.add(id);
+  }
+  const trades=account.trades||[];
+  for(let i=trades.length-1;i>=0&&missing.size;i--){
+    const t=trades[i],id=t.secid;
+    if(t.side!=='buy'||!missing.has(id))continue;
+    const s=t.signal,entry=s?.selection,round=roundOf(account,id);
+    // 旧成交没有轮次，只有首轮可无歧义地对应。后续轮次必须明确匹配。
+    if(t.source!=='quant'||s?.origin!=='selected'||s.rules?.engine!=='trend'||!(t.shares>0)
+      ||!Number.isSafeInteger(entry?.rank)||entry.rank<1||entry.rank>S.TARGET
+      ||(entry.round===undefined?1:entry.round)!==round||t.clientOrderId!=='quant-'+entry.day+'-'+id
+      ||t.orderId!=='oq-'+entry.day+'-'+id||!(t.ts>0)||L.shanghaiDateKey(t.ts)!==entry.day)continue;
+    owned[id]=round;
+    missing.delete(id);
+  }
+  return owned;
 }
 function recordFills(account,rows,trades) {
   const owned=managed(account);
   const pool=new Set(rows.filter(r=>r.origin==='selected').map(r=>r.secid));
   for(const t of trades){
     if(t.side==='buy' && pool.has(t.secid) && account.positions?.[t.secid]?.shares>0) {
-      const round=account.realized?.[t.secid]?.rounds;
+      const round=roundOf(account,t.secid);
       if(Number.isSafeInteger(round)&&round>0)owned[t.secid]=round;
     }
   }
@@ -182,7 +204,8 @@ function annotate(result,watch,before,day) {
     const fill=fills.get(row.secid);
     if(fill?.signal){
       fill.signal.origin=row.origin;
-      if(row.selection)fill.signal.selection={day,rank:row.selection.rank,score:row.selection.score};
+      if(row.selection)fill.signal.selection={day,rank:row.selection.rank,score:row.selection.score,
+        ...(fill.side==='buy'?{round:roundOf(result.account,row.secid)}:{})};
       fill.note=fill.note.replaceAll('自选股','扫描股');
     }
   }
@@ -196,7 +219,9 @@ function scope(watch,account,info) {
   const top=[];
   for(const r of ranked){
     if(top.length===S.TARGET)break;
-    if(byId.has(r.secid)||(account.positions?.[r.secid]?.shares>0&&!own[r.secid]))continue;
+    // 当日入选后买到的股票仍占原名额。隔夜仓如与排名重叠，优先用候补补齐新增名额。
+    const pos=account.positions?.[r.secid];
+    if(byId.has(r.secid)||(pos?.shares>0&&(!own[r.secid]||(info.day&&pos.lockedDate!==info.day))))continue;
     top.push({...r,rank:top.length+1});
   }
   for(const row of top)byId.set(row.secid,{secid:row.secid,name:row.name,origin:'selected',selection:row});

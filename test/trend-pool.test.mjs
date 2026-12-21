@@ -276,6 +276,130 @@ test('交易日预热 125 只不下单，盘中分批取价，两种来源同用
   assert.equal(runner.live(user).items.length,27);
 });
 
+test('隔夜换榜 100 + 25 + 5，重启后优先预热落选仓，缺报不卖、补报后止损并退出范围',async()=>{
+  const first='2026-09-29',next='2026-09-30';
+  const roster=(code,n)=>Array.from({length:n},(_,i)=>({secid:'1.'+(code+i),name:'样本'+i,score:90-i/100}));
+  const watchlist=roster(601000,25), initial=roster(600001,130), rotated=roster(603100,130);
+  const history=[],batches=[];
+  let date=first,hm='08:50',ranked=initial,missing='',held=new Set();
+  let raw={...L.normalizeAccount(null),orders:[],conditions:[],plans:[],equity:{'2026-09-28':1000000}};
+  const start=()=>createQuantRunner({
+    users:()=>[user],isAdmin:()=>true,portfolio:()=>({watchlist}),clock:()=>at(date,hm),
+    accountOf:()=>({...structuredClone(raw),...L.normalizeAccount(raw)}),
+    save:(_,value)=>{raw=JSON.parse(JSON.stringify(value));},lock:async fn=>fn(),
+    writable:()=>true,config:()=>cfg,corporateOf:()=>[],holidaysOf:()=>[],limitRatio:()=>.1,
+    trendPool:{info:()=>({day:date,phase:ranked.length?'ready':'missed',ranked})},
+    historyFor:async(id,depth)=>{
+      history.push(id);
+      const bars=id===M.INDEX?data.index:data.stocks[0].bars;
+      return {source:'sina',candles:bars.filter(x=>x.d<date).slice(-depth)};
+    },
+    quotesFor:async ids=>{
+      batches.push(ids);
+      return ids.filter(id=>id!==missing).map(id=>{
+        const q=quote(data,id,date,hm);
+        if(date===first&&watchlist.some(w=>w.secid===id))q.stale=true;
+        if(held.has(id)){
+          q.price=q.low=11.30;
+          q.pct=100*(q.price/q.prevClose-1);
+        }
+        return q;
+      });
+    },
+  });
+  let runner=start();
+  const warm=async()=>{for(let i=0;i<7;i++){hm='08:5'+i;assert.equal((await runner.tick()).error,'')}};
+  await runner.change(user,{enabled:true,confirm:true,observeOnly:false,version:'',
+    rules:{...rules,engine:'trend',budgetPct:20,maxBuys:5,lossPct:5}});
+  await warm();hm='14:40';await runner.tick();
+  assert.equal(raw.trades.length,5);
+  assert(raw.trades.every(t=>t.side==='buy'&&t.signal.origin==='selected'));
+  assert(raw.trades.every(t=>t.signal.selection.round===1));
+  held=new Set(raw.trades.map(t=>t.secid));
+  assert.equal(held.size,5);
+  assert.equal(runner.live(user).eligible,125);
+  assert.equal(runner.live(user).pool.carried,0);
+  const original=structuredClone(raw);
+  date=next;hm='08:50';ranked=rotated;
+  history.length=0;batches.length=0;
+  runner=start();
+  const verifyScope=()=>{
+    const live=runner.live(user);
+    assert.equal(live.eligible,130);
+    assert.equal(live.pool.selected,100);assert.equal(live.pool.self,25);assert.equal(live.pool.carried,5);
+    assert.equal(new Set(live.items.map(t=>t.secid)).size,130);
+    assert.deepEqual(new Set(live.items.filter(t=>t.origin==='carry').map(t=>t.secid)),held);
+  };
+  verifyScope();
+  // 主标记缺失，仍可用本轮趋势版的买入凭据恢复。读取状态不能写回账户。
+  delete raw.adminAuto.poolOwned;
+  delete raw.trades[0].signal.selection.round; // 已落盘的旧版首轮成交
+  verifyScope();
+  assert.equal(raw.adminAuto.poolOwned,undefined);
+  ranked=initial;verifyScope(); // 隔夜持仓即使和次日排名重叠，也不能挤占新增名额
+  ranked=[];assert.equal(runner.live(user).eligible,30);
+  ranked=rotated;
+  await warm();
+  assert.equal(runner.live(user).pool.warmed,130);
+  assert.deepEqual(new Set(history.slice(0,6)),new Set([M.INDEX,...held]));
+  assert.equal(batches.length,0);assert.equal(raw.trades.length,5);
+  hm='09:31';missing=[...held][0];
+  await runner.tick();
+  assert.deepEqual(batches.map(x=>x.length),[50,50,31]);
+  assert.equal(new Set(batches.flat()).size,131);
+  const rows=raw.adminAuto.lastScan.rows.filter(r=>r.origin==='carry');
+  assert.equal(rows.length,5);
+  assert.equal(rows.filter(r=>r.action==='sell'&&r.prediction?.ready&&/止损/.test(r.reason)).length,4);
+  assert.match(rows.find(r=>r.secid===missing).reason,/缺报/);
+  assert.equal(raw.adminAuto.daily.buys,0);
+  assert.equal(runner.live(user).eligible,126);
+  assert.deepEqual(raw.adminAuto.poolOwned,{[missing]:1});
+  hm='09:32';missing='';
+  await runner.tick();
+  assert.equal(raw.trades.filter(t=>t.side==='sell'&&t.signal.origin==='carry').length,5);
+  assert.deepEqual(raw.adminAuto.poolOwned,{});
+  assert.equal(runner.live(user).pool.carried,0);
+  assert.equal(runner.live(user).eligible,125);
+  batches.length=0;hm='09:33';await runner.tick();
+  assert(!batches.flat().some(id=>held.has(id)));
+  assert.equal(raw.trades.filter(t=>t.side==='sell').length,5);
+  // 流水截断时保留主标记，加入自选的落选仓只出现一次，移出后仍在当轮跟踪。
+  raw=original;raw.trades=[];
+  const one=watchlist.pop();
+  watchlist.push({secid:[...held][0],name:'持仓转自选'});
+  assert.equal(runner.live(user).pool.carried,4);
+  assert.equal(runner.live(user).eligible,129);
+  watchlist.pop();watchlist.push(one);verifyScope();
+});
+
+test('入选来源按持仓轮次恢复，部分卖出继续，清仓手动重买、其他策略与伪造凭据不能接管',()=>{
+  const id='1.600001',q={secid:id,price:12,code:'600001',name:'买入样本'};
+  const add=(a,when,round)=>L.applyBuy(a,{quote:q,shares:200,at:at(when),today:when,source:'quant',
+    clientOrderId:'quant-'+when+'-'+id,orderId:'oq-'+when+'-'+id,
+    signal:{rules:{engine:'trend'},origin:'selected',selection:{day:when,rank:5,round}}}).account;
+  const sell=(a,n)=>L.applySell(a,{quote:q,shares:n,at:at(day),today:day,t1:true}).account;
+  const view=a=>Pool.scope([],a,{ranked:[]}).pool.carried;
+  const a=add(L.normalizeAccount(null),previous,1);
+  assert.equal(view(a),1);
+  for(const mutate of [t=>t.source='manual',t=>t.signal.origin='watch',t=>t.signal.rules.engine='multi',
+    t=>t.signal.selection.rank=101,t=>t.signal.selection.round=2,t=>t.signal.selection.day=day,
+    t=>t.orderId='',t=>t.clientOrderId='',t=>t.ts=at(day)]){
+    const bad=structuredClone(a);mutate(bad.trades[0]);assert.equal(view(bad),0);
+  }
+  const part=sell(a,100);
+  assert.equal(view(part),1);
+  const flat=sell(part,100);
+  assert.equal(view(flat),0);
+  flat.adminAuto={poolOwned:{[id]:1}};
+  const manual=L.applyBuy(flat,{quote:q,shares:100,source:'manual',at:at(day),today:day}).account;
+  assert.equal(view(manual),0);
+  const again=add(flat,day,2);
+  assert.equal(view(again),1);
+  assert.deepEqual(Pool.recordFills(again,[],[]),{[id]:2});
+  delete again.trades.at(-1).signal.selection.round;
+  assert.equal(view(again),0);
+});
+
 test('盘前检查仅依据已兑现的样本数量，跳过除权日和样本不足的股票并按原排名补位',async()=>{
   const {params}=fixture();
   const a=await S.collect(params);
