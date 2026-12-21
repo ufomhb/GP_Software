@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import {groups,list} from './stock-rolling-pool.mjs';
 import {digest} from './stock-comparison-data.mjs';
+import {studySource} from './stock-archive-inputs.mjs';
 import Q from '../../src/services/paper-quant.js';
 import Strategy from '../../src/services/stock-strategy.js';
 
@@ -46,7 +47,7 @@ export function specification() {
     diagnostic:'已检视的第 3、4、5 组，复核原九组与成本口径',
     additional:'与前次研究不同的股票，相同历史期间。缺失不补位。',
     ids:lookup, orderHash:digest(ids), previousHash:digest(prior),
-    files:Object.fromEntries(files.map(file=>[file,digest(readFileSync(new URL(releaseFiles[file] || file,root),'utf8').replace(/\r\n/g,'\n'))])),
+    files:Object.fromEntries(files.map(file=>[file,digest(studySource(releaseFiles[file] || file))])),
   };
 }
 

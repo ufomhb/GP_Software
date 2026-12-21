@@ -13,6 +13,22 @@ const nine=cohorts.nine.summary,rows=cohorts.nine.groups.flatMap(g=>data[g].rows
 const prior=JSON.parse(readFileSync(new URL('../docs/verification/stock-rolling-20261219.json',import.meta.url))).diagnostic;
 const source=readFileSync(new URL('../docs/verification/stock-trend-20261219.html',import.meta.url),'utf8').replace(/\r\n/g,'\n');
 
+test('证券代码变更不影响已封存的对照名单和原始实现',async()=>{
+  const {verifyPlan}=await import('./manual/stock-rolling-plan.mjs');
+  const {verify}=await import('./manual/stock-trend-plan.mjs');
+  const {studySource}=await import('./manual/stock-archive-inputs.mjs');
+  const rolling=verifyPlan(),trend=verify();
+  const ids=[...Object.values(rolling.ids).flat(),...Object.values(trend.groups).flatMap(x=>x.ids)];
+  assert.equal(ids.length,320);
+  assert.ok(!ids.includes('0.302132'));
+  for(const f of ['src/services/paper-quant.js','src/services/paper-automation.js']){
+    const sealed=studySource(f);
+    assert.equal(digest(sealed),trend.fingerprints[f]);
+    if(rolling.files[f])assert.equal(digest(sealed),rolling.files[f]);
+    assert.notEqual(readFileSync(new URL('../'+f,import.meta.url),'utf8').replace(/\r\n/g,'\n'),sealed);
+  }
+});
+
 test('原九组对照与前版归档逐窗一致。停牌复核不改变严格标准，复核前后差异可以重建',()=>{
   assert.equal(rows.length,9);
   for(const r of rows){

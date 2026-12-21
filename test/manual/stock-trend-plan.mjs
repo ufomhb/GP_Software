@@ -4,6 +4,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {digest} from './stock-comparison-data.mjs';
+import {studySource} from './stock-archive-inputs.mjs';
 import {verifyPlan} from './stock-rolling-plan.mjs';
 import {groups,ids,last,sources} from './stock-trend-universe.mjs';
 import Q from '../../src/services/paper-quant.js';
@@ -42,7 +43,7 @@ export function proposal(){
     novelStocks:[15,16,17],earlierDates:[18,19],
     selection:'2023 年报告剔除此前使用股票后前 120 只，按序交替分三池。2013 年报告各前 40 只，单列未看过的时期，允许证券代码跨时期重复。保留缺价、合并、停牌和退市记录，不补位。',
     sources,groups:Object.fromEntries(groups.map(g=>[g,{end:last(g),ids:ids(g)}])),
-    fingerprints:Object.fromEntries(files.map(f=>[f,digest(readFileSync(new URL(f,root),'utf8').replace(/\r\n/g,'\n'))])),
+    fingerprints:Object.fromEntries(files.map(f=>[f,digest(studySource(f))])),
   };
 }
 
