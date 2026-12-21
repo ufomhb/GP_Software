@@ -26,6 +26,7 @@ const { estimateFromProfile } = require('./src/services/fund-estimate');
 const { openDecisionBars } = require('./src/services/strategy-estimates');
 const {
   CAPABILITIES: SOURCE_CAPABILITIES,
+  ETF_FLOW_ENABLED, ETF_FLOW_NOTE,
   register: registerSource,
   run: runSource,
   runProvider: runSourceProvider,
@@ -3222,7 +3223,7 @@ async function getEtfFlow(type = 'inflow', limit = 30, category = 'all') {
       const { data } = await runSource('etfFlow', [type, limit, category]);
       return data;
     } catch (err) {
-      // ETF 资金流只有东方财富提供，接口不可用时返回可读的降级结果，避免整页报错。
+      // 停用时没有注册取数器，依赖全榜的场外基金视图仍可正常使用。
       return {
         type,
         category,
@@ -3233,7 +3234,8 @@ async function getEtfFlow(type = 'inflow', limit = 30, category = 'all') {
         outflowCount: 0,
         categories: [],
         unavailable: true,
-        reason: err.message || 'ETF 资金流暂无可用数据源',
+        disabled: !ETF_FLOW_ENABLED,
+        reason: ETF_FLOW_ENABLED ? err.message || 'ETF 资金流暂无可用数据源' : ETF_FLOW_NOTE,
         updatedAt: Date.now(),
         source: 'none',
       };
@@ -5044,6 +5046,7 @@ async function getFundSectorFlow() {
     return {
       sectors,
       unavailable: Boolean(etfFlow.unavailable) || netInflow == null,
+      disabled: Boolean(etfFlow.disabled),
       netInflow,
       inflowCount: sectors.filter((s) => s.etfNet > 0).length,
       outflowCount: sectors.filter((s) => s.etfNet < 0).length,
@@ -5350,6 +5353,9 @@ async function fetchEtfDailyFlow(code) {
 }
 
 async function getDailyProxyBoard(limit = 50) {
+  // 此榜会逐只查询最多 20 只 ETF 的东财资金流，与资金全榜共用开关。
+  if (!ETF_FLOW_ENABLED) return { disabled: true, unavailable: true, note: ETF_FLOW_NOTE,
+    updatedAt: Date.now(), matched: 0, etfCount: 0, inflow: [], outflow: [], total: 0 };
   return cached('funddailproxy:v2', 5 * 60 * 1000, async () => {
     let etfUniverse;
     let openRaw;
