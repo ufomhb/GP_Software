@@ -111,7 +111,8 @@ test('预览不改变现金，名单变化拦截，未完批次按个人流水�
   assert.equal((await other.post('/api/admin/users/scopes',{id,scopes:['capital']})).status,403);
   assert.equal((await other.get('/api/admin/paper/quant')).status,200);
   const tasks=await other.get('/api/admin/tasks');
-  assert.equal(tasks.body.tasks.length,8);
+  assert.deepEqual(tasks.body.tasks.map(t=>t.key).sort(),
+    ['alerts','archive','equity','push','quant','research','strategy','sweep','trendPool']);
   const {createHash}=await import('node:crypto');
   const key=createHash('sha256').update(cmd.batchId).digest('hex');
   const dir=join(app.dataDir,'paper-capital');

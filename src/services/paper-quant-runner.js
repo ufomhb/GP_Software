@@ -265,6 +265,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       const scope=scopeOf(current,account,day);
       const result = Q.evaluate({ account, watch:scope.watch, quotes, histories, models: contexts,
         now, holidays, cfg: config(), corporate, limitRatio, slippage });
+      if(scope.pool)Pool.annotate(result,scope.watch,account,day);
       const observation = account.adminAuto.observeOnly;
       // 观察模式仅展示这轮模拟决策，不提交假设持仓、风控或成交。
       const rows = result.rows;
@@ -275,7 +276,8 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
           row.action='hold';
         }
       }
-      const report = { at:now, version, rows, incomplete:result.incomplete, equity:observation?null:result.equity,
+      const equity=observation||result.incomplete?null:result.account.adminAuto.risk?.equity;
+      const report = { at:now, version, rows, incomplete:result.incomplete, equity,
         error: [missing && '部分行情请求失败，缺报标的未交易', result.marketIssue, adaptive && modelError].filter(Boolean).join('。') };
       const scans = [...(account.adminAuto.scans||[]), {at:now, version, observation:!!observation,
         count:rows.length, scored:rows.filter(r=>r.score!=null).length, signals:result.trades.length,

@@ -163,6 +163,31 @@ function recordFills(account,rows,trades) {
   return owned;
 }
 
+// 仅在原执行器完成本轮判断后补充可追溯信息。无权改变买卖方向、价格、数量和风控。
+function annotate(result,watch,before,day) {
+  const sources=new Map(watch.map(r=>[r.secid,r]));
+  const fills=new Map(result.trades.map(t=>[t.secid,t]));
+  for(const row of result.rows){
+    const item=sources.get(row.secid);
+    if(!item?.origin)continue;
+    row.origin=item.origin;
+    if(item.selection)row.selection=item.selection;
+    row.reason=row.reason.replaceAll('自选股','扫描股');
+    const pos=before.positions[row.secid];
+    if(row.score==null&&row.price>0&&pos?.shares>0&&pos.cost>0&&row.reason.startsWith('日线')
+      &&(row.price/pos.cost-1)*100<=-before.adminAuto.rules.stopLoss) {
+      row.protectionPending=true;
+      row.reason='报价已到止损线，等待日线与成本核对 · '+row.reason;
+    }
+    const fill=fills.get(row.secid);
+    if(fill?.signal){
+      fill.signal.origin=row.origin;
+      if(row.selection)fill.signal.selection={day,rank:row.selection.rank,score:row.selection.score};
+      fill.note=fill.note.replaceAll('自选股','扫描股');
+    }
+  }
+}
+
 function scope(watch,account,info) {
   const byId=new Map();
   for(const r of watch)if(!byId.has(r.secid))byId.set(r.secid,{secid:r.secid,name:r.name,origin:'watch'});
@@ -184,4 +209,4 @@ function scope(watch,account,info) {
   return {watch:[...byId.values()],pool:{...summary,selected:top.length,self,carried}};
 }
 
-module.exports={KEY,CAPTURE,START,END,preopen,applies,valid,createTrendPool,scope,recordFills};
+module.exports={KEY,CAPTURE,START,END,preopen,applies,valid,createTrendPool,scope,recordFills,annotate};
