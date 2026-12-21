@@ -46,7 +46,56 @@
 
 本次验收通过 1,008 项自动化测试、39 项隔离安全自检和 24 项固定数据存储自检。独立 Python 环境连续启动 12 次通过。并发初始化修复后，用 10 个独立进程分批处理 300 个合成解析任务，结果全部正确。
 
-## 安装与验收
+## NAS 和 iMac 部署验收
+
+北京时间 2026-12-22 凌晨，两端服务均为 v2.54.0，均启用 AKShare 1.20.88 和 mini-racer 0.14.1。NAS 持有唯一写入许可并提供公网服务。iMac 保持备机状态。两边切换时各自使用随主机或镜像保留的 Python，不需要 Windows 电脑提供数据，也无需重新安装。
+
+| 位置 | 实际运行环境 | 部署与恢复 |
+|---|---|---|
+| NAS | Linux ARM64，Python 3.12.4，`/data/gp/.venv-akshare/bin/python` | 复用并复核原有独立环境。环境在业务数据目录外，换库时保留。原服务未重启 |
+| iMac | Docker 容器内 Linux x86-64，Python 3.12.16，`/opt/gp-akshare/venv/bin/python` | 备机由 v2.49.0 升至 v2.54.0。镜像内已设置 `GP_AKSHARE_PYTHON`。`gp-terminal:current` 和版本标签指向同一个已验收镜像 |
+
+两端各 5 类联网自检通过。两端的 175 个发布文件校验一致，数据库结构均为 v8。正式环境执行 NAS 到 iMac 的 10 步只读预检，公网、快照、写入许可、守卫和角色均通过。iMac 可能已加载隧道守卫且没有进程，切换程序现在同时检查 launchd 状态与 cloudflared 进程。无法确认停止时禁止接管，已加载的空闲守卫在获准接管后用 `kickstart` 启动。
+
+**双向演练使用临时账户、独立写入许可和测试库。** 在两台真实设备间传递测试库，按 NAS → iMac → NAS 的顺序两次换库和交接许可。备机拒绝写入，每次交接后同一账户都能登录。演练没有更换正式主机、切换公网隧道或改动真实交易规则。公网启动命令另用模拟进程验证。
+
+以 2026-12-21 为最近完整交易日，隔离实例阻断常规 Node 行情请求，AKShare 实际联网。每一阶段的 10 个请求都经应用自动切至 AKShare，合计 30/30。每轮对 4 只股票及沪深 300 各取 240 根日线，对 600519 及沪深 300 各取 600 根五分钟线，另查净值、行业资金和快讯。三轮开高低收及成交量、回测曲线、模拟成交记录与模型汇总的校验值一致。每轮预热 4 个模型，60 日回测覆盖 240/240 个股票交易日，10 日五分钟回放覆盖 470/470 个信号时点，指数缺口为 0。验收衡量取数和回放的一致性，不能据此推断策略收益或保证上游持续可用。
+
+两端各通过 18 项数据源和量化回归测试。Windows 全量测试通过 1,008 项，失败 0 项，跳过 1 项。东财当日起的可转债申购查询返回空数据，同接口改查历史区间可取到 5 条记录。[查看往返演练摘要](verification/akshare-switchover-20261222.json)。
+
+### 日常复查
+
+可在实际服务环境执行下面的检查。最后一条命令在临时实例做量化验收，日期应替换为最近已收盘且日线、分钟线均已更新的交易日。盘中出现未完成行情时请在收盘更新后再验收。脚本只处理固定公开样本，跳过 ETF 资金全榜。
+
+NAS
+
+~~~sh
+cd /data/gp
+/data/node24/bin/node scripts/akshare.mjs --live
+sh backup/akshare-20261222/verify-quant.sh 2026-12-21
+~~~
+
+iMac
+
+~~~sh
+cd ~/gp
+/usr/local/bin/docker exec gp-terminal node scripts/akshare.mjs --live
+sh backup/akshare-20261222/verify-quant.sh 2026-12-21
+~~~
+
+量化脚本使用[可复查的测试代码](../test/manual/verify-akshare-quant.mjs)，成功时最后输出 `AK_QUANT_OK`。两台设备上都在项目下的 `backup/akshare-20261222/` 保留了验收包和 `SHA256SUMS`。该目录也保留本机对应的恢复材料。
+
+- NAS 的归档 `akshare-1.20.88-linux-arm64-py3.12.4.tar.gz` 适用于相同的系统 Python 和安装路径。系统 Python 大版本或小版本变更后应重新创建环境，并用 `requirements-verified.txt` 复查依赖。
+- iMac 的 `~/gp/deploy/Dockerfile` 从本机 `gp-akshare-runtime:1.20.88-py3.12.16-amd64` 复制 Python 环境。后续应用发版会在替换容器前离线检查依赖与进程启动。普通切换直接使用现有业务镜像。若清理过 Docker 镜像，可在已保留 `node:24-bookworm-slim` 的 iMac 上用以下命令重建运行环境，之后再按原流程发版。
+
+~~~sh
+cd ~/gp/backup/akshare-20261222
+shasum -a 256 -c SHA256SUMS &&
+  DOCKER_BUILDKIT=0 /usr/local/bin/docker build --network=none \
+    -t gp-akshare-runtime:1.20.88-py3.12.16-amd64 runtime
+~~~
+
+## 新环境安装与验收
 
 每台实际运行的主机使用自己的 Python 环境。代码包包括读取程序和依赖清单，不携带 Windows 虚拟环境。建议使用 Python 3.11.5 或以上版本，项目本机最后验证使用 3.11.18。只在项目目录手动运行安装命令，服务启动不会下载软件。
 
