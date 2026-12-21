@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="/css/quotes.css?v=2.54.0">
   <link rel="stylesheet" href="/css/reading.css?v=2.54.0">
   <!-- v2.32.0：首屏脚本提前并行下载（modulepreload / preload），不要再等 HTML 解析到 body 末尾 -->
-  <link rel="modulepreload" href="/js/app.js?v=2.54.0">
+  <link rel="modulepreload" href="/js/app.js?v=2.54.0&amp;rev=e11992aa">
   <template id="chartLibrary"><script src="/vendor/echarts.min.js?v=2.54.0"></script></template>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
@@ -1826,7 +1826,7 @@
   <div id="toastRoot" class="toasts" aria-live="polite"></div>
 
   <!-- 图表库由首个实际可见的图表请求 -->
-  <script type="module" src="/js/app.js?v=2.54.0"></script>
+  <script type="module" src="/js/app.js?v=2.54.0&amp;rev=e11992aa"></script>
   <script>
     // PWA：注册「网络优先」的 Service Worker（发版后刷新即拿到新版本，离线时回退缓存壳）
     // file:// 打开时跳过，避免在本地直接双击 HTML 时报错。
