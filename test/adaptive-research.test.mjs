@@ -204,7 +204,7 @@ test('独立工作线程通过接口所用数据源回放、存档、版本检�
   const d = intraday();
   const account = L.normalizeAccount(null);
   const rows = new Map([[M.INDEX, d.index], [id, d.stocks[0].bars]]);
-  let saved, stale = false;
+  let saved, stale = false, akshare = false;
   const lengths = [];
   const service = Research.createResearch({
     users: () => [user], isAdmin: u => u.role === 'admin', portfolio: () => ({ watchlist: [security] }),
@@ -212,9 +212,11 @@ test('独立工作线程通过接口所用数据源回放、存档、版本检�
     config: () => cfg, holidaysOf: () => [], corporateOf: () => [], limitRatio: () => .1, writable: () => true,
     historyFor: async (k, length) => {
       lengths.push(length);
-      return { source: 'sohu', stale: stale === 'daily', candles: rows.get(k).slice(-length) };
+      return { source: akshare ? 'akshare' : 'sohu', stale: stale === 'daily', candles: rows.get(k).slice(-length) };
     },
-    intradayFor: async k => ({ source: 'sina', stale: stale === '5m', candles: minuteBars(rows.get(k)) }),
+    intradayFor: async k => ({ source: akshare ? 'akshare' : 'sina',
+      akshareInterface: akshare ? 'stock_zh_a_hist_min_sina' : undefined,
+      stale: stale === '5m', candles: minuteBars(rows.get(k)) }),
     clock: () => at(d.end, '16:00'), loadReport: () => saved, saveReport: (_id, report) => { saved = report; },
   });
   const cmd = { days: 10, rules, interval: '5m', optimize: false };
@@ -230,6 +232,14 @@ test('独立工作线程通过接口所用数据源回放、存档、版本检�
   assert.deepEqual(lengths, [10 + M.HISTORY, 10 + M.HISTORY]);
   saved.report.model.version = 'earlier';
   assert.equal(service.status(user).changed, true);
+  akshare = true;
+  service.start(user, cmd);
+  await service.idle();
+  const fallback = service.status(user);
+  assert.equal(fallback.phase, 'done', fallback.error);
+  assert.equal(fallback.report.sources[0].source, 'akshare');
+  assert.deepEqual(fallback.report.interval, result.report.interval);
+  assert.deepEqual(fallback.report.fills, result.report.fills);
   for (stale of ['5m', 'daily']) {
     service.start(user, cmd);
     await service.idle();

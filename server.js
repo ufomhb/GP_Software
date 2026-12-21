@@ -8,7 +8,7 @@ const { exec } = require('node:child_process');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 
-const VERSION = '2.53.0';
+const VERSION = '2.54.0';
 const PORT = Number((process.argv.find(a=>a.startsWith('--port='))||'').split('=')[1] || process.env.PORT || 8090);
 const HOST = (process.argv.find(a=>a.startsWith('--host='))||'').split('=')[1] || process.env.HOST || '0.0.0.0';
 const writerGate = require('./src/lib/writer-gate').gate({
@@ -40,6 +40,9 @@ const {
   labelFor: sourceLabel,
 } = require('./lib/source');
 const akshare = require('./lib/akshare').createAkshare({ today: shanghaiToday, finishCandles, aggregateCandles });
+function hasAkBackup(cap) {
+  return akshare.enabled && !getSourceConfig().strict && !isSourceCoolingDown(cap, 'akshare');
+}
 const {
   emQuotes,
   tencentQuotes,
@@ -254,7 +257,7 @@ async function fetchJSON(url, timeout = 12000, attempts = 4) {
     } catch (err) {
       lastError = err;
       // v2.31.1：连接被上游主动重置时不重试（每次轮询 4 连发只会被风控得更狠）
-      if (isUpstreamReset(err)) break;
+      if (isUpstreamReset(err) || err.message === '上游返回 HTTP 429') break;
       if (attempt < attempts - 1) await sleep(300 * (attempt + 1) + Math.floor(Math.random() * 180));
     } finally {
       releaseUpstream();
@@ -1832,12 +1835,15 @@ async function fetchTencentAshareLong(symbol, limit = 2600) {
 
 async function fetchAshareSina(secid, klt, limit, allowAdjusted = true, meta = {}) {
   meta.source = 'sina';
+  const backup = hasAkBackup([101, 102, 103].includes(klt) ? 'kline' : 'minute')
+    && akshare.seriesFor(secid, klt, limit, 0);
   const symbol = sinaAshareSymbol(secid);
   if (!symbol) throw new Error('不支持的 A 股代码');
   if ([101, 102, 103].includes(klt)) {
     try {
       const need = klt === 101 ? Math.min(limit, 500) : 500;
-      const { candles: daily, collectedAt } = await fetchSohuDaily(secid, klt === 101 ? limit : Math.max(2600, limit));
+      const { candles: daily, collectedAt } = await fetchSohuDaily(secid, klt === 101 ? limit : Math.max(2600, limit),
+        backup ? 5500 : Infinity);
       if (daily.length >= need) {
         meta.source = 'sohu';
         meta.collectedAt = collectedAt;
@@ -1869,7 +1875,7 @@ async function fetchAshareSina(secid, klt, limit, allowAdjusted = true, meta = {
   const url =
     'https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData' +
     `?symbol=${symbol}&scale=${scale}&ma=no&datalen=${Math.min(1000, need)}`;
-  const text = await fetchSinaText(url, klt===101 && limit<=250 ? 3500 : 20000);
+  const text = await fetchSinaText(url, (backup || (klt === 101 && limit <= 250)) ? 3500 : 20000);
   let rows;
   try { rows = JSON.parse(text); } catch { throw new Error('新浪 K 线返回格式异常'); }
   if (!Array.isArray(rows) || !rows.length) throw new Error('未获取到 K 线数据');
@@ -1903,6 +1909,7 @@ async function fetchTencentKline(secid, limit) {
   return buildCandles(rows, { d: 0, o: 1, c: 2, h: 3, l: 4, v: 5 }).slice(-limit);
 }
 
+let emKlineBlockedUntil = 0;
 async function fetchEastmoneyKline(secid, klt = 101, limit = 200, fqt = 1) {
   const kltMap = { 1: 1, 5: 5, 15: 15, 30: 30, 60: 60, 101: 101, 102: 102, 103: 103 };
   // fqt：0 不复权 / 1 前复权 / 2 后复权（东财三种口径都支持，非法值按不复权处理）
@@ -1913,7 +1920,17 @@ async function fetchEastmoneyKline(secid, klt = 101, limit = 200, fqt = 1) {
     '&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61' +
     // 东财部分海外指数及外汇在没有 end 时返回 rc=102，日期上界不代表日线已经收盘。
     `&lmt=${Math.max(1, limit)}&end=20500101`;
-  const json = klt===101 && limit<=250 && fq===0 ? await fetchJSON(url,3500,1) : await fetchJSON(url,20000);
+  // 给备用源留出响应时间。明确限流时同一批自选不再逐只重试这个接口。
+  const backup = hasAkBackup('kline') && akshare.seriesFor(secid, klt, limit, 0);
+  if (backup && Date.now() < emKlineBlockedUntil) throw new Error('东财日线接口冷却中');
+  let json;
+  try {
+    json = backup || (klt === 101 && limit <= 250 && fq === 0)
+      ? await fetchJSON(url, 3500, 1) : await fetchJSON(url, 20000);
+  } catch (err) {
+    if (isUpstreamReset(err) || err.message === '上游返回 HTTP 429') emKlineBlockedUntil = Date.now() + 90000;
+    throw err;
+  }
   const rows = json?.data?.klines;
   if (!Array.isArray(rows) || !rows.length) throw new Error('未获取到 K 线数据');
   return buildCandles(rows.map((line) => String(line).split(',')), {
@@ -2136,7 +2153,7 @@ async function fetchTencentDayMinute(symbol, date) {
     `?code=${encodeURIComponent(symbol)}&date=${encodeURIComponent(date)}`;
   const res = await fetch(url, {
     headers: { 'User-Agent': EM_HEADERS['User-Agent'], Referer: 'https://gu.qq.com/', Accept: '*/*' },
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(hasAkBackup('minute') ? 3000 : 20000),
   });
   if (!res.ok) throw new Error(`腾讯分时 HTTP ${res.status}`);
   const json = await res.json();
@@ -2180,7 +2197,7 @@ async function fetchEastmoneyMinute(secid, date, period) {
     `?secid=${encodeURIComponent(secid)}` +
     '&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58' +
     `&klt=${period}&fqt=0&beg=${compact}&end=${compact}&lmt=1000`;
-  const json = await fetchJSON(url, 20000);
+  const json = hasAkBackup('minute') ? await fetchJSON(url, 3000, 1) : await fetchJSON(url, 20000);
   const rows = json?.data?.klines;
   if (!Array.isArray(rows)) return [];
   const candles = [];
@@ -2209,7 +2226,7 @@ async function fetchSinaMinute(symbol, date, scale) {
   const url =
     'https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData' +
     `?symbol=${encodeURIComponent(symbol)}&scale=${scale}&ma=no&datalen=1023`;
-  const text = await fetchSinaText(url, 25000);
+  const text = await fetchSinaText(url, hasAkBackup('minute') ? 2500 : 25000);
   let rows;
   try { rows = JSON.parse(text); } catch { throw new Error('新浪分时返回格式异常'); }
   if (!Array.isArray(rows)) return [];
@@ -2233,9 +2250,17 @@ async function fetchSinaMinute(symbol, date, scale) {
   return candles;
 }
 
-async function fetchIntradayDaily(secid) {
+async function fetchIntradayDaily(secid, age) {
   try {
-    return await fetchAshareSina(secid, 101, 3000);
+    if (hasAkBackup('kline') && akshare.seriesFor(secid, 101, 40, 0)) {
+      const daily = await getKline(secid, 101, Math.min(1000, age + 40), 0);
+      if (daily.stale) return [];
+      // 日线摘要用元，只有搜狐的成交额需要从万元还原。
+      return daily.candles.map(c => ({ ...c, a: c.a == null ? null : c.a * (daily.source === 'sohu' ? 10000 : 1) }));
+    }
+    const meta = {};
+    const bars = await fetchAshareSina(secid, 101, 3000, true, meta);
+    return bars.map(c => ({ ...c, a: c.a == null ? null : c.a * (meta.source === 'sohu' ? 10000 : 1) }));
   } catch {
     return [];
   }
@@ -2275,8 +2300,8 @@ async function getIntraday(secid, date) {
   const key = `intraday:${secid}:${date}`;
   const ttl = date === shanghaiToday() ? 30000 : 3600000;
   return cached(key, ttl, async () => {
-    const daily = await fetchIntradayDaily(secid);
     const age = calendarAgeDays(date);
+    const daily = fetchIntradayDaily(secid, age);
     const attempts = [];
     if (age <= 8) {
       attempts.push({ period: 1, source: 'tencent', run: async () => {
@@ -2314,14 +2339,15 @@ async function getIntraday(secid, date) {
       });
       return {
         ...buildIntradayResult({ secid, date, period: data.period || period, candles: data.candles,
-          daily, fallbackPreClose: data.preClose, source: data.source }),
+          daily: await daily, fallbackPreClose: data.preClose, source: data.source }),
         ...(data.akshareInterface ? { akshareInterface: data.akshareInterface } : {}),
       };
     } catch (err) { lastError = err; }
-    const dayIndex = daily.findIndex((c) => String(c.d).slice(0, 10) === date);
+    const summary = await daily;
+    const dayIndex = summary.findIndex((c) => String(c.d).slice(0, 10) === date);
     if (dayIndex >= 0) {
-      const row = daily[dayIndex];
-      const prev = dayIndex > 0 ? daily[dayIndex - 1] : null;
+      const row = summary[dayIndex];
+      const prev = dayIndex > 0 ? summary[dayIndex - 1] : null;
       const preClose = prev ? Number(prev.c) : Number(row.o);
       const pct = preClose ? ((Number(row.c) - preClose) / preClose) * 100 : null;
       return {
@@ -2343,7 +2369,7 @@ async function getIntraday(secid, date) {
         high: Number(row.h),
         low: Number(row.l),
         volume: row.v,
-        amount: row.a === null || row.a === undefined ? null : Number(row.a) * 1e4,
+        amount: row.a,
         updatedAt: Date.now(),
         source: 'daily',
         note: '免费分钟数据最多回溯约 1 年，该日期展示日线摘要。',
@@ -2505,7 +2531,7 @@ async function fetchAshareTencentAdjusted(secid, klt, limit, fqt) {
   const url = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${encodeURIComponent(param)}`;
   const res = await fetch(url, {
     headers: { 'User-Agent': EM_HEADERS['User-Agent'], Referer: 'https://gu.qq.com/', Accept: '*/*' },
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(hasAkBackup('kline') ? 5000 : 20000),
   });
   if (!res.ok) throw new Error(`腾讯复权 K 线 HTTP ${res.status}`);
   const json = await res.json();
@@ -3141,14 +3167,14 @@ function fundCategory(name) {
   return 'equity';
 }
 
-async function fetchFundJSON(url, referer = 'https://fund.eastmoney.com/') {
+async function fetchFundJSON(url, referer = 'https://fund.eastmoney.com/', timeout = 15000) {
   const res = await fetch(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0',
       Referer: referer,
       Accept: 'application/json,text/plain,*/*',
     },
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!res.ok) throw new Error(`基金接口 HTTP ${res.status}`);
   return res.json();
@@ -3337,7 +3363,7 @@ async function fetchFundNavF10(code, pages) {
     const url =
       'https://api.fund.eastmoney.com/f10/lsjz' +
       `?fundCode=${encodeURIComponent(code)}&pageIndex=${pageIndex}&pageSize=20&startDate=&endDate=&_=${Date.now()}`;
-    return fetchFundJSON(url, 'https://fundf10.eastmoney.com/');
+    return fetchFundJSON(url, 'https://fundf10.eastmoney.com/', hasAkBackup('fund') ? 5000 : 15000);
   });
   const rows = [];
   for (const json of results) {

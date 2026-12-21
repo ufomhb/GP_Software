@@ -102,10 +102,14 @@ test('HTTP 主源断线或返回空表时才接手，基金恢复后回切，严
   assert.equal(period.stats.netInflow, 1);
   assert.deepEqual(period.compare.inflow, []);
   assert.doesNotMatch(calls(), /getBoardFlowHistory|fflow\/daykline/);
+  // Same-day minute charts also request yesterday's close. Neither request may
+  // add calls after entering strict mode.
+  const previous = calls().match(/ak stock_zh_a_hist_tx sh600519/g);
   assert.equal((await client.post('/api/source/config', { strict: true })).status, 200);
   assert.notEqual((await client.get(path)).status, 200);
   assert.equal((await cap('kline')).order.includes('akshare'), false);
-  assert.equal((calls().match(/ak stock_zh_a_hist_tx sh600519/g) || []).length, 2);
+  assert.deepEqual(calls().match(/ak stock_zh_a_hist_tx sh600519/g), previous);
+  assert.equal((await cap('kline')).fallback, false);
   await client.post('/api/source/config', { strict: false });
   assert.notEqual((await client.get('/api/kline?secid=1.600000&limit=30')).status, 200);
   assert.match((await cap('kline')).backupNote, /冷却/);

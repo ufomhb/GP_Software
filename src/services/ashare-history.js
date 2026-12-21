@@ -43,7 +43,7 @@ function createDailyHistory({ today, cached, codeOf, build, request = fetch, clo
       else active--;
     }
   }
-  return async (secid, limit) => {
+  return async (secid, limit, maxWait = Infinity) => {
     const code = codeOf(secid);
     if (!code) throw new Error('暂无该 A 股历史数据');
     const day = today();
@@ -57,7 +57,7 @@ function createDailyHistory({ today, cached, codeOf, build, request = fetch, clo
           : String(Number(end.slice(0, 4)) - 10) + (end.slice(4) === '0229' ? '0228' : end.slice(4));
         const url = 'https://q.stock.sohu.com/hisHq?code=' + encodeURIComponent(code)
           + '&start=' + start + '&end=' + end + '&stat=1&order=D&period=d&rt=json';
-        return load(url, short ? 7500 : 25000);
+        return load(url, Math.min(maxWait, short ? 7500 : 25000));
       });
       if (hit.stale || !Number.isFinite(hit.collectedAt)) throw new Error('日线已过期');
       return hit;
