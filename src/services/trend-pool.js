@@ -14,15 +14,37 @@ const eligible=user=>user?.primary===true;
 const applies=(user,rules)=>eligible(user)&&rules?.engine==='trend';
 const watchIds=watch=>new Set(watch.filter(r=>Q.isStock(r.secid)).map(r=>r.secid));
 
+// 持久化内容也要重新校验。行情缺页、外部指数日期穿越或损坏的排序不能直接参与模拟成交。
+function validMarket(m,day) {
+  if(!m || ![m.scanned,m.active,m.up,m.down,m.flat,m.eligible,m.checked,m.verified,
+    m.markets?.sh,m.markets?.sz,m.markets?.bj].every(n=>Number.isSafeInteger(n)&&n>=0))return false;
+  const {sh,sz,bj}=m.markets;
+  if(!sh||!sz||!bj||sh+sz+bj!==m.scanned||m.scanned<S.MINIMUM||m.scanned>15000
+    ||m.active>m.scanned||m.active<.85*m.scanned||m.up+m.down+m.flat!==m.active
+    ||m.eligible>m.active||m.checked!==Math.min(m.eligible,200)||m.verified>m.checked
+    ||m.verified<Math.max(S.TARGET,m.checked*.75)
+    ||![m.indexPct,m.index20,m.outside,m.pressure].every(Number.isFinite)||m.pressure<0||m.pressure>1)return false;
+  if(!Array.isArray(m.external)||!m.external.length||!Array.isArray(m.missing)
+    ||new Set(m.external.map(x=>x?.id)).size!==m.external.length)return false;
+  const missing=S.BENCHMARKS.filter(([id])=>!m.external.some(x=>x?.id===id)).map(([,name])=>name);
+  return missing.length===m.missing.length&&missing.every((x,i)=>x===m.missing[i])
+    &&m.external.every(x=>x&&S.BENCHMARKS.some(([id,name,region])=>x.id===id&&x.name===name&&x.region===region)
+      &&typeof x.day==='string'&&/^\d{4}-\d\d-\d\d$/.test(x.day)&&x.day<day&&x.day>=A.dateAddDays(day,-6)
+      &&Number.isFinite(x.pct)&&Math.abs(x.pct)<=30);
+}
+
 function valid(snapshot,day,holidays,now) {
   if(!snapshot||snapshot.day!==day||snapshot.previous!==A.prevTradingDay(day,holidays)
     ||!A.isTradingDay(day,holidays)||!Number.isSafeInteger(snapshot.at)||snapshot.at>now
     ||L.shanghaiDateKey(snapshot.at)!==day||minute(snapshot.at)<START||minute(snapshot.at)>=END
-    ||!(snapshot.market?.verified>=S.TARGET)||!Array.isArray(snapshot.market.external)||!snapshot.market.external.length
-    ||!Array.isArray(snapshot.ranked)||snapshot.ranked.length<S.TARGET||snapshot.ranked.length>S.TARGET+30)return false;
+    ||!validMarket(snapshot.market,day)
+    ||!Array.isArray(snapshot.ranked)||snapshot.ranked.length<S.TARGET
+    ||snapshot.ranked.length>Math.min(S.TARGET+30,snapshot.market.verified))return false;
   return new Set(snapshot.ranked.map(r=>r?.secid)).size===snapshot.ranked.length
-    && snapshot.ranked.every(r=>r&&Q.isStock(r.secid)&&typeof r.name==='string'&&r.name&&!/^(N|C)|ST|退/i.test(r.name)
-      && [r.price,r.pct,r.amountYi,r.score,r.r5,r.r20,r.r60,r.vol].every(Number.isFinite)&&r.price>=2&&r.amountYi>0&&r.vol>0);
+    && snapshot.ranked.every((r,i)=>r&&typeof r.secid==='string'&&Q.isStock(r.secid)&&typeof r.name==='string'
+      &&r.name.trim()&&r.name.length<=40&&!/^(N|C)|ST|退/i.test(r.name)
+      && [r.price,r.pct,r.amountYi,r.score,r.r5,r.r20,r.r60,r.vol].every(Number.isFinite)&&r.price>=2&&r.amountYi>0&&r.vol>0
+      &&(!i||r.score<=snapshot.ranked[i-1].score));
 }
 
 function createTrendPool({owner,portfolio,accountOf,read,write,clock=Date.now,writable,holidaysOf,
@@ -96,8 +118,9 @@ function createTrendPool({owner,portfolio,accountOf,read,write,clock=Date.now,wr
 // 仅跟踪趋势版从盘前名单建的仓位。以账本建仓轮次区分已清仓后的手动重买。
 function managed(account) {
   const owned=account.adminAuto?.poolOwned||{};
+  // 账本重新加载会去掉首轮尚无卖出的空 realized 项，此时已持有的头寸仍是第一轮。
   return Object.fromEntries(Object.entries(owned).filter(([id,round])=>Q.isStock(id)&&account.positions?.[id]?.shares>0
-    && Number.isSafeInteger(round)&&round>0&&account.realized?.[id]?.rounds===round));
+    && Number.isSafeInteger(round)&&round>0&&(account.realized?.[id]?.rounds??1)===round));
 }
 function recordFills(account,rows,trades) {
   const owned=managed(account);

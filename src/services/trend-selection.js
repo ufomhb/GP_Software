@@ -7,6 +7,7 @@ const Training = require('./stock-training');
 const Model = require('../../lib/quant/stock-model');
 
 const TARGET = 100;
+const MINIMUM = 4000;
 const BENCHMARKS = [
   ['100.SPX','标普500','us'], ['100.NDX','纳斯达克','us'],
   ['100.HSI','恒生指数','hk'], ['124.HSTECH','恒生科技','hk'],
@@ -34,7 +35,7 @@ function environment({day,previous,holidays,index,overseas}) {
   const external=[];
   for (const [id,name,region] of BENCHMARKS) {
     const h=overseas.get(id);
-    const a=h?.candles?.filter(b=>b?.d<day && /^\d{4}-\d\d-\d\d$/.test(b.d));
+    const a=Array.isArray(h?.candles)?h.candles.filter(b=>b?.d<day && /^\d{4}-\d\d-\d\d$/.test(b.d)):null;
     if (h?.stale || !a || a.length<2 || a.at(-1).d<A.dateAddDays(day,-6)
       || a.at(-1).d<=a.at(-2).d || !a.slice(-2).every(b=>Number.isFinite(b.c)&&b.c>0)
       || Math.abs(returns(a))>30) continue;
@@ -48,7 +49,7 @@ function environment({day,previous,holidays,index,overseas}) {
 }
 
 function tradable(row) {
-  return row && row.name && !/^(N|C)|ST|退/i.test(row.name) && Q.isStock(secidOf(row))
+  return row && typeof row.name==='string' && row.name.trim() && !/^(N|C)|ST|退/i.test(row.name) && Q.isStock(secidOf(row))
     && !row.symbol.startsWith('bj') && row.price>=2 && row.high>=row.price && row.low<=row.price
     && Math.abs(row.pct)<(/^(30|68)/.test(row.code)?19.8:9.8);
 }
@@ -62,7 +63,7 @@ function screen({rows,context,excluded}) {
     if (!Object.hasOwn(markets,m) || !/^\d{6}$/.test(s.code) || s.symbol!==m+s.code) throw new Error('全市场股票标识异常');
     markets[m]++;
     if ([s.price,s.open,s.high,s.low,s.volume,s.amountYi].every(x=>Number.isFinite(x)&&x>0)
-      && Number.isFinite(s.pct) && s.high>=s.low) active.push(s);
+      && Number.isFinite(s.pct) && s.high>=Math.max(s.open,s.price) && s.low<=Math.min(s.open,s.price)) active.push(s);
   }
   if (active.length<.85*rows.length) throw new Error('前一交易日有效行情不足');
   const up=active.filter(s=>s.pct>0).length, down=active.filter(s=>s.pct<0).length;
@@ -78,7 +79,8 @@ function screen({rows,context,excluded}) {
     const close=s.high>s.low ? (s.price-s.low)/(s.high-s.low) : .5;
     const strength=clamp(.5+(s.pct-context.indexPct)/7);
     const steady=1-clamp(range/10);
-    const flow=clamp((s.turnover||0)/2)*clamp((18-(s.turnover||0))/12);
+    const turnover=Number.isFinite(s.turnover)?s.turnover:0;
+    const flow=clamp(turnover/2)*clamp((18-turnover)/12);
     const normal=.32*liquidity+.23*strength+.20*close+.15*steady+.10*flow;
     const defensive=.47*liquidity+.08*strength+.10*close+.30*steady+.05*flow;
     const score=normal*(1-pressure)+defensive*pressure;
@@ -109,7 +111,7 @@ function refine(row,history,{day,previous,holidays,market}) {
 }
 
 async function collect({day,previous,holidays,excluded,countOf,pageOf,historyFor,check,
-  sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),minimum=4000}) {
+  sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}) {
   const verified=new Map();
   async function parallel(input,n,fn) {
     const output=new Array(input.length);
@@ -126,7 +128,7 @@ async function collect({day,previous,holidays,excluded,countOf,pageOf,historyFor
   }
   check();
   const expected=await countOf();
-  if (!Number.isSafeInteger(expected) || expected<minimum || expected>15000) throw new Error('全市场总数未通过核对');
+  if (!Number.isSafeInteger(expected) || expected<MINIMUM || expected>15000) throw new Error('全市场总数未通过核对');
   const pages=Array.from({length:Math.ceil(expected/100)},(_,i)=>i+1);
   const rows=(await parallel(pages,3,async page=>{
     const size=Math.min(100,expected-100*(page-1));
@@ -145,6 +147,7 @@ async function collect({day,previous,holidays,excluded,countOf,pageOf,historyFor
   });
   const context=environment({day,previous,holidays,index:bars[0],overseas:new Map(ids.map((id,i)=>[id,bars[i]]))});
   const {ranked,market}=screen({rows,context,excluded});
+  if(Object.values(market.markets).some(n=>!n)) throw new Error('沪深北交易所行情不完整');
   if(ranked.length<TARGET) throw new Error('可交易的候选不足 100 只');
   verified.set(Model.INDEX,bars[0]);
   const shortlist=ranked.slice(0,200);
@@ -162,4 +165,4 @@ async function collect({day,previous,holidays,excluded,countOf,pageOf,historyFor
   return {market:{...market,checked:shortlist.length,verified:result.length},ranked:result.slice(0,TARGET+30),verified};
 }
 
-module.exports={TARGET,BENCHMARKS,environment,screen,refine,collect};
+module.exports={TARGET,MINIMUM,BENCHMARKS,environment,screen,refine,collect};

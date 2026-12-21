@@ -212,6 +212,50 @@ test('DOM：点菜单切到分组默认子页，点 tab 切子页，重进分组
   }
 });
 
+test('DOM：趋势版 100 只加 25 只自选，盘中、涨跌和历史曲线主数同步，跨日成本与停买线单列',async()=>{
+  const ui=mountAdmin(), get=s=>ui.d.querySelector(s), data=liveFixture(), d=data.today.day;
+  try {
+    data.rules={...Q.DEFAULTS,engine:'trend',lossPct:2};
+    data.principal=3000000;
+    Object.assign(data.today,{realized:-6800.25,halted:true,buys:0,sells:4});
+    data.equityChange={pnl:-950.8,previous:'2026-12-16',day:d,closed:true,flow:0};
+    data.curve.points.at(-1).pnl=-450.4;
+    data.pool={day:d,at:at(d,'05:31'),previous:'2026-12-16',phase:'ready',self:25,selected:100,carried:0,
+      market:{scanned:5500,active:5425,verified:200,checked:200,up:2700,down:2700,indexPct:.1,
+        external:[{name:'示例指数<img>',pct:.7,day:'2026-12-16'}]}};
+    data.items=Array.from({length:125},(_,i)=>({...data.items[0],secid:'1.'+(600001+i),
+      origin:i<25?'watch':'selected',selection:i<25?undefined:{rank:i-24,score:78,amountYi:6.2,pct:-2,r5:1,r20:2,r60:3,vol:2}}));
+    data.eligible=125;
+    get('#adminApp').hidden=false;
+    ui.window.fetch=async url=>url==='/api/admin/paper/quant/live'
+      ?{ok:true,json:async()=>structuredClone(data)}:new Promise(()=>{});
+    ui.nav('paper');ui.tab('quantLive');await ui.tick();
+    const same=value=>{
+      assert.equal(get('#qlCurrentMetric b').textContent,value);
+      assert.equal(get('#qlValue b').textContent,value);
+    };
+    same('-450.40 元');
+    assert.match(get('#qlAccounting').textContent,/-6,800\.25.*-950\.80.*-60,000\.00.*已触发/);
+    assert.match(get('#qlPool').textContent,/新增 100 只.*自选 A 股 25 只.*5,500.*示例指数/);
+    assert.equal(get('#qlPool img'),null);
+    assert.equal(get('#qlRows img'),null);
+    assert.equal(get('#qlCount').textContent,'125 / 125 只');
+    const filter=value=>{
+      get('#qlFilter').value=value;
+      get('#qlFilter').dispatchEvent(new ui.window.Event('change'));
+    };
+    filter('selected');
+    assert.equal(get('#qlCount').textContent,'100 / 125 只');
+    assert.match(get('#qlRows').textContent,/盘前 #1/);
+    assert.match(get('#qlRows').textContent,/盘前排序分 78\.00/);
+    filter('watch');assert.equal(get('#qlCount').textContent,'25 / 125 只');
+    get('[data-series=history]').click();same('+852.00 元');
+    get('[data-series=meanPct]').click();same('+0.40%');
+    get('[data-series=pnl]').click();same('-450.40 元');
+    assert.deepEqual(ui.errors,[]);
+  } finally {ui.window.close();}
+});
+
 test('DOM：仲裁面板区分心跳、同名快照摘要不符、权限和失联，离开后不显示迟到的状态', async () => {
   const ui=mountAdmin();
   try {
