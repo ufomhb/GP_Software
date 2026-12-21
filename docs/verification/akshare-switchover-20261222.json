@@ -1,0 +1,113 @@
+{
+  "dateShanghai": "2026-12-22",
+  "marketClose": "2026-12-21",
+  "version": "2.54.0",
+  "akshare": "1.20.88",
+  "miniRacer": "0.14.1",
+  "production": {
+    "changedOwner": false,
+    "active": "nas",
+    "conflicts": [],
+    "nodes": {
+      "nas": {
+        "python": "3.12.4",
+        "role": "active",
+        "app": "up",
+        "tunnel": "running",
+        "writer": true,
+        "writerValid": true,
+        "peerHealthy": true,
+        "liveChecksPassed": 5
+      },
+      "imac": {
+        "python": "3.12.16",
+        "role": "standby",
+        "app": "up",
+        "tunnel": "stopped",
+        "writer": false,
+        "writerValid": true,
+        "peerHealthy": true,
+        "liveChecksPassed": 5
+      }
+    },
+    "releaseFilesVerified": 175,
+    "imacDeployment": {
+      "result": "success",
+      "steps": 11,
+      "warnings": 0
+    },
+    "nasToImacDryRun": {
+      "result": "success",
+      "steps": [
+        "preflight",
+        "code",
+        "snapshot",
+        "stop-active",
+        "install-db",
+        "verify-db",
+        "promote",
+        "public",
+        "guards",
+        "finish"
+      ],
+      "warnings": 0
+    }
+  },
+  "isolatedDrill": {
+    "productionData": false,
+    "publicTunnelSwitched": false,
+    "upstream": "AKShare live",
+    "regularFetch": "offline",
+    "sample": {
+      "dailyInstruments": 5,
+      "barsEach": 240,
+      "fiveMinuteInstruments": 2,
+      "fiveMinuteBarsEach": 600,
+      "additional": [
+        "nav",
+        "sector",
+        "news"
+      ]
+    },
+    "standbyBlockedWrites": true,
+    "accountReused": true,
+    "stages": [
+      {
+        "syntheticEpoch": 1,
+        "instance": "nas",
+        "account": "register",
+        "fallbackRequestsPassed": 10,
+        "warmed": 4,
+        "dailyStockDays": 240,
+        "intradaySignals": 470,
+        "marketGaps": 0,
+        "ohlcvSha256": "86f2d21c8e836184ab5614c1ee9b3ad82d75306d73db56aa7487220c4cfec23c",
+        "curveFillsAndMetricsSha256": "bbb740aec27dbd378129a108ced7bda169434cbfa1180ed730949c44ab4ad881"
+      },
+      {
+        "syntheticEpoch": 2,
+        "instance": "imac",
+        "account": "login",
+        "fallbackRequestsPassed": 10,
+        "warmed": 4,
+        "dailyStockDays": 240,
+        "intradaySignals": 470,
+        "marketGaps": 0,
+        "ohlcvSha256": "86f2d21c8e836184ab5614c1ee9b3ad82d75306d73db56aa7487220c4cfec23c",
+        "curveFillsAndMetricsSha256": "bbb740aec27dbd378129a108ced7bda169434cbfa1180ed730949c44ab4ad881"
+      },
+      {
+        "syntheticEpoch": 3,
+        "instance": "nas",
+        "account": "login",
+        "fallbackRequestsPassed": 10,
+        "warmed": 4,
+        "dailyStockDays": 240,
+        "intradaySignals": 470,
+        "marketGaps": 0,
+        "ohlcvSha256": "86f2d21c8e836184ab5614c1ee9b3ad82d75306d73db56aa7487220c4cfec23c",
+        "curveFillsAndMetricsSha256": "bbb740aec27dbd378129a108ced7bda169434cbfa1180ed730949c44ab4ad881"
+      }
+    ]
+  }
+}
