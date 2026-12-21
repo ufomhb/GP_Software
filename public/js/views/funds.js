@@ -259,6 +259,10 @@ function renderFundSummary() {
     return;
   }
   if (f.unavailable) {
+    if (f.disabled) {
+      el.innerHTML = '<div class="empty" style="grid-column:1/-1">ETF 资金全榜已停用</div>';
+      return;
+    }
     el.innerHTML = Array.from({ length: 4 }).map(() => '<div class="summary-card"><div class="sc-label">ETF 资金流</div><div class="sc-value">不可用</div><div class="sc-sub">需东方财富接口</div></div>').join('');
     return;
   }

@@ -8572,7 +8572,7 @@ function renderProxy() {
     return;
   }
   if (d.unavailable) {
-    summary.innerHTML = '<div class="summary-card" style="grid-column:1/-1"><div class="sc-label">数据暂不可用</div><div class="sc-value">--</div><div class="sc-sub">' + esc(d.note || '稍后重试') + '</div></div>';
+    summary.innerHTML = '<div class="summary-card" style="grid-column:1/-1"><div class="sc-label">' + (d.disabled ? '每日代理已停用' : '数据暂不可用') + '</div><div class="sc-value">--</div><div class="sc-sub">' + esc(d.note || '稍后重试') + '</div></div>';
     table.innerHTML = '<tbody><tr><td><div class="empty">' + esc(d.note || 'ETF 实时资金流暂不可用') + '</div></td></tr></tbody>';
     if (meta) meta.textContent = d.note || '暂不可用';
     return;
@@ -10465,6 +10465,7 @@ function renderFundModal(data, fallbackName) {
       <span class="modal-chg ${toneClass(displayPct)}">${pctFmt(displayPct)}</span>
       <span class="badge">${est !== null ? '盘中估值' : '最新净值'}</span>
       <span class="badge">净值日期 ${esc(latest.date || '--')}</span>
+      ${data.source === 'akshare' ? '<span class="badge">单位净值 · AKShare / 天天基金</span>' : ''}
       <span class="badge">累计净值 ${nf(latest.navAcc, 4)}</span>
     </div>
     <div class="fund-detail-grid">
@@ -10838,11 +10839,11 @@ function drawStockChart(m) {
   const daily = m.period >= 101;
   const minute = m.period === 1;
   const dates = (k.candles || []).map(c => c.d);
-  const current = [kltLabel(m.period), dates.at(-1), k.stale && '缓存',
+  const current = [kltLabel(m.period), dates.at(-1), k.stale && '缓存', k.source === 'akshare' && 'AKShare',
     daily && k.fqtApplicable !== false && (fqtHintText(k) || '不复权')].filter(Boolean);
   $('#stockChartCaption').textContent = current.join(' · ');
   const compact = $('#stockBrief');
-  if (compact) compact.textContent = [k.stale && '缓存',dates.at(-1)?.slice(5,16),daily && k.fqtApplicable !== false && (k.fqtApplied === false ? '未复权' : FQT_NAME[currentFqt()])].filter(Boolean).join(' · ');
+  if (compact) compact.textContent = [k.stale && '缓存', k.source === 'akshare' && 'AKShare', dates.at(-1)?.slice(5,16),daily && k.fqtApplicable !== false && (k.fqtApplied === false ? '未复权' : FQT_NAME[currentFqt()])].filter(Boolean).join(' · ');
   bench.querySelector('.plot-options').hidden = minute;
   bench.querySelector('.modal-fqt-seg').hidden = !daily || k.fqtApplicable === false;
   const study = bench.querySelector('#stockStudy');
@@ -14748,6 +14749,6 @@ export {
   // v2.30.0：排行榜排序下拉框 + 重绘时的页面纵向位置复位
   PAPER_RANK_SORTS, paperRankBodyHtml, paperScrollPinBegin, paperScrollPinEnd,
   // v2.31.1：数据源降级横幅（按实际能力/缺失字段生成，同一次降级只提醒一次）
-  renderSourceBanner, degradedSourceCaps,
+  renderSourceBanner, degradedSourceCaps, openSourceStatus, renderSectorPage, renderFundSectorView,
   init,
 };

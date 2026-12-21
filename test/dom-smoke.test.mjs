@@ -1609,6 +1609,63 @@ test('DOM：界面配置能隐藏基金子页，并把当前子页回退到可�
   app.applyFundModuleVisibility();
 });
 
+test('DOM：ETF 批量查询停用优先于旧界面偏好，数据源状态区分备用和停用', async () => {
+  const original = globalThis.fetch;
+  const saved = { uiConfig:app.state.uiConfig, fundView:app.state.fundView, fundSectorData:app.state.fundSectorData };
+  try {
+    globalThis.fetch = async url => Response.json(String(url).includes('/api/ui/config')
+      ? { etfFlowEnabled:false, fundModules:{ flow:true, proxy:true, sector:true } }
+      : { capabilities:[
+        { key:'etfFlow', label:'ETF 资金流', disabled:true, note:'ETF 资金全榜已停用' },
+        { key:'kline', label:'K 线历史', builtin:true, note:'历史', backupNote:'上次使用 AKShare' },
+      ] });
+    app.state.fundView = 'flow';
+    await app.loadUiConfig();
+    assert.equal(app.state.fundView, 'sector');
+    for (const key of ['flow', 'proxy']) assert.equal(app.fundModuleVisible(key), false);
+    app.state.fundSectorData = { disabled:true, unavailable:true, sectors:[
+      { sector:'测试', stockCount:2, stockAvgMonth:1.23, etfNet:null },
+    ] };
+    app.renderFundSectorView();
+    assert.match(document.querySelector('#fundSectorTable').textContent, /1\.23%/);
+    assert.doesNotMatch(document.querySelector('#fundSectorTable').textContent, /ETF 主力净流入/);
+    await app.openSourceStatus();
+    const box = document.querySelector('#sourceStatusList');
+    assert.match(box.textContent, /全榜已停用/);
+    assert.match(box.textContent, /上次使用 AKShare/);
+    assert.doesNotMatch(box.textContent, /未取得有效数据/);
+  } finally {
+    globalThis.fetch = original;
+    app.closeOverlay();
+    Object.assign(app.state, saved);
+    app.applyFundModuleVisibility();
+  }
+});
+
+test('DOM：同花顺净额表与图均明确口径，不显示主力标签或跳转东财板块', () => {
+  const keys = ['sectorPageType','sectorPeriod','sectorPeriodData','sectorCompare','sectorQuery','sectorSort'];
+  const previous = Object.fromEntries(keys.map(k => [k,app.state[k]]));
+  try {
+    const items = [{ code:'ths-1', name:'样本板块', price:120, pct:2, netYi:3.5, main:null, amountYi:null }];
+    Object.assign(app.state, { sectorPageType:'industry', sectorPeriod:'5d', sectorCompare:true,
+      sectorQuery:'', sectorSort:'main', sectorPeriodData:{ industry:{ '5d':{
+        items, source:'akshare', caliber:{ kind:'net', sample:'同花顺分类' }, note:'同花顺资金净额',
+        stats:{ netInflow:3.5, inflowCount:1, outflowCount:0 },
+      } } } });
+    app.renderSectorPage();
+    const table = document.querySelector('#sectorTable');
+    assert.match(table.textContent, /资金净额/);
+    assert.doesNotMatch(table.textContent, /主力/);
+    assert.equal(document.querySelector('#sectorHotList [data-sector-code]'), null);
+    assert.equal(document.querySelector('#sectorCompareSeg').hidden, true);
+    assert.equal(chartInstances.get(document.querySelector('#sectorBar')).lastOption.series[0].name, '同花顺资金净额');
+    assert.equal(items[0].main, null);
+  } finally {
+    Object.assign(app.state, previous);
+    document.querySelector('#sectorCompareSeg').hidden = false;
+  }
+});
+
 test('DOM：逐日盈亏只统计建仓日之后，建仓前不生成数据', () => {
   const series = [{
     code: 'A1',

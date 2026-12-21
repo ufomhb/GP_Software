@@ -76,10 +76,15 @@ def handle(ak, job):
 def main():
     try:
         import akshare as ak
+        from py_mini_racer import mini_racer
         if ak.__version__ != "1.20.88":
             send(error="version")
             return
         ak.set_timeout((3, 5))
+        # 新浪指数、基金和同花顺会在首个请求创建 V8 实例。Windows 下让
+        # 多个线程同时创建首个实例可能导致原生进程退出，先在主线程完成。
+        with mini_racer() as context:
+            context.eval("1")
     except Exception:
         send(error="import")
         return

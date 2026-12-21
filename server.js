@@ -2853,7 +2853,9 @@ async function fetchEmSectorUlist(type) {
 }
 
 async function fetchEmSectorFlowRank(type, conf) {
-  const rows = await fetchEmSectorUlist(type);
+  // 一批快照已包含各个周期，切换周期时共享请求，拒绝把过期快照当成本期数据。
+  const rows = await cached('sectorulist:' + type, 60000, () => fetchEmSectorUlist(type));
+  if (rows.stale) throw new Error('板块快照已过期');
   const items = [...rows.values()]
     .map((d) => parseSectorFlowRow(d, conf))
     .filter((x) => x.name && x.main !== null);
@@ -2920,8 +2922,18 @@ async function getSectorPeriod(type = 'industry', period = 'today') {
     let sampleLimited = false;
     let fallbackNote = '';
     try {
-      const result = await runBuiltinSource('sectorPeriod', [t, conf.days], async () =>
-        ({ items: await fetchEmSectorFlowRank(t, conf), source: 'eastmoney' }));
+      const result = await runBuiltinSource('sectorPeriod', [t, conf.days], async () => {
+        try { return { items: await fetchEmSectorFlowRank(t, conf), source: 'eastmoney' }; }
+        catch (err) {
+          if (period !== 'today') throw err;
+          // 今日榜优先复用行情页已有的备用结果，避免另拉一套板块分类。
+          const base = await getSectors(t);
+          if (base.stale) throw err;
+          return { source: base.source || 'sina',
+            items: (base.items || []).filter(x => Number.isFinite(x.main)),
+            note: '今日视图使用板块行情来源，历史对比图暂缺。' };
+        }
+      });
       if (result.source === 'akshare') {
         // 同花顺分类和资金定义均不同，单独返回净额，避免复用主力字段或拼接东财历史。
         const sorted = result.items.sort((a, b) => b.netYi - a.netYi);
@@ -2942,26 +2954,10 @@ async function getSectorPeriod(type = 'industry', period = 'today') {
         };
       }
       items = result.items;
-    } catch (err) {
-      if (period !== 'today') {
-        // 多周期榜依赖东财；失败时不直接报错，先留空走下面的历史累加兜底。
-        items = [];
-      } else {
-        const base = await getSectors(t).catch(() => ({ items: [] }));
-        source = base.source || 'sina';
-        items = (base.items || []).map((x) => ({
-          code: String(x.code),
-          name: x.name,
-          price: x.price,
-          pct: x.pct,
-          main: x.main,
-          mainPct: x.mainPct,
-          amountYi: x.amountYi,
-          up: x.up,
-          down: x.down,
-        })).filter((x) => x.main !== null && Number.isFinite(x.main));
-        fallbackNote = '东方财富板块资金接口不可用，今日视图已切换到备用数据源，历史对比图暂缺。';
-      }
+      source = result.source;
+      fallbackNote = result.note || '';
+    } catch {
+      items = [];
     }
 
     // 东财没有该周期榜单（如近1月）或接口不可用时：
@@ -7596,7 +7592,7 @@ function applySourceConfig(req, q) {
   }
   const config = saveSourceConfig(patch, { replaceOverrides: doReset });
   for (const key of cache.keys()) {
-    if (/^(overview|sectors|sectorperiod|flow|rank|news|watchlist|fundwatch|funddetail|fundmetrics|fundpnl|kline|intraday)(:|$)/.test(key)) cache.delete(key);
+    if (/^(overview|sectors|sectorperiod|sectorulist|flow|rank|news|watchlist|fundwatch|funddetail|fundmetrics|fundpnl|kline|intraday)(:|$)/.test(key)) cache.delete(key);
   }
   return { ok: true, config, status: sourceStatus() };
 }
