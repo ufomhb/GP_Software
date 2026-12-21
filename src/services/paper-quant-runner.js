@@ -68,6 +68,12 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         ...row, ...(pool?{origin,selection}:{}), held: shares, cost: shares ? pos.cost : null,
         floating: shares && row?.price > 0 ? L.round2((row.price - pos.cost) * shares) : null };
     });
+    if (pool) {
+      // 例如非自选的手动仓，仍参与全户估值。显式列出，不能据此自动接管。
+      const covered = new Set(items.map(r => r.secid));
+      pool.valuationOnly = Object.keys(account.positions).filter(id =>
+        account.positions[id]?.shares > 0 && Q.isStock(id) && !covered.has(id));
+    }
     const multi = Strategy.multi(state.rules);
     const shared = {
       enabled: state.enabled === true, username: user.username, version: state.version || '',

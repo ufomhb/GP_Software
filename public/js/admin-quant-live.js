@@ -58,6 +58,7 @@ window.mountQuantLive = function (ui) {
     const last = d.lastAt ? stamp(d.lastAt) : '';
     const old = last && last.slice(0, 10) !== d.today.day;
     const missingCarry = d.items.filter(r=>r.origin==='carry'&&!(r.price>0));
+    const outside = d.pool?.valuationOnly || [];
     $('#qlSession').textContent = [
       d.username + ' 的模拟盘', d.session.label, d.enabled && '盘中每分钟扫描',
       last && (old || !trading ? '上次扫描 ' : '最近扫描 ') + (old ? last : time(d.lastAt)),
@@ -76,6 +77,7 @@ window.mountQuantLive = function (ui) {
       d.items.some(r=>r.protectionPending) && '有持仓报价已到止损线，日线或成本待核对，尚未执行。',
       trading && last && !old && !stale && missingCarry.length>0 &&
         '落选在管中有 '+missingCarry.length+' 只上轮无有效报价，仍会继续扫描（'+missingCarry.slice(0,5).map(code).join('、')+(missingCarry.length>5?' 等':'')+'）。',
+      outside.length>0 && '另有 '+outside.length+' 只沪深持仓仅参与估值，未纳入趋势版实时判断（'+outside.map(id=>id.slice(2)).join('、')+'）。',
       d.pool?.phase==='missed' && '今日盘前未发布名单，仅扫描自选和仍在管理的持仓。',
       d.pool?.phase==='ready' && d.pool.selected<d.pool.target && '名单变化后可补位股票不足，按实际去重后的数量扫描。',
     ].filter(Boolean);

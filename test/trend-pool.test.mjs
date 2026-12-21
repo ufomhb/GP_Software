@@ -326,6 +326,7 @@ test('隔夜换榜 100 + 25 + 5，重启后优先预热落选仓，缺报不卖�
   const verifyScope=()=>{
     const live=runner.live(user);
     assert.equal(live.eligible,130);
+    assert.deepEqual(live.pool.valuationOnly,[]);
     assert.equal(live.pool.selected,100);assert.equal(live.pool.self,25);assert.equal(live.pool.carried,5);
     assert.equal(new Set(live.items.map(t=>t.secid)).size,130);
     assert.deepEqual(live.items.filter(t=>t.origin==='carry').map(t=>t.secid),[...held]);
@@ -376,6 +377,10 @@ test('隔夜换榜 100 + 25 + 5，重启后优先预热落选仓，缺报不卖�
   assert.equal(runner.live(user).pool.carried,4);
   assert.equal(runner.live(user).eligible,129);
   watchlist.pop();watchlist.push(one);verifyScope();
+  delete raw.adminAuto.poolOwned;
+  assert.equal(runner.live(user).eligible,125);
+  assert.deepEqual(new Set(runner.live(user).pool.valuationOnly),held);
+  assert(!runner.live(user).items.some(x=>held.has(x.secid)));
 });
 
 test('入选来源按持仓轮次恢复，部分卖出继续，清仓手动重买、其他策略与伪造凭据不能接管',()=>{
