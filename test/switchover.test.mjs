@@ -54,6 +54,20 @@ async function loginSuper(username, password) {
 
 /* ---------------- 步骤表 ---------------- */
 
+test('iMac 空闲守卫不占用隧道，未能排除活动进程时不能按停机处理', () => {
+  const classify = switchover.classifyMacTunnel;
+  for (const state of ['not running', 'waiting', 'unloaded']) {
+    assert.equal(classify(state, '1'), 'stopped');
+    assert.equal(classify(state, '0'), 'running');
+    assert.equal(classify(state, '2'), 'unknown');
+    assert.equal(classify(state, undefined), 'unknown');
+  }
+  assert.equal(classify('running', '1'), 'running');
+  assert.equal(classify('unknown', '1'), 'unknown');
+  assert.equal(classify('spawn scheduled', '1'), 'unknown');
+  assert.equal(classify(undefined, '1'), 'unknown');
+});
+
 test('切换步骤表：双向各 10 步、权重合计 100、顺序不变量成立', () => {
   for (const target of ['nas', 'imac']) {
     const steps = switchover.STEPS_BY_TARGET[target];

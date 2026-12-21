@@ -613,10 +613,8 @@ function startTunnel() {
     if (!fs.existsSync(plist)) return { ok: false, error: `缺少 ${plist}（先跑 install-role-guards.sh）` };
     const boot = run('/bin/launchctl', ['bootstrap', domain, plist], { timeoutMs: 30000 });
     if (boot.ok) return { ok: true, note: 'bootstrap' };
-    const probe = tunnelState();
-    if (probe.state === 'loaded') return { ok: true, note: 'already-loaded' };
-    // bootstrap 在「已加载」/无 Aqua 会话时会失败，依次回退 kickstart / load -w
-    const kick = run('/bin/launchctl', ['kickstart', '-k', `${domain}/com.gp.tunnel`], { timeoutMs: 15000 });
+    // 备机的守卫可能已加载但已退出。接管后重新运行它，不强制重启已有连接。
+    const kick = run('/bin/launchctl', ['kickstart', `${domain}/com.gp.tunnel`], { timeoutMs: 15000 });
     if (kick.ok) return { ok: true, note: 'kickstart' };
     const load = run('/bin/launchctl', ['load', '-w', plist], { timeoutMs: 30000 });
     if (load.ok) return { ok: true, note: 'load' };

@@ -171,6 +171,14 @@ function classifyAppState(appRaw, appDetail) {
   return 'unknown';
 }
 
+// 备机登录后 launchd 仍会加载守卫，守卫检查角色后退出。仅在任务空闲或
+// 已卸载且 pgrep 明确没有找到进程时，才允许把这台机器当作隧道已停止。
+function classifyMacTunnel(state, processCode) {
+  if (state === 'running' || processCode === '0') return 'running';
+  if (processCode === '1' && ['not running', 'waiting', 'unloaded'].includes(state)) return 'stopped';
+  return 'unknown';
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -568,7 +576,11 @@ function createSwitchover(options = {}) {
         // 否则备机的应用状态在后台只会显示成了「unknown」，看着像探测失败。
         `echo APPD=$(/usr/local/bin/docker ps -a --filter name='^${side.appUnit}$' --format '{{.Status}}' 2>/dev/null | head -1)`,
         `echo IMG=$(/usr/local/bin/docker inspect -f '{{.Config.Image}}' ${side.appUnit} 2>/dev/null || echo -)`,
-        `echo TUN=$(launchctl print gui/$(id -u)/${side.tunnelLabel} >/dev/null 2>&1 && echo running || echo -)`,
+        `jobInfo=$(/bin/launchctl print gui/$(id -u)/${side.tunnelLabel} 2>/dev/null); jobRc=$?`,
+        // launchctl 找不到该服务时返回 113。其他错误不视为已停止。
+        'if [ "$jobRc" = 113 ]; then echo TUN=unloaded; elif [ "$jobRc" = 0 ]; then '
+          + `echo TUN="$(printf '%s\\n' "$jobInfo" | sed -n 's/^[[:space:]]*state = //p' | head -1)"; else echo TUN=unknown; fi`,
+        '/usr/bin/pgrep -x cloudflared >/dev/null 2>&1; echo CFRC=$?',
         `echo VER=$(grep -m1 '"version"' ${g}/package.json 2>/dev/null | sed 's/.*"version"[[:space:]]*:[[:space:]]*"//; s/".*//')`,
         `echo DBSZ=$(stat -f %z ${d}/gp.sqlite 2>/dev/null)`,
         `echo DBMT=$(stat -f %m ${d}/gp.sqlite 2>/dev/null)`,
@@ -681,7 +693,8 @@ function createSwitchover(options = {}) {
     const appState = classifyAppState(appRaw, appDetail);
     const appRunning = appState === 'up';
     const appStopped = appState === 'stopped';
-    const tunnelOn = /^(active|running)$/i.test(String(map.TUN || ''));
+    const tunnelState = side.kind === 'darwin' ? classifyMacTunnel(map.TUN, map.CFRC)
+      : /^(active|running)$/i.test(String(map.TUN || '')) ? 'running' : 'stopped';
     const dbAt = asNum(map.DBMT) * 1000;
     const measured = (file,mtime) => {
       const ts = asNum(mtime) * 1000;
@@ -706,8 +719,8 @@ function createSwitchover(options = {}) {
         detail: [appDetail, String(map.IMG || '').trim()].filter(Boolean).join(' · '),
       },
       tunnel: {
-        state: tunnelOn ? 'running' : 'stopped',
-        detail: side.kind === 'linux' ? `enabled=${String(map.TUNEN || '?').trim()}` : '',
+        state: tunnelState,
+        detail: side.kind === 'linux' ? `enabled=${String(map.TUNEN || '?').trim()}` : `launchd=${map.TUN || 'unknown'}`,
       },
       db: {
         at: dbAt,
@@ -1013,7 +1026,7 @@ function createSwitchover(options = {}) {
     const cmd = side.kind === 'darwin'
       ? `launchctl bootout gui/$(id -u)/${side.tunnelLabel} >/dev/null 2>&1; `
         + `launchctl bootout gui/$(id -u) $HOME/Library/LaunchAgents/${side.tunnelLabel}.plist >/dev/null 2>&1; `
-        + 'sleep 2; pgrep -x cloudflared >/dev/null 2>&1 && echo TUN_STILL_RUNNING || echo TUN_STOPPED'
+        + 'sleep 2; /usr/bin/pgrep -x cloudflared >/dev/null 2>&1; [ "$?" = 1 ] && echo TUN_STOPPED || echo TUN_NOT_CONFIRMED'
       : `systemctl disable --now ${side.tunnelUnit} >/dev/null 2>&1; sleep 2; `
         + `systemctl is-active ${side.tunnelUnit} 2>/dev/null`;
     const res = await ssh(sideName, cmd, { timeoutMs: 90000 });
@@ -1026,8 +1039,11 @@ function createSwitchover(options = {}) {
   async function startTunnel(sideName) {
     const side = sides[sideName];
     const cmd = side.kind === 'darwin'
-      ? `launchctl bootstrap gui/$(id -u) $HOME/Library/LaunchAgents/${side.tunnelLabel}.plist >/dev/null 2>&1; `
-        + 'sleep 3; pgrep -x cloudflared >/dev/null 2>&1 && echo TUN_ON || echo TUN_OFF'
+      // 已加载的空闲任务需要 kickstart。省略 -k，避免重启已有的连接。
+      ? `if /bin/launchctl print gui/$(id -u)/${side.tunnelLabel} >/dev/null 2>&1; then `
+        + `/bin/launchctl kickstart gui/$(id -u)/${side.tunnelLabel}; `
+        + `else /bin/launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/${side.tunnelLabel}.plist"; fi >/dev/null 2>&1 || exit 1; `
+        + 'for n in 1 2 3 4 5 6 7 8 9 10; do sleep 1; /usr/bin/pgrep -x cloudflared >/dev/null 2>&1 && { echo TUN_ON; exit 0; }; done; echo TUN_OFF'
       : `systemctl enable ${side.tunnelUnit} >/dev/null 2>&1; systemctl start ${side.tunnelUnit} >/dev/null 2>&1; `
         + `sleep 3; systemctl is-active ${side.tunnelUnit} 2>/dev/null`;
     const res = await ssh(sideName, cmd, { timeoutMs: 90000 });
@@ -2128,6 +2144,7 @@ module.exports = {
   createSwitchover,
   buildWriteJsonCommand,
   classifyAppState,
+  classifyMacTunnel,
   STEPS_BY_TARGET,
   STEPS_INSTALL,
   STABLE_TABLES,
