@@ -3361,6 +3361,10 @@ async function fetchFundNavF10(code, pages) {
       `?fundCode=${encodeURIComponent(code)}&pageIndex=${pageIndex}&pageSize=20&startDate=&endDate=&_=${Date.now()}`;
     return fetchFundJSON(url, 'https://fundf10.eastmoney.com/', hasAkBackup('fund') ? 5000 : 15000);
   });
+  // 首页缺失时不能把后一页的旧净值作为最新披露。
+  const today = shanghaiToday();
+  const valid = r => /^\d{4}-\d{2}-\d{2}$/.test(r?.FSRQ) && r.FSRQ <= today && num(r.DWJZ) > 0;
+  if (!results[0]?.Data?.LSJZList?.some(valid)) return [];
   const rows = [];
   for (const json of results) {
     for (const row of json?.Data?.LSJZList || []) rows.push(row);
@@ -3368,7 +3372,7 @@ async function fetchFundNavF10(code, pages) {
   const seen = new Set();
   return rows
     .filter((r) => {
-      if (!r.FSRQ || seen.has(r.FSRQ) || !(num(r.DWJZ) > 0)) return false;
+      if (!valid(r) || seen.has(r.FSRQ)) return false;
       seen.add(r.FSRQ);
       return true;
     })

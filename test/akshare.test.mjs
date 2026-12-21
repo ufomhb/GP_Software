@@ -149,9 +149,9 @@ test('板块成分股仅回退到同类同名新浪板块，不将近似名称�
 
 const day = '2026-06-18';
 const point = { date: day, open: 10, close: 10.5, high: 11, low: 9, volume: 25050, amount: 263000 };
-function reader(rows) {
+function reader(rows, time = '15:01:00') {
   return adapter.createAkshare({
-    today: () => day, finishCandles: x => x,
+    today: () => day, finishCandles: x => x, clock: () => Date.parse(day + 'T' + time + '+08:00'),
     bridge: { enabled: true, request: async () => rows },
   });
 }
@@ -182,6 +182,8 @@ test('AKShare 日线按手、分钟按股，拒绝日期倒序、重复、未来
   const minutes = ['2026-06-17 15:00:00', day + ' 09:35:00', day + ' 09:40:00'].map(d => ({ ...point, day: d }));
   const ticks = await reader(minutes).kline('1.600519', 5, 600, 0, day);
   assert.deepEqual(ticks.candles.map(b => b.v), [25050, 25050]);
+  const live = await reader(minutes, '09:36:10').kline('1.600519', 5, 600);
+  assert.equal(live.candles.at(-1).d, day + ' 09:35:00');
   assert.equal((await reader(minutes).kline('1.600519', 1)).candles.length, 2);
   await assert.rejects(reader(minutes).kline('1.600519', 5, 600, 0, '2026-06-16'), { soft: true });
   for (const bad of [[], [point, point], [point, { ...point, date: '2026-06-17' }],
