@@ -1,0 +1,2 @@
+# Volume and amount units are validated against this API version.
+akshare==1.20.88
