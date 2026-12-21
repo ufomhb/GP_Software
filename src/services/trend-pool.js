@@ -16,13 +16,13 @@ const watchIds=watch=>new Set(watch.filter(r=>Q.isStock(r.secid)).map(r=>r.secid
 
 // 持久化内容也要重新校验。行情缺页、外部指数日期穿越或损坏的排序不能直接参与模拟成交。
 function validMarket(m,day) {
-  if(!m || ![m.scanned,m.active,m.up,m.down,m.flat,m.eligible,m.checked,m.verified,
+  if(!m || ![m.scanned,m.active,m.up,m.down,m.flat,m.eligible,m.checked,m.verified,m.prepared,
     m.markets?.sh,m.markets?.sz,m.markets?.bj].every(n=>Number.isSafeInteger(n)&&n>=0))return false;
   const {sh,sz,bj}=m.markets;
   if(!sh||!sz||!bj||sh+sz+bj!==m.scanned||m.scanned<S.MINIMUM||m.scanned>15000
     ||m.active>m.scanned||m.active<.85*m.scanned||m.up+m.down+m.flat!==m.active
     ||m.eligible>m.active||m.checked!==Math.min(m.eligible,200)||m.verified>m.checked
-    ||m.verified<Math.max(S.TARGET,m.checked*.75)
+    ||m.verified<Math.max(S.TARGET,m.checked*.75)||m.prepared>m.verified||m.prepared<S.TARGET
     ||![m.indexPct,m.index20,m.outside,m.pressure].every(Number.isFinite)||m.pressure<0||m.pressure>1)return false;
   if(!Array.isArray(m.external)||!m.external.length||!Array.isArray(m.missing)
     ||new Set(m.external.map(x=>x?.id)).size!==m.external.length)return false;
@@ -39,7 +39,7 @@ function valid(snapshot,day,holidays,now) {
     ||L.shanghaiDateKey(snapshot.at)!==day||minute(snapshot.at)<START||minute(snapshot.at)>=END
     ||!validMarket(snapshot.market,day)
     ||!Array.isArray(snapshot.ranked)||snapshot.ranked.length<S.TARGET
-    ||snapshot.ranked.length>Math.min(S.TARGET+30,snapshot.market.verified))return false;
+    ||snapshot.ranked.length>Math.min(S.TARGET+30,snapshot.market.prepared))return false;
   return new Set(snapshot.ranked.map(r=>r?.secid)).size===snapshot.ranked.length
     && snapshot.ranked.every((r,i)=>r&&typeof r.secid==='string'&&Q.isStock(r.secid)&&typeof r.name==='string'
       &&r.name.trim()&&r.name.length<=40&&!/^(N|C)|ST|退/i.test(r.name)
@@ -47,7 +47,7 @@ function valid(snapshot,day,holidays,now) {
       &&(!i||r.score<=snapshot.ranked[i-1].score));
 }
 
-function createTrendPool({owner,portfolio,accountOf,read,write,clock=Date.now,writable,holidaysOf,
+function createTrendPool({owner,portfolio,accountOf,read,write,clock=Date.now,writable,holidaysOf,corporateOf=()=>[],limitRatio,
   countOf,pageOf,historyFor,collect=S.collect}) {
   let running=false, cache, failure, lastAttempt=0, verified;
   function state(user,day,holidays,at) {
@@ -87,7 +87,8 @@ function createTrendPool({owner,portfolio,accountOf,read,write,clock=Date.now,wr
       // 盘前的持仓只用于排除非自选手工仓，不发送给行情源。
       const account=accountOf(user),excluded=watchIds(portfolio(user).watchlist||[]);
       for(const [id,pos] of Object.entries(account.positions||{}))if(pos.shares>0)excluded.add(id);
-      const result=await collect({day,previous,holidays:off,excluded,countOf,pageOf,historyFor,check});
+      const result=await collect({day,previous,holidays:off,excluded,countOf,pageOf,historyFor,check,
+        corporate:corporateOf(),limitRatio});
       check();
       const current=owner(),now=clock(),holidays=holidaysOf();
       if(!eligible(current)||current.id!==user.id)throw new Error('主账号已变化');

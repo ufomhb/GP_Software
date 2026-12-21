@@ -6,6 +6,8 @@ import Monitor from '../src/services/paper-quant-monitor.js';
 import L from '../src/services/paper-ledger.js';
 import { createQuantRunner } from '../src/services/paper-quant-runner.js';
 import M from '../lib/quant/stock-model.js';
+import Trend from '../lib/quant/stock-trend.js';
+import Live from '../src/services/stock-trend-evidence.js';
 import { sample, at, quote, rules, cfg } from './helpers/adaptive-stock.mjs';
 
 const user={id:'master',primary:true,username:'模拟管理员'};
@@ -45,6 +47,7 @@ test('沪深北按页核全，指数使用最近已收盘日；自选、停牌�
   assert.equal(a.market.active,4052);
   assert.equal(a.market.eligible,3995);
   assert.equal(a.market.verified,200);
+  assert.equal(a.market.prepared,200);
   assert.equal(a.market.outside,-.5);
   assert.ok(a.market.external.every(x=>x.day===previous));
   assert.equal(a.ranked.length,130);
@@ -243,6 +246,10 @@ test('交易日预热 125 只不下单，盘中分批取价，两种来源同用
   assert.equal(status.today.buys,3);
   assert.equal(status.items.filter(x=>x.origin==='selected').length,100);
   assert.equal(status.items.filter(x=>x.origin==='watch').length,25);
+  const summary=runner.status(user).model.evidence;
+  assert.equal(summary.origins.watch.pending,25);
+  assert.equal(summary.origins.selected.pending,100);
+  assert.equal(summary.origins.carry.pending,0);
   assert.ok(status.items.some(x=>/今日开仓次数已满/.test(x.reason)));
   assert.equal(status.curve.points.length,2);
   assert.equal(status.equityChange.pnl,status.curve.points.at(-1).pnl);
@@ -250,4 +257,47 @@ test('交易日预热 125 只不下单，盘中分批取价，两种来源同用
   info.ranked=[];
   assert.equal(runner.live(user).pool.carried,2);
   assert.equal(runner.live(user).items.length,27);
+});
+
+test('盘前检查仅依据已兑现的样本数量，跳过除权日和样本不足的股票并按原排名补位',async()=>{
+  const {params}=fixture();
+  const a=await S.collect(params);
+  const [first,second]=a.ranked;
+  const b=await S.collect({...params,corporate:[{secid:first.secid,exDate:day}],
+    historyFor:id=>id===second.secid?{...stocks,candles:stocks.candles.slice(-180)}:params.historyFor(id)});
+  assert.equal(b.market.verified,200);
+  assert.equal(b.market.prepared,198);
+  assert.deepEqual(b.ranked.slice(0,128),a.ranked.slice(2));
+});
+
+test('按首次判断的股票来源核对，落选后仍结算；旧记录不补标签，分批到期不重复计数',()=>{
+  const signal=data.index.at(-4).d, ids=['1.600001','1.600002','1.600003','1.600004'];
+  const histories=new Map([[M.INDEX,index],...ids.slice(1).map(id=>[id,stocks])]);
+  const rows=ids.map((secid,i)=>({secid,quoteAt:at(signal),score:90,origin:['selected','watch','carry'][i],
+    selection:i===0?{rank:2}:undefined,previousUp:.49,
+    prediction:{version:Trend.VERSION,ready:true,day:signal,up:.51,base:.49,expected:.3,quality:{passed:true},trend:{rising:true}}}));
+  const context={day:signal,rules:{...rules,engine:'trend'},rows,histories,corporate:[],holidays:[]};
+  let book=Live.advance(null,context);
+  rows[0].origin='watch';
+  rows[0].selection=null;
+  book=Live.advance(book,context);
+  assert.equal(book.pending[0].items[0].selectionRank,2);
+  const next={...context,day:data.end,rows:[]};
+  book=Live.advance(book,next);
+  const partial=Live.summary(book);
+  assert.equal(partial.origins.selected.pending,1);
+  assert.equal(partial.origins.selected.model.n,0);
+  assert.equal(partial.origins.watch.model.n,1);
+  assert.equal(partial.origins.carry.model.n,1);
+  assert.equal(partial.panel.model.n,3);
+  histories.set(ids[0],stocks);
+  book=Live.advance(book,next);
+  const all=Live.summary(book);
+  assert.equal(all.origins.selected.pending,0);
+  assert.equal(all.origins.selected.model.n,1);
+  assert.equal(all.origins.selected.days,1);
+  assert.equal(all.regimes.rising.model.n,4);
+  assert.equal(all.panel.model.n,4);
+  assert.equal(all.recent.find(x=>x.secid===ids[0]).selectionRank,2);
+  assert.deepEqual(Live.advance(book,next),book);
 });

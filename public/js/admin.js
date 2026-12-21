@@ -57,7 +57,7 @@ const SEC_GROUPS = {
     title: '模拟交易',
     tabs: [
       { key: 'paper', label: '账户与设置' },
-      { key: 'quant', label: '自选股自动交易' },
+      { key: 'quant', label: '量化自动交易' },
       { key: 'quantLive', label: '量化盯盘' },
     ],
   },
@@ -3820,14 +3820,28 @@ function quantModelView() {
   $('#quantForwardStatus').textContent = e ? quantEngineName(quantVersionEngine(e)) + ' · ' + (e.days ? e.from + ' 至 ' + e.to + ' · ' + e.days + ' 日' : '等待首批结果')
     + ' · 待核对 ' + e.pending + ' 次 · 无法核对 ' + e.excluded + ' 次'
     + (Number.isInteger(e.regimes?.rising?.pending) ? ' · 其中上升期待核对 '+e.regimes.rising.pending+' 次' : '') : '';
-  $('#quantEvidence').innerHTML = e?.days ? quantAccuracyTable(e) : '';
+  const sources={watch:'我的自选',selected:'盘前入选',carry:'落选在管'};
+  const grouped=e?.origins?Object.entries(sources).filter(([key])=>{
+    const g=e.origins[key];
+    return g&&(g.pending||g.days);
+  }):[];
+  const byOrigin=grouped.length?'<h4>趋势版按股票来源核对</h4>'
+    +'<p class="admin-note">按当天首次有效预测归类。两组股票和行情可能不同，命中率差异不能直接说明选股改善了收益。缺少来源的旧记录仅计入总体。</p>'
+    +quantTable(['股票来源','核对日','已核对','方向命中','看涨后上涨','待核对','无法核对'],grouped.map(([key,label])=>{
+      const g=e.origins[key], m=g.model;
+      return [label,Number(g.days),Number(m.n),m.n?quantRate(m.accuracy):'—',
+        m.predictedUp?quantRate(m.hitUp/m.predictedUp)+'<small>看涨 '+Number(m.predictedUp)+' 次</small>':'—',
+        Number(g.pending),Number(g.excluded)];
+    })):'';
+  $('#quantEvidence').innerHTML = byOrigin + (e?.days ? quantAccuracyTable(e) : '');
   const recent = e?.recent || [];
   $('#quantEvidenceDetails').hidden = !recent.length;
   $('#quantEvidenceRows').innerHTML = recent.length ? quantTable(
     ['预测时间', '股票', '上涨概率', '当时评分方向', '预期涨跌', '起始开盘', '结束开盘', '实际涨跌', '核对'],
     recent.map(r => [
       esc(fmtClock(r.at)) + (typeof r.rising === 'boolean' ? '<small>' + (r.rising ? '上升期' : '其他行情') + '</small>' : ''),
-      esc(r.name || r.secid) + '<small>' + esc(r.secid) + '</small>',
+      esc(r.name || r.secid) + '<small>' + esc(r.secid) + '</small>'
+        + (Object.hasOwn(sources,r.origin)?'<small>'+sources[r.origin]+(r.selectionRank?' #'+Number(r.selectionRank):'')+'</small>':''),
       quantRate(r.up) + '<small>' + (r.passed ? '验证通过' : '验证未通过') + '</small>',
       r.referenceUp == null ? '观望' : r.referenceUp ? '看涨' : '未涨', quantPct(r.expected),
       quantMoney(r.fromPrice) + '<small>' + esc(r.entry || '') + '</small>',
@@ -3853,7 +3867,7 @@ function quantRows() {
     esc(i.held), quantPnl(i.floating), '<b>' + (i.quoteAt || quantData.lastAt ? labels[i.action] || '' : '') + '</b> ' + esc(i.reason),
     ...(adaptive ? [quantPrediction(i.prediction, i)] : []),
     esc(fmtClock(i.quoteAt)) + '<small>' + esc(i.provider) + '</small>',
-  ]), quantData.items.length ? '没有符合筛选条件的股票' : '请在终端「自选股票」里添加沪深 A 股。');
+  ]), quantData.items.length ? '没有符合筛选条件的股票' : quantData.pool?'等待盘前名单或添加自选股票。':'请在终端「自选股票」里添加沪深 A 股。');
   if (open.size) for (const el of $$('details', box)) el.open = open.has(el.closest('tr').querySelector('small').textContent);
 }
 
@@ -3912,7 +3926,7 @@ function renderQuant(d) {
     $('#quantObserve').checked = !!d.observeOnly;
     quantSelectEngine(d.rules);
   }
-  const sources={manual:'手动',batch:'批量',quant:'自选量化',grid:'网格',condition:'条件',follow:'跟单',dca:'定投'};
+  const sources={manual:'手动',batch:'批量',quant:'量化自动交易',grid:'网格',condition:'条件',follow:'跟单',dca:'定投'};
   $('#quantSources').innerHTML=quantTable(['来源','成交笔数','成交额','费用','卖出实现盈亏'],(d.attribution || []).map(r=>[
     esc(sources[r.source] || r.source),n(r.count),quantMoney(r.amount),quantMoney(r.fees),quantPnl(r.realized)
   ]),'暂无成交');

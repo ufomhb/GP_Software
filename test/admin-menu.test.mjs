@@ -878,7 +878,7 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
       days:1,verified:false,reason:'<img src=x>错误'});
     const d=x.index.at(-4).d;
     const forward=day=>({day,rules:x.rules,histories:market(x,day).histories,corporate:[],holidays:[],
-      rows:[{secid:x.stocks[0].secid,quoteAt:at(day),score:94,previousUp:.46,
+      rows:[{secid:x.stocks[0].secid,quoteAt:at(day),score:94,previousUp:.46,origin:'selected',selection:{rank:8},
         prediction:{ready:true,version:report.model.version,day,up:.54,base:.49,expected:.1,quality:{passed:true},trend:{rising:true}}}]});
     const book=Live.advance(Live.advance(null,forward(d)),forward(x.end));
     const info={username:'tester',enabled:false,writable:true,rules:Q.DEFAULTS,eligible:1,
@@ -910,6 +910,8 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
     assert.match(get('#quantEvidence').textContent,/三方共同样本.*上升期已核对 1 个信号日/);
     assert.doesNotMatch(get('#quantEvidence').textContent,/NaN|Infinity|undefined|四种策略/);
     assert.match(get('#quantEvidenceRows').textContent,/上升期/);
+    assert.match(get('#quantEvidence').textContent,/趋势版按股票来源核对.*盘前入选/);
+    assert.match(get('#quantEvidenceRows').textContent,/盘前入选 #8/);
     assert.equal(get('#quantTrialSetting').hidden,false);
     assert.equal(get('#quantTrial').checked,false);
     get('#quantTrial').click();

@@ -5,6 +5,8 @@ const A = require('./paper-automation');
 const Q = require('./paper-quant');
 const Training = require('./stock-training');
 const Model = require('../../lib/quant/stock-model');
+const Breadth = require('../../lib/quant/stock-breadth');
+const Trend = require('../../lib/quant/stock-trend');
 
 const TARGET = 100;
 const MINIMUM = 4000;
@@ -110,7 +112,28 @@ function refine(row,history,{day,previous,holidays,market}) {
   return { ...row,score:round(100*(score-penalty)),r5:round(r5),r20:round(r20),r60:round(r60),vol:round(vol) };
 }
 
-async function collect({day,previous,holidays,excluded,countOf,pageOf,historyFor,check,
+// 用原趋势版逐日计算检查输入和已兑现样本数。只检查能否计算，不按历史命中率挑股票，
+// 不填假开盘价；最新报价、账户广度以及全部交易约束仍须盘中重新核对。
+function enoughHistory(row,history,{day,previous,holidays,index,corporate,limitRatio}) {
+  const bars=Training.completed(history,day,holidays);
+  const events=corporate.filter(e=>e.secid===row.secid&&e.exDate<=day);
+  if(events.some(e=>e.exDate===day))return false;
+  const code=row.secid.slice(2);
+  const limit=limitRatio({code,name:row.name});
+  if(!(limit>0))return false;
+  const record=Breadth.history({bars,index,events,limit,live:true});
+  const adjusted=Trend.history(record,bars,index);
+  if(!adjusted.inputs.has(previous))return false;
+  let labels=0;
+  for(const d of adjusted.inputs.keys()){
+    const out=record.outcomes.get(d);
+    if(out?.knownBy<day)labels++;
+  }
+  return labels>=Model.MIN_TEST;
+}
+
+async function collect({day,previous,holidays,excluded,countOf,pageOf,historyFor,check,corporate=[],
+  limitRatio=q=>/^(30|68)/.test(q.code)?.2:.1,
   sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}) {
   const verified=new Map();
   async function parallel(input,n,fn) {
@@ -161,8 +184,16 @@ async function collect({day,previous,holidays,excluded,countOf,pageOf,historyFor
   })).filter(Boolean);
   if(result.length<TARGET || result.length<shortlist.length*.75) throw new Error('收盘日期、价格或日线覆盖不足，暂不换入新名单');
   result.sort((a,b)=>b.score-a.score||a.secid.localeCompare(b.secid));
+  const setup={day,previous,holidays,index:Training.completed(bars[0],day,holidays),corporate,limitRatio};
+  const prepared=[];
+  for(const [i,row] of result.entries()) {
+    if(enoughHistory(row,verified.get(row.secid),setup))prepared.push(row);
+    if(i%10===9){await new Promise(resolve=>setImmediate(resolve));check();}
+  }
+  if(prepared.length<TARGET)throw new Error('满足趋势版样本门槛的候选不足 100 只');
   check();
-  return {market:{...market,checked:shortlist.length,verified:result.length},ranked:result.slice(0,TARGET+30),verified};
+  return {market:{...market,checked:shortlist.length,verified:result.length,prepared:prepared.length},
+    ranked:prepared.slice(0,TARGET+30),verified};
 }
 
 module.exports={TARGET,MINIMUM,BENCHMARKS,environment,screen,refine,collect};

@@ -183,7 +183,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     const change = held && pos.cost > 0 ? (q.price / pos.cost - 1) * 100 : null;
     if (held && change == null) { row.reason = '持仓成本缺失'; continue; }
     const decision = Strategy.decide({ held, change, score: row.score, rules, prediction: row.prediction, risk });
-    row.reason = decision.reason;
+    row.reason = trend && row.origin ? decision.reason.replaceAll('自选股','扫描股') : decision.reason;
     if (adaptive) {
       row.intent = decision.side || '';
       row.budgetPct = !held && decision.budgetPct ? L.round4(decision.budgetPct) : null;

@@ -67,13 +67,14 @@ window.mountQuantLive = function (ui) {
       d.enabled && !d.writable && '当前为非活动实例，请在活动主机查看最新扫描。',
       d.enabled && d.observeOnly && '当前只观察信号，拟操作不会成交或产生收益。',
       !d.eligible && !d.pool && '请在终端的自选股票中添加沪深普通 A 股。',
-      old && '以下判断来自最近一个有记录的交易日。',
+      old && (d.pool?'曲线及成交保留上次记录。今日名单等待首轮扫描。':'以下判断来自最近一个有记录的交易日。'),
       stale && '超过两分钟未收到新扫描，请检查任务状态。',
       d.error, d.incomplete && '全户估值不完整或除权待核对，暂停买入。',
       d.risk?.haltedAt && '全户回撤触线，暂停买入。',
       d.today.halted && '今日自动卖出已实现亏损触线，暂停买入。旧仓的跨日损益也计入此限额。',
       d.items.some(r=>r.protectionPending) && '有持仓报价已到止损线，日线或成本待核对，尚未执行。',
-      d.pool?.phase==='missed' && '本交易日没有合格盘前名单，仅扫描自选和仍在管理的持仓。',
+      d.pool?.phase==='missed' && '今日盘前未发布名单，仅扫描自选和仍在管理的持仓。',
+      d.pool?.phase==='ready' && d.pool.selected<d.pool.target && '名单变化后可补位股票不足，按实际去重后的数量扫描。',
     ].filter(Boolean);
     setMessage('#qlNotice', notes.join(' '));
   }
@@ -85,18 +86,20 @@ window.mountQuantLive = function (ui) {
     }
     box.hidden=!p;
     if(!p){box.replaceChildren();return;}
-    const phase={ready:'已完成',running:'筛选中',retry:'待重试',closed:'休市',waiting:'等待盘前筛选',missed:'未使用新名单'};
+    const phase={ready:'已完成',running:'进行中',retry:'待重试',closed:'休市',waiting:'尚未开始',missed:'未发布'};
     const market=p.market;
     const headline=[
       esc(p.day)+' · 盘前选股'+esc(phase[p.phase]||''),
       '新增 <b>'+digits(p.selected,0)+'</b> 只', '自选 A 股 <b>'+digits(p.self,0)+'</b> 只',
       p.carried && '落选在管 <b>'+digits(p.carried,0)+'</b> 只',
-      !d.session.open && p.phase==='ready' && '已预热 '+digits(p.warmed,0)+' 只',
+      !d.session.open && p.phase==='ready' && !d.items.some(x=>x.price>0) && '已预热 '+digits(p.warmed,0)+' 只',
+      p.selected>0 && d.items.some(x=>x.price>0) && '新增股模型就绪 '+digits(d.items.filter(x=>x.origin==='selected'&&x.prediction?.ready).length,0)+' 只',
     ].filter(Boolean);
     const note=market ? [
       time(p.at)+' 完成',esc(p.previous)+' 沪深北 '+digits(market.scanned,0)+' 只',
       '有效 '+digits(market.active,0)+' 只','涨 '+digits(market.up,0)+' / 跌 '+digits(market.down,0),
       '复核 '+digits(market.verified,0)+' / '+digits(market.checked,0)+' 只',
+      '样本充足 '+digits(market.prepared,0)+' 只',
       '沪深 300 '+pct(market.indexPct),
       ...(market.external||[]).map(x=>esc(x.name)+' '+pct(x.pct)+'（'+esc(x.day.slice(5))+'）'),
       market.missing?.length && '缺报 '+esc(market.missing.join('、')),
@@ -109,7 +112,7 @@ window.mountQuantLive = function (ui) {
     const line=(label,v,note)=>'<div><span>'+esc(label)+'</span> <b class="'+tone(v)+'">'+(finite(v)?signed(v)+' 元':'—')+'</b><small>'+esc(note)+'</small></div>';
     const limit=finite(d.principal)&&finite(d.rules.lossPct)?d.principal*d.rules.lossPct/100:null;
     const dayLabel=eq?.day===t.day?'今日':(eq?.day||'今日');
-    const basis=eq?'较 '+eq.previous+' 收盘 · 已扣入金 '+digits(eq.flow)+' 元 · '+(eq.closed?'收盘':'末次扫描'):'暂无可核对的上次收盘和完整估值';
+    const basis=eq?'较 '+eq.previous+' 收盘 · '+(eq.flow?'已扣入金 '+digits(eq.flow)+' 元 · ':'')+(eq.closed?'截至收盘':'截至末次扫描'):'暂无可核对的上次收盘和完整估值';
     $('#qlAccounting').innerHTML=
       line('今日自动卖出已实现',t.realized,'按原买入成本，含跨日损益 · 全部模式买 '+digits(t.buys,0)+' / 卖 '+digits(t.sells,0)+' 笔')
       + (!d.observeOnly?line(dayLabel+'全户盈亏',eq?.pnl,basis):'')
@@ -190,7 +193,7 @@ window.mountQuantLive = function (ui) {
       const stampHtml = `<time>${esc(label)}</time>`;
       const locate = minutes.has(Math.floor(at / 60000))
         ? `<button type="button" class="ql-locate" data-at="${at}" title="在曲线上查看这一分钟"
-            aria-label="定位到 ${esc(label)} 的${d.observeOnly ? '自选走势' : '策略盘中'}曲线">${stampHtml} <span>定位</span></button>`
+            aria-label="定位到 ${esc(label)} 的${d.observeOnly ? '扫描股走势' : '策略盘中'}曲线">${stampHtml} <span>定位</span></button>`
         : stampHtml;
       return `<div class="ql-event ${fresh ? 'ql-new' : ''}" data-kind="${kind}">
         <div class="ql-line ql-spread"><b>${esc(title)}</b>${locate}</div>
