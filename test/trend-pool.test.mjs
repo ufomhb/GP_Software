@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {copyFileSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {setTimeout as pause} from 'node:timers/promises';
+import {startApp,bootstrapAdmin} from './helpers/app.mjs';
 import S from '../src/services/trend-selection.js';
 import Pool from '../src/services/trend-pool.js';
 import Monitor from '../src/services/paper-quant-monitor.js';
@@ -300,4 +304,77 @@ test('按首次判断的股票来源核对，落选后仍结算；旧记录不�
   assert.equal(all.panel.model.n,4);
   assert.equal(all.recent.find(x=>x.secid===ids[0]).selectionRank,2);
   assert.deepEqual(Live.advance(book,next),book);
+});
+
+test('隔离服务从全市场原始响应筛选，SQLite 保存名单，盘前只预热，开盘 125 只共同进入观察',async t=>{
+  const date='2026-09-29',now=at(date,'09:31');
+  const bars=a=>a.filter(b=>b.d<date).slice(-241);
+  const daily=a=>bars(a).map(b=>({day:b.d,open:b.o,close:b.c,high:b.h,low:b.l,volume:b.v*100,amount:b.a}));
+  const tick=id=>{
+    const q=quote(data,id,date,'09:31');
+    return {f13:1,f12:q.code,f14:q.name,f2:q.price,f18:q.prevClose,f5:q.volume,f6:q.amount,
+      f15:q.high,f16:q.low,f17:q.open,f3:q.pct,f4:q.price-q.prevClose,f124:now/1000};
+  };
+  const stock=daily(data.stocks[0].bars),price=stock.at(-1).close;
+  const snapshot=fixture().rows.map(r=>({...r,trade:price,open:price,high:price+.1,low:price-.15,
+    pricechange:0,changepercent:r.pct,amount:r.amountYi*1e8,turnoverratio:r.turnover}));
+  const input={now,ticks:{[M.INDEX]:tick(M.INDEX)},bySymbol:{sh000300:daily(data.index)},
+    selection:{daily:stock,rows:snapshot,tick:tick('1.600001'),
+      external:bars(data.index).slice(-5).map(b=>[b.d,b.o,b.c,b.h,b.l,b.v])}};
+  let setClock;
+  const app=await startApp({mode:'sqlite',env:{
+    NODE_OPTIONS:'--require=./test-exchange.cjs',GP_PAPER_HOURS_DISABLE:'0',GP_LOGS_LOCAL:'1',
+    GP_SWITCH_DISABLE:'1',GP_IMAC_DISABLE:'1',GP_NAS_DISABLE:'1',GP_PAPER_CLOCK:String(now),GP_ROLE_FILE:'',
+  },beforeStart({work}){
+    copyFileSync(new URL('./helpers/quant-exchange.cjs',import.meta.url),join(work,'test-exchange.cjs'));
+    writeFileSync(join(work,'market-fixture.json'),JSON.stringify(input));
+    setClock=time=>writeFileSync(join(work,'session-clock'),String(at(date,time)));
+    setClock('00:09');
+  }});
+  t.after(()=>app.stop());
+  const admin=await bootstrapAdmin(app);
+  const watchlist=Array.from({length:25},(_,i)=>({name:'原自选'+i,secid:'1.'+(603100+i)}));
+  assert.equal((await admin.post('/api/portfolio',{watchlist})).status,200);
+  const url='/api/admin/paper/quant',read=async()=>(await admin.get(url+'/live')).body;
+  const start=await admin.post(url,{enabled:true,confirm:true,version:'',observeOnly:true,rules:{...rules,engine:'trend'}});
+  assert.equal(start.status,200);
+  assert.equal((await read()).pool?.phase,'waiting');
+  const until=async condition=>{
+    const end=Date.now()+45000;
+    let x;
+    while(Date.now()<end){
+      await pause(250);x=await read();
+      if(condition(x))return x;
+      if(x.pool?.phase==='retry')break;
+    }
+    assert.fail(JSON.stringify([x?.pool?.phase,x?.pool?.message,x?.pool?.warmed,x?.scored,x?.error,x?.items?.[0]?.reason]));
+  };
+  setClock('00:10');
+  const captured=await until(v=>v.pool?.phase==='captured');
+  assert.equal(captured.pool.captured.scanned,4053);
+  assert.equal(captured.pool.selected,0);
+  assert.equal(captured.lastAt,null);
+  setClock('05:30');
+  const selected=await until(v=>v.pool?.phase==='ready');
+  assert.equal(selected.pool.selected,100);
+  assert.equal(selected.pool.market.capturedAt,at(date,'00:10'));
+  assert.equal(selected.pool.market.external.length,4);
+  assert.equal(selected.items.length,125);
+  assert.equal(selected.lastAt,null);
+  assert.equal((await admin.get('/api/portfolio')).body.watchlist.length,25);
+  setClock('08:50');
+  const warm=await until(v=>v.pool?.warmed===125);
+  assert.equal(warm.lastAt,null);
+  assert.equal(warm.operations.length,0);
+  setClock('09:31');
+  const active=await until(v=>v.lastAt===now);
+  assert.equal(active.pool.at,selected.pool.at);
+  assert.equal(active.observeOnly,true);
+  assert.equal(active.today.buys,0);
+  assert.equal(active.items.length,125);
+  assert.equal(active.scored,125);
+  assert.equal(active.model.ready,125);
+  assert.equal(active.curve.points[0].pnl,null);
+  assert.equal(active.curve.points[0].quoted,125);
+  assert.equal(active.error,'');
 });

@@ -58,7 +58,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const report = !failure && recent?.version === version ? recent : state.lastScan;
     const last = report && report.version === version ? report : null;
     const freshScope = !pool || !last || L.shanghaiDateKey(last.at)===today.day;
-    const rows = new Map(freshScope ? last?.rows.map(r => [r.secid, r]) : []);
+    const rows = new Map(freshScope ? last?.rows?.map(r => [r.secid, r]) : []);
     const frozen = L.frozenOf(account, config().fees);
     const items = watch.map(({ secid, name, origin, selection }) => {
       const row = rows.get(secid);
@@ -72,9 +72,9 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const shared = {
       enabled: state.enabled === true, username: user.username, version: state.version || '',
       rules: { ...Q.DEFAULTS, ...state.rules }, changedAt: state.changedAt || null,
-      venue: 'paper', risk: state.risk || null, incomplete: !!last?.incomplete, observeOnly: !!state.observeOnly,
+      venue: 'paper', risk: state.risk || null, incomplete: freshScope && !!last?.incomplete, observeOnly: !!state.observeOnly,
       writable: writable(), session, items, eligible: items.filter(i => Q.isStock(i.secid)).length,
-      lastAt: last?.at || null, error: failure || last?.error || '', scored: items.filter(i => Number.isFinite(i.score)).length,
+      lastAt: last?.at || null, error: failure || (freshScope && last?.error) || '', scored: items.filter(i => Number.isFinite(i.score)).length,
       principal: L.round2(account.initial + account.capital.injected),
       ...(trendPool && user.primary ? {trendUniverse:true} : {}),
       ...(pool ? {pool:{...pool, warmed:watch.reduce((n,s)=>n+Number(historyDay===today.day&&!!models.get(s.secid)?.breadth),0)}} : {}),
@@ -330,7 +330,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         const stocks = [...new Set(scope.watch.map(w => w.secid).filter(Q.isStock))];
         // 已落选的股票仍需要日线来核对早先的预测，但不把它们加回实时报价和交易范围。
         if(scope.pool)for(const batch of account.adminAuto.trendEvidence?.pending||[]){
-          if(batch.day<day)for(const item of batch.items)if(Q.isStock(item.secid))pendingIds.add(item.secid);
+          if(batch.day<day)for(const item of batch.items||[])if(Q.isStock(item.secid))pendingIds.add(item.secid);
         }
         stocks.sort((a, b) => (account.positions[b]?.shares || 0) - (account.positions[a]?.shares || 0));
         stocks.forEach(id => ids.add(id));

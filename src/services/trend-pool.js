@@ -7,7 +7,7 @@ const Q=require('./paper-quant');
 const S=require('./trend-selection');
 
 const KEY='paper_trend_selection';
-const START=5*60+30, END=9*60+15, WARM=8*60+50;
+const CAPTURE=10, START=5*60+30, END=9*60+15, WARM=8*60+50;
 const minute=at=>Math.floor(A.shanghaiClock(at).secondsOfDay/60);
 const preopen=(at,holidays)=>minute(at)>=WARM && minute(at)<570 && A.isTradingDay(L.shanghaiDateKey(at),holidays);
 const eligible=user=>user?.primary===true;
@@ -37,7 +37,9 @@ function valid(snapshot,day,holidays,now) {
   if(!snapshot||snapshot.day!==day||snapshot.previous!==A.prevTradingDay(day,holidays)
     ||!A.isTradingDay(day,holidays)||!Number.isSafeInteger(snapshot.at)||snapshot.at>now
     ||L.shanghaiDateKey(snapshot.at)!==day||minute(snapshot.at)<START||minute(snapshot.at)>=END
-    ||!validMarket(snapshot.market,day)
+    ||!validMarket(snapshot.market,day)||!Number.isSafeInteger(snapshot.market.capturedAt)
+    ||snapshot.market.capturedAt>snapshot.at||L.shanghaiDateKey(snapshot.market.capturedAt)!==day
+    ||minute(snapshot.market.capturedAt)<CAPTURE
     ||!Array.isArray(snapshot.ranked)||snapshot.ranked.length<S.TARGET
     ||snapshot.ranked.length>Math.min(S.TARGET+30,snapshot.market.prepared))return false;
   return new Set(snapshot.ranked.map(r=>r?.secid)).size===snapshot.ranked.length
@@ -48,8 +50,8 @@ function valid(snapshot,day,holidays,now) {
 }
 
 function createTrendPool({owner,portfolio,accountOf,read,write,clock=Date.now,writable,holidaysOf,corporateOf=()=>[],limitRatio,
-  countOf,pageOf,historyFor,collect=S.collect}) {
-  let running=false, cache, failure, lastAttempt=0, verified;
+  countOf,pageOf,historyFor,collect=S.collect,universe=S.universe}) {
+  let running=false, cache, failure, lastAttempt=0, verified, staged, captureAttempt=0;
   function state(user,day,holidays,at) {
     if(cache?.user!==user.id || cache.day!==day){
       const stored=read(user.id);
@@ -62,20 +64,44 @@ function createTrendPool({owner,portfolio,accountOf,read,write,clock=Date.now,wr
   function info(user,day= L.shanghaiDateKey(clock())) {
     if(!eligible(user))return null;
     const at=clock(),off=holidaysOf(),value=state(user,day,off,at);
-    const phase=value?'ready':!A.isTradingDay(day,off)?'closed':running?'running':minute(at)<START?'waiting'
+    const captured=staged?.day===day&&staged.previous===A.prevTradingDay(day,off);
+    const phase=value?'ready':!A.isTradingDay(day,off)?'closed':running?'running':minute(at)<START?(captured?'captured':'waiting')
       :minute(at)>=END?'missed':failure?.day===day?'retry':'waiting';
     return {day,phase,at:value?.at||null,previous:value?.previous||A.prevTradingDay(day,off),
       target:S.TARGET,market:value?.market||null,ranked:value?.ranked||[],
+      ...(captured?{captured:{at:staged.at,scanned:staged.scanned,active:staged.active}}:{}),
       message:!value&&failure?.day===day?failure.message:''};
   }
   async function tick() {
     if(running||!writable())return;
     const at=clock(),day=L.shanghaiDateKey(at),off=holidaysOf();
-    if(!A.isTradingDay(day,off)||minute(at)<START||minute(at)>=END)return;
+    if(!A.isTradingDay(day,off)||minute(at)<CAPTURE||minute(at)>=END)return;
     const user=owner();
     if(!eligible(user))return;
     const previous=A.prevTradingDay(day,off);
     if(state(user,day,off,at))return {detail:day+' 名单已备妥'};
+    if(staged?.day!==day||staged.previous!==previous)staged=null;
+    // 凌晨先核对全市场分页和涨跌分布。当天美股收盘后再做排名，期间不发布任何初选名单。
+    if(minute(at)<START) {
+      if(staged)return {detail:previous+' 已核对 '+staged.scanned+' 只，等待外围收盘'};
+      if(captureAttempt&&at-captureAttempt<15*60000)return {detail:'等待补取全市场行情'};
+      running=true;
+      captureAttempt=at;
+      try {
+        const guard=()=>{
+          const now=clock();
+          if(!writable()||L.shanghaiDateKey(now)!==day||minute(now)<CAPTURE||minute(now)>=START)throw new Error('采集时段或主机变化');
+        };
+        const data=await universe({countOf,pageOf,check:guard});
+        guard();
+        staged={day,previous,at:clock(),...data};
+        failure=null;
+        return {detail:previous+' 已核对 '+data.scanned+' 只，等待外围收盘'};
+      }catch(e){
+        failure={day,message:String(e.message||'数据不完整').slice(0,100)};
+        return {error:failure.message,detail:'全市场数据待补取'};
+      }finally{running=false;}
+    }
     if(lastAttempt&&at-lastAttempt<5*60000)return {detail:'等待下次重试'};
     running=true;
     lastAttempt=at;
@@ -88,7 +114,7 @@ function createTrendPool({owner,portfolio,accountOf,read,write,clock=Date.now,wr
       const account=accountOf(user),excluded=watchIds(portfolio(user).watchlist||[]);
       for(const [id,pos] of Object.entries(account.positions||{}))if(pos.shares>0)excluded.add(id);
       const result=await collect({day,previous,holidays:off,excluded,countOf,pageOf,historyFor,check,
-        corporate:corporateOf(),limitRatio});
+        corporate:corporateOf(),limitRatio,staged});
       check();
       const current=owner(),now=clock(),holidays=holidaysOf();
       if(!eligible(current)||current.id!==user.id)throw new Error('主账号已变化');
@@ -97,7 +123,7 @@ function createTrendPool({owner,portfolio,accountOf,read,write,clock=Date.now,wr
       const skip=watchIds(portfolio(current).watchlist||[]);
       for(const [id,pos] of Object.entries(accountOf(current).positions||{}))if(pos.shares>0)skip.add(id);
       const ranked=result.ranked.filter(r=>!skip.has(r.secid));
-      const snapshot={day,previous,at:now,market:result.market,ranked};
+      const snapshot={day,previous,at:now,market:{...result.market,capturedAt:staged?.at||at},ranked};
       if(!valid(snapshot,day,holidays,now))throw new Error('候选不足或交易日历已变更');
       // 独立保存当时可见的盘前名单，后续回测不可将现在的自选或排名倒灌至历史。
       const archive=(Array.isArray(old?.archive)?old.archive:[]).filter(x=>x?.day<day).slice(-249);
@@ -106,9 +132,11 @@ function createTrendPool({owner,portfolio,accountOf,read,write,clock=Date.now,wr
       write(user.id,{...snapshot,archive});
       cache={day,user:user.id,record:snapshot};
       verified={user:user.id,day,rows:result.verified};
+      staged=null;
       failure=null;
       return {detail:'已扫描 '+snapshot.market.scanned+' 只 · 盘前入选 '+S.TARGET+' 只'};
     }catch(e){
+      staged=null; // 下次从全市场重新拉取，避免重复使用无法核对的早期快照。
       failure={day,message:String(e.message||'数据不完整').slice(0,100)};
       return {error:failure.message,detail:'未发布新名单，保留自选与在管仓位'};
     }finally{running=false;}
@@ -156,4 +184,4 @@ function scope(watch,account,info) {
   return {watch:[...byId.values()],pool:{...summary,selected:top.length,self,carried}};
 }
 
-module.exports={KEY,START,END,preopen,applies,valid,createTrendPool,scope,recordFills};
+module.exports={KEY,CAPTURE,START,END,preopen,applies,valid,createTrendPool,scope,recordFills};

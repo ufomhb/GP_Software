@@ -3826,7 +3826,7 @@ function quantModelView() {
     return g&&(g.pending||g.days);
   }):[];
   const byOrigin=grouped.length?'<h4>趋势版按股票来源核对</h4>'
-    +'<p class="admin-note">按当天首次有效预测归类。两组股票和行情可能不同，命中率差异不能直接说明选股改善了收益。缺少来源的旧记录仅计入总体。</p>'
+    +'<p class="admin-note">按当天首次有效预测归类。各组股票和行情可能不同，命中率差异不能直接说明选股改善了收益。缺少来源的旧记录仅计入总体。</p>'
     +quantTable(['股票来源','核对日','已核对','方向命中','看涨后上涨','待核对','无法核对'],grouped.map(([key,label])=>{
       const g=e.origins[key], m=g.model;
       return [label,Number(g.days),Number(m.n),m.n?quantRate(m.accuracy):'—',
@@ -3947,7 +3947,7 @@ function renderQuant(d) {
   }
   quantModelView();
   quantWarning([!d.writable && '请到活动主机管理策略。', d.error, d.risk?.haltedAt && '回撤已于 ' + fmtDateTime(d.risk.haltedAt) + ' 触线，自动停买。',
-    d.incomplete && '持仓估值不完整或除权待入账，已停买。', d.today.halted && '日亏触线，暂停开仓。', !d.eligible && '请先添加支持的沪深股票。'].filter(Boolean).join(' '));
+    d.incomplete && '持仓估值不完整或除权待入账，已停买。', d.today.halted && '日亏触线，暂停开仓。', !d.eligible && !d.pool && '请先添加支持的沪深股票。'].filter(Boolean).join(' '));
   renderCards($('#quantCards'), [
     { label: '可用现金（元）', value: quantMoney(d.available), sub: '已扣冻结资金', tone: 'accent' },
     { label: '自动卖出累计盈亏', value: quantPnl(d.realized), sub: '共 ' + n(d.count) + ' 笔自动买卖' },

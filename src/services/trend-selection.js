@@ -57,7 +57,7 @@ function tradable(row) {
 }
 
 // 全市场统计含北交所。实际选股限于量化执行器已有风控支持的普通沪深 A 股。
-function screen({rows,context,excluded}) {
+function breadth(rows) {
   const markets={sh:0,sz:0,bj:0};
   const active=[];
   for (const s of rows) {
@@ -68,7 +68,13 @@ function screen({rows,context,excluded}) {
       && Number.isFinite(s.pct) && s.high>=Math.max(s.open,s.price) && s.low<=Math.min(s.open,s.price)) active.push(s);
   }
   if (active.length<.85*rows.length) throw new Error('前一交易日有效行情不足');
+  if(Object.values(markets).some(n=>!n)) throw new Error('沪深北交易所行情不完整');
   const up=active.filter(s=>s.pct>0).length, down=active.filter(s=>s.pct<0).length;
+  return {markets,active,up,down};
+}
+
+function screen({rows,context,excluded}) {
+  const {markets,active,up,down}=breadth(rows);
   // 退潮和外围下跌时，更多考虑流动性与较小的日内振幅。仅改变筛选排序，不改变模型阈值。
   const pressure=clamp(.5-.18*context.outside-.12*context.indexPct-.35*(up-down)/active.length);
   const ranked=[];
@@ -132,28 +138,27 @@ function enoughHistory(row,history,{day,previous,holidays,index,corporate,limitR
   return labels>=Model.MIN_TEST;
 }
 
-async function collect({day,previous,holidays,excluded,countOf,pageOf,historyFor,check,corporate=[],
-  limitRatio=q=>/^(30|68)/.test(q.code)?.2:.1,
-  sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}) {
-  const verified=new Map();
-  async function parallel(input,n,fn) {
-    const output=new Array(input.length);
-    let cursor=0,failed;
-    await Promise.all(Array.from({length:n},async()=>{
-      while(!failed && cursor<input.length) {
-        const i=cursor++;
-        try { check(); output[i]=await fn(input[i]); }
-        catch(e){ failed=e; }
-      }
-    }));
-    if (failed) throw failed;
-    return output;
-  }
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function parallel(input,n,check,fn) {
+  const output=new Array(input.length);
+  let cursor=0,failed;
+  await Promise.all(Array.from({length:n},async()=>{
+    while(!failed && cursor<input.length) {
+      const i=cursor++;
+      try { check(); output[i]=await fn(input[i]); }
+      catch(e){ failed=e; }
+    }
+  }));
+  if (failed) throw failed;
+  return output;
+}
+
+async function universe({countOf,pageOf,check,sleep=wait}) {
   check();
   const expected=await countOf();
   if (!Number.isSafeInteger(expected) || expected<MINIMUM || expected>15000) throw new Error('全市场总数未通过核对');
   const pages=Array.from({length:Math.ceil(expected/100)},(_,i)=>i+1);
-  const rows=(await parallel(pages,3,async page=>{
+  const rows=(await parallel(pages,3,check,async page=>{
     const size=Math.min(100,expected-100*(page-1));
     for(let i=0;i<3;i++){
       await sleep(i?i*900:250);
@@ -164,17 +169,25 @@ async function collect({day,previous,holidays,excluded,countOf,pageOf,historyFor
     throw new Error('全市场第 '+page+' 页缺失或不完整');
   })).flat();
   if(rows.length!==expected || new Set(rows.map(s=>s.symbol)).size!==expected) throw new Error('全市场分页数量或唯一性异常');
+  const {active,up,down}=breadth(rows);
+  check();
+  return {rows,scanned:expected,active:active.length,up,down};
+}
+
+async function collect({day,previous,holidays,excluded,countOf,pageOf,historyFor,check,corporate=[],staged,
+  limitRatio=q=>/^(30|68)/.test(q.code)?.2:.1,sleep=wait}) {
+  const verified=new Map();
+  const {rows}=staged||await universe({countOf,pageOf,check,sleep});
   const ids=[Model.INDEX,...BENCHMARKS.map(([key])=>key)];
-  const bars=await parallel(ids,3,async id=>{
+  const bars=await parallel(ids,3,check,async id=>{
     try{return await historyFor(id,id===Model.INDEX?Model.HISTORY:12);}catch{return null;}
   });
   const context=environment({day,previous,holidays,index:bars[0],overseas:new Map(ids.map((id,i)=>[id,bars[i]]))});
   const {ranked,market}=screen({rows,context,excluded});
-  if(Object.values(market.markets).some(n=>!n)) throw new Error('沪深北交易所行情不完整');
   if(ranked.length<TARGET) throw new Error('可交易的候选不足 100 只');
   verified.set(Model.INDEX,bars[0]);
   const shortlist=ranked.slice(0,200);
-  const result=(await parallel(shortlist,3,async item=>{
+  const result=(await parallel(shortlist,3,check,async item=>{
     await sleep(180);check();
     let h;
     try{ h=await historyFor(item.secid,Model.HISTORY); }catch{return null;}
@@ -196,4 +209,4 @@ async function collect({day,previous,holidays,excluded,countOf,pageOf,historyFor
     ranked:prepared.slice(0,TARGET+30),verified};
 }
 
-module.exports={TARGET,MINIMUM,BENCHMARKS,environment,screen,refine,collect};
+module.exports={TARGET,MINIMUM,BENCHMARKS,environment,screen,refine,universe,collect};

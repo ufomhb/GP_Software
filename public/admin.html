@@ -8,9 +8,9 @@
   <meta name="robots" content="noindex,nofollow">
   <title>寰球智投 · 后台管理</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1320'/%3E%3Cpath d='M14 42 26 26l9 10 15-18' stroke='%2338bdf8' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/css/app.css?v=2.52.0">
-  <link rel="stylesheet" href="/css/admin.css?v=2.52.0&amp;tabs=2">
-  <link rel="stylesheet" href="/css/admin-quant-live.css?v=2.52.0">
+  <link rel="stylesheet" href="/css/app.css?v=2.53.0">
+  <link rel="stylesheet" href="/css/admin.css?v=2.53.0&amp;tabs=2">
+  <link rel="stylesheet" href="/css/admin-quant-live.css?v=2.53.0">
 </head>
 <body class="admin-body">
   <!-- 登录 -->
@@ -827,7 +827,7 @@
             <p>回撤用掉限额的 20% 后，按回撤收紧预算。达到限额一半时只剩四成预算，并退出低于 20 日均线的股票。谨慎档在这个基础上按四分之一预算试仓。总仓位上限约束新增买入，实际回撤可能超过停买线。</p>
           </details>
           <details class="quant-notes" id="quantTrendNotes" hidden><summary>趋势版如何识别上涨与控制回撤</summary>
-            <p>主账号每个交易日 05:30 按上一交易日沪深北行情和美港指数筛选 100 只沪深普通 A 股，与自选合并去重，08:50 起预热。每轮统一计算市场广度，共用账户预算和风控。入选只代表参与扫描。入选股自动建仓后，次日落选仍管理到该轮持仓结束。</p>
+            <p>主账号每个交易日 00:10 开始采集上一交易日沪深北行情，05:30 结合沪深 300 与美港指数筛选 100 只沪深普通 A 股，与自选合并去重，08:50 起预热。每轮统一计算市场广度，共用账户预算和风控。入选只代表参与扫描。入选股自动建仓后，次日落选仍管理到该轮持仓结束。</p>
             <p>盘前数据不完整时会重试，09:15 前仍未成功则仅使用自选和仍在管理的持仓。下方回测继续使用所选自选名单，不将今天的入选股回填至历史。</p>
             <p>信号时沪深 300 高于 20 日均线，且高于 20 个交易日前的收盘价，才归入上升期。此时结合指数当日涨跌相对波动、距当日低点的幅度和个股近 5 日相对 60 日成交量修正看涨概率。核对目标是次日开盘至再下一个交易日开盘。</p>
             <p>沿用增强版的市场广度和波动预算。原本允许完整预算、但指数 20 日涨幅未转正时，单股只用四分之一预算。谨慎档按增强版概率和技术分筛选。上升期指数近 10 日至少 5 天上涨，且修正后看涨概率超过 50% 时，可按谨慎档试仓。</p>
@@ -1252,10 +1252,10 @@
       <div class="admin-modal-body" id="clBody"></div>
     </div>
   </div>
-  <script src="/js/admin-research.js?v=2.52.0"></script>
-  <script src="/js/admin-witness.js?v=2.52.0"></script>
-  <script src="/js/admin-quant-live.js?v=2.52.0"></script>
-  <script src="/js/admin.js?v=2.52.0"></script>
+  <script src="/js/admin-research.js?v=2.53.0"></script>
+  <script src="/js/admin-witness.js?v=2.53.0"></script>
+  <script src="/js/admin-quant-live.js?v=2.53.0"></script>
+  <script src="/js/admin.js?v=2.53.0"></script>
   <dialog id="opsDialog" aria-labelledby="opsTitle">
     <form method="dialog"><div class="admin-card-head"><h2 id="opsTitle"></h2><button class="admin-btn" value="cancel">关闭</button></div></form>
     <div id="opsContent"></div>

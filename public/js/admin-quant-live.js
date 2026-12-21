@@ -86,7 +86,7 @@ window.mountQuantLive = function (ui) {
     }
     box.hidden=!p;
     if(!p){box.replaceChildren();return;}
-    const phase={ready:'已完成',running:'进行中',retry:'待重试',closed:'休市',waiting:'尚未开始',missed:'未发布'};
+    const phase={ready:'已完成',running:'进行中',retry:'待重试',closed:'休市',waiting:'等待数据',captured:'等待外围收盘',missed:'未发布'};
     const market=p.market;
     const headline=[
       esc(p.day)+' · 盘前选股'+esc(phase[p.phase]||''),
@@ -96,14 +96,15 @@ window.mountQuantLive = function (ui) {
       p.selected>0 && d.items.some(x=>x.price>0) && '新增股模型就绪 '+digits(d.items.filter(x=>x.origin==='selected'&&x.prediction?.ready).length,0)+' 只',
     ].filter(Boolean);
     const note=market ? [
-      time(p.at)+' 完成',esc(p.previous)+' 沪深北 '+digits(market.scanned,0)+' 只',
+      market.capturedAt&&time(market.capturedAt)+' 采集',time(p.at)+' 入选',esc(p.previous)+' 沪深北 '+digits(market.scanned,0)+' 只',
       '有效 '+digits(market.active,0)+' 只','涨 '+digits(market.up,0)+' / 跌 '+digits(market.down,0),
       '复核 '+digits(market.verified,0)+' / '+digits(market.checked,0)+' 只',
       '样本充足 '+digits(market.prepared,0)+' 只',
       '沪深 300 '+pct(market.indexPct),
       ...(market.external||[]).map(x=>esc(x.name)+' '+pct(x.pct)+'（'+esc(x.day.slice(5))+'）'),
       market.missing?.length && '缺报 '+esc(market.missing.join('、')),
-    ] : ['交易日 05:30 开始筛选，08:50 开始预热。',esc(p.message||'')];
+    ] : [p.captured&&time(p.captured.at)+' 已采集沪深北 '+digits(p.captured.scanned,0)+' 只',
+      '交易日 00:10 采集沪深北行情，05:30 结合外围收盘筛选，08:50 开始预热。',esc(p.message||'')];
     box.innerHTML='<div>'+headline.join('　')+'</div><div>'+note.filter(Boolean).join(' · ')+'</div>';
   }
 
