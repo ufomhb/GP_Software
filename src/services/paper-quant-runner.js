@@ -279,8 +279,14 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       const equity=observation||result.incomplete?null:result.account.adminAuto.risk?.equity;
       const report = { at:now, version, rows, incomplete:result.incomplete, equity,
         error: [missing && '部分行情请求失败，缺报标的未交易', result.marketIssue, adaptive && modelError].filter(Boolean).join('。') };
+      // 落选仓清仓后立即离开下一轮名单。本轮覆盖、成交按当时的快照保留。
+      const carried=scope.pool?.carried ? rows.filter(r=>r.origin==='carry') : [];
       const scans = [...(account.adminAuto.scans||[]), {at:now, version, observation:!!observation,
         count:rows.length, scored:rows.filter(r=>r.score!=null).length, signals:result.trades.length,
+        ...(scope.pool ? { buys:result.trades.filter(t=>t.side==='buy').length,
+          sells:result.trades.filter(t=>t.side==='sell').length } : {}),
+        ...(carried.length ? { carried:carried.length, carryQuoted:carried.filter(r=>r.price>0).length,
+          carryReady:carried.filter(r=>r.prediction?.ready).length } : {}),
         ...(adaptive ? { modelReady: rows.filter(r => r.prediction?.ready).length,
           modelPassed: rows.filter(r => r.prediction?.quality?.passed).length } : {}),
         skipped:rows.filter(r=>r.action==='skip').length, incomplete:result.incomplete }].slice(-30);

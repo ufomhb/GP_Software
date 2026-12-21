@@ -263,6 +263,17 @@ test('DOM：趋势版 100 只加 25 只自选，盘中、涨跌和历史曲线�
     get('#qlSync').click();await ui.tick();
     assert.doesNotMatch(get('#qlNotice').textContent,/无有效报价/);
     assert.match(get('#qlPool').textContent,/有效报价 5\/5/);
+    // 刚卖出的落选仓已经离开当前名单，但卖出时参与了当轮扫描。
+    data.items.length=125;data.eligible=125;data.pool.carried=0;
+    Object.assign(data.scans[0],{count:130,skipped:125,modelReady:130,carried:5,carryQuoted:5,carryReady:5,
+      signals:5,buys:0,sells:5});
+    Object.assign(data.operations[0],{side:'sell',origin:'carry'});
+    get('#qlSync').click();await ui.tick();
+    assert.match(get('#qlMetrics').textContent,/本轮模拟成交.*买 0.*卖 5/);
+    assert.match(get('#qlPool').textContent,/扫描范围 125 只/);
+    assert.match(get('#qlFeed').textContent,/落选在管/);
+    get('[data-feed="scans"]').click();
+    assert.match(get('#qlFeed').textContent,/130.*落选在管 5 只.*有效报价 5.*模型就绪 5/);
     get('[data-series=history]').click();same('+852.00 元');
     get('[data-series=meanPct]').click();same('+0.40%');
     get('[data-series=pnl]').click();same('-450.40 元');

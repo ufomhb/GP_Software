@@ -82,6 +82,7 @@
 #qlPool { padding: 11px 14px; border-left: 3px solid var(--ql-line); margin-top: 14px;
   background: #53d5fe0c; font-size: 13px; line-height: 1.7; border-radius: 2px 8px 8px 2px; }
 #qlPool b { color: var(--ql-line); }
+#qlPool > div:first-child { display: flex; flex-wrap: wrap; gap: 1px 13px; }
 #qlPool > div + div { color: var(--ql-sub); font-size: 12px; margin-top: 4px; }
 .ql-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1.82fr) minmax(305px, 1fr); }
 .ql-switch { display: inline-flex; align-items: center; padding: 3px; border-radius: 8px; background: #070f1d; }
@@ -230,6 +231,7 @@ summary.ql-columns::after {
 }
 .ql-row[open] summary.ql-columns::after { transform: rotate(225deg); top: calc(50% - 2px); }
 .ql-columns small { display: block; font-size: 11.5px; line-height: 1.5; margin-top: 3px; color: var(--ql-sub); }
+.ql-row .ql-columns > span:first-child small { word-break: keep-all; }
 .ql-columns > :nth-child(2) .ql-up + small { color: var(--ql-rise); }
 .ql-columns > :nth-child(2) .ql-down + small { color: var(--ql-fall); }
 .ql-price-change { animation: qlPrice 1.4s ease-out; }

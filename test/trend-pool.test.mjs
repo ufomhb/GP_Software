@@ -353,11 +353,15 @@ test('隔夜换榜 100 + 25 + 5，重启后优先预热落选仓，缺报不卖�
   assert.match(rows.find(r=>r.secid===missing).reason,/缺报/);
   assert.equal(raw.adminAuto.daily.buys,0);
   assert.equal(runner.live(user).eligible,126);
+  const scan=runner.live(user).scans[0];
+  assert.deepEqual([scan.count,scan.carried,scan.carryQuoted,scan.carryReady,scan.buys,scan.sells],[130,5,4,4,0,4]);
   assert.deepEqual(raw.adminAuto.poolOwned,{[missing]:1});
   hm='09:32';missing='';
   await runner.tick();
   assert.equal(raw.trades.filter(t=>t.side==='sell'&&t.signal.origin==='carry').length,5);
   assert.deepEqual(raw.adminAuto.poolOwned,{});
+  assert.equal(runner.live(user).operations.filter(t=>t.side==='sell'&&t.origin==='carry').length,5);
+  assert.equal(runner.live(user).scans[0].sells,1);
   assert.equal(runner.live(user).pool.carried,0);
   assert.equal(runner.live(user).eligible,125);
   batches.length=0;hm='09:33';await runner.tick();

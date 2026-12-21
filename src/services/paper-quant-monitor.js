@@ -132,8 +132,9 @@ function view(account, version, holidays=[]) {
   // 限制在当前启动版本。观察中仅返回拟操作，不返回旧版本的模拟成交。
   const operations = state.observeOnly ? (track?.plans || []).slice().reverse()
     : account.trades.filter(t => t.source === 'quant' && t.signal?.version === version)
-      .slice(-60).reverse().map(({ ts, secid, name, side, shares, price, fee, realized, note }) =>
-        ({ ts, secid, name, side, shares, price, fee, realized, note }));
+      .slice(-60).reverse().map(({ ts, secid, name, side, shares, price, fee, realized, note, signal }) =>
+        ({ ts, secid, name, side, shares, price, fee, realized, note,
+          ...(signal?.origin==='carry' ? {origin:'carry'} : {}) }));
   return {
     operations,
     scans: (state.scans || []).filter(s => s.version === version).slice(-30).reverse(),

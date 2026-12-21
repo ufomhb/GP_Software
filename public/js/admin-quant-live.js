@@ -114,7 +114,7 @@ window.mountQuantLive = function (ui) {
       market.missing?.length && '缺报 '+esc(market.missing.join('、')),
     ] : [p.captured&&time(p.captured.at)+' 已采集沪深北 '+digits(p.captured.scanned,0)+' 只',
       '交易日 00:10 采集沪深北行情，05:30 结合外围收盘筛选，08:50 开始预热。',esc(p.message||'')];
-    box.innerHTML='<div>'+headline.join('　')+'</div><div>'+note.filter(Boolean).join(' · ')+'</div>';
+    box.innerHTML='<div><span>'+headline.join('</span> <span>')+'</span></div><div>'+note.filter(Boolean).join(' · ')+'</div>';
   }
 
   function accounting(d) {
@@ -132,8 +132,12 @@ window.mountQuantLive = function (ui) {
   function summary(d) {
     const adaptive = !!d.rules.engine && d.rules.engine !== 'rules';
     const rows = d.items, ready = adaptive ? d.model.ready : d.scored;
-    const count = side => rows.filter(r => action(r) === side).length;
-    const skipped = rows.filter(r => r.action === 'skip').length;
+    const scanned = d.lastAt && (!d.pool || stamp(d.lastAt).slice(0,10)===d.today.day);
+    // 当前名单已剔除清仓的落选股，本轮成交须使用成交当时归档的笔数。
+    const scan = scanned && d.pool ? d.scans.find(x=>x.at===d.lastAt&&finite(x.buys)&&finite(x.sells)) : null;
+    const buys = scan?.buys ?? rows.filter(r => action(r)==='buy').length;
+    const sells = scan?.sells ?? rows.filter(r => action(r)==='sell').length;
+    const skipped = scan?.skipped ?? rows.filter(r => r.action === 'skip').length;
     const held = rows.filter(r => r.held > 0).length;
     const risk = d.risk, today = d.today;
     const metric = (title, value, sub) =>
@@ -143,9 +147,9 @@ window.mountQuantLive = function (ui) {
     $('#qlMetrics').innerHTML =
       metric(adaptive ? '模型就绪' : '技术评分覆盖', `${number(ready)} <i>/ ${number(d.eligible)} 只</i>`,
         adaptive ? `短期验证通过 ${number(d.model.passed)} 只` : `买入 ≥ ${number(d.rules.buyScore)} 分 · 卖出 ≤ ${number(d.rules.sellScore)} 分`)
-      + metric(d.observeOnly ? '本轮拟操作' : '本轮模拟成交', d.lastAt
-        ? `<span class="ql-up">${signal}买 ${count('buy')}</span>　<span class="ql-down">${signal}卖 ${count('sell')}</span>` : '—',
-        d.lastAt ? `持有或观望 ${rows.length - skipped - count('buy') - count('sell')} 只 · 跳过 ${skipped} 只` : '等待本轮判断')
+      + metric(d.observeOnly ? '本轮拟操作' : '本轮模拟成交', scanned
+        ? `<span class="ql-up">${signal}买 ${buys}</span>　<span class="ql-down">${signal}卖 ${sells}</span>` : '—',
+        scanned ? `持有或观望 ${(scan?.count ?? rows.length) - skipped - buys - sells} 只 · 跳过 ${skipped} 只` : '等待本轮判断')
       + '<div id="qlCurrentMetric"></div>'
       + metric('全户可用现金 · 元', digits(d.available),
         `在管持仓 ${held} 只` + (risk && !d.observeOnly ? ' · 回撤 ' + digits(risk.current) + '%' : ''));
@@ -192,13 +196,14 @@ window.mountQuantLive = function (ui) {
         title = x.incomplete ? '估值不全' : '扫描完成';
         detail = `${finite(x.modelReady) ? '模型就绪 ' + x.modelReady : '已评分 ' + x.scored} / ${x.count}`;
         note = `跳过 ${x.skipped} 只　·　${x.observation ? '拟操作' : '成交'} ${x.signals} 笔`;
+        if (x.carried) note += ` · 落选在管 ${x.carried} 只，有效报价 ${x.carryQuoted}，模型就绪 ${x.carryReady}`;
       } else {
         kind = x.side === 'buy' ? 'buy' : 'sell';
         title = (d.observeOnly ? '拟' : '') + (kind === 'buy' ? '买入' : '卖出') + '　' + (x.name || code(x));
         detail = `${code(x)} · ${digits(x.shares, 0)} 股 ${d.observeOnly ? '· 扫描价' : '×'} ${digits(x.price)} 元`;
         if (!d.observeOnly) detail += ` · 费用 ${digits(x.fee)}`;
         if (finite(x.realized)) detail += ` · 已实现 ${signed(x.realized)}`;
-        note = x.note;
+        note = x.origin==='carry' ? '落选在管 · '+(x.note||'') : x.note;
       }
       const stampHtml = `<time>${esc(label)}</time>`;
       const locate = minutes.has(Math.floor(at / 60000))
