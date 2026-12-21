@@ -11143,19 +11143,12 @@ async function openSector(code, name) {
       <div class="empty">正在加载板块资金与成分股…</div>
     </div>`, 'drawer-overlay');
   try {
-    // 新浪口径的板块代码是 new_xxx / gn_xxx，没有对应的东财板块资金与成分股。
+    // 新浪板块可查看成分股，东财的分时资金仅适用于 BK 代码。
     const emSector = /^BK\d+$/i.test(code);
-    const [flowRes, consRes] = await Promise.allSettled(
-      emSector
-        ? [
-            api(`/api/flow?secid=90.${encodeURIComponent(code)}`),
-            api(`/api/sector/constituents?code=${encodeURIComponent(code)}`),
-          ]
-        : [
-            Promise.reject(new Error('该板块来自新浪口径')),
-            Promise.resolve({ items: [], unavailable: true }),
-          ],
-    );
+    const [flowRes, consRes] = await Promise.allSettled([
+      emSector ? api(`/api/flow?secid=90.${encodeURIComponent(code)}`) : null,
+      api(`/api/sector/constituents?code=${encodeURIComponent(code)}`),
+    ]);
     const flow = flowRes.status === 'fulfilled' ? flowRes.value : null;
     const cons = consRes.status === 'fulfilled' ? consRes.value : { items: [], unavailable: true };
     const quote = [...((state.sectors.industry && state.sectors.industry.items) || []), ...((state.sectors.concept && state.sectors.concept.items) || [])]
@@ -11163,6 +11156,7 @@ async function openSector(code, name) {
     const drawer = $('.drawer');
     if (!drawer) return;
     const items = cons.items || [];
+    const sina = cons.source === 'sina';
     const flowLast = flow && isNum(flow.last) ? flow.last : null;
     drawer.innerHTML = `
       <div class="drawer-head"><div><div class="eyebrow">SECTOR DETAIL</div><h2>${esc(name || (quote && quote.name) || code)}</h2><span class="code">${esc(code)}</span></div><button class="modal-close" data-close>×</button></div>
@@ -11177,17 +11171,16 @@ async function openSector(code, name) {
         <div class="snapshot-item"><span>成交额</span><b>${isNum(quote.amountYi) ? `${nf(quote.amountYi, 1)} 亿` : '--'}</b></div>
         <div class="snapshot-item"><span>涨跌家数</span><b><span class="tone-up">${quote.up ?? '--'}</span> / <span class="tone-down">${quote.down ?? '--'}</span></b></div>
       </div>` : ''}
-      ${!emSector ? '<div class="empty" style="margin:10px 0">该板块来自新浪口径，分时资金与成分股需切回东方财富后查看。</div>' : ''}
       <div class="panel-head"><div><h3>分时主力资金</h3><span class="muted small">当日累计 · 亿元</span></div><span class="badge ${flowLast !== null ? `tone-${toneOf(flowLast)}` : ''}">${flowLast === null ? '--' : yiFmt(flowLast)}</span></div>
       ${flow && flow.points && flow.points.length ? '<div id="sectorDrawerFlow" style="height:220px;margin-bottom:10px"></div>' : '<div class="empty" style="margin-bottom:10px">板块分时资金暂不可用</div>'}
-      ${items.length ? `<div class="panel-head"><div><h3>成分股资金流 TOP</h3><span class="muted small">按主力净流入排序</span></div><span class="badge">${items.length} 只</span></div>
+      ${items.length ? `<div class="panel-head"><div><h3>${sina ? '成分股涨幅榜' : '成分股资金流 TOP'}</h3><span class="muted small">${sina ? esc(cons.note) : '按主力净流入排序'}</span></div><span class="badge">${items.length} 只</span></div>
       <div class="table-scroll"><table class="table">
-        <thead><tr><th>个股</th><th>最新</th><th>涨跌</th><th>主力净流入</th></tr></thead>
+        <thead><tr><th>个股</th><th>最新</th><th>涨跌</th><th>${sina ? '成交额' : '主力净流入'}</th></tr></thead>
         <tbody>${items.map((q) => `<tr data-stock-secid="${esc(q.secid)}">
           <td><span class="t-name">${esc(cleanName(q.name))}</span><span class="t-code">${esc(q.code)}</span></td>
           <td class="t-price">${stockFmt(q.price)}</td>
           <td class="t-chg ${toneClass(q.pct)}">${pctFmt(q.pct)}</td>
-          <td class="t-chg ${toneClass(q.mainYi)}">${yiFmt(q.mainYi)}</td>
+          <td class="t-chg ${sina ? '' : toneClass(q.mainYi)}">${yiFmt(sina ? q.amountYi : q.mainYi)}</td>
         </tr>`).join('')}</tbody>
       </table></div>` : `<div class="empty">成分股明细接口暂时受限；<br><button class="text-link mt8" data-close data-goto="china">查看全市场个股资金榜 →</button></div>`}`;
     if (flow && flow.points && flow.points.length) flowLine($('#sectorDrawerFlow'), flow);
@@ -11286,7 +11279,7 @@ function renderSourceBanner() {
       <b class="sb-compact">${esc(summary)}</b>
       <span>${fallbackCaps
         .map((c) => c.unavailable ? `${esc(c.label)}暂无数据`
-          : `${esc(c.label)} · ${c.builtin ? '内置来源' : esc(sourceLabelOf(c.primary || c.providers[0].key))} → ${esc(sourceLabelOf(c.active))}`)
+          : `${esc(c.label)}：${c.builtin ? '内置来源' : esc(sourceLabelOf(c.primary || c.providers[0].key))} → ${esc(sourceLabelOf(c.active))}`)
         .join(' · ')}${losses.length ? `。${esc(losses.join('；'))}` : ''}</span>
     </div>
     <button class="btn small" data-source-open>查看数据源</button>

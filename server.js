@@ -7424,6 +7424,7 @@ function sourceSummary(caps = ['quotes']) {
 }
 
 async function emSectorConstituents(code) {
+  if (!/^BK\d+$/i.test(code)) throw Object.assign(new Error('非东财板块代码'), { soft: true });
   const fields = 'f2,f3,f6,f12,f13,f14,f62,f100,f184';
   const url =
     'https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=20&po=1&np=1&fltt=2&invt=2' +
@@ -7432,8 +7433,40 @@ async function emSectorConstituents(code) {
   return {
     code,
     items: (json?.data?.diff || []).map((d) => normalizeQuote(d, 'stock')),
+    source: 'eastmoney',
     updatedAt: Date.now(),
   };
+}
+
+// 新浪口径只取一页展示。东财代码必须在本地清单中找到名称且与同类新浪板块完全匹配。
+async function sinaSectorConstituents(code) {
+  let node;
+  if (/^(new|gn)_[a-z0-9_]+$/i.test(code)) {
+    const map = await getSinaNodeMap(code.startsWith('new_') ? 'industry' : 'concept');
+    node = [...map.values()].find(x => x.node === code);
+  } else if (/^BK\d+$/i.test(code)) {
+    const boards = await getBoards();
+    for (const type of ['industry', 'concept']) {
+      const board = boards[type]?.find(x => x.code === code);
+      if (board) {
+        node = (await getSinaNodeMap(type)).get(board.name);
+        break;
+      }
+    }
+  }
+  if (!node || !/^(new|gn)_[a-z0-9_]+$/i.test(node.node)) {
+    throw Object.assign(new Error('新浪没有同名板块'), { soft: true });
+  }
+  return cached('sina-sector-detail:' + node.node, 60000, async () => {
+    const rows = await datacenter.sinaMarketPage(1, 20, 'changepercent', 0, node.node);
+    const items = rows.filter(x => /^(sh|sz|bj)\d{6}$/.test(x.symbol) && x.symbol.slice(2) === x.code &&
+      x.price > 0 && Number.isFinite(x.pct)).map(x => ({
+      secid: (x.symbol.startsWith('sh') ? '1.' : '0.') + x.code, code: x.code, name: x.name,
+      pct: x.pct, price: x.price, amountYi: x.amountYi, mainYi: null,
+    }));
+    return { code, items, source: 'sina', partial: true, updatedAt: Date.now(),
+      note: '新浪同名板块 · 按涨幅排序，最多 20 只。成分范围可能与东财不同。' };
+  });
 }
 
 registerSource(
@@ -7503,8 +7536,9 @@ registerSource(
   'sectorDetail',
   {
     eastmoney: (code) => emSectorConstituents(code),
+    sina: (code) => sinaSectorConstituents(code),
   },
-  ['BK1036'],
+  ['BK1041'],
 );
 
 function applySourceConfig(req, q) {
