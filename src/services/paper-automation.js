@@ -207,6 +207,12 @@ function auctionInfo(now = Date.now(), holidays = null) {
   return { phase: 'none', label: '', canCancel: true, inAuction: false, note: '' };
 }
 
+// 中航电测于 2025-02-17 更名为中航成飞，代码由 300114 变为 302132。
+// 保留历史代码的板块判定，未核实的其他 302 代码不自动纳入。
+function isChiNextCode(code) {
+  return /^(300|301)\d{3}$/.test(code) || code === '302132';
+}
+
 /**
  * 价格笼子（有效竞价范围）：创业板 / 科创板 ±2%，北交所 ±5%，主板不设。
  * 只在 trading.priceCage 打开时校验，基准价取最新成交价。
@@ -214,7 +220,7 @@ function auctionInfo(now = Date.now(), holidays = null) {
 function priceCageRatioOf(secid) {
   const s = String(secid || '');
   const code = s.includes('.') ? s.split('.')[1] : s;
-  if (/^(300|301|688|689)\d{3}$/.test(code)) return 0.02;
+  if (isChiNextCode(code) || /^(688|689)\d{3}$/.test(code)) return 0.02;
   if (/^(4|8|920)\d{5}$/.test(code)) return 0.05;
   return 0;
 }
@@ -256,7 +262,7 @@ function orderShareCapOf(secid, type = 'limit') {
   const code = s.includes('.') ? s.split('.')[1] : s;
   const market = type === 'market';
   if (/^(688|689)\d{3}$/.test(code)) return { max: market ? 50000 : 100000, board: '科创板' };
-  if (/^(300|301)\d{3}$/.test(code)) return { max: market ? 150000 : 300000, board: '创业板' };
+  if (isChiNextCode(code)) return { max: market ? 150000 : 300000, board: '创业板' };
   if (/^(4|8|920)\d{5}$/.test(code)) return { max: 1000000, board: '北交所' };
   return { max: 1000000, board: '主板 / 场内基金' };
 }
@@ -1827,6 +1833,7 @@ module.exports = {
   shanghaiClock,
   tradingSessionInfo,
   auctionInfo,
+  isChiNextCode,
   priceCageRatioOf,
   priceCageCheck,
   orderShareCapOf,

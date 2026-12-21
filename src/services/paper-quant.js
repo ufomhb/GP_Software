@@ -52,7 +52,8 @@ function settings(input) {
 
 function isStock(id) {
   // 只纳入可通过现有行情源确认市场的沪深普通 A 股。排除指数、ETF、转债、B 股。
-  return /^(1\.(60[0135]|688)|0\.(00[0123]|30[01]))\d{3}$/.test(id);
+  return /^(1\.(60[0135]|688)|0\.00[0123])\d{3}$/.test(id)
+    || (typeof id === 'string' && id.startsWith('0.') && A.isChiNextCode(id.slice(2)));
 }
 
 function session(now, holidays) {

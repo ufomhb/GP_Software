@@ -41,6 +41,19 @@ function fixture() {
 }
 const ready=async()=>S.collect(fixture().params);
 
+test('沪深全市场筛选覆盖改码后的创业板股票，自选排重仍然生效', async()=>{
+  const {params,rows}=fixture();
+  const price=rows[2000].price;
+  Object.assign(rows[2000],{code:'302132',symbol:'sz302132',name:'中航成飞',amountYi:500,turnover:3,pct:4,
+    open:price-.01,high:price,low:price-.02});
+  const all=await S.collect(params);
+  assert.equal(all.market.eligible,3995);
+  assert.equal(all.verified.has('0.302132'),true);
+  const own=await S.collect({...params,excluded:new Set([...params.excluded,'0.302132'])});
+  assert.equal(own.market.eligible,3994);
+  assert.equal(own.verified.has('0.302132'),false);
+});
+
 test('沪深北按页核全，指数使用最近已收盘日；自选、停牌、风险股、新股和近涨停不进入新增排名', async()=>{
   const {params,rows}=fixture();
   let attempts=0;

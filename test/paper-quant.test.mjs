@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Q from '../src/services/paper-quant.js';
+import A from '../src/services/paper-automation.js';
 import L from '../src/services/paper-ledger.js';
 import { createQuantRunner } from '../src/services/paper-quant-runner.js';
 import { quoteTimestamp, emNormalizeQuote } from '../lib/marketdata.js';
@@ -32,6 +33,23 @@ function run(opts = {}) {
   return Q.evaluate({ account: makeAccount(), watch, quotes: new Map([[id, quote()]]),
     histories: new Map([[id, history()]]), now, holidays: [], cfg, ...common, ...opts });
 }
+
+test('中航成飞新旧代码都按创业板处理，不扩大到其他未确认的证券', () => {
+  for (const secid of ['0.300114', '0.301001', '0.302132']) {
+    assert.equal(Q.isStock(secid), true);
+    assert.equal(A.priceCageRatioOf(secid), 0.02);
+    assert.deepEqual(A.orderShareCapOf(secid, 'limit'), { board: '创业板', max: 300000 });
+    assert.deepEqual(A.orderShareCapOf(secid, 'market'), { board: '创业板', max: 150000 });
+  }
+  for (const reject of ['0.302133', '1.302132', '0.3021320', '0.302132.X', '302132', '0.159915', null]) {
+    assert.equal(Q.isStock(reject), false);
+  }
+  const secid = '0.302132';
+  const x = run({ watch: [{ secid, name: '中航成飞', code: '302132' }],
+    quotes: new Map([[secid, quote(secid, {name: '中航成飞'})]]),
+    histories: new Map([[secid, history()]]), limitRatio: () => 0.2 });
+  assert.deepEqual(x.trades.map(f => f.secid), [secid]);
+});
 
 test('只解析上游完整时间，只有日期、无效日期、缺失时间不可供自动交易', () => {
   for (const stamp of ['20261217100000', '2026-12-17 10:00:00', now / 1000]) assert.equal(quoteTimestamp(stamp), now);

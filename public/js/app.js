@@ -6023,7 +6023,7 @@ function paperLimitRatioOf(q) {
  */
 function paperCageRatioOf(secid) {
   const code = String(secid || '').split('.')[1] || String(secid || '');
-  if (/^(300|301|688|689)\d{3}$/.test(code)) return 0.02;
+  if (/^(300|301|688|689)\d{3}$/.test(code) || code === '302132') return 0.02;
   if (/^(4|8|920)\d{5}$/.test(code)) return 0.05;
   return 0;
 }
