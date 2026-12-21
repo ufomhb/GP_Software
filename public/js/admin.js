@@ -944,28 +944,28 @@ async function loadSource() {
     $$('#srcMode button').forEach((btn) => btn.classList.toggle('is-active', btn.dataset.mode === status.mode));
     $('#srcStrict').checked = Boolean(status.strict);
     $('#sourceModeNote').textContent = status.mode === 'auto'
-      ? '自动容错：东财 → 腾讯 → 同花顺 → 新浪，失败自动切换'
+      ? (status.strict ? '严格模式已关闭自动回退' : '按数据类型自动切换，AKShare 仅作备用')
       : `优先使用 ${status.mode}${status.strict ? '（已关闭回退）' : ''}`;
-    const labels = { eastmoney: '东方财富', tencent: '腾讯行情', ths: '同花顺', sina: '新浪财经' };
+    const labels = { eastmoney: '东方财富', tencent: '腾讯行情', ths: '同花顺', sina: '新浪财经', akshare: 'AKShare' };
     $('#srcList').innerHTML = (status.capabilities || []).map((cap) => {
       const active = (cap.providers || []).find((p) => p.key === cap.active) || {};
       const primary = cap.providers?.find((p) => p.key === cap.primary);
-      const tone = cap.unavailable ? 'fail' : cap.fallback || cap.builtin ? 'warn' : active.state === 'ok' ? 'ok' : '';
-      const detail = cap.builtin ? cap.note : [
+      const tone = cap.unavailable ? 'fail' : cap.fallback ? 'warn' : active.state === 'ok' ? 'ok' : '';
+      const detail = cap.builtin || cap.disabled ? cap.note : [
         cap.unavailable ? '全部来源暂不可用' : cap.active ? '上次返回 ' + labels[cap.active] : '尚未取数',
         primary && '首选 ' + primary.label,
         primary?.error,
         primary?.cooldownUntil > Date.now() && '冷却至 ' + fmtClock(primary.cooldownUntil),
         cap.fallback && cap.fallbackLoss, cap.desc,
       ].filter(Boolean).join(' · ');
-      const select = cap.builtin
+      const select = cap.disabled ? '<span class="admin-badge user">已停用</span>' : cap.builtin
         ? '<span class="admin-badge user">内置</span>'
         : `<select data-source-cap="${esc(cap.key)}">
             <option value="auto" ${!cap.override ? 'selected' : ''}>自动</option>
-            ${(cap.providers || []).filter((p) => p.registered).map((p) => `<option value="${esc(p.key)}" ${cap.override === p.key ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}
+            ${(cap.providers || []).filter((p) => p.registered && !p.fallbackOnly).map((p) => `<option value="${esc(p.key)}" ${cap.override === p.key ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}
           </select>`;
       return `<div class="admin-source-row">
-        <div class="sr-main"><div class="sr-label"><i class="admin-dot ${tone}"></i>${esc(cap.label)}</div><div class="sr-sub">${esc(detail)}</div></div>
+        <div class="sr-main"><div class="sr-label"><i class="admin-dot ${tone}"></i>${esc(cap.label)}</div><div class="sr-sub">${esc([detail, cap.backupNote].filter(Boolean).join(' · '))}</div></div>
         ${select}
       </div>`;
     }).join('');
@@ -4881,6 +4881,13 @@ function renderUiModules() {
       <span><b>${esc(label)}</b><small>${esc(desc)}</small></span>
       <input type="checkbox" data-ui-module="${esc(key)}" ${cfg[key] !== false ? 'checked' : ''}>
     </label>`).join('');
+  if (state.uiConfig?.etfFlowEnabled === false) {
+    box.querySelectorAll('[data-ui-module="flow"],[data-ui-module="proxy"]').forEach(input => {
+      input.disabled = true;
+      input.checked = false;
+      input.closest('label').querySelector('small').textContent = '服务端已停用 ETF 批量资金查询';
+    });
+  }
 }
 
 async function loadUi() {
@@ -4903,7 +4910,7 @@ async function loadUi() {
 async function saveUi(fundModules) {
   const patch = fundModules || {};
   if (!fundModules) {
-    $$('[data-ui-module]').forEach((el) => { patch[el.dataset.uiModule] = el.checked; });
+    $$('[data-ui-module]:not(:disabled)').forEach((el) => { patch[el.dataset.uiModule] = el.checked; });
   }
   const btn = $('#uiSave');
   if (btn) btn.disabled = true;

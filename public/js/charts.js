@@ -886,7 +886,9 @@ export function distributionChart(el, buckets, total = null) {
 }
 
 export function sectorFlowBar(el, sectors, options = {}) {
-  const items = (Array.isArray(sectors) ? sectors : []).filter(s => Number.isFinite(s.main));
+  const rowsIn = Array.isArray(sectors) ? sectors : [];
+  const label = options.netOnly ? '同花顺资金净额' : '主力净流入';
+  const items = (options.netOnly ? rowsIn.map(s => ({ ...s, main:s.netYi })) : rowsIn).filter(s => Number.isFinite(s.main));
   const n = Math.max(1, Math.min(12, Number(options.limit) || 7));
   const topIn = items.filter(s => s.main > 0).sort((a,b) => b.main - a.main).slice(0,n);
   const topOut = items.filter(s => s.main < 0).sort((a,b) => a.main - b.main).slice(0,n).reverse();
@@ -906,7 +908,7 @@ export function sectorFlowBar(el, sectors, options = {}) {
       formatter:ps => {
         const s = rows[ps[0].dataIndex];
         const pct = Number.isFinite(s.pct) ? fmt(s.pct) + '%' : '—';
-        return '<b>' + esc(s.name) + '</b>　' + pct + '<br>主力净流入 <b style="color:' +
+        return '<b>' + esc(s.name) + '</b>　' + pct + '<br>' + label + ' <b style="color:' +
           (s.main > 0 ? C.up : C.down) + '">' + fmt(s.main) + ' 亿</b>';
       },
     },
@@ -917,7 +919,7 @@ export function sectorFlowBar(el, sectors, options = {}) {
       {...axis, position:'right', axisLabel:{interval:0, fontSize:axisFont(), color:text, formatter:(_,i) => fmt(rows[i].main)}},
     ],
     series:[{
-      name:'主力净流入', type:'bar', barMaxWidth:13, barWidth:'56%',
+      name:label, type:'bar', barMaxWidth:13, barWidth:'56%',
       markLine:{silent:true, symbol:'none', label:{show:false}, lineStyle:{color:C.muted, type:'solid', opacity:0.5}, data:[{xAxis:0}]},
       data:rows.map(s => ({value:s.main, itemStyle:{
         color:s.main > 0 ? 'rgba(255,77,94,.82)' : 'rgba(22,199,132,.82)',

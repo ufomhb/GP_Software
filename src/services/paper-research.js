@@ -143,7 +143,10 @@ function createResearch({ users, isAdmin, portfolio, accountOf, save, lock, conf
           if (interval && !job.cancelled) {
             try {
               const ticks = fetched.has(secid) && await intradayFor(secid);
-              if (ticks && !ticks.stale && ticks.source === 'sina' && Array.isArray(ticks.candles)) {
+              // Both readers return Sina's real 5m bars with volume in shares.
+              const sinaBars = ticks?.source === 'sina' ||
+                (ticks?.source === 'akshare' && ticks.akshareInterface === 'stock_zh_a_hist_min_sina');
+              if (sinaBars && !ticks.stale && Array.isArray(ticks.candles)) {
                 fetched.get(secid).minutes = ticks.candles;
               }
             } catch { /* 统计分钟线缺口，不使用日线推演分钟路径 */ }

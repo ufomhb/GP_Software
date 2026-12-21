@@ -2461,10 +2461,20 @@ function renderSectorPage() {
   const data = currentSectorData();
   const summary = $('#sectorSummaryGrid');
   const label = SECTOR_PERIOD_LABEL[state.sectorPeriod] || '今日';
+  const netOnly = data?.caliber?.kind === 'net';
+  const sort = $('#sectorSort');
+  if (sort) {
+    for (const option of sort.options) {
+      option.disabled = netOnly && ['amount', 'mainPct'].includes(option.value);
+      if (option.value === 'main') option.textContent = netOnly ? '按资金净额' : '按主力净流入';
+    }
+    if (sort.selectedOptions[0]?.disabled) state.sectorSort = sort.value = 'main';
+  }
+  if ($('#sectorCompareSeg')) $('#sectorCompareSeg').hidden = netOnly;
   selectButton($('#sectorPageSeg'), $('#sectorPageSeg [data-sector-page="' + state.sectorPageType + '"]'));
   selectButton($('#sectorPeriodSeg'), $('#sectorPeriodSeg [data-sector-period="' + state.sectorPeriod + '"]'));
   if ($('#sectorHotBadge')) $('#sectorHotBadge').textContent = label;
-  if ($('#sectorBarMeta')) $('#sectorBarMeta').textContent = `亿元 · ${label}主力净额`;
+  if ($('#sectorBarMeta')) $('#sectorBarMeta').textContent = `亿元 · ${label}${netOnly ? '同花顺资金净额' : '主力净额'}`;
   if ($('#sectorHotTitle')) $('#sectorHotTitle').textContent = `热门板块 TOP 10 · ${label}`;
   if (!data?.items?.length) {
     const loading = !data;
@@ -2495,7 +2505,7 @@ function renderSectorPage() {
     // 站内三套板块资金（今日榜 / 多周期 / 板块确认）排序与样本不同，不标注会被当成数字打架。
     const caliber = data.caliber && data.caliber.sample ? ` · ${data.caliber.sample}` : '';
     summary.innerHTML = `
-      <div class="summary-card"><div class="sc-label">${esc(label)}主力净流入合计</div><div class="sc-value ${toneClass(netInflow)}">${yiFmt(netInflow)}</div><div class="sc-sub">${data.items.length} 个板块样本${data.sampleLimited ? ' · 样本受限' : ''}${esc(caliber)}</div></div>
+      <div class="summary-card"><div class="sc-label">${esc(label)}${netOnly ? '资金净额' : '主力净流入'}合计</div><div class="sc-value ${toneClass(netInflow)}">${yiFmt(netInflow)}</div><div class="sc-sub">${data.items.length} 个板块样本${data.sampleLimited ? ' · 样本受限' : ''}${esc(caliber)}</div></div>
       <div class="summary-card"><div class="sc-label">净流入 / 净流出</div><div class="sc-value"><span class="tone-up">${inflowCount}</span> <span class="muted">/</span> <span class="tone-down">${outflowCount}</span></div><div class="sc-sub">板块数量对比</div></div>
       <div class="summary-card"><div class="sc-label">领涨板块 ${esc(label)}</div><div class="sc-value">${esc(top ? top.name : '--')}</div><div class="sc-sub ${toneClass(top && top.pct)}">${top ? pctFmt(top.pct) : '--'}</div></div>
       <div class="summary-card"><div class="sc-label">领跌板块 ${esc(label)}</div><div class="sc-value">${esc(worst ? worst.name : '--')}</div><div class="sc-sub ${toneClass(worst && worst.pct)}">${worst ? pctFmt(worst.pct) : '--'}</div></div>`;
@@ -2515,11 +2525,12 @@ function renderSectorCompare(data) {
   const chart = $('#sectorCompareChart');
   const bar = $('#sectorBar');
   if (!chart || !bar) return;
-  const show = state.sectorCompare;
+  const netOnly = data.caliber?.kind === 'net';
+  const show = state.sectorCompare && !netOnly;
   bar.hidden = show;
   chart.hidden = !show;
   if (!show) {
-    sectorFlowBar(bar, data.items, { limit:10 });
+    sectorFlowBar(bar, data.items, { limit:10, netOnly });
     return;
   }
   const compare = data.compare;
@@ -2539,7 +2550,8 @@ function renderSectorCompare(data) {
 function renderSectorHot(data) {
   const el = $('#sectorHotList');
   if (!el) return;
-  const source = Array.isArray(data.topIn) && data.topIn.length
+  const netOnly = data.caliber?.kind === 'net';
+  const source = netOnly ? data.items : Array.isArray(data.topIn) && data.topIn.length
     ? data.topIn
     : [...(data.items || [])].sort((a, b) => b.main - a.main).slice(0, 10);
   const items = source.slice(0, 10);
@@ -2549,17 +2561,18 @@ function renderSectorHot(data) {
   }
   const label = SECTOR_PERIOD_LABEL[state.sectorPeriod] || '今日';
   el.innerHTML = items.map((s, i) => {
+    const flow = netOnly ? s.netYi : s.main;
     const hist = Array.isArray(s.history) && s.history.length > 1 ? sparkline(s.history, s.main >= 0 ? COLORS.up : COLORS.down) : '';
     const delta = isNum(s.changeVsPrev) ? `<span class="${toneClass(s.changeVsPrev)}">环比 ${signedFmt(s.changeVsPrev, 1)} 亿</span>` : '';
-    return `<div class="hot-sector-card${hist ? '' : ' no-spark'}" data-sector-code="${esc(s.code)}" data-sector-name="${esc(s.name)}">
+    return `<div class="hot-sector-card${hist ? '' : ' no-spark'}" ${netOnly ? '' : `data-sector-code="${esc(s.code)}" data-sector-name="${esc(s.name)}"`}>
       <div class="hsc-rank">${i + 1}</div>
       <div class="hsc-main">
-        <div class="hsc-name">${esc(s.name)}<span class="code">${esc(s.code)}</span></div>
-        <div class="hsc-sub">${label}净流入 <b class="${toneClass(s.main)}">${yiFmt(s.main)}</b> · 涨跌 <b class="${toneClass(s.pct)}">${pctFmt(s.pct)}</b></div>
+        <div class="hsc-name">${esc(s.name)}<span class="code">${netOnly ? '同花顺' : esc(s.code)}</span></div>
+        <div class="hsc-sub">${label}${netOnly ? '资金净额' : '净流入'} <b class="${toneClass(flow)}">${yiFmt(flow)}</b> · 涨跌 <b class="${toneClass(s.pct)}">${pctFmt(s.pct)}</b></div>
       </div>
       <div class="hsc-spark">${hist}</div>
       <div class="hsc-side">
-        <span class="t-dim">成交 ${isNum(s.amountYi) ? `${nf(s.amountYi, 0)} 亿` : '--'}</span>
+        <span class="t-dim">${netOnly ? '指数 ' + nf(s.price, 2) : '成交 ' + (isNum(s.amountYi) ? `${nf(s.amountYi, 0)} 亿` : '--')}</span>
         ${delta}
       </div>
     </div>`;
@@ -2579,6 +2592,16 @@ function renderSectorTable() {
   const q = state.sectorQuery.trim();
   if (q) items = items.filter((s) => s.name.includes(q) || String(s.code).includes(q));
   const key = state.sectorSort;
+  if (data.caliber?.kind === 'net') {
+    const field = key === 'pct' ? 'pct' : 'netYi';
+    items.sort((a, b) => b[field] - a[field]);
+    if ($('#sectorTableCount')) $('#sectorTableCount').textContent = `${items.length} 个板块 · AKShare · 同花顺`;
+    el.innerHTML = `<thead><tr><th>板块</th><th>指数</th><th>涨跌幅</th><th>资金净额</th></tr></thead>
+      <tbody>${items.map(s => `<tr><td>${esc(s.name)}</td><td>${nf(s.price, 2)}</td>
+        <td class="${toneClass(s.pct)}">${pctFmt(s.pct)}</td>
+        <td class="${toneClass(s.netYi)}">${yiFmt(s.netYi)}</td></tr>`).join('') || '<tr><td colspan="4">没有匹配的板块</td></tr>'}</tbody>`;
+    return;
+  }
   const field = key === 'amount' ? 'amountYi' : key;
   items.sort((a, b) => {
     if (!isNum(a[field])) return isNum(b[field]) ? 1 : 0;
@@ -7990,6 +8013,7 @@ async function loadUiConfig() {
     state.uiConfig = {
       fundModules: { ...FUND_MODULE_DEFAULT, ...((data && data.fundModules) || {}) },
     };
+    if (data.etfFlowEnabled === false) Object.assign(state.uiConfig.fundModules, { flow: false, proxy: false });
   } catch {
     state.uiConfig = { fundModules: { ...FUND_MODULE_DEFAULT } };
   }
@@ -8612,6 +8636,10 @@ function renderFundSectorView() {
   const layout = $('#fundSectorChart')?.closest('.fund-sector-layout');
   if (layout) layout.hidden = Boolean(data.unavailable);
   const key = data.unavailable ? 'month' : state.fundSectorSort;
+  $$('#fundSectorSortSeg button').forEach(button => {
+    button.hidden = Boolean(data.disabled && button.dataset.sectorSort !== 'month');
+    button.classList.toggle('is-active', button.dataset.sectorSort === key);
+  });
   const field = { pct: 'etfAvgPct', month: 'stockAvgMonth' }[key] || 'etfNet';
   const list = [...(data.sectors || [])].sort((a, b) => (b[field] ?? -Infinity) - (a[field] ?? -Infinity));
   const topFlow = list.filter((s) => isNum(s.etfNet)).sort((a, b) => b.etfNet - a.etfNet)[0];
@@ -8619,7 +8647,9 @@ function renderFundSectorView() {
   const sortLabel = { flow: '主力净流入', pct: 'ETF 平均涨跌', month: '场外基金' }[key];
   if (meta) meta.textContent = `${list.length} 个板块 · ${data.date || '--'} · 按 ${sortLabel}排序 · 60 秒刷新`;
   if ($('#fundSectorCount')) $('#fundSectorCount').textContent = `${list.length} 个板块 · ETF ${data.etfCount} 只/ 场外基金 ${data.stockCount} 只`;
-  summary.innerHTML = data.unavailable
+  summary.innerHTML = data.disabled
+    ? '<div class="empty" style="grid-column:1/-1">ETF 资金全榜已停用。下方按场外基金近一个月表现排序。</div>'
+    : data.unavailable
     ? '<div class="empty" style="grid-column:1/-1">ETF 资金流暂缺，暂停资金排名。<button class="text-link" data-source-open>查看数据源</button></div>'
     : `
     <div class="summary-card"><div class="sc-label">板块 ETF 主力净流入</div><div class="sc-value ${toneClass(data.netInflow)}">${yiFmt(data.netInflow)}</div><div class="sc-sub">ETF 合计 · ${data.date || '--'}</div></div>
@@ -8648,6 +8678,16 @@ function renderFundSectorView() {
       </div>`).join('') : '<div class="empty">暂无明显净流出板块</div>'}`;
   }
 
+  if (data.disabled) {
+    if (meta) meta.textContent = `${list.length} 个板块 · 按场外基金近 1 月表现排序`;
+    if ($('#fundSectorCount')) $('#fundSectorCount').textContent = `场外基金 ${data.stockCount} 只`;
+    table.innerHTML = `<thead><tr><th>板块</th><th>日涨跌</th><th>近 1 月</th><th>基金数量</th><th>代表基金</th></tr></thead>
+      <tbody>${list.map(s => `<tr class="sector-row" data-fund-sector="${esc(s.sector)}">
+        <td>${esc(s.sector)}</td><td class="${toneClass(s.stockAvgDay)}">${pctFmt(s.stockAvgDay)}</td>
+        <td class="${toneClass(s.stockAvgMonth)}">${pctFmt(s.stockAvgMonth)}</td><td>${s.stockCount}</td>
+        <td>${esc(s.leaderStock?.name || '--')}</td></tr>`).join('') || '<tr><td colspan="5">暂无场外基金数据</td></tr>'}</tbody>`;
+    return;
+  }
   table.innerHTML = `
     <thead><tr><th>板块</th><th>ETF 主力净流入</th><th>ETF 平均涨跌</th><th>场外日涨跌 / 近 1 月</th><th>基金数量</th><th>代表 ETF</th><th>代表基金</th></tr></thead>
     <tbody>${list.map((s) => `
@@ -8762,6 +8802,11 @@ function renderFundFlowTable() {
   if (!el) return;
   const f = state.fundFlow;
   if (f && f.unavailable) {
+    if (f.disabled) {
+      if ($('#fundFlowMeta')) $('#fundFlowMeta').textContent = '已停用';
+      el.innerHTML = `<tbody><tr><td><div class="empty">${esc(f.reason)}</div></td></tr></tbody>`;
+      return;
+    }
     if ($('#fundFlowMeta')) $('#fundFlowMeta').textContent = '数据源不可用';
     el.innerHTML = `<tbody><tr><td><div class="empty">
       ETF 资金流只有东方财富提供，当前接口不可用。<br>
@@ -11158,7 +11203,7 @@ async function openSector(code, name) {
 /* =========================================================
    数据源状态与切换
    ========================================================= */
-const SOURCE_LABELS = { eastmoney: '东方财富', tencent: '腾讯行情', ths: '同花顺', sina: '新浪财经' };
+const SOURCE_LABELS = { eastmoney: '东方财富', tencent: '腾讯行情', ths: '同花顺', sina: '新浪财经', akshare: 'AKShare' };
 
 function sourceLabelOf(key) {
   return SOURCE_LABELS[key] || key || '--';
@@ -11198,7 +11243,7 @@ function renderSourceChip() {
   if (text) text.textContent = st.unavailable ? '部分数据缺失' : degraded ? '备用数据源'
     : st.capabilities?.some((c) => c.active) ? '数据源正常' : '等待取数';
   const parts = (st.capabilities || [])
-    .filter((c) => !c.builtin && c.active)
+    .filter((c) => !c.disabled && c.active)
     .map((c) => `${c.label} ：${sourceLabelOf(c.active)}`);
   chip.title = parts.join('\n') || '查看数据源状态';
 }
@@ -11207,7 +11252,7 @@ function renderSourceChip() {
 function degradedSourceCaps() {
   const st = state.sourceStatus;
   return ((st && st.capabilities) || []).filter(
-    (c) => !c.builtin && (c.unavailable || (c.fallback ?? (c.active && c.active !== (c.primary || c.providers?.[0]?.key)))),
+    (c) => !c.disabled && (c.unavailable || (c.fallback ?? (!c.builtin && c.active && c.active !== (c.primary || c.providers?.[0]?.key)))),
   );
 }
 
@@ -11241,7 +11286,7 @@ function renderSourceBanner() {
       <b class="sb-compact">${esc(summary)}</b>
       <span>${fallbackCaps
         .map((c) => c.unavailable ? `${esc(c.label)}暂无数据`
-          : `${esc(c.label)}：${esc(sourceLabelOf(c.primary || c.providers[0].key))} → ${esc(sourceLabelOf(c.active))}`)
+          : `${esc(c.label)} · ${c.builtin ? '内置来源' : esc(sourceLabelOf(c.primary || c.providers[0].key))} → ${esc(sourceLabelOf(c.active))}`)
         .join(' · ')}${losses.length ? `。${esc(losses.join('；'))}` : ''}</span>
     </div>
     <button class="btn small" data-source-open>查看数据源</button>
@@ -11258,7 +11303,7 @@ function renderSourcePanel() {
   const note = $('#sourceModeNote');
   if (note) {
     note.textContent = st.mode === 'auto'
-      ? '自动容错：按「东方财富 → 腾讯 → 同花顺 → 新浪」依次尝试，失败自动切换，优先保证页面有数据'
+      ? (st.strict ? '严格模式已关闭自动回退' : '按数据类型自动切换，AKShare 仅作备用')
       : `优先使用${sourceLabelOf(st.mode)}${st.strict ? '，已关闭回退：其它源不可用时直接报错' : '，不可用时自动切换其它源'}。`;
   }
   list.innerHTML = (st.capabilities || []).map((cap) => {
@@ -11270,22 +11315,22 @@ function renderSourcePanel() {
         : activeSt.state === 'fail'
           ? 'fail'
           : 'unknown';
-    const detail = cap.builtin
+    const detail = cap.builtin || cap.disabled
       ? cap.note || '已内置多源回退'
       : `${cap.desc}${cap.active ? ` · 当前 ${sourceLabelOf(cap.active)}` : ''}${activeSt.state === 'fail' ? ` · ${activeSt.error || '失败'}` : ''}`;
-    const select = cap.builtin
+    const select = cap.disabled ? '<span class="source-locked">已停用</span>' : cap.builtin
       ? '<span class="source-locked">内置</span>'
       : `<select data-source-cap="${cap.key}">
           <option value="auto" ${!cap.override ? 'selected' : ''}>自动</option>
           ${(cap.providers || [])
-            .filter((p) => p.registered)
+            .filter((p) => p.registered && !p.fallbackOnly)
             .map((p) => `<option value="${p.key}" ${cap.override === p.key ? 'selected' : ''}>${esc(p.label)}</option>`)
             .join('')}
         </select>`;
     return `<div class="source-row">
       <div class="sr-main">
         <div class="sr-label"><i class="dot ${tone}"></i>${esc(cap.label)}${cap.builtin ? '<span class="tag-mini">内置多源</span>' : ''}</div>
-        <div class="sr-sub">${esc(detail)}</div>
+        <div class="sr-sub">${esc([detail, cap.backupNote].filter(Boolean).join(' · '))}</div>
       </div>
       ${select}
     </div>`;
@@ -11361,7 +11406,7 @@ async function openSourceStatus() {
       const active = (cap.providers || []).find((p) => p.key === cap.active) || {};
       const primary = cap.providers?.find((p) => p.key === cap.primary);
       const tone = cap.unavailable ? 'fail' : cap.fallback ? 'warn' : cap.builtin ? 'builtin' : active.state || 'unknown';
-      const detail = cap.builtin ? cap.note : [
+      const detail = cap.builtin || cap.disabled ? cap.note : [
         cap.unavailable ? '未取得有效数据' : cap.active ? '上次返回 ' + sourceLabelOf(cap.active) : '等待取数',
         primary?.error && (primary.label + ' ' + primary.error),
         primary?.cooldownUntil > Date.now() && '冷却至 ' + timeText(primary.cooldownUntil),
@@ -11369,7 +11414,7 @@ async function openSourceStatus() {
         cap.desc,
       ].filter(Boolean).join(' · ');
       return `<div class="source-row">
-        <div class="sr-main"><div class="sr-label"><i class="dot ${tone}"></i>${esc(cap.label)}${cap.builtin ? '<span class="tag-mini">内置多源</span>' : ''}</div><div class="sr-sub">${esc(detail)}</div></div>
+        <div class="sr-main"><div class="sr-label"><i class="dot ${tone}"></i>${esc(cap.label)}${cap.builtin ? '<span class="tag-mini">内置多源</span>' : ''}</div><div class="sr-sub">${esc([detail, cap.backupNote].filter(Boolean).join(' · '))}</div></div>
       </div>`;
     }).join('') || '<div class="empty">暂无数据源信息</div>';
   };

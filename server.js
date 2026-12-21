@@ -29,6 +29,7 @@ const {
   ETF_FLOW_ENABLED, ETF_FLOW_NOTE,
   register: registerSource,
   run: runSource,
+  runBuiltin: runBuiltinSource,
   runProvider: runSourceProvider,
   status: sourceStatus,
   probe: probeSource,
@@ -38,6 +39,7 @@ const {
   saveConfig: saveSourceConfig,
   labelFor: sourceLabel,
 } = require('./lib/source');
+const akshare = require('./lib/akshare').createAkshare({ today: shanghaiToday, finishCandles, aggregateCandles });
 const {
   emQuotes,
   tencentQuotes,
@@ -2298,23 +2300,24 @@ async function getIntraday(secid, date) {
       attempts.push({ period: 60, source: 'sina', run: async () => ({ candles: await fetchSinaMinute(symbol, date, 60) }) });
     }
     let lastError = null;
-    for (const attempt of attempts) {
-      try {
-        const got = await attempt.run();
-        if (Array.isArray(got.candles) && got.candles.length >= 2) {
-          return buildIntradayResult({
-            secid, date,
-            period: attempt.period,
-            candles: got.candles,
-            daily,
-            fallbackPreClose: got.preClose,
-            source: attempt.source,
-          });
+    // AKShare 的新浪接口最多返回约 1970 根，只接受指定日期的真实分钟线。
+    const period = age <= 45 ? 5 : age <= 120 ? 15 : age <= 220 ? 30 : 60;
+    try {
+      const data = await runBuiltinSource('minute', [secid, period, 1970, 0, date], async () => {
+        for (const attempt of attempts) {
+          try {
+            const got = await attempt.run();
+            if (got.candles?.length >= 2) return { ...got, period: attempt.period, source: attempt.source };
+          } catch (err) { lastError = err; }
         }
-      } catch (err) {
-        lastError = err;
-      }
-    }
+        throw lastError || new Error('指定日期暂无分钟数据');
+      });
+      return {
+        ...buildIntradayResult({ secid, date, period: data.period || period, candles: data.candles,
+          daily, fallbackPreClose: data.preClose, source: data.source }),
+        ...(data.akshareInterface ? { akshareInterface: data.akshareInterface } : {}),
+      };
+    } catch (err) { lastError = err; }
     const dayIndex = daily.findIndex((c) => String(c.d).slice(0, 10) === date);
     if (dayIndex >= 0) {
       const row = daily[dayIndex];
@@ -2519,11 +2522,23 @@ async function fetchAshareTencentAdjusted(secid, klt, limit, fqt) {
  * A 股 K 线的复权调度：
  *   fqt=1/2（前复权 / 后复权）→ 先试东方财富（三种口径齐全），
  *                              再用腾讯 qfq/hfq 兜底（东财在部分网络不可用时仍能拿到真复权价），
- *                              两者都失败才回退未复权，并把 fqtApplied 置 false 让前端标注；
+ *                              备用复权链路也失败才回退未复权，fqtApplied=false；
  *   fqt=0（不复权）→ 优先搜狐 / 新浪（本身不复权），失败回退东财 fqt=0；
  *   分钟级 K 线没有复权概念，直接走原链路。
  */
 async function fetchAshareKline(secid, klt, limit, fqt) {
+  const minute = [1, 5, 15, 30, 60].includes(klt);
+  const load = (adjust) => runBuiltinSource(minute ? 'minute' : 'kline', [secid, klt, limit, adjust],
+    () => fetchNativeAshareKline(secid, klt, limit, adjust));
+  if (!fqt || minute) return load(fqt);
+  try { return await load(fqt); }
+  catch {
+    const raw = await load(0);
+    return { ...raw, fqtApplied: false };
+  }
+}
+
+async function fetchNativeAshareKline(secid, klt, limit, fqt) {
   const meta = {};
   const minute = [1, 5, 15, 30, 60].includes(klt);
   if (minute) {
@@ -2546,14 +2561,8 @@ async function fetchAshareKline(secid, klt, limit, fqt) {
   } catch {
     // 东财不可用时继续走腾讯复权
   }
-  try {
-    const candles = await fetchAshareTencentAdjusted(secid, klt, limit, fqt);
-    if (candles && candles.length) return { candles, source: 'tencent-fq', fqtApplied: true };
-  } catch {
-    // 腾讯复权也失败时回退未复权，由 fqtApplied=false 提示口径降级
-  }
-  const candles = await fetchAshareSina(secid, klt, limit, false, meta);
-  return { candles, source: meta.source, collectedAt: meta.collectedAt, fqtApplied: false };
+  const candles = await fetchAshareTencentAdjusted(secid, klt, limit, fqt);
+  return { candles, source: 'tencent-fq', fqtApplied: true };
 }
 
 /**
@@ -2584,17 +2593,23 @@ async function getKline(secid, klt = 101, limit = 160, fqt = 0) {
     let collectedAt = requestedAt;
     let fqtApplied = true;
     let fqtApplicable = true;
+    let akshareInterface;
     if (SINA_FUTURES_KLINE[secid]) {
       candles = await fetchSinaFuturesKline(secid, limit);
       source = 'sina-futures';
       fqtApplied = fq === 0;
       fqtApplicable = false; // 期货没有复权概念
     } else if (TENCENT_KLINE[secid]) {
-      candles = await fetchTencentKline(secid, limit);
-      source = 'tencent';
+      const res = await runBuiltinSource('kline', [secid, klt, limit, 0], async () =>
+        ({ candles: await fetchTencentKline(secid, limit), source: 'tencent' }));
+      candles = res.candles;
+      source = res.source;
+      akshareInterface = res.akshareInterface;
+      collectedAt = res.collectedAt || requestedAt;
       fqtApplicable = false; // 海外指数没有复权概念
     } else if (/^\d+\.\d{6}$/.test(secid)) {
       const res = await fetchAshareKline(secid, klt, limit, fq);
+      akshareInterface = res.akshareInterface;
       candles = res.candles;
       source = res.source;
       collectedAt = res.collectedAt || requestedAt;
@@ -2630,6 +2645,7 @@ async function getKline(secid, klt = 101, limit = 160, fqt = 0) {
       series: computeSeries(candles),
       updatedAt: collectedAt,
       source,
+      ...(akshareInterface ? { akshareInterface } : {}),
       fqt: fq,
       fqtApplied,
       fqtApplicable,
@@ -2878,13 +2894,34 @@ async function getSectorPeriod(type = 'industry', period = 'today') {
     let sampleLimited = false;
     let fallbackNote = '';
     try {
-      items = await fetchEmSectorFlowRank(t, conf);
+      const result = await runBuiltinSource('sectorPeriod', [t, conf.days], async () =>
+        ({ items: await fetchEmSectorFlowRank(t, conf), source: 'eastmoney' }));
+      if (result.source === 'akshare') {
+        // 同花顺分类和资金定义均不同，单独返回净额，避免复用主力字段或拼接东财历史。
+        const sorted = result.items.sort((a, b) => b.netYi - a.netYi);
+        return {
+          ...result, type: t, period, periodLabel: conf.label, days: conf.days,
+          topIn: sorted.filter(x => x.netYi > 0).slice(0, 10),
+          topOut: sorted.filter(x => x.netYi < 0).reverse().slice(0, 10),
+          stats: {
+            netInflow: round(sumArray(sorted.map(x => x.netYi)), 2),
+            inflowCount: sorted.filter(x => x.netYi > 0).length,
+            outflowCount: sorted.filter(x => x.netYi < 0).length,
+            total: sorted.length,
+          },
+          compare: { inflow: [], outflow: [] },
+          caliber: { kind: 'net', label: '同花顺资金净额', sample: '同花顺分类', provider: 'akshare' },
+          note: 'AKShare · 同花顺资金净额（流入减流出）。与东财主力净额口径不同，仅供查看。',
+          updatedAt: Date.now(),
+        };
+      }
+      items = result.items;
     } catch (err) {
       if (period !== 'today') {
         // 多周期榜依赖东财；失败时不直接报错，先留空走下面的历史累加兜底。
         items = [];
       } else {
-        const base = await getSectors(t);
+        const base = await getSectors(t).catch(() => ({ items: [] }));
         source = base.source || 'sina';
         items = (base.items || []).map((x) => ({
           code: String(x.code),
@@ -2909,7 +2946,7 @@ async function getSectorPeriod(type = 'industry', period = 'today') {
       for (const candidate of ['10d', '5d', '3d']) {
         if (candidate === period) continue;
         const hit = cache.get(`sectorperiod:${t}:${candidate}`);
-        if (hit && hit.val && Array.isArray(hit.val.items) && hit.val.items.length) {
+        if (hit?.val?.source === 'eastmoney' && hit.val.items?.length) {
           base = hit.val;
           break;
         }
@@ -2917,7 +2954,8 @@ async function getSectorPeriod(type = 'industry', period = 'today') {
       if (!base.items.length) {
         base = await getSectors(t).catch(() => ({ items: [] }));
       }
-      const candidates = [...(base.items || [])].sort((a, b) => (b.main || 0) - (a.main || 0)).slice(0, 60);
+      const candidates = (base.items || []).filter(x => /^BK\d+$/i.test(x.code))
+        .sort((a, b) => (b.main || 0) - (a.main || 0)).slice(0, 60);
       const calculated = await mapLimit(candidates, 4, async (x) => {
         try {
           const hist = await fetchBoardFlowHistory(x.code, Math.min(120, conf.days * 2 + 10));
@@ -3218,27 +3256,17 @@ async function getEtfUniverse() {  if (etfUniverseCache && Date.now() - etfUnive
 }
 
 async function getEtfFlow(type = 'inflow', limit = 30, category = 'all') {
+  const missing = (reason) => ({
+    type, category, items: [], universe: 0, totalNet: null, inflowCount: 0, outflowCount: 0, categories: [],
+    unavailable: true, disabled: !ETF_FLOW_ENABLED, reason, updatedAt: Date.now(), source: 'none',
+  });
+  if (!ETF_FLOW_ENABLED) return missing(ETF_FLOW_NOTE);
   return cached(`etfFlow:${type}:${limit}:${category}`, 60000, async () => {
     try {
       const { data } = await runSource('etfFlow', [type, limit, category]);
       return data;
     } catch (err) {
-      // 停用时没有注册取数器，依赖全榜的场外基金视图仍可正常使用。
-      return {
-        type,
-        category,
-        items: [],
-        universe: 0,
-        totalNet: null,
-        inflowCount: 0,
-        outflowCount: 0,
-        categories: [],
-        unavailable: true,
-        disabled: !ETF_FLOW_ENABLED,
-        reason: ETF_FLOW_ENABLED ? err.message || 'ETF 资金流暂无可用数据源' : ETF_FLOW_NOTE,
-        updatedAt: Date.now(),
-        source: 'none',
-      };
+      return missing(err.message || 'ETF 资金流暂无可用数据源');
     }
   });
 }
@@ -3300,6 +3328,10 @@ async function buildEtfFlow(type = 'inflow', limit = 30, category = 'all') {
 }
 
 async function fetchFundNav(code, pages = 1) {
+  return runBuiltinSource('fund', [code, pages], () => fetchFundNavF10(code, pages));
+}
+
+async function fetchFundNavF10(code, pages) {
   const pageList = Array.from({ length: Math.max(1, pages) }, (_, i) => i + 1);
   const results = await mapLimit(pageList, 3, async (pageIndex) => {
     const url =
@@ -3314,7 +3346,7 @@ async function fetchFundNav(code, pages = 1) {
   const seen = new Set();
   return rows
     .filter((r) => {
-      if (!r.FSRQ || seen.has(r.FSRQ)) return false;
+      if (!r.FSRQ || seen.has(r.FSRQ) || !(num(r.DWJZ) > 0)) return false;
       seen.add(r.FSRQ);
       return true;
     })
@@ -3503,7 +3535,8 @@ async function getFundWatch(codes, risk = 'balanced') {
           secid: null,
           price,
           nav,
-          navAcc: num(latest.LJJZ),
+          navAcc: latest.LJJZ == null ? null : num(latest.LJJZ),
+          navSource: latest.source || 'eastmoney',
           navDate,
           navPct,
           pct: r.pct,
@@ -3632,10 +3665,12 @@ async function getFundDetail(code, type) {
     return {
       type: 'open',
       code,
+      source: latest.source || 'eastmoney',
+      ...(latest.akshareInterface ? { akshareInterface: latest.akshareInterface } : {}),
       latest: {
         date: latest.FSRQ,
         nav: num(latest.DWJZ),
-        navAcc: num(latest.LJJZ),
+        navAcc: latest.LJJZ == null ? null : num(latest.LJJZ),
         pct: fundRate(latest.JZZZL),
         subscribe: latest.SGZT,
         redeem: latest.SHZT,
@@ -5515,6 +5550,7 @@ async function getNews(limit = 40) {
         negative: sentiment.negative,
       },
       source: data.source,
+      ...(data.akshareInterface ? { akshareInterface: data.akshareInterface } : {}),
       updatedAt: Date.now(),
     };
   });
@@ -7451,9 +7487,17 @@ registerSource(
   {
     eastmoney: (limit) => emNews(limit),
     sina: (limit) => sinaNews(limit),
+    ...(akshare.enabled ? { akshare: akshare.news } : {}),
   },
   [40],
 );
+
+if (akshare.enabled) {
+  registerSource('kline', { akshare: akshare.kline }, ['1.600519', 101, 30, 0]);
+  registerSource('minute', { akshare: akshare.kline }, ['1.000300', 5, 48, 0]);
+  registerSource('fund', { akshare: akshare.nav }, ['110011', 1]);
+  registerSource('sectorPeriod', { akshare: akshare.sectorPeriod }, ['industry', 1]);
+}
 
 registerSource(
   'sectorDetail',
@@ -7492,7 +7536,7 @@ function applySourceConfig(req, q) {
   }
   const config = saveSourceConfig(patch, { replaceOverrides: doReset });
   for (const key of cache.keys()) {
-    if (/^(overview|sectors|sectorperiod|flow|rank|news|watchlist|fundwatch)(:|$)/.test(key)) cache.delete(key);
+    if (/^(overview|sectors|sectorperiod|flow|rank|news|watchlist|fundwatch|funddetail|fundmetrics|fundpnl|kline|intraday)(:|$)/.test(key)) cache.delete(key);
   }
   return { ok: true, config, status: sourceStatus() };
 }
@@ -12838,7 +12882,7 @@ async function getFundPnlSeries(codes, days = 400, options = {}) {
           .reverse()
           .map((r) => ({ d: String(r.FSRQ || ''), c: num(r.DWJZ), pct: fundRate(r.JZZZL) }))
           .filter((x) => Number.isFinite(x.c) && x.c > 0);
-        return points.length ? { code, type, name: '', points } : null;
+        return points.length ? { code, type, name: '', points, source: navRows[0]?.source || 'eastmoney' } : null;
       });
       if (options.strategy && row?.stale) return null;
       return row && Array.isArray(row.points) && row.points.length ? row : null;
@@ -13260,8 +13304,8 @@ const httpRoutes = createHttpRoutes({
   getPaperConfig: loadPaperConfig,
   savePaperConfig,
   // v2.10.0：界面模块显隐（基金页哪些子页可见）
-  getUiConfig: loadUiConfig,
-  saveUiConfig,
+  getUiConfig: () => ({ ...loadUiConfig(), etfFlowEnabled: ETF_FLOW_ENABLED }),
+  saveUiConfig: (patch) => ({ ...saveUiConfig(patch), etfFlowEnabled: ETF_FLOW_ENABLED }),
   getFundPnlSeries,
   paperTrade,
   resetPaper,
