@@ -150,28 +150,31 @@ const roundOf=(account,id)=>account.realized?.[id]?.rounds??1;
 // 主标记能跨越流水截断。它丢失时只认本轮盘前入选的趋势版成交，
 // 不以曾经入选、持有或普通手工买入作为接管依据。
 function managed(account) {
-  const marked=account.adminAuto?.poolOwned||{},owned={},missing=new Set();
-  for(const [id,pos] of Object.entries(account.positions||{})){
-    if(!(pos?.shares>0)||!Q.isStock(id))continue;
-    const round=roundOf(account,id);
-    if(!Number.isSafeInteger(round)||round<1)continue;
-    if(marked[id]===round)owned[id]=round;
-    else missing.add(id);
-  }
-  const trades=account.trades||[];
-  for(let i=trades.length-1;i>=0&&missing.size;i--){
-    const t=trades[i],id=t.secid;
-    if(t.side!=='buy'||!missing.has(id))continue;
+  const positions=account.positions||{};
+  const held=id=>positions[id]?.shares>0&&Q.isStock(id);
+  const owned=Object.fromEntries(Object.entries(account.adminAuto?.poolOwned||{}).filter(([id,round])=>
+    held(id)&&Number.isSafeInteger(round)&&round>0&&roundOf(account,id)===round));
+  if(!Object.keys(positions).some(id=>held(id)&&!owned[id]))return owned;
+  // 同分时执行器沿用输入顺序。标记缺一部分也须按原建仓顺序合并，不能倒序追加。
+  const byFill={};
+  let restored=false;
+  for(const t of account.trades||[]){
+    const id=t.secid;
+    if(t.side!=='buy'||!held(id))continue;
     const s=t.signal,entry=s?.selection,round=roundOf(account,id);
     // 旧成交没有轮次，只有首轮可无歧义地对应。后续轮次必须明确匹配。
     if(t.source!=='quant'||s?.origin!=='selected'||s.rules?.engine!=='trend'||!(t.shares>0)
+      ||!Number.isSafeInteger(round)||round<1
       ||!Number.isSafeInteger(entry?.rank)||entry.rank<1||entry.rank>S.TARGET
       ||(entry.round===undefined?1:entry.round)!==round||t.clientOrderId!=='quant-'+entry.day+'-'+id
       ||t.orderId!=='oq-'+entry.day+'-'+id||!(t.ts>0)||L.shanghaiDateKey(t.ts)!==entry.day)continue;
-    owned[id]=round;
-    missing.delete(id);
+    byFill[id]=round;
+    if(!owned[id])restored=true;
   }
-  return owned;
+  if(!restored)return owned;
+  // 原建仓成交早于流水保留范围的旧仓仍由主标记管理，顺序在可见流水之前。
+  for(const id of Object.keys(byFill))delete owned[id];
+  return {...owned,...byFill};
 }
 function recordFills(account,rows,trades) {
   const owned=managed(account);

@@ -328,10 +328,12 @@ test('隔夜换榜 100 + 25 + 5，重启后优先预热落选仓，缺报不卖�
     assert.equal(live.eligible,130);
     assert.equal(live.pool.selected,100);assert.equal(live.pool.self,25);assert.equal(live.pool.carried,5);
     assert.equal(new Set(live.items.map(t=>t.secid)).size,130);
-    assert.deepEqual(new Set(live.items.filter(t=>t.origin==='carry').map(t=>t.secid)),held);
+    assert.deepEqual(live.items.filter(t=>t.origin==='carry').map(t=>t.secid),[...held]);
   };
   verifyScope();
   // 主标记缺失，仍可用本轮趋势版的买入凭据恢复。读取状态不能写回账户。
+  delete raw.adminAuto.poolOwned[[...held][2]];
+  verifyScope();
   delete raw.adminAuto.poolOwned;
   delete raw.trades[0].signal.selection.round; // 已落盘的旧版首轮成交
   verifyScope();
