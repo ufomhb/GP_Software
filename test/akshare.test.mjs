@@ -241,6 +241,22 @@ test('AKShare 桥延迟启动、合并重复请求、限制并发并按请求编
   assert.equal(transport.pythonPath({ GP_AKSHARE: '0', GP_AKSHARE_PYTHON: process.execPath }), '');
 });
 
+test('虚拟环境启动失败只在握手前重试一次，不重复已发出的取数请求', async () => {
+  const first = fakeProcess(), second = fakeProcess();
+  const procs = [first, second];
+  const writes = [];
+  for (const p of procs) p.stdin.on('data', b => writes.push(JSON.parse(b)));
+  const bridge = transport.createBridge({ python: 'local', launch: () => procs.shift() });
+  const pending = bridge.request({ feed: 'test' });
+  first.emit('close', 101);
+  await new Promise(resolve => setTimeout(resolve, 290));
+  assert.equal(writes.length, 0);
+  second.send({ ready: true });
+  assert.equal(writes.length, 1);
+  second.emit('close', 101);
+  await assert.rejects(pending, /本地进程不可用/);
+});
+
 test('AKShare 进程超时后回收并冷却，导入错误不泄漏原始异常', async () => {
   for (const reason of ['timeout', 'version', 'import', 'broken']) {
     const proc = fakeProcess();

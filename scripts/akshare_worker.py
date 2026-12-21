@@ -87,6 +87,9 @@ def main():
     with ThreadPoolExecutor(max_workers=3) as pool:
         for line in sys.stdin:
             job = json.loads(line)
+            if job.get("feed") == "check":
+                send(id=job["id"], rows=[{"version": ak.__version__}])
+                continue
             pool.submit(handle, ak, job)
 
 
