@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import {Worker,isMainThread,parentPort,workerData} from 'node:worker_threads';
 import {digest} from './stock-comparison-data.mjs';
-import {input,tradingHistory,plan,pack} from './stock-trend-input.mjs';
+import {input,tradingHistory,plan,sealedPlan,pack} from './stock-trend-input.mjs';
 import {groups,cached} from './stock-trend-replay.mjs';
 import {checked} from './stock-trend-audit.mjs';
 import {mean,round,sum} from './stock-trend-paired.mjs';
@@ -29,7 +29,7 @@ const rules=map(key=>pack(k=>{
   return v;
 }));
 const root=new URL('../../',import.meta.url);
-const proposal={plan:digest(plan),settings,keys,groups,
+const proposal={plan:digest(sealedPlan),settings,keys,groups,
   purpose:'检验每日买入 3 笔上限对急涨捕捉的影响。五笔等日预算、五笔较小单笔和五笔原单笔。优先比较原三笔与同档增强版。仅作额外研究，不按结果换默认参数。',
   caution:'已查看部分每日五笔原预算结果。三档均属于追加研究。补测 G20–22 尚未查看。'};
 const spec=new URL('docs/verification/stock-trend-budget-plan-20261219.json',root);

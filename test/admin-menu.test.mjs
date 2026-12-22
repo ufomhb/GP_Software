@@ -216,6 +216,7 @@ test('DOM：趋势版 100 只加 25 只自选，盘中、涨跌和历史曲线�
   const ui=mountAdmin(), get=s=>ui.d.querySelector(s), data=liveFixture(), d=data.today.day;
   try {
     data.rules={...Q.DEFAULTS,engine:'trend',lossPct:2};
+    data.exposureFloor={targetPct:20,currentPct:13.4,gap:66000,retained:1,reason:'自动卖出日亏损触线，暂停补仓'};
     data.principal=3000000;
     Object.assign(data.today,{realized:-6800.25,halted:true,buys:0,sells:4});
     data.equityChange={pnl:-950.8,previous:'2026-12-16',day:d,closed:true,flow:0};
@@ -235,6 +236,8 @@ test('DOM：趋势版 100 只加 25 只自选，盘中、涨跌和历史曲线�
       assert.equal(get('#qlValue b').textContent,value);
     };
     same('-450.40 元');
+    assert.equal(get('#qlFloorStatus').hidden,false);
+    assert.match(get('#qlFloorStatus').textContent,/最低仓位 20%.*全户仓位 13.40%.*66,000.00.*保留 1 只.*暂停补仓/);
     assert.match(get('#qlAccounting').textContent,/-6,800\.25.*-950\.80.*-60,000\.00.*已触发/);
     assert.match(get('#qlPool').textContent,/新增 100 只.*自选 A 股 25 只.*5,500.*示例指数/);
     assert.equal(get('#qlPool img'),null);
@@ -890,7 +893,7 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
   const ui=mountAdmin(),get=selector=>ui.d.querySelector(selector);
   try {
     const x=sample();
-    x.rules={...adaptiveRules,engine:'trend'};
+    x.rules={...adaptiveRules,engine:'trend',minExposurePct:20};
     x.cfg.trading={volumeCap:true,volumeCapPct:1,slippageScale:true};
     const report=BT.run({...x,suspensions:{source:'eastmoney',from:x.index[0].d,to:x.end,records:[]}});
     report.budgetTrials=Trial.run({...x,suspensions:report.suspensions},report);
@@ -948,6 +951,7 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
     assert.equal(get('#quantDraftNotice').hidden,true);
     assert.equal(get('#quantReport').hidden,false,get('#quantLabStatus').textContent);
     assert.equal(get('#quantOriginalLegend').hidden,false);
+    assert.match(get('#quantCoverage').textContent,/最低仓位 20%，主动补仓 \d+ 笔/);
     assert.match(get('#quantCompare').textContent,/趋势版.*增强版.*原多周期.*技术评分/);
     assert.match(get('#quantModelScores').textContent,/上升期.*看涨后上涨.*上涨识别率/);
     assert.match(get('#quantWindows').textContent,/严格滚动验证.*停牌复核.*压力回撤/);
@@ -976,6 +980,62 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
     assert.equal(queries[1].budgetTrials,undefined);
     assert.equal(get('#quantTrialSetting').hidden,true);
     assert.equal(posts.length,0);
+    assert.deepEqual(ui.errors,[]);
+  } finally {ui.window.close();}
+});
+
+test('DOM：趋势版可修改、关闭最低仓位，校验总仓位上限，旧记录可恢复，其他引擎不携带此参数',async()=>{
+  const ui=mountAdmin(),get=s=>ui.d.querySelector(s);
+  try {
+    const old={...adaptiveRules,engine:'trend'},posts=[],confirms=[];
+    const data={username:'tester',enabled:false,writable:true,rules:old,eligible:1,version:'old',
+      principal:1000000,available:1000000,session:{open:true,label:'交易中'},items:[],trades:[],count:0,realized:0,
+      versions:[{rules:{...old,exposurePct:12},version:'pre',at:Date.now(),source:'启动'}],
+      exposureFloor:{targetPct:20,equity:900000,currentPct:0,gap:180000,reason:'策略已暂停'},
+      today:{buys:0,sells:0,realized:0}};
+    const field=get('#quantMinExposure'),max=get('[name="exposurePct"]');
+    const set=(f,v)=>{f.value=v;f.dispatchEvent(new ui.window.Event('input',{bubbles:true}));};
+    const toggle=async()=>{get('#quantToggle').click();await ui.tick();};
+    get('#adminApp').hidden=false;
+    ui.window.confirm=msg=>{confirms.push(msg);return true;};
+    ui.window.fetch=async(url,{body}={})=>{
+      if(url!=='/api/admin/paper/quant')return new Promise(()=>{});
+      if(body){
+        const cmd=JSON.parse(body);posts.push(cmd);
+        Object.assign(data,cmd,{version:String(posts.length)});
+        const pct=data.rules.minExposurePct;
+        data.exposureFloor=pct?{targetPct:pct,equity:900000,currentPct:0,gap:pct*9000,simulated:!!data.observeOnly,plannedPct:pct,filled:2}:null;
+      }
+      return {ok:true,json:async()=>structuredClone(data)};
+    };
+    ui.nav('paper');ui.tab('quant');await ui.tick();
+    assert.equal(get('#quantMinField').hidden,false);
+    assert.equal(field.value,'20');
+    assert.match(get('#quantFloorPreview').textContent,/20%.*180,000.00/);
+    assert.match(get('#quantFloorStatus').textContent,/仓位 0.00%.*180,000.00.*已暂停/);
+    set(max,'25');
+    for(const v of ['', '-1','21.5','26','101']){
+      set(field,v);assert.equal(field.checkValidity(),false);
+      await toggle();assert.equal(posts.length,0);
+    }
+    assert.match(get('#quantFloorPreview').textContent,/不能超过/);
+    get('#quantRestore').click();
+    assert.equal(field.value,'12');
+    assert.equal(max.value,'12');
+    set(field,'9');await toggle();
+    assert.equal(posts[0].rules.minExposurePct,9);
+    assert.equal(posts[0].observeOnly,true);
+    assert.match(confirms[0],/最低仓位 9%.*弱市/);
+    assert.equal(field.disabled,true);
+    assert.match(get('#quantFloorStatus').textContent,/本轮拟补仓 2 笔.*拟成交后 9.00%/);
+    await toggle();assert.equal(field.disabled,false);
+    set(field,'0');get('#quantObserve').click();await toggle();
+    assert.equal(posts[2].rules.minExposurePct,0);assert.equal(posts[2].observeOnly,false);
+    assert.match(get('#quantFloorStatus').textContent,/已关闭/);
+    await toggle();get('#quantEngineBreadth').click();
+    assert.equal(field.disabled,true);assert.equal(get('#quantMinField').hidden,true);
+    await toggle();assert.equal(Object.hasOwn(posts[4].rules,'minExposurePct'),false);
+    assert.equal(get('#quantFloorStatus').hidden,true);
     assert.deepEqual(ui.errors,[]);
   } finally {ui.window.close();}
 });

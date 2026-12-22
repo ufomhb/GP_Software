@@ -22,7 +22,9 @@ const files=['lib/quant/stock-model.js','lib/quant/stock-multi.js','lib/quant/st
   'test/manual/stock-comparison-early.mjs'];
 export function proposal(){
   const v=verifyPlan();
-  const trend=Q.settings({...v.rules,engine:'trend'});
+  // 封存方案早于最低仓位。核验时显式关闭补仓，按原字段集合比较指纹。
+  const {minExposurePct,...trend}=Q.settings({...v.rules,engine:'trend',minExposurePct:0});
+  assert.equal(minExposurePct,0);
   const arms={control:Q.DEFAULTS,multi:S.previousRules(v.rules),breadth:v.rules,trend};
   assert.deepEqual(S.previousRules(trend),v.rules);
   return {

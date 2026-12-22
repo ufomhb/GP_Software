@@ -1,6 +1,6 @@
 // 结果只对同股票、同日、同初始资金的四个引擎横向比较。各样本来源单列，不混作独立检验。
 import assert from 'node:assert/strict';
-import {plan,arms,pack,studies} from './stock-trend-input.mjs';
+import {plan,sealedPlan,arms,pack,studies} from './stock-trend-input.mjs';
 import {schedule,budgetSummary,budgetData} from './stock-trend-budget.mjs';
 import {sensitivities,trials} from './stock-trend-tests.mjs';
 import {volumeCheck} from './stock-trend-volume.mjs';
@@ -153,6 +153,6 @@ export function collect(log=()=>{}){
     }
     log(name,cohorts[name].summary);
   }
-  return {version:plan.version,plan:digest(plan),extension:digest(extensionPlan()),budget:digest(schedule),
+  return {version:plan.version,plan:digest(sealedPlan),extension:digest(extensionPlan()),budget:digest(schedule),
     exchange:digest(readExchange()),calendar:digest(readCalendar().meta),cohorts,data,minute:minutes(),volume:volumeCheck()};
 }

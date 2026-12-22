@@ -6,7 +6,9 @@ import {verify} from './stock-trend-plan.mjs';
 import {tradingHistory as primary} from './stock-trend-data.mjs';
 import {extend} from './stock-trend-extension.mjs';
 
-export const plan=verify();
+// 原档案和方案指纹保持不变。仅本次回放显式指定当时没有最低仓位。
+export const sealedPlan=verify();
+export const plan={...sealedPlan,arms:{...sealedPlan.arms,trend:{...sealedPlan.arms.trend,minExposurePct:0}}};
 export const arms=Object.keys(plan.arms);
 export const pack=fn=>Object.fromEntries(arms.map(k=>[k,fn(k)]));
 export const studies={

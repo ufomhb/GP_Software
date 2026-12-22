@@ -13,7 +13,7 @@ const nine=cohorts.nine.summary,rows=cohorts.nine.groups.flatMap(g=>data[g].rows
 const prior=JSON.parse(readFileSync(new URL('../docs/verification/stock-rolling-20261219.json',import.meta.url))).diagnostic;
 const source=readFileSync(new URL('../docs/verification/stock-trend-20261219.html',import.meta.url),'utf8').replace(/\r\n/g,'\n');
 
-test('证券代码变更不影响已封存的对照名单和原始实现',async()=>{
+test('证券代码和最低仓位变更不影响已封存的对照名单、原始实现和回放参数',async()=>{
   const {verifyPlan}=await import('./manual/stock-rolling-plan.mjs');
   const {verify}=await import('./manual/stock-trend-plan.mjs');
   const {studySource}=await import('./manual/stock-archive-inputs.mjs');
@@ -21,10 +21,16 @@ test('证券代码变更不影响已封存的对照名单和原始实现',async(
   const ids=[...Object.values(rolling.ids).flat(),...Object.values(trend.groups).flatMap(x=>x.ids)];
   assert.equal(ids.length,320);
   assert.ok(!ids.includes('0.302132'));
-  for(const f of ['src/services/paper-quant.js','src/services/paper-automation.js']){
+  const {plan,sealedPlan}=await import('./manual/stock-trend-input.mjs');
+  assert.deepEqual(sealedPlan,trend);
+  assert.deepEqual(plan.arms.trend,{...trend.arms.trend,minExposurePct:0});
+  for(const f of ['src/services/paper-quant.js','src/services/paper-automation.js','src/services/paper-backtest.js',
+    'src/services/paper-quant-execution.js','src/services/stock-strategy.js']){
     const sealed=studySource(f);
     assert.equal(digest(sealed),trend.fingerprints[f]);
-    if(rolling.files[f])assert.equal(digest(sealed),rolling.files[f]);
+    // 增强版发布时的回测和策略入口另按 v2.46 原文核验。
+    if(rolling.files[f]&&!['src/services/paper-backtest.js','src/services/stock-strategy.js'].includes(f))
+      assert.equal(digest(sealed),rolling.files[f]);
     assert.notEqual(readFileSync(new URL('../'+f,import.meta.url),'utf8').replace(/\r\n/g,'\n'),sealed);
   }
 });
