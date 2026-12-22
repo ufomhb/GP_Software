@@ -13,7 +13,7 @@ function mark(previous, before, after, rows, trades, pending) {
   const prior = new Map(previous?.marks?.map(p => [p.secid, p]));
   const fills = new Map(trades.map(t => [t.secid, t]));
   const marks = [];
-  let delta = 0, missing = 0, rebased = 0;
+  let delta = 0, missing = 0, rebased = 0, matched = 0, fillCash = 0;
   for (const { secid, price } of rows) {
     if (!Q.isStock(secid)) continue;
     const start = before.positions[secid], end = after.positions[secid];
@@ -29,8 +29,19 @@ function mark(previous, before, after, rows, trades, pending) {
     }
     if (continuous) delta += (price - last.price) * start.shares;
     const fill = fills.get(secid);
-    if (fill) delta += (fill.side === 'buy' ? 1 : -1) * (price * fill.shares - fill.amount) - fill.fee;
+    if (fill) {
+      const sign = fill.side === 'buy' ? 1 : -1;
+      delta += sign * price * fill.shares;
+      fillCash -= sign * fill.amount + fill.fee;
+      matched++;
+    }
     if (end?.shares > 0) marks.push({ secid, price, shares: end.shares, cost: end.cost });
+  }
+  // 同一轮锁内只有自动成交会改变现金。账本先扣费再对余额取整，逐笔展示的费用可能差一分。
+  // 只在本轮成交全部匹配时取现金差，避免计入缺价或不在管的交易以及两轮之间的入金。
+  if (matched) {
+    delta += matched === trades.length && Number.isFinite(before.cash) && Number.isFinite(after.cash)
+      ? L.round2(after.cash - before.cash) : fillCash;
   }
   return { marks, missing, rebased: (previous?.rebased || 0) + rebased, total: L.round2((previous?.total || 0) + delta) };
 }
