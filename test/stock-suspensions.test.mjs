@@ -173,7 +173,8 @@ test('仅手动日线查询，按截止日封存，失败不中途采信，报�
   assert.equal(result.history[0].budgetTrials,true);
   assert.equal(result.report.budgetTrials.capped.settings.riskBps,8);
   assert.ok(result.report.budgetTrials.capped.fixed.review);
-  assert.deepEqual(result.report.rules,cmd.rules);
+  assert.deepEqual(result.report.rules,{...cmd.rules,minExposurePct:20});
+  assert.equal(Object.hasOwn(cmd.rules,'minExposurePct'),false);
   assert.equal(result.report.suspensions.records.length,1);
   assert.equal(result.report.validation.review.haircut,20);
   assert.equal(result.report.execution.slippageScale,true);

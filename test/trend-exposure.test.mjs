@@ -316,3 +316,35 @@ test('普通四分之一试仓不足时为合格补仓保留名额，达到目�
   assert.equal(noExtra.exposureFloor.filled,0);
   assert.deepEqual(noExtra.trades.map(t=>t.shares),off.trades.map(t=>t.shares));
 });
+
+test('主板和科创板逐股枚举核对补仓量，含最低佣金、过户费、滑点、行业限额、冻结资金及成交量',()=>{
+  const caps=[10,20,40,80,100],dayFees={...cfg.fees,slippageBps:7,transferRate:.00001};
+  let exact=0,partial=0,blocked=0;
+  for(const secid of [id,'1.688999'])for(let i=0;i<256;i++){
+    const {min,step}=L.lotRuleOf(secid),price=10+(i%11)*.77;
+    const q={secid,code:secid.slice(2),price,prevClose:price,priceMode:'live',name:'量限',industry:'行业甲',
+      amount:Math.round(price*(100+i%29*22)*100)};
+    const quotes=new Map([[secid,q]]),account=L.normalizeAccount(null,{globalInitial:100000});
+    account.cash=8000+i%71*83;
+    const budget=4500+i%29*323,cap=caps[(i*3)%5],industryPct=caps[(i*7+2)%5];
+    const rules=Q.settings({...raw,exposurePct:cap,industryPct,minExposurePct:1+(i*11)%cap});
+    const trading={volumeCap:i%2===0,volumeCapPct:1};
+    if(i%3===0)account.orders=[{secid:ids[10],side:'buy',status:'pending',shares:600,limitPrice:10}];
+    const topUp=X.measure(account,{equity:account.cash},rules.minExposurePct);
+    const result=E.plan({account,quotes,q,side:'buy',cfg:{fees:dayFees,trading},rules,day,ratio:.1,
+      budget,cap,topUp,prediction:{...model(),cycle:{...model().cycle,room:10}}});
+    const offer=L.roundToTick(L.slippagePrice(price,'buy',dayFees),secid);
+    const cash=Math.min(budget,account.cash-L.frozenOf(account,dayFees).cash);
+    let best=0,reached=false;
+    for(let n=min;n<=Math.floor(cash/offer);n+=step){
+      if(trading.volumeCap&&n>Math.floor(q.amount*.01/price))break;
+      const paid=L.buyCostOf(offer*n,dayFees,secid),value=n*price;
+      if(paid>cash+.00001||value>(account.cash-paid+value)*Math.min(industryPct,cap)/100+.005)break;
+      best=n;
+      if(value+.005>=(L.round2(account.cash-paid)+value)*rules.minExposurePct/100){reached=true;break;}
+    }
+    assert.equal(result.order?.shares??0,best,secid+' #'+i+' '+(result.reason||''));
+    if(!best)blocked++;else if(reached)exact++;else partial++;
+  }
+  assert.ok(exact>0&&partial>0&&blocked>0);
+});

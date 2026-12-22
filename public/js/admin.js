@@ -3810,7 +3810,7 @@ function quantModelView() {
   if (!d.enabled) $('#quantToggle').textContent = observe ? '启动观察' : '启动模拟交易';
   updateTuneScope();
   if (adaptive) {
-    const intro = trend ? '对比增强版、原多周期和技术评分。仅在上升期修正短期方向。短期检验未通过仍可能开仓。'
+    const intro = trend ? '对比增强版、原多周期和技术评分。普通开仓可依中期信号，最低仓位补仓必须通过短期检验。'
       : enhanced ? '对比原多周期与技术评分。按指数与自选股走势分档，短期验证未通过仍可能开仓。'
       : multi ? '中期信号决定买卖，短期验证只影响排序。验证未通过仍可能开仓。' : '';
     const cap = multi && d.enabled && m?.allocation ? ' 当前单股预算按 ' + quantRate(m.allocation.factor)
