@@ -797,6 +797,7 @@
           <label class="quant-setting"><input type="checkbox" id="quantObserve">只观察信号，不写入模拟成交或自动调参</label>
           <p id="quantStatus" class="admin-note" role="status"></p>
           <p id="quantRisk" class="quant-scope"></p>
+          <p id="quantFloorStatus" class="quant-scope" hidden></p>
           <p id="quantWarning" role="alert" hidden></p>
         </article>
         <div id="quantCards" class="admin-cards"></div>
@@ -857,10 +858,16 @@
             <label>每日最多开仓 (次)<input name="maxBuys" type="number" min="1" max="10" required></label>
             <label>日亏停买 / 本金 (%)<input name="lossPct" type="number" min="1" max="10" required></label>
             <label>全户回撤停买 (%)<input name="drawdownPct" type="number" min="1" max="50" required></label>
+            <label id="quantMinField" hidden>最低仓位 (%)<input id="quantMinExposure" name="minExposurePct" type="number" min="0" max="100" step="1" value="20" required disabled aria-describedby="quantFloorHelp"></label>
             <label>总仓位上限 (%)<input name="exposurePct" type="number" min="1" max="100" required></label>
             <label>单行业上限 (%)<input name="industryPct" type="number" min="1" max="100" required></label>
           </form>
           <p class="admin-note">按买入后全户权益计算，100% 表示不额外限制。行业限制启用后，持仓或目标缺行业时不新开仓。回测以当前行业分类估算。</p>
+          <div id="quantFloorHelp" hidden>
+            <p class="quant-scope" id="quantFloorPreview"></p>
+            <p class="admin-note">仓位按全户持仓市值除以当前权益计算。默认 20%，设为 0 关闭。普通整笔卖出会跌破目标时保留持仓。止损、止盈和防守退出优先。</p>
+            <p class="admin-note">常规买卖后仍不足时，可在弱市跳过普通买点，从通过近期检验的股票中择优新开仓，占用当日开仓名额。急跌、停买或估值不完整时不补仓。预算、整手和成交限制可能使仓位低于目标。</p>
+          </div>
           <p class="admin-note" id="quantBudget"></p>
           <label class="quant-setting" id="quantTuneSetting"><input type="checkbox" id="quantAutoTune">每周自动优化并应用通过验证的买入分、卖出分和止盈幅度</label>
           <div id="quantTuneScope" hidden>
@@ -1035,6 +1042,7 @@
         <div id="qlBody" hidden>
           <div id="qlMetrics" aria-label="盘中概览"></div>
           <div id="qlAccounting" aria-label="盈亏口径"></div>
+          <p id="qlFloorStatus" class="quant-scope" hidden></p>
           <div class="ql-grid">
             <article class="admin-card ql-plot">
               <div class="ql-line ql-spread">
@@ -1253,10 +1261,10 @@
       <div class="admin-modal-body" id="clBody"></div>
     </div>
   </div>
-  <script src="/js/admin-research.js?v=2.54.0"></script>
+  <script src="/js/admin-research.js?v=2.54.0&amp;floor=1"></script>
   <script src="/js/admin-witness.js?v=2.54.0"></script>
-  <script src="/js/admin-quant-live.js?v=2.54.0&amp;carry=1"></script>
-  <script src="/js/admin.js?v=2.54.0"></script>
+  <script src="/js/admin-quant-live.js?v=2.54.0&amp;carry=1&amp;floor=1"></script>
+  <script src="/js/admin.js?v=2.54.0&amp;floor=1"></script>
   <dialog id="opsDialog" aria-labelledby="opsTitle">
     <form method="dialog"><div class="admin-card-head"><h2 id="opsTitle"></h2><button class="admin-btn" value="cancel">关闭</button></div></form>
     <div id="opsContent"></div>

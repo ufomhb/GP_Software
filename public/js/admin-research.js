@@ -13,7 +13,7 @@ window.mountPaperResearch = function (ui) {
     return v.toFixed(v && Math.abs(v)<0.005 ? 4 : 2)+'%';
   };
   const difference = x => Number.isFinite(x) ? (x > 0 ? '+' : '') + x.toFixed(x && Math.abs(x)<0.01 ? 4 : 2) + ' 个百分点' : '—';
-  const fields = () => [...$('#quantRules').elements];
+  const fields = () => [...$('#quantRules').elements].filter(f=>f.name!=='minExposurePct'||ui.quantEngine()==='trend');
   const engineName = ui.quantEngineName;
   const multi = () => ['multi','breadth','trend'].includes(ui.quantEngine());
   const trend = r => r.rules.engine === 'trend';
@@ -446,6 +446,9 @@ window.mountPaperResearch = function (ui) {
       r.control && s.averageExposurePct != null && '日均仓位按每天收盘持仓市值占总资产的比例计算，含空仓日。低仓位也会降低组合波动',
       (r.model ? '技术评分对照 ' : '报告参数 ') + label(r.rules) + '，止损 ' + r.rules.stopLoss + '%，预算 ' + r.rules.budgetPct + '%，每日 ' + r.rules.maxBuys + ' 笔，日亏 / 回撤 ' + r.rules.lossPct + '% / ' + r.rules.drawdownPct + '%',
       '总仓位上限 '+(r.rules.exposurePct??100)+'%，单行业上限 '+(r.rules.industryPct??100)+'%',
+      trend(r) && (r.rules.minExposurePct > 0
+        ? '最低仓位 '+r.rules.minExposurePct+'%，主动补仓 '+(r.fills||[]).filter(f=>f.topUp).length+' 笔，含弱市补仓'
+        : r.rules.minExposurePct===0 ? '最低仓位已关闭' : '历史报告未设置最低仓位'),
       '本金 ' + ui.quantMoney(r.principal) + ' 元，盈亏 ' + ui.quantMoney(s.profit) + ' 元，双边成交额 / 本金 ' + pct(s.turnoverPct),
       r.fees && '佣金万分之 ' + Number((r.fees.rate * 10000).toFixed(3)) + '，最低 ' + ui.quantMoney(r.fees.min)
         + ' 元，卖出税率 ' + pct(r.fees.taxRate * 100) + '，过户费率 ' + pct((r.fees.transferRate || 0) * 100)

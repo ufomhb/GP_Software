@@ -309,6 +309,8 @@ function showLogin(message = '', ok = false) {
     $('#' + id).textContent = '';
   }
   $('#quantRules').reset();
+  $('#quantFloorStatus').textContent = $('#quantFloorPreview').textContent = '';
+  $('#quantFloorStatus').hidden = $('#quantFloorHelp').hidden = $('#quantMinField').hidden = true;
   $('#quantModelInputs').reset();
   $('#quantFilter').value = 'all';
   $('#quantObserve').checked = $('#quantAutoTune').checked = $('#quantHistoryOnly').checked = false;
@@ -3754,8 +3756,10 @@ function quantAccuracyTable(m) {
 function quantReadRules() {
   const form = $('#quantRules');
   const adaptive = quantAdaptive();
+  quantFloorPreview();
   if (!form.reportValidity() || (adaptive && !$('#quantModelInputs').reportValidity())) return null;
-  const values = node => Object.fromEntries([...node.elements].map(f => [f.name, f.valueAsNumber]));
+  const values = node => Object.fromEntries([...node.elements].filter(f => f.name !== 'minExposurePct' || quantEngine() === 'trend')
+    .map(f => [f.name, f.valueAsNumber]));
   return { ...values(form), ...(adaptive ? { engine: quantEngine(), ...values($('#quantModelInputs')) } : {}) };
 }
 
@@ -3871,8 +3875,44 @@ function quantRows() {
   if (open.size) for (const el of $$('details', box)) el.open = open.has(el.closest('tr').querySelector('small').textContent);
 }
 
+function quantFloorSummary(d) {
+  const f = d.exposureFloor;
+  if (d.rules.engine !== 'trend') return '';
+  if (!f) return d.rules.minExposurePct === 0 ? '最低仓位已关闭' : '';
+  return [
+    '最低仓位 ' + f.targetPct + '%',
+    Number.isFinite(f.currentPct) ? '全户仓位 ' + quantPct(f.currentPct) : '全户仓位待估值',
+    Number.isFinite(f.gap) && (f.gap > 0 ? '距目标差 ' + quantMoney(f.gap) + ' 元' : '已达目标'),
+    f.retained > 0 && '本轮保留 ' + f.retained + ' 只',
+    f.filled > 0 && (f.simulated ? '本轮拟补仓 ' : '本轮补仓 ') + f.filled + ' 笔',
+    f.simulated && Number.isFinite(f.plannedPct) && '拟成交后 ' + quantPct(f.plannedPct),
+    f.reason,
+  ].filter(Boolean).join(' · ');
+}
+
+function quantFloorPreview() {
+  const field = $('#quantMinExposure'), show = quantEngine() === 'trend';
+  field.disabled = !show || quantData.enabled || !quantData.writable;
+  $('#quantMinField').hidden = $('#quantFloorHelp').hidden = !show;
+  const max = $('#quantRules').elements.namedItem('exposurePct').valueAsNumber;
+  const value = field.valueAsNumber;
+  const error = show && value > max ? '最低仓位不能超过总仓位上限。' : '';
+  field.setCustomValidity(error);
+  if (!show) return;
+  const equity = quantData.exposureFloor?.equity;
+  $('#quantFloorPreview').textContent = error || (!Number.isInteger(value) || value < 0 || value > 100
+    ? '请填写 0 到 100 的整数。' : value === 0 ? '最低仓位已关闭，按普通信号交易。'
+    : '最低仓位目标 ' + value + '%' + (Number.isFinite(equity) ? ' · 按最近全户权益折算约 ' + quantMoney(equity * value / 100) + ' 元' : ''));
+}
+
+function quantRuleValue(rules, field) {
+  if (field === 'minExposurePct') return rules.minExposurePct ?? Math.min(20, rules.exposurePct ?? 100);
+  return rules[field] ?? (field === 'drawdownPct' ? 10 : ['exposurePct','industryPct'].includes(field) ? 100 : '');
+}
+
 function quantBudget() {
   if (!quantData) return;
+  quantFloorPreview();
   const fields = $('#quantRules').elements;
   const amount = name => quantMoney(quantData.principal * fields.namedItem(name).valueAsNumber / 100);
   const modelFields = $('#quantModelInputs').elements;
@@ -3955,9 +3995,12 @@ function renderQuant(d) {
     { label: '在管持仓浮盈亏', value: quantPnl(d.floating), sub: n(d.held) + ' 只持仓 · 含手动建仓' },
   ]);
   for (const field of $('#quantRules').elements) {
-    if (reset) field.value = d.rules[field.name] ?? (field.name === 'drawdownPct' ? 10 : ['exposurePct','industryPct'].includes(field.name) ? 100 : '');
+    if (reset) field.value = quantRuleValue(d.rules,field.name);
     field.disabled = d.enabled || !d.writable;
   }
+  const floorText = quantFloorSummary(d);
+  $('#quantFloorStatus').textContent = floorText;
+  $('#quantFloorStatus').hidden = !floorText;
   $('#quantEditHint').textContent = d.enabled ? '暂停后可修改参数' : '启动时保存参数';
   quantBudget();
   quantRows();
@@ -4013,7 +4056,7 @@ function bindQuant() {
   $('#quantRestore').onclick=()=>{
     const version=quantData?.versions?.[$('#quantVersion').value];
     if (!version || quantData.enabled || !quantData.writable) return;
-    for (const field of $('#quantRules').elements) field.value=version.rules[field.name] ?? (field.name === 'drawdownPct' ? 10 : 100);
+    for (const field of $('#quantRules').elements) field.value=quantRuleValue(version.rules,field.name);
     quantSelectEngine(version.rules, true);
     quantModelView();
     quantLab?.refreshButtons();
@@ -4034,7 +4077,8 @@ function bindQuant() {
       body.autoTune = !quantAdaptive() && !body.observeOnly && $('#quantAutoTune').checked;
       if (body.autoTune) body.tuneHistoryOnly = $('#quantHistoryOnly').checked;
       body.resetRisk = !body.observeOnly && !$('#quantRebase').hidden && $('#quantResetRisk').checked;
-      const method = quantEngineName(body.rules.engine)+(quantData.trendUniverse && body.rules.engine==='trend'?'，含盘前入选的 100 只及自选股':'');
+      const method = quantEngineName(body.rules.engine)+(quantData.trendUniverse && body.rules.engine==='trend'?'，含盘前入选的 100 只及自选股':'')
+        + (body.rules.minExposurePct > 0 ? '，最低仓位 ' + body.rules.minExposurePct + '%，弱市可主动补仓' : '');
       if (!window.confirm(body.observeOnly ? '启动' + method + '观察？只记录信号，不会买卖或应用调参。' : '启动「' + quantData.username + '」的模拟盘自动交易（' + method + '）？\n会使用现有现金，也可能卖出自选中的已有持仓。以后新增的自选股也会参与。关闭页面后仍自动运行，可能产生亏损。'
         + (body.autoTune ? '\n将每周自动应用通过验证的参数。'+(body.tuneHistoryOnly?'历史自选不足时跳过。':'历史自选不足时使用当前名单。') : '') + (body.resetRisk ? '\n将重设回撤基准并解除回撤停买。' : ''))) return;
       body.confirm = true;
@@ -4966,7 +5010,7 @@ function bindChrome() {
   bindPaper();
   bindQuant();
   livePanel = window.mountQuantLive?.({
-    $, api, esc, quantEngineName, quantPrediction,
+    $, api, esc, quantEngineName, quantPrediction, quantFloorSummary,
     active: () => state.section === 'quantLive' && !$('#adminApp').hidden,
   });
   bindDataOps();

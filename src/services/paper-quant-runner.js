@@ -12,6 +12,7 @@ const Training = require('./stock-training');
 const Evidence = require('./stock-evidence');
 const TrendEvidence = require('./stock-trend-evidence');
 const Pool = require('./trend-pool');
+const Exposure = require('./trend-exposure');
 
 const fail = (status, msg) => Object.assign(new Error(msg), { status });
 
@@ -75,9 +76,19 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
         account.positions[id]?.shares > 0 && Q.isStock(id) && !covered.has(id));
     }
     const multi = Strategy.multi(state.rules);
+    const rules = { ...Q.DEFAULTS, ...state.rules };
+    const target = Exposure.minimum(rules);
+    if (Strategy.trend(rules)) rules.minExposurePct = target;
+    // 旧扫描没有最低仓位信息，不能把可用现金误当全户权益。只有空仓可直接显示当前缺口。
+    const measured = last && L.shanghaiDateKey(last.at) === today.day && last.exposureFloor?.targetPct === target
+      ? last.exposureFloor : null;
+    const empty = !Object.values(account.positions).some(p => p.shares > 0);
+    const exposureFloor = target ? measured || { targetPct:target,
+      ...(empty ? Exposure.measure(account, { equity:account.cash },target) : {}),
+      reason:state.enabled ? '等待下一轮估值' : '策略已暂停' } : null;
     const shared = {
       enabled: state.enabled === true, username: user.username, version: state.version || '',
-      rules: { ...Q.DEFAULTS, ...state.rules }, changedAt: state.changedAt || null,
+      rules, changedAt: state.changedAt || null, ...(exposureFloor ? { exposureFloor } : {}),
       venue: 'paper', risk: state.risk || null, incomplete: freshScope && !!last?.incomplete, observeOnly: !!state.observeOnly,
       writable: writable(), session, items, eligible: items.filter(i => Q.isStock(i.secid)).length,
       lastAt: last?.at || null, error: failure || (freshScope && last?.error) || '', scored: items.filter(i => Number.isFinite(i.score)).length,
@@ -284,6 +295,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
       }
       const equity=observation||result.incomplete?null:result.account.adminAuto.risk?.equity;
       const report = { at:now, version, rows, incomplete:result.incomplete, equity,
+        ...(result.exposureFloor ? { exposureFloor:result.exposureFloor } : {}),
         error: [missing && '部分行情请求失败，缺报标的未交易', result.marketIssue, adaptive && modelError].filter(Boolean).join('。') };
       // 落选仓清仓后立即离开下一轮名单。本轮覆盖、成交按当时的快照保留。
       const carried=scope.pool?.carried ? rows.filter(r=>r.origin==='carry') : [];

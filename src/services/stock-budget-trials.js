@@ -29,8 +29,10 @@ const stat=x=>({pct:x.pct,mdd:x.mdd,buys:x.buys,sells:x.sells,haltedAt:x.haltedA
   complete:x.review?.complete??!x.missingDays,fees:x.fees,costs:x.costs,winPct:x.winPct});
 
 function compare(data,reference,base,patch){
-  const rules=Q.settings({...base,...patch});
-  const {engine,riskBps,edgeBps,...classic}=rules;
+  const trial={...base,...patch};
+  if (trial.minExposurePct>trial.exposurePct) trial.minExposurePct=trial.exposurePct;
+  const rules=Q.settings(trial);
+  const {engine,riskBps,edgeBps,minExposurePct,...classic}=rules;
   const arms={trend:rules,breadth:{...rules,engine:'breadth'},multi:{...rules,engine:'multi'},control:classic};
   const sample=Object.fromEntries(Object.entries(arms).map(([k,r])=>
     [k,stat(BT.simulate(data,r,0,data.dates.length))]));

@@ -10,6 +10,7 @@ const Evidence = require('./stock-evidence');
 const Diagnostics = require('./stock-diagnostics');
 const Minute = require('./paper-intraday');
 const Execution = require('./paper-quant-execution');
+const Exposure = require('./trend-exposure');
 const Model = require('../../lib/quant/stock-model');
 const Multi = require('../../lib/quant/stock-multi');
 const Breadth = require('../../lib/quant/stock-breadth');
@@ -206,6 +207,8 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
     for (let frame = -1; frame < (intraday ? Minute.times.length : 0); frame++) {
       const intents = [], prices = new Map();
       let incomplete = false;
+      const floor = !hold && Exposure.create({ rules, day, quotes:prices, cfg,
+        read:() => ({ account, risk:incomplete ? null : risk, today:{ buys, halted:stop } }) });
       const time = frame < 0 ? at : Minute.timestamp(day, Minute.times[frame]);
       for (const stock of series) {
         const { secid } = stock;
@@ -226,7 +229,12 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
         const decision = hold
           ? { side: 'buy', rank: sample.score, reason: '期初等额买入', budgetPct: 100 / Math.max(1, data.sizes[start]) }
           : Strategy.decide({ held, change, score: signal.score, rules, prediction, risk });
-        if (decision.side) intents.push({ stock, sample, held, signal, prediction, ...decision });
+        if (!floor && !decision.side) continue;
+        const q = { secid, code:secid.slice(2), name:sample.name, priceMode:'live', price,
+          prevClose:sample.prev, amount:intraday ? signal.amount : sample.turnover };
+        const entry = { stock, sample, held, signal, prediction, q, ratio:sample.ratio, score:signal.score };
+        if (floor) floor.consider(entry);
+        if (decision.side) intents.push({ ...entry, ...decision });
       }
       if (incomplete) missing = true;
       const mark = () => {
@@ -235,18 +243,18 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
       };
       mark();
       intents.sort(Strategy.compare);
-      for (const { stock, sample, held, reason, side, budgetPct, signal, prediction, cap } of intents) {
+      for (const item of floor ? floor.orders(intents) : intents) {
+        const { stock, sample, held, reason, side, budgetPct, signal, prediction, cap, q } = item;
         const { secid } = stock;
         const { name, ratio } = sample;
         if (!held && !hold && (stop || incomplete || risk?.haltedAt || buys >= rules.maxBuys)) {
           reject(stop ? '日亏停买' : incomplete ? '估值不完整' : risk?.haltedAt ? '回撤停买' : '达到每日买入上限');
           continue;
         }
-        const q = { secid, code: secid.slice(2), name, priceMode: 'live', price: prices.get(secid).price,
-          prevClose: sample.prev, amount: intraday ? signal.amount : sample.turnover };
-        const plan = Execution.plan({ account, quotes: prices, q, side, day, cfg, rules, ratio, hold,
+        const plan = item.plan || Execution.plan({ account, quotes: prices, q, side, day, cfg, rules, ratio, hold,
           budget: principal * (budgetPct || rules.budgetPct) / 100, prediction, cap });
         if (plan.reason) { reject(plan.reason); continue; }
+        if (held && floor && floor.retain(item,plan.order)) { reject('整笔卖出将低于最低仓位'); continue; }
         const { price, shares } = plan.order;
         const fill = Execution.submit(account, plan.order, { quote: q, at: time, fees: cfg.fees });
         if (fill.error) { reject(fill.error.message); continue; }
@@ -265,6 +273,7 @@ function simulate(data, rules, start, end, { hold = false, details = false, trac
         } else { bought++; buys++; }
         mark();
         if (details) fills.push({ day, signalDay: sample.signalDay, secid, name, side, price, shares, reason,
+          ...(item.topUp ? { topUp:true } : {}),
           score: signal.score, fee: t.fee, realized: t.realized, ...friction,
           ...(intraday ? { signalTime: Minute.times[frame - 1], fillTime: Minute.times[frame] } : {}),
           ...(cap != null ? { cap:L.round4(cap) } : {}),
@@ -334,7 +343,7 @@ function choose(data, rules, grid, split) {
 }
 
 function ruleControl(rules) {
-  const { engine, riskBps, edgeBps, ...control } = rules;
+  const { engine, riskBps, edgeBps, minExposurePct, ...control } = rules;
   return control;
 }
 
@@ -506,6 +515,7 @@ function stressTest(data, rules) {
 function budgetCheck(data, rules) {
   const half = x => Math.max(1, Math.floor(x / 2));
   const reduced = { ...rules, riskBps:half(rules.riskBps), exposurePct:half(rules.exposurePct) };
+  if (Strategy.trend(reduced)) reduced.minExposurePct = Math.min(Exposure.minimum(rules),reduced.exposurePct);
   if (reduced.riskBps === rules.riskBps && reduced.exposurePct === rules.exposurePct) return null;
   const { curve, fills, blockedBy, ...result } = simulate(data,reduced,0,data.dates.length,{ details:true });
   return { riskBps:reduced.riskBps, exposurePct:reduced.exposurePct, ...result };

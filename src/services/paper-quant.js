@@ -8,6 +8,7 @@ const Model = require('../../lib/quant/stock-model');
 const Strategy = require('./stock-strategy');
 const Panel = require('./stock-breadth-panel');
 const Execution = require('./paper-quant-execution');
+const Exposure = require('./trend-exposure');
 const { signalOf } = Strategy;
 const { exposureIssue } = Execution;
 const { intradayBar } = require('./ashare-history');
@@ -38,6 +39,7 @@ function settings(input) {
     }
   }
   const allowed = new Set([...Object.keys(RANGES), 'engine', ...Object.keys(cfg)]);
+  if (Strategy.trend(input)) allowed.add('minExposurePct');
   if (Object.keys(input).some(k => !allowed.has(k))) throw invalid('不支持的策略参数');
   for (const [key, [min, max]] of Object.entries(RANGES)) {
     const v = ['drawdownPct','exposurePct','industryPct'].includes(key) && input?.[key] === undefined ? DEFAULTS[key] : input?.[key];
@@ -47,6 +49,12 @@ function settings(input) {
     cfg[key] = v;
   }
   if (cfg.sellScore >= cfg.buyScore) throw Object.assign(new Error('卖出分数必须低于买入分数'), { status: 400 });
+  if (Strategy.trend(input)) {
+    cfg.minExposurePct = Exposure.minimum(input);
+    if (!Number.isInteger(cfg.minExposurePct) || cfg.minExposurePct < 0 || cfg.minExposurePct > cfg.exposurePct) {
+      throw invalid('最低仓位须为 0 到总仓位上限之间的整数');
+    }
+  }
   return cfg;
 }
 
@@ -159,6 +167,8 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
   }
   // 先收齐同一批信号。持仓、当日是否已成交和是否挂单均不参与广度计算。
   if (enhanced) Panel.live(rows.filter(r => isStock(r.secid)), models, day, previous, trend);
+  const floor = Exposure.create({ rules, quotes, day, cfg, marketIssue, slippage,
+    read: () => ({ account, risk, today }) });
   for (const row of rows) {
     if (row.reason) continue;
     const { secid } = row;
@@ -174,6 +184,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     const change = held && pos.cost > 0 ? (q.price / pos.cost - 1) * 100 : null;
     if (held && change == null) { row.reason = '持仓成本缺失'; continue; }
     const decision = Strategy.decide({ held, change, score: row.score, rules, prediction: row.prediction, risk });
+    if (floor) floor.consider({ row, q, held, score:row.score, prediction:row.prediction, ratio:limitRatio(q) });
     row.reason = decision.reason;
     if (adaptive) {
       row.intent = decision.side || '';
@@ -181,25 +192,34 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
       if (decision.cap != null) row.cap = L.round4(decision.cap);
     }
     if (!decision.side) { row.action = decision.blocked ? 'skip' : 'hold'; continue; }
-    candidates.push({ row, q, ...decision });
+    candidates.push({ row, q, prediction:row.prediction, ...decision });
   }
 
   // 先卖再买。每笔都根据上一笔入账后的余额重算。
   candidates.sort(Strategy.compare);
   let realized = state.realized || 0;
-  for (const { row, q, side, budgetPct, cap } of candidates) {
+  for (const item of floor ? floor.orders(candidates) : candidates) {
+    const { row, q, side, budgetPct, cap, topUp } = item;
     const id = row.secid;
     const buy = side === 'buy';
+    if (topUp) Object.assign(row, { reason:item.reason, intent:'buy', budgetPct:L.round4(budgetPct),
+      cap:L.round4(cap), topUp:true });
     if (buy && !risk) { row.reason = '全户估值不完整，暂停买入'; continue; }
     if (buy && risk.haltedAt) { row.reason = '全户回撤触线，暂停买入'; continue; }
     if (buy && today.halted) { row.reason = '自动卖出日亏损触线，暂停买入'; continue; }
     if (buy && today.buys >= rules.maxBuys) { row.reason = '今日开仓次数已满'; continue; }
-    const plan = Execution.plan({ account, quotes, q, side, cfg, day, ratio: limitRatio(q), rules,
+    const plan = item.plan || Execution.plan({ account, quotes, q, side, cfg, day, ratio: limitRatio(q), rules,
       budget: principal * (budgetPct || rules.budgetPct) / 100, prediction: row.prediction, slippage, cap });
     if (plan.costPct != null) row.costPct = plan.costPct;
     if (plan.reason) { row.reason = plan.reason; continue; }
+    if (!buy && floor?.retain(item, plan.order)) {
+      Object.assign(row, { action:'hold', intent:'', retained:true,
+        reason:'整笔卖出将低于最低仓位 ' + rules.minExposurePct + '%，保留持仓 · ' + row.reason });
+      continue;
+    }
     const { shares } = plan.order;
     const signal = { stockScore: row.score, quoteAt: q.quoteAt, quoteSource: row.provider, version: state.version, rules };
+    if (topUp) signal.topUp = true;
     if (adaptive) Object.assign(signal, { prediction: row.prediction, costPct: plan.costPct, budgetPct: row.budgetPct });
     if (row.cap != null) signal.cap = row.cap;
     const fill = Execution.submit(account, plan.order, { quote: q, at: now, fees: cfg.fees, signal,
@@ -241,6 +261,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     || risk.peak !== state.risk.peak || risk.max !== state.risk.max);
   if (riskChanged) account = { ...account, adminAuto: { ...account.adminAuto, risk } };
   return { account, rows, trades, riskChanged: Boolean(riskChanged), incomplete: !risk,
+    ...(floor ? { exposureFloor:floor.summary(state.observeOnly) } : {}),
     marketIssue: marketIssue ? '沪深 300 ' + marketIssue + '，暂停模型交易' : '' };
 }
 

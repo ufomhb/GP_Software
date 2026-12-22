@@ -42,7 +42,26 @@ function roundTripPct(id, mid, price, shares, fees) {
   return (debit - proceeds) / (mid * shares) * 100;
 }
 
-function plan({ account, quotes, q, side, budget, cfg, day, ratio, rules, prediction, cap, slippage = slippageBps, hold = false }) {
+// 补底仓只取达到目标所需的最小合法股数。整手、现金或上限阻止达标时，
+// 取仍然合规的最大数量。持仓始终按现价估值，现金按滑点成交价和实际费用扣减。
+function floorSize({ account, quotes, q, shares, price, fees, limits, topUp, min, step }) {
+  const issue = n => exposureIssue(account, quotes, q.secid, n, price, fees, limits);
+  const atLeast = n => {
+    const cash = L.round2(account.cash - L.buyCostOf(n * price, fees, q.secid));
+    const held = L.round2(topUp.value + n * q.price);
+    return held + .005 >= (held + cash) * topUp.targetPct / 100;
+  };
+  let lo = 0, hi = Math.floor((shares - min) / step), best = 0;
+  while (lo <= hi) {
+    const k = Math.floor((lo + hi) / 2), n = min + k * step;
+    if (issue(n)) hi = k - 1;
+    else if (atLeast(n)) { best = n; hi = k - 1; }
+    else { best = Math.max(best, n); lo = k + 1; }
+  }
+  return best || min; // 连一手都放不下时由下方统一返回实际的限制原因。
+}
+
+function plan({ account, quotes, q, side, budget, cfg, day, ratio, rules, prediction, cap, slippage = slippageBps, hold = false, topUp = null }) {
   const id = q.secid;
   const buy = side === 'buy';
   if (buy && !hold && Strategy.multi(rules) && Strategy.coarsePrice(q.price)) {
@@ -56,18 +75,20 @@ function plan({ account, quotes, q, side, budget, cfg, day, ratio, rules, predic
   const frozen = L.frozenOf(account, cfg.fees);
   const available = Math.max(0, Math.min(budget, account.cash - frozen.cash));
   const sellable = Math.max(0, L.availableShares(account, id, day) - (frozen.shares[id] || 0));
-  const amount = buy ? available : sellable * q.price;
+  const { min, step } = L.lotRuleOf(id);
+  const fitting = buy && !hold && Strategy.trend(rules) && topUp?.gap > 0;
+  const amount = fitting ? Math.min(available, q.price * Math.max(min, step * Math.ceil(topUp.gap / q.price / step)))
+    : buy ? available : sellable * q.price;
   const bps = slippage({ quote: q, amount, cfg });
   const fees = { ...cfg.fees, slippageBps: bps };
   const price = L.roundToTick(L.slippagePrice(q.price, side, fees), id);
   if (price > guard.limitUp || price < guard.limitDown) return { reason: '滑点后超出涨跌幅范围' };
-  const { min, step } = L.lotRuleOf(id);
-  const shares = buy ? L.maxBuyShares({ price, cash: available, fees: cfg.fees, lot: step, min, secid: id }).shares : sellable;
+  let shares = buy ? L.maxBuyShares({ price, cash: available, fees: cfg.fees, lot: step, min, secid: id }).shares : sellable;
   if (!(shares > 0)) return { reason: buy ? '单股预算或可用现金不足' : 'T+1 或冻结，暂无可卖股数' };
-  if (shares > A.orderShareCapOf(id, 'market').max || (cfg.trading.volumeCap &&
-      shares > A.volumeCapShares({ quote: q, pct: cfg.trading.volumeCapPct, lot: step }).shares)) {
-    return { reason: '超出单笔数量或成交量限制' };
-  }
+  const max = Math.min(A.orderShareCapOf(id, 'market').max, cfg.trading.volumeCap
+    ? A.volumeCapShares({ quote: q, pct: cfg.trading.volumeCapPct, lot: step }).shares : Infinity);
+  if (fitting && shares > max) shares = Math.floor(max / step) * step;
+  if (shares > max || (fitting && !(shares >= min))) return { reason: '超出单笔数量或成交量限制' };
   let costPct = null;
   if (!hold && buy) {
     const multi = Strategy.multi(rules);
@@ -75,6 +96,7 @@ function plan({ account, quotes, q, side, budget, cfg, day, ratio, rules, predic
       return { reason: '多周期风险预算或信号缺失' };
     }
     const limits = multi ? { ...rules, exposurePct: Math.min(cap, rules.exposurePct) } : rules;
+    if (fitting) shares = floorSize({ account, quotes, q, shares, price, fees:cfg.fees, limits, topUp, min, step });
     const issue = exposureIssue(account, quotes, id, shares, price, cfg.fees, limits);
     if (issue) return { reason: issue };
     if (Strategy.adaptive(rules)) {

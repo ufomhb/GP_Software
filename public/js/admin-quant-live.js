@@ -488,7 +488,8 @@ window.mountQuantLive = function (ui) {
     chart.removeAttribute('aria-valuetext');
     $('#qlMode').textContent = '量化盯盘';
     $('#qlStatus').textContent = '正在同步';
-    $('#qlNotice').hidden = $('#qlError').hidden = true;
+    $('#qlFloorStatus').textContent = '';
+    $('#qlFloorStatus').hidden = $('#qlNotice').hidden = $('#qlError').hidden = true;
   }
 
   function render(d) {
@@ -507,6 +508,9 @@ window.mountQuantLive = function (ui) {
       inspected = null;
     }
     $('#qlBody').hidden = false;
+    const floorText = ui.quantFloorSummary?.(d) || '';
+    $('#qlFloorStatus').textContent = floorText;
+    $('#qlFloorStatus').hidden = !floorText;
     summary(d);
     renderFeed(previous);
     renderRows(previous);
