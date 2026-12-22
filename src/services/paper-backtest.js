@@ -541,7 +541,7 @@ function run(input) {
   const equal = simulate(data, rules, 0, n, { hold: true, details: true });
   const control = adaptive ? detailed('control',ruleControl(rules)) : null;
   const previous = data.multi ? detailed('previous',Strategy.previousRules(rules)) : null;
-  const original = data.trend ? detailed('original',{ ...rules, engine:'multi' }) : null;
+  const original = data.trend ? detailed('original',Strategy.previousRules(Strategy.previousRules(rules))) : null;
   const indexOpen = useIndex ? indexMap.get(dates[0]).o : null;
   let indexRisk = null;
   const curve = strategy.curve.map((point, i) => {

@@ -258,9 +258,14 @@ test('观察模式只保存拟成交，启用后按已存设置执行，落选�
   assert.equal(after.rules.minExposurePct,13);assert.equal(after.exposureFloor.gap,0);
   assert.deepEqual(r.status(user).exposureFloor,after.exposureFloor);
   assert.equal(a.trades.length,3);assert.equal(after.today.buys,3);
+  assert.equal(after.exposureFloor.topUpsToday,3);
+  assert.equal((await r.tick()).error,'');
+  assert.equal(r.live(user).exposureFloor.filled,0);
+  assert.equal(r.live(user).exposureFloor.topUpsToday,3);
   assert.ok(a.trades.every(f=>f.signal.topUp&&f.signal.origin==='selected'&&f.signal.selection.round===1));
   date='2026-12-21';ranked=[];delete a.adminAuto.poolOwned;
   assert.equal(runner().live(user).pool.carried,3);
+  assert.equal(runner().live(user).exposureFloor.topUpsToday,0);
   assert.equal(runner().live(user).exposureFloor.currentPct,undefined);
   assert.deepEqual(Pool.scope([],a,{day:date,ranked}).watch.map(x=>x.secid),ids.slice(0,3));
 });
@@ -287,4 +292,27 @@ test('日线和五分钟均用上一时点信号补仓，成交端和盘中共�
     assert.equal(BT.simulate(d,{...rules,minExposurePct:0},0,1).buys,0);
     assert.ok(BT.simulate(d,rules,0,1,{hold:true,details:true}).fills.every(f=>!f.topUp));
   }
+});
+
+test('普通四分之一试仓不足时为合格补仓保留名额，达到目标后原信号照常执行且不重复入账',t=>{
+  const {wallet,run,predictions}=fixture(t);
+  for(const p of predictions.values()){
+    Object.assign(p.market,{active:true,ma20:1});
+    Object.assign(p.breadth,{above:8,rising:6});
+    p.trend.r20=-1;
+  }
+  const off=run(wallet({minExposurePct:0}));
+  assert.equal(off.trades.length,5);
+  assert.ok(off.trades.every(f=>!f.signal.topUp&&f.shares===1200));
+  const on=run();
+  assert.equal(on.trades.length,5);assert.equal(on.exposureFloor.gap,0);
+  assert.equal(new Set(on.trades.map(t=>t.secid)).size,5);
+  assert.ok(on.trades.filter(f=>f.signal.topUp).length>=4);
+  const normal=run(wallet({minExposurePct:5}));
+  assert.deepEqual(normal.trades.map(t=>[t.secid,t.shares]),off.trades.map(t=>[t.secid,t.shares]));
+  assert.equal(normal.exposureFloor.filled,0);
+  for(const p of predictions.values())p.quality.passed=false;
+  const noExtra=run();
+  assert.equal(noExtra.exposureFloor.filled,0);
+  assert.deepEqual(noExtra.trades.map(t=>t.shares),off.trades.map(t=>t.shares));
 });

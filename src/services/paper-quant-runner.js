@@ -86,9 +86,11 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const exposureFloor = target ? measured || { targetPct:target,
       ...(empty ? Exposure.measure(account, { equity:account.cash },target) : {}),
       reason:state.enabled ? '等待下一轮估值' : '策略已暂停' } : null;
+    const topUpsToday = target ? account.trades.filter(t => t.source === 'quant' && t.side === 'buy'
+      && t.signal?.topUp && L.shanghaiDateKey(t.ts) === today.day).length : 0;
     const shared = {
       enabled: state.enabled === true, username: user.username, version: state.version || '',
-      rules, changedAt: state.changedAt || null, ...(exposureFloor ? { exposureFloor } : {}),
+      rules, changedAt: state.changedAt || null, ...(exposureFloor ? { exposureFloor:{...exposureFloor,topUpsToday} } : {}),
       venue: 'paper', risk: state.risk || null, incomplete: freshScope && !!last?.incomplete, observeOnly: !!state.observeOnly,
       writable: writable(), session, items, eligible: items.filter(i => Q.isStock(i.secid)).length,
       lastAt: last?.at || null, error: failure || (freshScope && last?.error) || '', scored: items.filter(i => Number.isFinite(i.score)).length,

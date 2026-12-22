@@ -167,7 +167,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
   }
   // 先收齐同一批信号。持仓、当日是否已成交和是否挂单均不参与广度计算。
   if (enhanced) Panel.live(rows.filter(r => isStock(r.secid)), models, day, previous, trend);
-  const floor = Exposure.create({ rules, quotes, day, cfg, marketIssue, slippage,
+  const floor = Exposure.create({ rules, quotes, day, cfg, marketIssue, slippage, limitRatio,
     read: () => ({ account, risk, today }) });
   for (const row of rows) {
     if (row.reason) continue;
@@ -184,7 +184,7 @@ function evaluate({ account, watch, quotes, histories, models, now, holidays, cf
     const change = held && pos.cost > 0 ? (q.price / pos.cost - 1) * 100 : null;
     if (held && change == null) { row.reason = '持仓成本缺失'; continue; }
     const decision = Strategy.decide({ held, change, score: row.score, rules, prediction: row.prediction, risk });
-    if (floor) floor.consider({ row, q, held, score:row.score, prediction:row.prediction, ratio:limitRatio(q) });
+    if (floor) floor.consider({ row, q, held, score:row.score, prediction:row.prediction });
     row.reason = decision.reason;
     if (adaptive) {
       row.intent = decision.side || '';

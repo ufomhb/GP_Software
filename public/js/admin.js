@@ -3884,6 +3884,7 @@ function quantFloorSummary(d) {
     Number.isFinite(f.currentPct) ? '全户仓位 ' + quantPct(f.currentPct) : '全户仓位待估值',
     Number.isFinite(f.gap) && (f.gap > 0 ? '距目标差 ' + quantMoney(f.gap) + ' 元' : '已达目标'),
     f.retained > 0 && '本轮保留 ' + f.retained + ' 只',
+    f.topUpsToday > 0 && '今日已补仓 ' + f.topUpsToday + ' 笔',
     f.filled > 0 && (f.simulated ? '本轮拟补仓 ' : '本轮补仓 ') + f.filled + ' 笔',
     f.simulated && Number.isFinite(f.plannedPct) && '拟成交后 ' + quantPct(f.plannedPct),
     f.reason,
