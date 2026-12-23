@@ -3879,14 +3879,20 @@ function quantFloorSummary(d) {
   const f = d.exposureFloor;
   if (d.rules.engine !== 'trend') return '';
   if (!f) return d.rules.minExposurePct === 0 ? '最低仓位已关闭' : '';
+  // 扫描保留四位小数。19.9974% 若显示为 20.00%，会与尚有缺口的提示矛盾。
+  const pct = v => v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) + '%';
+  const position = f.gap > 0 && f.currentPct === f.targetPct ? '不足 ' + f.targetPct + '%'
+    : Number.isFinite(f.currentPct) ? pct(f.currentPct) : '待估值';
+  // 尚未扫描时也可能有空仓估值，不能把上一个交易日的时间套在它上面。
+  const when = d.lastAt && Number.isFinite(f.filled) ? fmtClock(d.lastAt) + ' 扫描时' : '';
   return [
     '最低仓位 ' + f.targetPct + '%',
-    Number.isFinite(f.currentPct) ? '全户仓位 ' + quantPct(f.currentPct) : '全户仓位待估值',
+    when + '全户仓位 ' + position,
     Number.isFinite(f.gap) && (f.gap > 0 ? '距目标差 ' + quantMoney(f.gap) + ' 元' : '已达目标'),
     f.retained > 0 && '本轮保留 ' + f.retained + ' 只',
     f.topUpsToday > 0 && '今日已补仓 ' + f.topUpsToday + ' 笔',
     f.filled > 0 && (f.simulated ? '本轮拟补仓 ' : '本轮补仓 ') + f.filled + ' 笔',
-    f.simulated && Number.isFinite(f.plannedPct) && '拟成交后 ' + quantPct(f.plannedPct),
+    f.simulated && Number.isFinite(f.plannedPct) && '拟成交后 ' + pct(f.plannedPct),
     f.reason,
   ].filter(Boolean).join(' · ');
 }

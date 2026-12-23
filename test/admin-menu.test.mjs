@@ -404,6 +404,61 @@ function liveFixture() {
   };
 }
 
+test('DOM：最低仓位按扫描时刻显示四位精度，小额缺口不会显示已达标', async () => {
+  const ui=mountAdmin(), get=s=>ui.d.querySelector(s), data=liveFixture();
+  const refresh=async()=>{get('#qlSync').click();await ui.tick();};
+  try {
+    get('#adminApp').hidden=false;
+    data.rules={...Q.DEFAULTS,engine:'trend',minExposurePct:20};
+    data.exposureFloor={targetPct:20,currentPct:19.9974,gap:64.94,filled:0,topUpsToday:5,reason:'今日开仓次数已满'};
+    ui.window.fetch=async url=>url==='/api/admin/paper/quant/live'
+      ?{ok:true,json:async()=>structuredClone(data)}:new Promise(()=>{});
+    ui.nav('paper');ui.tab('quantLive');await ui.tick();
+    const text=()=>get('#qlFloorStatus').textContent;
+    assert.match(text(),/最低仓位 20%.*10:04:00 扫描时全户仓位 19.9974%.*差 64.94 元.*5 笔.*次数已满/);
+    assert.doesNotMatch(text(),/已达目标|20\.00%/);
+    Object.assign(data.exposureFloor,{currentPct:20,gap:.01});await refresh();
+    assert.match(text(),/全户仓位 不足 20%.*差 0.01 元/);
+    Object.assign(data.exposureFloor,{currentPct:20,gap:0,reason:''});await refresh();
+    assert.match(text(),/全户仓位 20.00%.*已达目标/);
+    data.exposureFloor={targetPct:20,currentPct:0,gap:20000,reason:'等待下一轮估值'};await refresh();
+    assert.match(text(),/全户仓位 0.00%.*等待下一轮估值/);
+    assert.doesNotMatch(text(),/10:04:00|扫描时/);
+    assert.deepEqual(ui.errors,[]);
+  } finally {ui.window.close();}
+});
+
+test('DOM：收盘差额按两次全户权益算，保留策略曲线原值，入金或缺价时不推算', async () => {
+  const ui=mountAdmin(), get=s=>ui.d.querySelector(s), data=liveFixture(), day=data.today.day;
+  const refresh=async()=>{get('#qlSync').click();await ui.tick();};
+  try {
+    data.lastAt=Date.parse(day+'T14:56:58+08:00');
+    const last=data.curve.points.at(-1);
+    Object.assign(last,{at:data.lastAt,pnl:-8910.22,equity:2453443.72});
+    Object.assign(data,{now:at(day,'15:05'),session:{open:false,label:'已收盘'},
+      equityChange:{day,previous:'2026-12-16',closed:true,flow:0,opening:2462353.94,end:2453682.72,pnl:-8671.22}});
+    get('#adminApp').hidden=false;
+    ui.window.fetch=async url=>url==='/api/admin/paper/quant/live'
+      ?{ok:true,json:async()=>structuredClone(data)}:new Promise(()=>{});
+    ui.nav('paper');ui.tab('quantLive');await ui.tick();
+    const text=()=>get('#qlAccounting').textContent;
+    assert.match(text(),/今日全户盈亏.*-8,671.22 元.*末次扫描 14:56:58 至收盘全户变动 \+239.00 元/);
+    assert.equal(get('#qlCurrentMetric b').textContent,'-8,910.22 元');
+    assert.equal(get('#qlValue b').textContent,'-8,910.22 元');
+    assert.match(get('#qlBasis').textContent,/末次扫描后的价格变化不计入曲线/);
+    // 曲线还可能受接管时间、手工仓位影响，不能把总差额都当成末轮后的变动。
+    last.pnl=100;last.equity=2453682.73;await refresh();
+    assert.match(text(),/至收盘全户变动 -0.01 元/);
+    const eq=data.equityChange;
+    for (const change of [{flow:50},{flow:0,closed:false},{closed:true,day:'2026-12-16'},{day,end:last.equity},{end:null}]) {
+      Object.assign(eq,change);await refresh();assert.doesNotMatch(text(),/至收盘全户变动/);
+    }
+    eq.end=2453682.72;last.equity=null;await refresh();
+    assert.doesNotMatch(text(),/至收盘全户变动|NaN|Infinity/);
+    assert.deepEqual(ui.errors,[]);
+  } finally {ui.window.close();}
+});
+
 test('DOM：量化盯盘独立只读，曲线缺价断开，键盘查点，刷新保留筛选和逐股判断', async () => {
   const ui = mountAdmin();
   const get = s => ui.d.querySelector(s), data = liveFixture(), requests = [];

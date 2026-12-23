@@ -124,7 +124,14 @@ window.mountQuantLive = function (ui) {
     const line=(label,v,note)=>'<div><span>'+esc(label)+'</span> <b class="'+tone(v)+'">'+(finite(v)?signed(v)+' 元':'—')+'</b><small>'+esc(note)+'</small></div>';
     const limit=finite(d.principal)&&finite(d.rules.lossPct)?d.principal*d.rules.lossPct/100:null;
     const dayLabel=eq?.day===t.day?'今日':(eq?.day||'今日');
-    const basis=eq?'较 '+eq.previous+' 收盘 · '+(eq.flow?'已扣入金 '+digits(eq.flow)+' 元 · ':'')+(eq.closed?'截至收盘':'截至末次扫描'):'暂无可核对的上次收盘和完整估值';
+    let basis=eq?'较 '+eq.previous+' 收盘 · '+(eq.flow?'已扣入金 '+digits(eq.flow)+' 元 · ':'')+(eq.closed?'截至收盘':'截至末次扫描'):'暂无可核对的上次收盘和完整估值';
+    // 两端都取全户权益。同日存在入金时，只有合计数，无法确认入金发生在末轮前还是后。
+    const last=d.curve?.points?.at(-1);
+    if (eq?.closed && eq.flow===0 && eq.day===d.curve?.day && finite(last?.equity)
+        && finite(eq.end) && stamp(last.at).slice(0,10)===eq.day) {
+      const move=(Math.round(eq.end*100)-Math.round(last.equity*100))/100;
+      if (move) basis+=' · 末次扫描 '+time(last.at)+' 至收盘全户变动 '+signed(move)+' 元';
+    }
     $('#qlAccounting').innerHTML=
       line('今日自动卖出已实现',t.realized,'按原买入成本，含跨日损益 · 全部模式买 '+digits(t.buys,0)+' / 卖 '+digits(t.sells,0)+' 笔')
       + (!d.observeOnly?line(dayLabel+'全户盈亏',eq?.pnl,basis):'')
@@ -329,7 +336,7 @@ window.mountQuantLive = function (ui) {
     const label = p => history ? p.day : time(p.at);
     const note = history ? '全部模式自动卖出的累计已实现盈亏，含交易费用。显示最近 250 个自动成交日。'
       : reference ? '各轮有效扫描报价相对昨收的平均涨跌幅，仅供参考。有效标的会随报价变化。'
-      : '从本日首次扫描或策略重启起，按在管仓位市价变化计算，含自动成交费用和滑点。接管前已有的浮盈亏不计入此曲线。'
+      : '按在管仓位从本日首次扫描或策略重启到末次扫描的市价变化计算，含自动成交费用和滑点。接管前的浮盈亏和末次扫描后的价格变化不计入曲线。'
         + (c?.rebased ? ' 外部调仓后重新计价。' : '') + (c?.missing ? ' 持仓缺价或除权待核对，曲线暂缺。' : '');
     for (const b of $('#qlSeries').children) {
       b.hidden = b.dataset.series === 'pnl' && d.observeOnly;
