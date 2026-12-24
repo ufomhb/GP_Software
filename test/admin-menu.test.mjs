@@ -417,6 +417,11 @@ test('DOM：最低仓位按扫描时刻显示四位精度，小额缺口不会�
     const text=()=>get('#qlFloorStatus').textContent;
     assert.match(text(),/最低仓位 20%.*10:04:00 扫描时全户仓位 19.9974%.*差 64.94 元.*5 笔.*次数已满/);
     assert.doesNotMatch(text(),/已达目标|20\.00%/);
+    data.closeExposure={day:data.today.day,equity:5453033.35,value:1155275,currentPct:21.1859,flow:3000000};
+    data.exposureFloor.targetPct=50;await refresh();
+    assert.match(text(),/最低仓位 50%.*收盘价.*盘后入金 3,000,000.00 元.*全户仓位 21.1859%.*差 1,571,241.68 元.*10:04:00 扫描时 19.9974%/);
+    assert.doesNotMatch(text(),/64\.94|已达目标/);
+    delete data.closeExposure;data.exposureFloor.targetPct=20;
     Object.assign(data.exposureFloor,{currentPct:20,gap:.01});await refresh();
     assert.match(text(),/全户仓位 不足 20%.*差 0.01 元/);
     Object.assign(data.exposureFloor,{currentPct:20,gap:0,reason:''});await refresh();
@@ -1069,6 +1074,26 @@ test('DOM：趋势版四方同日对比，日线显式复核停牌，切换分�
     assert.equal(queries[1].budgetTrials,undefined);
     assert.equal(get('#quantTrialSetting').hidden,true);
     assert.equal(posts.length,0);
+    assert.deepEqual(ui.errors,[]);
+  } finally {ui.window.close();}
+});
+
+test('DOM：晚间修改最低仓位用盘后资金预览，旧扫描与盘后参考分开显示',async()=>{
+  const ui=mountAdmin(), get=s=>ui.d.querySelector(s);
+  try {
+    const data={...liveFixture(),enabled:false,writable:true,scans:[],principal:6000000,session:{open:false,label:'盘后'},
+      rules:{...adaptiveRules,engine:'trend',minExposurePct:50},trades:[],versions:[],count:0,realized:0,
+      exposureFloor:{targetPct:50,equity:2453085.35,currentPct:47.0969,filled:0,gap:71215.68},
+      closeExposure:{day:'2026-12-24',equity:5453033.35,value:1155275,currentPct:21.1859,flow:3000000}};
+    get('#adminApp').hidden=false;
+    ui.window.fetch=async url=>url==='/api/admin/paper/quant'
+      ?{ok:true,json:async()=>structuredClone(data)}:new Promise(()=>{});
+    ui.nav('paper');ui.tab('quant');await ui.tick();
+    const preview=()=>get('#quantFloorPreview').textContent, field=get('#quantMinExposure');
+    assert.match(preview(),/50%.*2026-12-24 收盘价及盘后入金.*2,726,516.68 元/);
+    assert.match(get('#quantFloorStatus').textContent,/21.1859%.*1,571,241.68.*扫描时 47.0969%/);
+    field.value='20';field.dispatchEvent(new ui.window.Event('input',{bubbles:true}));
+    assert.match(preview(),/20%.*1,090,606.67 元/);
     assert.deepEqual(ui.errors,[]);
   } finally {ui.window.close();}
 });

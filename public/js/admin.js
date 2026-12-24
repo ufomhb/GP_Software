@@ -3903,6 +3903,7 @@ function quantFloorSummary(d) {
       gap > 0 ? '距目标差 ' + quantMoney(gap / 100) + ' 元' : '已达目标',
       d.lastAt && Number.isFinite(f.filled) && Number.isFinite(f.currentPct)
         && fmtClock(d.lastAt) + ' 扫描时 ' + pct(f.currentPct),
+      f.simulated && Number.isFinite(f.plannedPct) && '当时拟成交后 ' + pct(f.plannedPct),
       f.topUpsToday > 0 && '今日已补仓 ' + f.topUpsToday + ' 笔',
       f.reason,
     ].filter(Boolean).join(' · ');
@@ -3934,11 +3935,12 @@ function quantFloorPreview() {
   if (!show) return;
   const ref = quantCloseReference(quantData);
   const equity = ref?.equity ?? quantData.exposureFloor?.equity;
-  const basis = ref ? ref.day + ' 收盘价' + (ref.flow ? '及盘后入金' : '') : '最近全户权益';
+  const basis = ref ? '按 ' + ref.day + ' 收盘价' + (ref.flow ? '及盘后入金' : '')
+    : Number.isFinite(quantData.exposureFloor?.filled) ? '按末次扫描权益' : '按最近全户权益';
   $('#quantFloorPreview').textContent = error || (!Number.isInteger(value) || value < 0 || value > 100
     ? '请填写 0 到 100 的整数。' : value === 0 ? '最低仓位已关闭，按普通信号交易。'
     : '最低仓位目标 ' + value + '%' + (Number.isFinite(equity)
-      ? ' · 按' + (ref ? ' ' : '') + basis + '折算约 ' + quantMoney(quantTargetCents(equity, value) / 100) + ' 元' : ''));
+      ? ' · ' + basis + '折算约 ' + quantMoney(quantTargetCents(equity, value) / 100) + ' 元' : ''));
 }
 
 function quantRuleValue(rules, field) {
