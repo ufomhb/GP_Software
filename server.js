@@ -11152,6 +11152,7 @@ function resetPaper(user, initial) {
    ========================================================= */
 const PAPER_SWEEP_MIN_MS = 15000;
 const paperSweepAt = new Map();
+const paperCloseReview = paperSweep.createCloseReview();
 let paperTicking = false;
 
 /* ---------------------------------------------------------
@@ -11219,7 +11220,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false, getQuo
   // 比真实收盘晚一天——「今日收益率」会把一整个交易日的涨幅算到休市日上（如 +14.3%）。
   // v2.16.0：周末（以及非工作日）不再写快照，避免周五收盘值被复制成周六 / 周日的一格。
   const afterClose = paperAuto.isTradingDay(today, loadPaperHolidays()) && now >= Date.parse(`${today}T15:00:00+08:00`);
-  const needEquity = hasHistory0 && afterClose && !(snapshot.equity && snapshot.equity[today]);
+  const needEquity = hasHistory0 && afterClose && paperCloseReview.due(user.id, snapshot, today, now);
   if (!work.any && !corporateDue && !needEquity) {
     paperSweepAt.set(user.id, now);
     return { changed: false, trades: 0 };
@@ -11420,19 +11421,10 @@ async function paperSweepAccount(user, { now = Date.now(), force = false, getQuo
     // 7) 日终权益快照（排行周期收益 / 回撤的数据来源）
     const hasHistory = (account.trades || []).length || Object.keys(account.positions || {}).length
       || paperLedger.num(account.capital && account.capital.injected) > 0;
-    if (hasHistory) {
-      const totals = paperLedger.accountTotals(account, valuation);
-      const todayKey = today;
-      const existing = (account.equity || {})[todayKey];
-      // v2.15.5：只在收盘后写当日快照（盘中写入会把「昨天的收盘价」当成今天的日终值）
-      const complete = totals.positions.every(p => {
-        const q = valuation.get(p.secid);
-        return !p.shares || (q?.price > 0 && q.priceMode === 'live' && !q.stale && q.quoteDate === today
-          && q.quoteAt >= Date.parse(today + 'T14:57:00+08:00') && q.quoteAt <= Date.now());
-      });
-      const need = afterClose && complete && (existing === undefined || Math.abs(Number(existing) - totals.total) > 0.01);
-      if (need) {
-        account.equity = paperAuto.recordEquity(account, todayKey, totals.total).equity;
+    if (afterClose && hasHistory) {
+      const close = paperCloseReview.evaluate(user.id, account, today, valuation, Date.now());
+      if (close !== null) {
+        account.equity = paperAuto.recordEquity(account, today, close).equity;
         changed = true;
         if (!trades.length) equityOnly = true;
       }

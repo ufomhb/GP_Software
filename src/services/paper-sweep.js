@@ -1,5 +1,7 @@
 'use strict';
 
+const Ledger = require('./paper-ledger');
+
 // 交易指令优先，持仓补齐用于估值。接口批量大小不限制账户可处理的证券数。
 function symbolsOf(account) {
   const ids = new Set();
@@ -9,6 +11,55 @@ function symbolsOf(account) {
   }
   for (const [id, pos] of Object.entries(account.positions || {})) if (pos.shares > 0) ids.add(id);
   return [...ids].filter(Boolean);
+}
+
+// 最后一轮量化扫描在收盘集合竞价之前。日终全户权益只能使用 15:00 起的同日报价。
+// 复用原撮合轮询。已有快照在行情落定后再核对一次，进程重启也能核对当天的旧值。
+function createCloseReview() {
+  const checks = new Map();
+  const closeTime = day => Date.parse(day + 'T15:00:00+08:00');
+  function due(id, account, day, now) {
+    const close = closeTime(day);
+    if (!(now >= close && now < close + 9 * 3600000)) return false;
+    const existing = account.equity?.[day];
+    const last = checks.get(id);
+    if (existing !== undefined) {
+      if (now < close + 120000 || (last?.day === day && last.confirmed === existing)) return false;
+      if (!Object.values(account.positions || {}).some(p => p.shares > 0)) return false;
+    }
+    // 盘后成交会改变持仓，不能用后来持有的股数重算收盘。入金单独扣除。
+    return !(account.trades || []).some(t => t.ts > close);
+  }
+  function evaluate(id, account, day, quotes, now) {
+    if (!due(id, account, day, now)) return null;
+    const close = closeTime(day);
+    for (const [secid, pos] of Object.entries(account.positions || {})) {
+      if (!(pos.shares > 0)) continue;
+      const q = quotes.get(secid);
+      if (q?.secid !== secid || !Number.isFinite(q.price) || q.price <= 0 || q.priceMode !== 'live'
+          || q.stale || q.quoteDate !== day || !Number.isSafeInteger(q.quoteAt)
+          || q.quoteAt < close || q.quoteAt > now) return null;
+    }
+    const events = account.capital?.events || [];
+    if (events.length >= 50 && events.every(e => e.at > close)) return null;
+    const deposits = events.filter(e => e.at > close).reduce((sum, e) => sum + e.amount, 0);
+    const total = Ledger.round2(Ledger.accountTotals(account, quotes).total - deposits);
+    if (!Number.isFinite(total) || total <= 0) return null;
+    const existing = account.equity?.[day];
+    if (existing === undefined) return total;
+    if (existing === total) {
+      checks.set(id, { day, confirmed:total });
+      return null;
+    }
+    // 已有值与收盘报价冲突时，须由另一轮独立取价确认。失败或未落盘可在下次重试。
+    const last = checks.get(id);
+    if (last?.day !== day || last.previous !== existing || last.candidate !== total) {
+      checks.set(id, { day, previous:existing, candidate:total, at:now });
+      return null;
+    }
+    return now - last.at >= 30000 ? total : null;
+  }
+  return { due, evaluate };
 }
 
 // 同一轮的多个账户合并取价，复用正在请求或刚返回的行情。失败只影响该批，下一轮重新取。
@@ -82,4 +133,4 @@ async function runOwners({ owners, byId, offset = 0, fetch, sweep, stats = {} })
   return stats;
 }
 
-module.exports = { symbolsOf, quoteBatch, runOwners, rotate };
+module.exports = { symbolsOf, quoteBatch, runOwners, rotate, createCloseReview };
