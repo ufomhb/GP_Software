@@ -270,6 +270,57 @@ test('观察模式只保存拟成交，启用后按已存设置执行，落选�
   assert.deepEqual(Pool.scope([],a,{day:date,ranked}).watch.map(x=>x.secid),ids.slice(0,3));
 });
 
+test('盘中提高最低仓位和开仓上限后只用剩余次数，曲线从重启算，全户按昨收算',async t=>{
+  const {wallet,watch,quotes,histories,predictions}=fixture(t,12);
+  t.mock.method(Training,'compute',async()=>new Map());
+  // 前四只足以补到 20%。随后每笔最多买 4,900 股，剩余六笔不能补到 50%。
+  for(const secid of ids.slice(0,4))predictions.get(secid).volPct=1.9;
+  let account=wallet(),time=now;
+  account.equity={[previous]:account.cash};
+  const user={id:'admin',primary:true};
+  const ranked=watch.map((q,i)=>({...q,score:80-i}));
+  const runner=createQuantRunner({
+    users:()=>[user],isAdmin:()=>true,portfolio:()=>({watchlist:[]}),accountOf:()=>structuredClone(account),
+    save:(_,p)=>{account=structuredClone(p);},clock:()=>time,lock:async fn=>fn(),
+    writable:()=>true,config:()=>cfg,corporateOf:()=>[],holidaysOf:()=>[],limitRatio:()=>.1,
+    trendPool:{info:()=>({day,phase:'ready',ranked})},historyFor:async key=>histories.get(key),
+    quotesFor:async keys=>keys.map(key=>({...quotes.get(key),quoteAt:time}))
+  });
+  assert.equal((await runner.tick()).error,'');
+  const initial=runner.live(user);
+  assert.equal(initial.today.buys,4);
+  assert.equal(initial.exposureFloor.gap,0);
+  const before=structuredClone(account.trades);
+  const paused=await runner.change(user,{enabled:false});
+  time+=120000;
+  const changed=await runner.change(user,{enabled:true,confirm:true,version:paused.version,
+    rules:{...raw,minExposurePct:50,maxBuys:10},observeOnly:false});
+  assert.equal(changed.today.buys,4);
+  assert.equal(changed.exposureFloor.targetPct,50);
+  assert.equal(changed.exposureFloor.currentPct,undefined);
+  assert.equal((await runner.tick()).error,'');
+  const live=runner.live(user);
+  assert.equal(live.operations.length,6);
+  assert.equal(live.today.buys,10);
+  assert.equal(live.exposureFloor.topUpsToday,10);
+  assert.equal(live.exposureFloor.filled,6);
+  assert.ok(live.exposureFloor.gap>0);
+  assert.match(live.exposureFloor.reason,/次数已满/);
+  assert.deepEqual(account.trades.slice(0,4),before);
+  assert.equal(new Set(account.trades.map(f=>f.secid)).size,10);
+  assert.ok(account.trades.slice(4).every(f=>f.signal.rules.minExposurePct===50&&f.shares===4900));
+  assert.equal(live.curve.since,time);
+  assert.equal(live.curve.points.length,1);
+  assert.equal(live.curve.points[0].buys,6);
+  assert.equal(live.equityChange.pnl,L.round2(initial.equityChange.pnl+live.curve.points[0].pnl));
+  time+=60000;
+  assert.equal((await runner.tick()).error,'');
+  assert.equal(account.trades.length,10);
+  const next=Pool.scope([],account,{day:'2026-12-21',ranked:[]});
+  assert.equal(next.pool.carried,10);
+  assert.deepEqual(next.watch.map(r=>r.secid),account.trades.map(f=>f.secid));
+});
+
 test('日线和五分钟均用上一时点信号补仓，成交端和盘中共用股数、成本及次数限制',t=>{
   const {run,watch,quotes}=fixture(t);
   const expected=run(),rules=Q.settings(raw);
