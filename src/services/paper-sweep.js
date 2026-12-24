@@ -17,14 +17,19 @@ function symbolsOf(account) {
 // 复用原撮合轮询。已有快照在行情落定后再核对一次，进程重启也能核对当天的旧值。
 function createCloseReview() {
   const checks = new Map();
+  let checkedDay;
   const closeTime = day => Date.parse(day + 'T15:00:00+08:00');
   function due(id, account, day, now) {
     const close = closeTime(day);
-    if (!(now >= close && now < close + 9 * 3600000)) return false;
+    if (!(now >= close) || Ledger.shanghaiDateKey(now) !== day) return false;
+    if (checkedDay !== day) {
+      checks.clear();
+      checkedDay = day;
+    }
     const existing = account.equity?.[day];
     const last = checks.get(id);
     if (existing !== undefined) {
-      if (now < close + 120000 || (last?.day === day && last.confirmed === existing)) return false;
+      if (now < close + 120000 || last?.confirmed === existing) return false;
       if (!Object.values(account.positions || {}).some(p => p.shares > 0)) return false;
     }
     // 盘后成交会改变持仓，不能用后来持有的股数重算收盘。入金单独扣除。
@@ -36,9 +41,12 @@ function createCloseReview() {
     for (const [secid, pos] of Object.entries(account.positions || {})) {
       if (!(pos.shares > 0)) continue;
       const q = quotes.get(secid);
-      if (q?.secid !== secid || !Number.isFinite(q.price) || q.price <= 0 || q.priceMode !== 'live'
+      if (!q || q.secid !== secid || !Number.isFinite(q.price) || q.price <= 0 || q.priceMode !== 'live'
           || q.stale || q.quoteDate !== day || !Number.isSafeInteger(q.quoteAt)
-          || q.quoteAt < close || q.quoteAt > now) return null;
+          || q.quoteAt < close || q.quoteAt > now) {
+        checks.delete(id);
+        return null;
+      }
     }
     const events = account.capital?.events || [];
     if (events.length >= 50 && events.every(e => e.at > close)) return null;
@@ -48,13 +56,13 @@ function createCloseReview() {
     const existing = account.equity?.[day];
     if (existing === undefined) return total;
     if (existing === total) {
-      checks.set(id, { day, confirmed:total });
+      checks.set(id, { confirmed: total });
       return null;
     }
     // 已有值与收盘报价冲突时，须由另一轮独立取价确认。失败或未落盘可在下次重试。
     const last = checks.get(id);
-    if (last?.day !== day || last.previous !== existing || last.candidate !== total) {
-      checks.set(id, { day, previous:existing, candidate:total, at:now });
+    if (last?.previous !== existing || last.candidate !== total) {
+      checks.set(id, { previous: existing, candidate: total, at: now });
       return null;
     }
     return now - last.at >= 30000 ? total : null;

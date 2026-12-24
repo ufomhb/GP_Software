@@ -11425,7 +11425,13 @@ async function paperSweepAccount(user, { now = Date.now(), force = false, getQuo
       const close = paperCloseReview.evaluate(user.id, account, today, valuation, Date.now());
       if (close !== null) {
         account.equity = paperAuto.recordEquity(account, today, close).equity;
-        changed = true;
+        if (!changed) {
+          // 单独结算不重写经归一化的持仓、成交和策略配置。锁内保留全部原始字段及 updatedAt。
+          const raw = dataStore.loadUserExtra(user.id, 'paper', null);
+          if (!raw) return { changed: false, trades: 0 };
+          dataStore.saveUserExtra(user.id, 'paper', { ...raw, equity: paperAuto.sanitizeEquity(account.equity) });
+          return { changed: true, trades: 0, equityOnly: true };
+        }
         if (!trades.length) equityOnly = true;
       }
     }
