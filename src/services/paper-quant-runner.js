@@ -16,6 +16,27 @@ const Exposure = require('./trend-exposure');
 
 const fail = (status, msg) => Object.assign(new Error(msg), { status });
 
+// 仅供盘后与次日盘前显示。保留上次扫描原值，不能把后来入金的现金套进旧扫描。
+function closeExposure(account, now, today, holidays) {
+  if (!account.equityCloseFrom) return null;
+  const trading = A.isTradingDay(today, holidays);
+  const beforeOpen = now < Date.parse(today + 'T09:30:00+08:00');
+  if (trading && !beforeOpen && now < Date.parse(today + 'T15:00:00+08:00')) return null;
+  const day = trading && !beforeOpen ? today : A.prevTradingDay(today, holidays);
+  const close = account.equity?.[day];
+  if (day < account.equityCloseFrom || !Number.isFinite(close) || !(close > 0) || !Number.isFinite(account.cash)) return null;
+  const at = L.snapshotTime(account, day);
+  // 盘后成交或公司行动可能改变持股和现金，旧收盘价已无法反推当前市值。
+  if (account.trades.some(t => t.ts > at) || Object.values(account.corporate || {}).some(e => e.at > at)) return null;
+  const flow = L.capitalBetween(account, at, now);
+  if (flow === null) return null;
+  const equity = L.round2(close + flow);
+  const value = L.round2(equity - account.cash);
+  if (!(equity > 0) || value < 0 || value > equity
+      || (value > 0) !== Object.values(account.positions).some(p => p.shares > 0)) return null;
+  return { day, flow, equity, value, currentPct:L.round4(value / equity * 100) };
+}
+
 // 一个进程共用历史日线。每分钟最多新取 20 只，最多 4 个并发；慢请求不占用模拟盘写锁。
 // 只缓存当日所需的历史部分。盘中报价每轮重新批取，不能用历史缓存触发交易。
 function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, quotesFor, historyFor,
@@ -79,6 +100,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const rules = { ...Q.DEFAULTS, ...state.rules };
     const target = Exposure.minimum(rules);
     if (Strategy.trend(rules)) rules.minExposurePct = target;
+    const settled = Strategy.trend(rules) && closeExposure(account, now, today.day, holidaysOf());
     // 旧扫描没有最低仓位信息，不能把可用现金误当全户权益。只有空仓可直接显示当前缺口。
     const measured = last && L.shanghaiDateKey(last.at) === today.day && last.exposureFloor?.targetPct === target
       ? last.exposureFloor : null;
@@ -91,6 +113,7 @@ function createQuantRunner({ users, isAdmin, portfolio, accountOf, save, lock, q
     const shared = {
       enabled: state.enabled === true, username: user.username, version: state.version || '',
       rules, changedAt: state.changedAt || null, ...(exposureFloor ? { exposureFloor:{...exposureFloor,topUpsToday} } : {}),
+      ...(settled ? { closeExposure:settled } : {}),
       venue: 'paper', risk: state.risk || null, incomplete: freshScope && !!last?.incomplete, observeOnly: !!state.observeOnly,
       writable: writable(), session, items, eligible: items.filter(i => Q.isStock(i.secid)).length,
       lastAt: last?.at || null, error: failure || (freshScope && last?.error) || '', scored: items.filter(i => Number.isFinite(i.score)).length,

@@ -225,6 +225,43 @@ test('同一轮先处理硬退出，触及日亏停买后即使低于目标也�
   assert.ok(x.account.adminAuto.daily.halted);assert.match(x.exposureFloor.reason,/日亏/);
 });
 
+test('盘后和次日盘前按收盘价与入金展示仓位，不改扫描、订单或次日交易参数',t=>{
+  const {position}=fixture(t);
+  const user={id:'account',username:'仓位测试'};
+  const a=position(20000,10);
+  a.equityCloseFrom=day;
+  a.equity={[day]:1000000};
+  a.adminAuto.lastScan={at:at(day,'14:56'),version:a.adminAuto.version,
+    exposureFloor:{targetPct:20,currentPct:20.01,filled:0,equity:1000100,gap:0},rows:[]};
+  const funded=L.applyCapitalInjection(a,{at:at(day,'18:30'),amount:3000000}).account;
+  const reference={day,flow:3000000,equity:4000000,value:200000,currentPct:5};
+  const copy=structuredClone(funded);
+  let time=at(day,'20:00');
+  const r=createQuantRunner({users:()=>[user],isAdmin:()=>true,portfolio:()=>({watchlist:[]}),
+    accountOf:()=>funded,clock:()=>time,writable:()=>true,config:()=>cfg,holidaysOf:()=>[]});
+  for (const v of [r.live(user),r.status(user)]) {
+    assert.deepEqual(v.closeExposure,reference);
+    assert.equal(v.exposureFloor.currentPct,20.01);assert.equal(v.exposureFloor.equity,1000100);
+  }
+  assert.deepEqual(funded,copy);
+  time=at('2026-12-19','11:00');assert.deepEqual(r.live(user).closeExposure,reference);
+  time=at('2026-12-21','09:29');assert.deepEqual(r.status(user).closeExposure,reference);
+  assert.equal(r.status(user).exposureFloor.currentPct,undefined);
+  for (const clock of ['09:30','11:45','14:57','15:10']) {
+    time=at('2026-12-21',clock);assert.equal(r.status(user).closeExposure,undefined);
+  }
+  time=at(day,'20:00');
+  funded.corporate={a:{at:at(day,'15:01')}};
+  assert.equal(r.live(user).closeExposure,undefined);
+  funded.corporate={};funded.trades.push({ts:at(day,'15:01')});
+  assert.equal(r.status(user).closeExposure,undefined);
+  funded.trades.pop();
+  delete funded.equityCloseFrom;assert.equal(r.status(user).closeExposure,undefined);
+  funded.equityCloseFrom=day;
+  funded.capital.events=Array(50).fill({at:at(day,'18:30'),amount:60000});
+  assert.equal(r.status(user).closeExposure,undefined);
+});
+
 test('观察模式只保存拟成交，启用后按已存设置执行，落选补仓股重启后继续跟踪',async t=>{
   const {wallet,watch,quotes,histories}=fixture(t);
   t.mock.method(Training,'compute',async()=>new Map());

@@ -3875,12 +3875,38 @@ function quantRows() {
   if (open.size) for (const el of $$('details', box)) el.open = open.has(el.closest('tr').querySelector('small').textContent);
 }
 
+function quantCloseReference(d) {
+  const c = d.closeExposure;
+  return c && /^\d{4}-\d{2}-\d{2}$/.test(c.day)
+    && [c.equity,c.value,c.currentPct,c.flow].every(Number.isFinite)
+    && c.equity > 0 && c.value >= 0 && c.value <= c.equity ? c : null;
+}
+
+// 先用分计算目标，避免大额权益乘百分比后在半分钱处出现舍入误差。
+const quantTargetCents = (equity, pct) => Math.round(Math.round(equity * 100) * pct / 100);
+
 function quantFloorSummary(d) {
   const f = d.exposureFloor;
   if (d.rules.engine !== 'trend') return '';
   if (!f) return d.rules.minExposurePct === 0 ? '最低仓位已关闭' : '';
   // 扫描保留四位小数。19.9974% 若显示为 20.00%，会与尚有缺口的提示矛盾。
   const pct = v => v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) + '%';
+  const ref = quantCloseReference(d);
+  if (ref) {
+    const gap = quantTargetCents(ref.equity, f.targetPct) - Math.round(ref.value * 100);
+    const position = gap > 0 && ref.currentPct === f.targetPct ? '不足 ' + f.targetPct + '%' : pct(ref.currentPct);
+    return [
+      '最低仓位 ' + f.targetPct + '%',
+      '按 ' + ref.day + ' 收盘价',
+      ref.flow > 0 && '已计入盘后入金 ' + quantMoney(ref.flow) + ' 元',
+      '全户仓位 ' + position,
+      gap > 0 ? '距目标差 ' + quantMoney(gap / 100) + ' 元' : '已达目标',
+      d.lastAt && Number.isFinite(f.filled) && Number.isFinite(f.currentPct)
+        && fmtClock(d.lastAt) + ' 扫描时 ' + pct(f.currentPct),
+      f.topUpsToday > 0 && '今日已补仓 ' + f.topUpsToday + ' 笔',
+      f.reason,
+    ].filter(Boolean).join(' · ');
+  }
   const position = f.gap > 0 && f.currentPct === f.targetPct ? '不足 ' + f.targetPct + '%'
     : Number.isFinite(f.currentPct) ? pct(f.currentPct) : '待估值';
   // 尚未扫描时也可能有空仓估值，不能把上一个交易日的时间套在它上面。
@@ -3906,10 +3932,13 @@ function quantFloorPreview() {
   const error = show && value > max ? '最低仓位不能超过总仓位上限。' : '';
   field.setCustomValidity(error);
   if (!show) return;
-  const equity = quantData.exposureFloor?.equity;
+  const ref = quantCloseReference(quantData);
+  const equity = ref?.equity ?? quantData.exposureFloor?.equity;
+  const basis = ref ? ref.day + ' 收盘价' + (ref.flow ? '及盘后入金' : '') : '最近全户权益';
   $('#quantFloorPreview').textContent = error || (!Number.isInteger(value) || value < 0 || value > 100
     ? '请填写 0 到 100 的整数。' : value === 0 ? '最低仓位已关闭，按普通信号交易。'
-    : '最低仓位目标 ' + value + '%' + (Number.isFinite(equity) ? ' · 按最近全户权益折算约 ' + quantMoney(equity * value / 100) + ' 元' : ''));
+    : '最低仓位目标 ' + value + '%' + (Number.isFinite(equity)
+      ? ' · 按' + (ref ? ' ' : '') + basis + '折算约 ' + quantMoney(quantTargetCents(equity, value) / 100) + ' 元' : ''));
 }
 
 function quantRuleValue(rules, field) {
