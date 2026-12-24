@@ -443,6 +443,7 @@ test('DOM：收盘差额按两次全户权益算，保留策略曲线原值，�
     ui.nav('paper');ui.tab('quantLive');await ui.tick();
     const text=()=>get('#qlAccounting').textContent;
     assert.match(text(),/今日全户盈亏.*-8,671.22 元.*末次扫描 14:56:58 至收盘全户变动 \+239.00 元/);
+    assert.doesNotMatch(text(),/接管前及其他变动/);
     assert.equal(get('#qlCurrentMetric b').textContent,'-8,910.22 元');
     assert.equal(get('#qlValue b').textContent,'-8,910.22 元');
     assert.match(get('#qlBasis').textContent,/末次扫描后的价格变化不计入曲线/);
@@ -455,6 +456,39 @@ test('DOM：收盘差额按两次全户权益算，保留策略曲线原值，�
     }
     eq.end=2453682.72;last.equity=null;await refresh();
     assert.doesNotMatch(text(),/至收盘全户变动|NaN|Infinity/);
+    assert.deepEqual(ui.errors,[]);
+  } finally {ui.window.close();}
+});
+
+test('DOM：盘中重启前的全户变动和收盘差额分列，扣掉入金，缺价或错日不拆分', async () => {
+  const ui=mountAdmin(), get=s=>ui.d.querySelector(s), data=liveFixture(), day=data.today.day;
+  const refresh=async()=>{get('#qlSync').click();await ui.tick();};
+  const text=()=>get('#qlAccounting').textContent;
+  try {
+    const eq={day,previous:'2026-12-16',closed:true,flow:0,opening:2453682.72,end:2453033.35,pnl:-649.37};
+    const last={at:Date.parse(day+'T14:56:58+08:00'),equity:2453085.35,pnl:669.60,quoted:128};
+    data.curve={day,since:at(day,'11:02'),principal:3000000,points:[last]};
+    Object.assign(data,{lastAt:last.at,now:at(day,'15:25'),session:{open:false,label:'已收盘'},equityChange:eq});
+    get('#adminApp').hidden=false;
+    ui.window.fetch=async url=>url==='/api/admin/paper/quant/live'
+      ?{ok:true,json:async()=>structuredClone(data)}:new Promise(()=>{});
+    ui.nav('paper');ui.tab('quantLive');await ui.tick();
+    assert.match(text(),/今日全户盈亏.*-649\.37 元.*接管前及其他变动 -1,266\.97 元.*至收盘全户变动 -52\.00 元/);
+    for(const node of ['#qlCurrentMetric b','#qlValue b']) assert.equal(get(node).textContent,'+669.60 元');
+    Object.assign(eq,{closed:false,end:last.equity,pnl:-597.37});await refresh();
+    assert.match(text(),/接管前及其他变动 -1,266\.97 元/);
+    assert.doesNotMatch(text(),/至收盘全户变动/);
+    Object.assign(eq,{closed:true,flow:500,end:2453533.35,pnl:-649.37});await refresh();
+    assert.match(text(),/已扣入金 500\.00 元.*全日未计入策略曲线的净变动 -1,318\.97 元/);
+    assert.doesNotMatch(text(),/至收盘全户变动|接管前及其他变动/);
+    Object.assign(eq,{flow:0,end:2453033.35});last.pnl=-597.38;await refresh();
+    assert.match(text(),/接管前及其他变动 \+0\.01 元/);
+    for(const change of [{pnl:null},{pnl:0,equity:null},{equity:2453085.35,at:at(eq.previous,'14:56')}]) {
+      Object.assign(last,change);await refresh();
+      assert.doesNotMatch(text(),/接管前及其他变动|全日未计入|NaN|Infinity/);
+    }
+    last.at=data.lastAt;data.curve.missing=1;await refresh();
+    assert.doesNotMatch(text(),/接管前及其他变动/);
     assert.deepEqual(ui.errors,[]);
   } finally {ui.window.close();}
 });
