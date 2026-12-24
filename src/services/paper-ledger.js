@@ -694,6 +694,8 @@ function applyCapitalInjection(account, { amount, at, note = '', by = '', batchI
   const amt = round2(amount);
   if (!(amt > 0)) return { error: { status: 400, message: '增量资金必须大于 0' } };
   const ts = Number(at) || Date.now();
+  // 旧账本的日终值包含当晚入金。首次按收盘时点记账后，盘后入金计入下一段收益的资金流。
+  if (!acc.equityCloseFrom) acc.equityCloseFrom = shanghaiDateKey(ts);
   acc.cash = round2(acc.cash + amt);
   acc.capital = {
     injected: round2(acc.capital.injected + amt),
@@ -704,6 +706,28 @@ function applyCapitalInjection(account, { amount, at, note = '', by = '', batchI
   };
   acc.updatedAt = ts;
   return { account: acc, event: acc.capital.events[acc.capital.events.length - 1] };
+}
+
+function snapshotTime(account, day) {
+  const marketClose = account?.equityCloseFrom && day >= account.equityCloseFrom;
+  return Date.parse(day + (marketClose ? 'T15:00:00+08:00' : 'T23:59:59.999+08:00'));
+}
+
+// 资金区间左开右闭。流水只保留最近 50 笔，起点更早时不能将缺失金额算作盈利。
+function capitalBetween(account, start, end) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return null;
+  const events = account?.capital?.events || [];
+  if (events.length >= 50 && events.every(e => e.at > start)) return null;
+  return round2(events.reduce((sum, e) => e.at > start && e.at <= end ? sum + num(e.amount) : sum, 0));
+}
+
+// 日线回放按自然日结算，转换成与该日实际保存的快照相同的时点再核对或补齐。
+function snapshotFromCalendar(account, day, value) {
+  const start = snapshotTime(account, day);
+  const end = Date.parse(day + 'T23:59:59.999+08:00');
+  const late = start === end ? 0 : capitalBetween(account, start, end);
+  if (late === null || !(value > late)) return null;
+  return round2(value - late);
 }
 
 /* ---------------- 汇总 / 持仓行 ---------------- */
@@ -1115,6 +1139,9 @@ module.exports = {
   applyBuy,
   applySell,
   applyCapitalInjection,
+  snapshotTime,
+  capitalBetween,
+  snapshotFromCalendar,
   positionRows,
   accountTotals,
   realizedRows,

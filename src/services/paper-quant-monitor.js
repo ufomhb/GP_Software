@@ -128,11 +128,10 @@ function equityChange(account,track,holidays) {
   const closed=Number.isFinite(close);
   const end=closed?close:last.equity;
   if(!Number.isFinite(opening)||!Number.isFinite(end))return null;
-  const startAt=Date.parse(previous+'T15:00:00+08:00');
+  const startAt=account.equityCloseFrom ? L.snapshotTime(account,previous) : Date.parse(previous+'T15:00:00+08:00');
   const endAt=closed?Date.parse(track.day+'T15:00:00+08:00'):last.at;
-  const events=account.capital?.events||[];
-  if(events.length>=50&&events.every(e=>e.at>startAt))return null;
-  const flow=L.round2(events.filter(e=>e.at>startAt&&e.at<=endAt).reduce((s,e)=>s+e.amount,0));
+  const flow=L.capitalBetween(account,startAt,endAt);
+  if(flow===null)return null;
   return {previous,opening,day:track.day,closed,end,flow,pnl:L.round2(end-opening-flow)};
 }
 

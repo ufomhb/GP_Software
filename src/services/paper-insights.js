@@ -1,6 +1,6 @@
 'use strict';
 
-const { round2, recordedTradeFee, shanghaiDateKey, PAPER_TRADES_KEEP } = require('./paper-ledger');
+const { round2, recordedTradeFee, shanghaiDateKey, PAPER_TRADES_KEEP, snapshotFromCalendar } = require('./paper-ledger');
 
 // 仅核对已经结束的日期。回放缺价时保留金额供排查，但不当作确定的差错。
 function auditEquity(account, pnl, today = shanghaiDateKey()) {
@@ -14,16 +14,17 @@ function auditEquity(account, pnl, today = shanghaiDateKey()) {
   let different = 0;
   for (const row of rows) {
     const saved = Number(snapshots[row.d]) || null;
-    const delta = saved === null ? null : round2(row.mv - saved);
+    const replay = snapshotFromCalendar(account, row.d, row.mv);
+    const delta = saved === null || replay === null ? null : round2(replay - saved);
     const fallback = row.fallback || [];
     if (saved === null) missing++;
-    if (fallback.length) estimated++;
-    if (saved !== null && !fallback.length) {
+    if (fallback.length || replay === null) estimated++;
+    if (saved !== null && replay !== null && !fallback.length) {
       compared++;
       if (delta !== 0) different++;
     }
     if (saved === null || delta !== 0 || fallback.length) {
-      details.push({ date: row.d, saved, replay: row.mv, delta, fallback });
+      details.push({ date: row.d, saved, replay, delta, fallback });
     }
   }
   const uncovered = Object.keys(snapshots).filter((d) => d < today && !dates.has(d)).sort();

@@ -1497,14 +1497,15 @@ function equitySeries(account) {
 }
 
 /** 截至某日（含）累计追加资金：算回撤 / 周期收益时要把入金剔掉 */
-function injectedUpTo(account, dateKey) {
+function injectedUpTo(account, dateKey, atSnapshot = false) {
   const events = ((account && account.capital && account.capital.events) || []);
   const tk = dateKeyOf(dateKey);
+  const cutoff = !tk ? Infinity : atSnapshot ? L.snapshotTime(account, tk) : Date.parse(tk + 'T23:59:59.999+08:00');
   let sum = 0;
   for (const e of events) {
     const at = Number(e && e.at) || 0;
     if (!at) continue;
-    if (tk && shanghaiDateKey(at) > tk) continue;
+    if (at > cutoff) continue;
     sum += num(e.amount);
   }
   return round2(sum);
@@ -1574,7 +1575,8 @@ function periodStats({ account, totalNow, todayKey } = {}) {
       // 期初没有快照、只有今天这一天的快照时，收益率为空（不能用今天当基数）
       if (!base || base.d >= tk) return null;
     }
-    const injectedSince = round2(injectedUpTo(account, tk) - injectedUpTo(account, base.d));
+    const injectedSince = L.capitalBetween(account, L.snapshotTime(account, base.d), Date.parse(tk + 'T23:59:59.999+08:00'));
+    if (injectedSince === null) return null;
     const baseValue = num(base.v);
     if (!(baseValue > 0)) return null;
     // v2.15.4：区间内追加的资金既要从分子里剔掉，也要摊进分母。
@@ -1593,7 +1595,9 @@ function periodStats({ account, totalNow, todayKey } = {}) {
   // 这里单独记住「产生当前最大回撤的那一次峰顶」。
   let mddPeakDate = '';
   for (const row of series) {
-    const adj = round2(num(row.v) - injectedUpTo(account, row.d));
+    // 当天实时估值已经包含最新入金，历史收盘快照只扣入账时已包含的资金。
+    const live = total > 0 && row.d === tk;
+    const adj = round2(num(row.v) - injectedUpTo(account, row.d, !live));
     if (adj <= 0) continue;
     if (adj > peak) { peak = adj; peakDate = row.d; }
     else if (peak > 0) {
@@ -1800,6 +1804,7 @@ function normalizeAutomationFields(raw) {
     plans: sanitizePlans(src.plans),
     corporate: sanitizeCorporateApplied(src.corporate),
     equity: sanitizeEquity(src.equity),
+    ...(dateKeyOf(src.equityCloseFrom) ? { equityCloseFrom: dateKeyOf(src.equityCloseFrom) } : {}),
     following: sanitizeFollows(src.following),
     followers: sanitizeFollowers(src.followers),
     allowFollow: src.allowFollow === false ? false : true,

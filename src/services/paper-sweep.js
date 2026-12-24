@@ -48,9 +48,8 @@ function createCloseReview() {
         return null;
       }
     }
-    const events = account.capital?.events || [];
-    if (events.length >= 50 && events.every(e => e.at > close)) return null;
-    const deposits = events.filter(e => e.at > close).reduce((sum, e) => sum + e.amount, 0);
+    const deposits = Ledger.capitalBetween(account, close, now);
+    if (deposits === null) return null;
     const total = Ledger.round2(Ledger.accountTotals(account, quotes).total - deposits);
     if (!Number.isFinite(total) || total <= 0) return null;
     const existing = account.equity?.[day];

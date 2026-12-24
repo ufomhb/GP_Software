@@ -10519,6 +10519,14 @@ function getPaperAccount(user) {
   return withPaperAutomation(paperLedger.normalizeAccount(raw, { globalInitial: baseInitial }), raw);
 }
 
+// 单独更新快照时不重写归一化的持仓、成交、配置及 updatedAt。
+function savePaperEquity(user, equity) {
+  const raw = dataStore.loadUserExtra(user.id, 'paper', null);
+  if (!raw) return false;
+  dataStore.saveUserExtra(user.id, 'paper', { ...raw, equity: paperAuto.sanitizeEquity(equity) });
+  return true;
+}
+
 function savePaperAccount(user, account, { touch = true } = {}) {
   if (!user) return null;
   const prevUpdatedAt = Number(account.updatedAt) || 0;
@@ -10536,6 +10544,7 @@ function savePaperAccount(user, account, { touch = true } = {}) {
     plans: paperAuto.sanitizePlans(account.plans),
     corporate: paperAuto.sanitizeCorporateApplied(account.corporate),
     equity: paperAuto.sanitizeEquity(account.equity),
+    ...(account.equityCloseFrom ? { equityCloseFrom: account.equityCloseFrom } : {}),
     following: paperAuto.sanitizeFollows(account.following),
     followers: paperAuto.sanitizeFollowers(account.followers),
     allowFollow: account.allowFollow !== false,
@@ -11426,11 +11435,7 @@ async function paperSweepAccount(user, { now = Date.now(), force = false, getQuo
       if (close !== null) {
         account.equity = paperAuto.recordEquity(account, today, close).equity;
         if (!changed) {
-          // 单独结算不重写经归一化的持仓、成交和策略配置。锁内保留全部原始字段及 updatedAt。
-          const raw = dataStore.loadUserExtra(user.id, 'paper', null);
-          if (!raw) return { changed: false, trades: 0 };
-          dataStore.saveUserExtra(user.id, 'paper', { ...raw, equity: paperAuto.sanitizeEquity(account.equity) });
-          return { changed: true, trades: 0, equityOnly: true };
+          return { changed: savePaperEquity(user, account.equity), trades: 0, equityOnly: true };
         }
         if (!trades.length) equityOnly = true;
       }
@@ -11564,12 +11569,13 @@ async function paperSeedEquityFor(user) {
     for (const row of rows) {
       const d = String((row && row.d) || '').slice(0, 10);
       if (!d || d === today) continue; // 今天由实时总资产覆盖，不写死
-      if (!(Number(row.mv) > 0) || equity[d]) continue;
-      equity[d] = paperLedger.round2(row.mv);
+      const snapshot = paperLedger.snapshotFromCalendar(fresh, d, row.mv);
+      if (!snapshot || equity[d]) continue;
+      equity[d] = snapshot;
       wrote += 1;
     }
     if (!wrote) return 0;
-    savePaperAccount(user, { ...fresh, equity }, { touch: false });
+    if (!savePaperEquity(user, equity)) return 0;
     paperSeedTried.set(id, { day: today, at: Date.now(), ok: true });
     return wrote;
   } catch {
@@ -11596,38 +11602,36 @@ async function paperEquityBackfill(byId, owners) {
  * v2.15.5：按成交流水 + 日线收盘价重建日终权益快照。
  * - 修历史：旧逻辑在 00:00 写入「当天」（值还是昨天的收盘），收盘后又被提前 return 拦住，
  *   导致整条曲线晚一天，「今日收益率」会把一个交易日的涨幅算到休市日；
- * - 增量资金后：重建一次，让本周 / 本月 / 今年 / 回撤按新本金重新算。
- * 今天不写重建值（盘中是估算）：收盘后由 60 秒 tick 写入；非交易日的今天用最近一个收盘值。
+ * 仅管理员明确要求重算时执行。今天在收盘后由定时任务独立核价，不用日线回放覆盖。
  */
 async function rebuildPaperEquity(user, { days = 800 } = {}) {
   if (!user) return 0;
   const account = getPaperAccount(user);
   if (!(account.trades || []).length) return 0;
   const today = shanghaiToday();
-  const afterClose = paperAuto.isWorkday(today) && Date.now() >= Date.parse(`${today}T15:00:00+08:00`);
   const pnl = await getPaperPnl(user, days);
   const rows = (pnl && pnl.rows) || [];
   if (!rows.length) return 0;
-  const equity = {};
-  for (const row of rows) {
-    const d = String((row && row.d) || '').slice(0, 10);
-    const v = paperLedger.num(row && row.mv);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !(v > 0)) continue;
-    if (d === today) continue;
-    equity[d] = paperLedger.round2(v);
-  }
-  if (afterClose) {
-    const last = rows[rows.length - 1];
-    const v = paperLedger.num(last && last.mv);
-    if (v > 0) equity[today] = paperLedger.round2(v);
-  }
-  if (!Object.keys(equity).length) return 0;
-  const fresh = getPaperAccount(user);
-  savePaperAccount(user, { ...fresh, equity }, { touch: false });
-  return Object.keys(equity).length;
+  return withPaperLock(() => {
+    if (today !== shanghaiToday() || paperWriteGuard() || readLocalRole()?.role === 'standby') return 0;
+    const fresh = getPaperAccount(user);
+    if (fresh.updatedAt !== account.updatedAt) return 0;
+    const equity = { ...fresh.equity };
+    let count = 0;
+    for (const row of rows) {
+      const d = String(row?.d || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d >= today || row.fallback?.length) continue;
+      const v = paperLedger.snapshotFromCalendar(fresh, d, row.mv);
+      if (!v) continue;
+      equity[d] = v;
+      count++;
+    }
+    if (count && !savePaperEquity(user, equity)) return 0;
+    return count;
+  });
 }
 
-/** 重建所有（有模拟成交的）账户的日终权益；管理端「重算排行榜」与增量资金后调用 */
+/** 管理端「重算排行榜」主动重建有模拟成交账户的历史权益 */
 async function rebuildAllPaperEquity({ onlyTraded = true } = {}) {
   const owners = dataStore.listUserExtraOwners('paper');
   const users = loadUsers().users || [];
@@ -12190,9 +12194,12 @@ function paperExportCsv(user, type = 'trades') {
     let prev = null;
     const rows = keys.map((k) => {
       const total = paperLedger.round2(eq[k]);
-      const dayPct = prev && prev > 0 ? paperLedger.round2((total / prev - 1) * 100) : '';
-      const dayPnl = prev && prev > 0 ? paperLedger.round2(total - prev) : '';
-      prev = total;
+      const at = paperLedger.snapshotTime(account, k);
+      const flow = prev ? paperLedger.capitalBetween(account, prev.at, at) : null;
+      const base = flow === null ? 0 : paperLedger.round2(prev.total + flow);
+      const dayPct = base > 0 ? paperLedger.round2((total / base - 1) * 100) : '';
+      const dayPnl = base > 0 ? paperLedger.round2(total - base) : '';
+      prev = { at, total };
       return [k, total, dayPnl, dayPct];
     });
     return {
@@ -12373,9 +12380,13 @@ async function getPaperReview(user) {
       const rows = (pnl && pnl.rows) || [];
       const rebuilt = rows.filter((r) => r && /^\d{4}-\d{2}-\d{2}$/.test(String(r.d)) && paperLedger.num(r.mv) > 0);
       if (rebuilt.length >= 2) {
-        const equity = {};
-        for (const row of rebuilt) equity[String(row.d).slice(0, 10)] = paperLedger.round2(row.mv);
-        curve = rebuilt.map((row) => ({ d: String(row.d).slice(0, 10), v: paperLedger.round2(row.mv) })).slice(-800);
+        const equity = { ...account.equity };
+        for (const row of rebuilt) {
+          const d = String(row.d).slice(0, 10);
+          const v = paperLedger.snapshotFromCalendar(account, d, row.mv);
+          if (v && !equity[d]) equity[d] = v;
+        }
+        curve = paperAuto.equitySeries({ equity }).slice(-800);
         metrics = paperAuto.reviewMetrics({
           account: { ...account, equity },
           totalNow: totals.total,
@@ -12784,7 +12795,7 @@ async function injectPaperCapital(payload = {}) {
   const by = String(payload.by || '').slice(0, 40);
   const requestedId = String(payload.batchId || '').trim().slice(0, 64);
   const batchId = requestedId || `cap-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
-  const result = await withPaperLock(() => {
+  return withPaperLock(() => {
     const config = loadPaperConfig(true);
     const guard = paperWriteGuard();
     if (guard || readLocalRole()?.role === 'standby') throw guard || Object.assign(new Error('备用实例禁止加资'),{status:503});
@@ -12820,7 +12831,6 @@ async function injectPaperCapital(payload = {}) {
       total:paperLedger.round2(amount*job.targets.length), targets:job.targets, resumed:true };
     const done = new Set(job.done);
     const failures = [];
-    const appliedUsers = [];
     for (const target of job.targets) {
       if (done.has(target.id)) continue;
       try {
@@ -12830,8 +12840,12 @@ async function injectPaperCapital(payload = {}) {
         if (!account.capital.events.some(e => e.batchId === batchId)) {
           const res = paperLedger.applyCapitalInjection(account, { amount, at:job.at, note, by:job.by, batchId });
           if (res.error) throw new Error(res.error.message);
-          savePaperAccount(u,res.account);
-          appliedUsers.push(u);
+          // 追加资金只变更现金、本金与流水。历史快照和成交按原值保存，周期收益读取时扣除入金。
+          const raw = dataStore.loadUserExtra(u.id, 'paper', null);
+          if (raw) {
+            const { cash, capital, equityCloseFrom, updatedAt } = res.account;
+            dataStore.saveUserExtra(u.id, 'paper', { ...raw, cash, capital, equityCloseFrom, updatedAt });
+          } else savePaperAccount(u, res.account);
         }
         done.add(u.id);
       } catch (err) {
@@ -12843,22 +12857,8 @@ async function injectPaperCapital(payload = {}) {
     job.done = [...done];
     job.result = batch;
     savePaperConfig({ capitalBatches: [...config.capitalBatches.filter(b=>b.batchId!==batchId), batch].slice(-20) },job);
-    return { ok:true, duplicate:false, ...batch, _appliedUsers:appliedUsers };
+    return { ok:true, duplicate:false, ...batch };
   });
-  const affected = result._appliedUsers || [];
-  delete result._appliedUsers;
-  // v2.15.5：增量资金后异步重建受影响账户的日终权益，
-  // 让本周 / 本月 / 今年与最大回撤按「新本金」重新计算（不阻塞接口响应）
-  if (!result.duplicate && affected.length) {
-    (async () => {
-      for (const u of affected) {
-        try {
-          await rebuildPaperEquity(u);
-        } catch { /* 单个账户失败不影响其它账户 */ }
-      }
-    })().catch(() => {});
-  }
-  return result;
 }
 
 /* =========================================================

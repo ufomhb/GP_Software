@@ -4,6 +4,11 @@ import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import Sweep from '../src/services/paper-sweep.js';
+import L from '../src/services/paper-ledger.js';
+import A from '../src/services/paper-automation.js';
+import Monitor from '../src/services/paper-quant-monitor.js';
+import Insights from '../src/services/paper-insights.js';
+import Risk from '../src/services/paper-risk.js';
 import {bootstrapAdmin,startApp} from './helpers/app.mjs';
 
 const day='2026-12-24', at=time=>Date.parse(day+'T'+time+'+08:00'), close=at('15:00:00');
@@ -73,7 +78,59 @@ test('收盘后追加现金不抬高收盘权益，盘后持仓变动或入金�
   assert.equal(review.due('v',a,day,now+120000),false);
 });
 
-test('隔离 SQLite 服务先拒绝 14:57 行情，入账后复查并更正一次，不产生额外模拟成交',async t=>{
+test('盘后加资不重算已结算权益，次日价格不变时排行榜、量化监控和回撤均无虚假涨幅',()=>{
+  const next='2026-12-25', prior='2026-12-23', total=2453033.35;
+  const start={...L.normalizeAccount(null),cash:1297758.35,equity:{[prior]:2453682.72,[day]:total},
+    capital:{injected:2000000,events:[{at:at('09:00:00')-2*86400000,amount:2000000}]}};
+  const funded=L.applyCapitalInjection(start,{at:at('18:39:33'),amount:3000000}).account;
+  const loaded={...L.normalizeAccount(funded),...A.normalizeAutomationFields(funded)};
+  assert.equal(loaded.equityCloseFrom,day);
+  assert.deepEqual(loaded.equity,start.equity);
+  assert.equal(loaded.cash,4297758.35);
+  const read=(d,at,value)=>Monitor.view({...loaded,adminAuto:{monitor:{
+    day:d,version:'v',observation:false,points:[{at,equity:value,pnl:0}]}}},'v').equityChange;
+  const settled=read(day,at('14:56:58'),2453085.35);
+  assert.equal(settled.flow,0);assert.equal(settled.pnl,-649.37);
+  const flat=total+3000000;
+  const open=read(next,at('09:30:00')+86400000,flat);
+  assert.equal(open.flow,3000000);assert.equal(open.pnl,0);
+  const s=A.periodStats({account:loaded,totalNow:flat,todayKey:next});
+  assert.equal(s.todayPct,0);
+  assert.equal(s.mdd,A.periodStats({account:start,totalNow:total,todayKey:day}).mdd);
+  assert.equal(A.periodStats({account:loaded,totalNow:flat+54530.33,todayKey:next}).todayPct,1);
+  assert.equal(L.snapshotFromCalendar(loaded,day,flat),total);
+  const audit=Insights.auditEquity(loaded,{rows:[{d:day,mv:flat}]},next);
+  assert.equal(audit.different,0);assert.equal(audit.compared,1);
+  const before=Risk.observe(null,total,2000000,10,close);
+  const risk=Risk.observe(before,flat,5000000,10,close+86400000);
+  assert.ok(Math.abs(risk.nav-before.nav)<1e-12);
+  assert.equal(risk.current,0);assert.equal(risk.haltedAt,null);
+});
+
+test('旧晚间入金已在快照内，切换后按收盘时点扣款，周末、当日多笔、15:00 整和流水截断分别处理',()=>{
+  const fri='2026-12-25',mon='2026-12-28';
+  let a={...L.normalizeAccount(null,{globalInitial:10000}),
+    equity:{'2026-12-23':15000,[day]:16000,[fri]:18000},
+    capital:{injected:5000,events:[{at:at('19:00:00')-86400000,amount:5000}]}};
+  assert.equal(A.periodStats({account:a,totalNow:15000,todayKey:day}).todayPct,0);
+  for(const [t,v] of [[close,1000],[close+1,500],[close+2,500],[close+86400000,1000],
+    [close+86400001,400],[close+2*86400000,100]]) {
+    a=L.applyCapitalInjection(a,{at:t,amount:v}).account;
+  }
+  assert.equal(a.equityCloseFrom,day);
+  assert.equal(L.snapshotFromCalendar(a,'2026-12-23',15000),15000);
+  assert.equal(L.snapshotFromCalendar(a,day,17000),16000);
+  assert.equal(L.snapshotFromCalendar(a,fri,18400),18000);
+  assert.equal(L.capitalBetween(a,L.snapshotTime(a,day),L.snapshotTime(a,fri)),2000);
+  const stats=A.periodStats({account:a,totalNow:18500,todayKey:mon});
+  assert.deepEqual([stats.todayPct,stats.weekPct,stats.monthPct,stats.yearPct,stats.mdd],[0,0,0,0,0]);
+  const cut={...a,capital:{events:Array.from({length:50},(_,i)=>({at:close+86400001+i,amount:1}))}};
+  assert.equal(A.periodStats({account:cut,totalNow:18050,todayKey:mon}).todayPct,null);
+  assert.equal(L.snapshotFromCalendar(cut,fri,18050),null);
+  assert.equal(Insights.auditEquity(cut,{rows:[{d:fri,mv:18050}]},mon).estimated,1);
+});
+
+test('隔离 SQLite 服务拒绝 14:57，复核后更正一次，盘后加资次日的收益与导出不计资金流',async t=>{
   // 测试子进程使用固定交易日，价格和时间戳分开推进，不访问真实行情或账户。
   const fake=String.raw`
     const fs=require('node:fs'),Original=Date;
@@ -97,8 +154,8 @@ test('隔离 SQLite 服务先拒绝 14:57 行情，入账后复查并更正一�
     GP_PAPER_HOURS_DISABLE:'0',GP_PAPER_CLOCK:'',GP_SWITCH_DISABLE:'1',GP_NAS_DISABLE:'1',GP_IMAC_DISABLE:'1',GP_ROLE_FILE:''},
     beforeStart({work}){
       writeFileSync(join(work,'closing-ticks.cjs'),fake);
-      advance=(time,quoted,price)=>writeFileSync(join(work,'closing-fixture.json'),
-        JSON.stringify({now:at(time),quoteAt:at(quoted),price}));
+      advance=(time,quoted,price,offset=0)=>writeFileSync(join(work,'closing-fixture.json'),
+        JSON.stringify({now:at(time)+offset,quoteAt:at(quoted)+offset,price}));
       advance('14:50:00','14:50:00',100);
     }});
   let db;
@@ -121,4 +178,29 @@ test('隔离 SQLite 服务先拒绝 14:57 行情，入账后复查并更正一�
   assert.equal(await sweep('15:02:03','15:00:02',101),before.cash+10000);
   assert.equal(await sweep('15:03:03','15:00:03',101),before.cash+10100);
   assert.equal(await sweep('15:04:03','15:00:03',101),before.cash+10100);
+  const settled=read();
+  advance('18:39:33','15:00:03',101);
+  const cmd={amount:3000000,batchId:'after-market'};
+  const result=await client.post('/api/admin/paper/inject',cmd);
+  assert.equal(result.status,200);assert.equal(result.body.users,1);
+  assert.equal((await client.post('/api/admin/paper/inject',cmd)).body.duplicate,true);
+  const cash=before.cash+cmd.amount;
+  const funded=read();
+  assert.equal(funded.cash,cash);assert.equal(funded.equityCloseFrom,day);
+  assert.deepEqual(funded.equity,settled.equity);
+  assert.deepEqual(funded.positions,settled.positions);
+  assert.deepEqual(funded.trades,settled.trades);
+  assert.equal(funded.capital.events.length,1);
+  advance('15:01:03','15:00:00',101,86400000);
+  assert.equal((await client.post('/api/auth/login',{username:'testadmin',password:'testpass123'})).status,200);
+  assert.equal((await client.post('/api/paper/sweep',{})).status,200);
+  const next=read();
+  assert.deepEqual(next.equity,{[day]:before.cash+10100,'2026-12-25':cash+10100});
+  assert.equal(next.equityCloseFrom,day);
+  const api=await client.get('/api/paper');
+  assert.equal(api.status,200);assert.equal(api.body.periods.todayPct,0);
+  const csv=await client.get('/api/paper/export?type=equity');
+  assert.equal(csv.status,200);
+  assert.equal(csv.body.count,2);
+  assert.deepEqual(csv.body.csv.trim().split('\n').at(-1).split(','),['2026-12-25',String(cash+10100),'0','0']);
 });
